@@ -6,10 +6,12 @@
 
 <p align="center"><strong>当主角走进灯塔，港口的其他人还在做什么？</strong></p>
 <p align="center">
+  <a href="https://github.com/czh869452912/dsh-world-engine/releases/tag/v0.1.0-alpha.1">下载 Alpha 1</a>　·　
   <a href="#快速开始">快速开始</a>　·　
   <a href="docs/overview/workbench.md">工作台导览</a>　·　
   <a href="docs/overview/native.md">创作指南</a>　·　
   <a href="docs/overview/guide.md">开发文档</a>　·　
+  <a href="https://github.com/czh869452912/dsh-world-engine/tree/main/artwork">Blender 工程</a>　·　
   <a href="LICENSE">MIT</a>
 </p>
 
@@ -47,7 +49,26 @@
 
 ## 快速开始
 
-当前为**源码预览版**，适合单人在本机创作。推荐 Node.js **24.22.3** 和 npm。安装脚本使用官方 TypeScript 版 DSH **0.3.0-rc.1**。
+**v0.1.0-alpha.1** 面向单人在本机试用。已在官方 TypeScript 版 DSH Web **0.3.0-rc.1、rc.2、rc.3** 上验证。首次体验建议从样例开始，升级前请备份书库。
+
+### 已有 DSH
+
+在「插件 → 实验性插件」启用「自定义插件索引」，进入「发现 → 添加索引源」，粘贴下方地址。找到「世界引擎」，核对版本和仓库后确认安装。
+
+```text
+https://raw.githubusercontent.com/czh869452912/dsh-world-engine/main/market/index.json
+```
+
+也可以用命令行安装[预编译包](https://github.com/czh869452912/dsh-world-engine/releases/tag/v0.1.0-alpha.1)。两种方式任选一种。若 Web 已运行，请在安装后重启该配置。
+
+```sh
+dsh plugin --profile web add https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.1/dsh-world-engine-0.1.0-alpha.1.tgz
+dsh web
+```
+
+### 从源码启动独立环境
+
+推荐 Node.js **24.22.3** 和 npm。以下命令会在项目内安装 DSH **0.3.0-rc.1** 并使用独立配置。
 
 ```sh
 git clone https://github.com/czh869452912/dsh-world-engine.git
@@ -57,7 +78,9 @@ npm run setup:dsh
 npm run dsh
 ```
 
-浏览器打开后，在这个独立的 DSH 配置中连接你的模型。新建对话，选「世界创作」，打开「选择世界」，从**港口样例**创建。试着发出这条指令。
+### 试写第一幕
+
+浏览器打开后，在当前 DSH 配置中连接你的模型。新建对话，选「世界创作」，打开「选择世界」，从**港口样例**创建。试着发出这条指令。
 
 > 沈澄在灯塔修灯。让世界前进一个时刻，写一段她眼前的事，同时推演码头上没有出场的人做了什么。暂时别向读者揭晓密信。写好后，把正文和场外变化一起交给我审阅。
 
@@ -67,7 +90,7 @@ npm run dsh
 
 ## 数据、边界与开发
 
-- **书库在本地。** 默认书库是 `.world/library.db`。备份完整历史前先关闭写入进程。配置、会话与凭据也保存在 `.world/` 下，请勿随项目分享。
+- **书库在本地。** 直接安装的插件默认使用 `$DSH_HOME/world-engine/library.db`（通常为 `~/.dsh/world-engine/library.db`），源码启动默认使用 `.world/library.db`。可用 `DSH_WORLD_DB` 指定书库。先停止写入再备份，勿分享配置、会话与凭据。卸载可运行 `dsh plugin --profile web remove dsh-world-engine`。
 - **模型由你选择。** 发送给模型的正文和设定会交给配置的服务，可能产生费用。作者视图包含幕后信息，人物和读者视角只用于叙事核对。请使用可信的本机环境，详见[安全说明](SECURITY.md)。
 - **参与开发。** `npm run verify` 构建并运行自动化测试。安装 Chrome 和上面的官方 CLI 后，`npm run test:native` 用临时书库和固定模型跑浏览器流程。更多示例见[文档索引](docs/overview/guide.md)。
 

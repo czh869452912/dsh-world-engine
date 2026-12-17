@@ -51,7 +51,7 @@ try {
     model.listen(0, '127.0.0.1')
     await once(model, 'listening')
   }
-  plugin('add', 'link:' + process.cwd())
+  plugin('add', process.env.DSH_TEST_PLUGIN || 'link:' + process.cwd())
   installed = true
   writeFileSync(
     join(home, 'profiles/web/cordis.patch.yml'),

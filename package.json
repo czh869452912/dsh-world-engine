@@ -1,6 +1,6 @@
 {
   "name": "dsh-world-engine",
-  "version": "0.0.1",
+  "version": "0.1.0-alpha.1",
   "description": "Local world simulation and interactive storytelling for DeepSeek Harness",
   "license": "MIT",
   "repository": {
@@ -9,7 +9,19 @@
   },
   "homepage": "https://github.com/czh869452912/dsh-world-engine#readme",
   "bugs": "https://github.com/czh869452912/dsh-world-engine/issues",
-  "private": true,
+  "author": "czh869452912",
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "dsh-bundle",
+    "storytelling",
+    "worldbuilding",
+    "interactive-fiction"
+  ],
+  "icon": "./docs/overview/images/icon.png",
+  "engines": {
+    "dsh": ">=0.3.0-rc.1 <=0.3.0-rc.3"
+  },
   "type": "module",
   "main": "./dist/dsh/index.js",
   "exports": {
@@ -18,6 +30,8 @@
     "./typert": "./dist/dsh/contract.js",
     "./services": "./dist/services/world.js",
     "./engine": "./dist/engine/index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./docs/overview/images/icon.png",
     "./package.json": "./package.json"
   },
   "files": [
@@ -30,9 +44,17 @@
     "dist/atlas.html",
     "src/engine/media.ts",
     "cordis.patch.yml",
+    "locale",
     "README.md",
     "SECURITY.md",
-    "docs",
+    "docs/overview",
+    "docs/reference",
+    "docs/progress/engine-review.md",
+    "docs/progress/handoff.md",
+    "docs/progress/roadmap.md",
+    "docs/progress/studio-design.md",
+    "docs/progress/studio-research.md",
+    "docs/progress/worldline-design.md",
     "dist/project",
     "dist/knowledge",
     "dist/application",
@@ -55,6 +77,8 @@
   },
   "scripts": {
     "prepack": "npm run build",
+    "release:pack": "node scripts/release.mjs",
+    "release:index": "node scripts/market.mjs",
     "demo": "npm run build && node scripts/compare.mjs",
     "build": "tsc && node scripts/atlas.mjs",
     "test": "node --test tests/*.test.mjs",
@@ -75,10 +99,11 @@
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "~4.2.0",
-    "@deepseek-ai/dsh-tools": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-typert-protocol": "0.3.0-rc.1"
+    "@deepseek-ai/dsh-tools": ">=0.3.0-rc.1 <=0.3.0-rc.3",
+    "@deepseek-ai/dsh-typert-protocol": ">=0.3.0-rc.1 <=0.3.0-rc.3"
   },
   "devDependencies": {
+    "@deepseek-ai/dsh-plugin-market-index": "0.3.0-rc.1",
     "@deepseek-ai/dsh-session-data": "0.3.0-rc.1",
     "@deepseek-ai/dsh-session-projection": "0.3.0-rc.1",
     "@deepseek-ai/dsh-system-prompt": "0.3.0-rc.1",
