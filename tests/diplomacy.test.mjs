@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { advance, mind, snapshot, forecast } from 'dsh-world-engine/engine'
+import { advance, mind, snapshot, forecast } from '@czh869452912/dsh-world-engine/engine'
 import { blank, scenario } from '../dist/project/schema.js'
 import { applyBatch, validate } from '../dist/application/operations.js'
 import { query } from '../dist/knowledge/query.js'

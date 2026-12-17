@@ -1,10 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { openWorld, authorContext } from 'dsh-world-engine/services'
+import { openWorld, authorContext } from '@czh869452912/dsh-world-engine/services'
 import { blank, scenario, evaluate } from '../dist/project/schema.js'
 import { editTask, submit, candidate } from '../dist/application/tasks.js'
 import { dispatch } from '../dist/dsh/remote.js'
-import { forecast, observe } from 'dsh-world-engine/engine'
+import { forecast, observe } from '@czh869452912/dsh-world-engine/engine'
 import { query } from '../dist/knowledge/query.js'
 
 const item = { id: 'trip', actor: '沈澄', from: '港口', to: '灯塔', depart: 2, duration: 3 }

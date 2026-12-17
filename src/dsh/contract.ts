@@ -3,13 +3,13 @@ import { z } from 'zod4'
 // A single stable wire envelope. Domain commands are validated again before dispatch.
 const codec = {
   mode: 'strict' as const,
-  typeSymbol: 'dsh-world-engine#json',
+  typeSymbol: '@czh869452912/dsh-world-engine#json',
   create: () => z.string(),
   jsonSchema: { type: 'string' }
 }
 export const remote = createTypertRemoteInfo(
   {
-    package: 'dsh-world-engine',
+    package: '@czh869452912/dsh-world-engine',
     methods: {
       'worldEngine/dispatch': {
         service: 'worldEngine',

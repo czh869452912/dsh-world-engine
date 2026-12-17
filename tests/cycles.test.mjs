@@ -1,10 +1,10 @@
-import { openWorld } from 'dsh-world-engine/services'
+import { openWorld } from '@czh869452912/dsh-world-engine/services'
 import { dispatch } from '../dist/dsh/remote.js'
 import { editTask, candidate, submit } from '../dist/application/tasks.js'
 import { query } from '../dist/knowledge/query.js'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { advance, snapshot, occupations, forecast, observe, history } from 'dsh-world-engine/engine'
+import { advance, snapshot, occupations, forecast, observe, history } from '@czh869452912/dsh-world-engine/engine'
 function factory() {
   return {
     world: '灯塔',

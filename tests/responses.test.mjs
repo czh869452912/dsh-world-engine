@@ -6,8 +6,8 @@ import { campus } from '../dist/sample/campus.js'
 import { evaluate } from '../dist/project/schema.js'
 import { validate } from '../dist/application/operations.js'
 import { editTask, submit } from '../dist/application/tasks.js'
-import { openWorld } from 'dsh-world-engine/services'
-import { mind } from 'dsh-world-engine/engine'
+import { openWorld } from '@czh869452912/dsh-world-engine/services'
+import { mind } from '@czh869452912/dsh-world-engine/engine'
 
 const response = {
   source: 'clarify',

@@ -1,9 +1,9 @@
 # M1 内核用法与约束
 
-内核入口是 `dsh-world-engine/engine`。构建后可在工程目录执行下面的 ESM 代码。官方 DSH 只读工具和离线图谱现在使用同一港口样例。M0 的 world.ts 与 baseline.ts 仅供对照脚本和早期测试使用。
+内核入口是 `@czh869452912/dsh-world-engine/engine`。构建后可在工程目录执行下面的 ESM 代码。官方 DSH 只读工具和离线图谱现在使用同一港口样例。M0 的 world.ts 与 baseline.ts 仅供对照脚本和早期测试使用。
 
 ```js
-import { advance, snapshot, explain, compareRuns } from 'dsh-world-engine/engine'
+import { advance, snapshot, explain, compareRuns } from '@czh869452912/dsh-world-engine/engine'
 import { harbor } from './dist/sample/harbor.js'
 
 const original = advance(harbor(false), 8)

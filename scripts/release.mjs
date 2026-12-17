@@ -1,7 +1,7 @@
 // Build from the committed tree so ignored drafts, databases and stale dist files cannot be packaged.
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, renameSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
@@ -28,16 +28,19 @@ npm('run', 'verify')
 const manifest = join(source, 'package.json')
 const pkg = JSON.parse(readFileSync(manifest, 'utf8'))
 const { name, version } = pkg
+const base = name.split('/').pop()
 const output = resolve('.world/releases', version + '-' + head.slice(0, 8))
 mkdirSync(output, { recursive: true })
-const tarball = name + '-' + version + '.tgz'
-const artwork = name + '-artwork-' + version + '.zip'
-const atlas = name + '-atlas-' + version + '.html'
+const tarball = base + '-' + version + '.tgz'
+const artwork = base + '-artwork-' + version + '.zip'
+const atlas = base + '-atlas-' + version + '.html'
 // Git installers must never need TypeScript or lifecycle hooks to load the bundle.
 delete pkg.scripts
 delete pkg.devDependencies
 writeFileSync(manifest, JSON.stringify(pkg, null, 2) + '\n')
 npm('pack', '--ignore-scripts', '--silent', '--pack-destination', output)
+const packed = name.replace(/^@/, '').replace('/', '-') + '-' + version + '.tgz'
+if (packed !== tarball) renameSync(join(output, packed), join(output, tarball))
 execFileSync('tar', ['-xzf', join(output, tarball), '--strip-components=1', '-C', runtime])
 for (const path of [
   pkg.main,
@@ -54,7 +57,7 @@ for (const path of [
 git(
   'archive',
   '--format=zip',
-  '--prefix=' + name + '-artwork/',
+  '--prefix=' + base + '-artwork/',
   '--output',
   join(output, artwork),
   head,

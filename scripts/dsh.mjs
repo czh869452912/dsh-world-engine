@@ -9,6 +9,7 @@ const local = resolve('.world/node24/node_modules/node-win-x64/bin/node.exe')
 export const node = process.platform === 'win32' && existsSync(local) ? local : process.execPath
 export const path = dirname(node) + delimiter + process.env.PATH
 const home = resolve('.world/dsh-home')
+export const bundle = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).name
 const env = {
   ...process.env,
   PATH: path,
@@ -25,10 +26,11 @@ export function launch(args) {
   const file = join(home, 'profiles/web/package.json')
   const config = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {}
   const source = 'link:' + process.cwd().replaceAll('\\', '/')
-  if (
-    config.dependencies?.['dsh-world-engine'] !== source ||
-    !config.dsh?.profile?.bundles?.includes('dsh-world-engine')
-  ) {
+  // Only migrate this checkout's own development link, never an unrelated plugin with the old name.
+  if (config.dependencies?.['dsh-world-engine'] === source) {
+    run('plugin', '--profile', 'web', 'remove', 'dsh-world-engine')
+  }
+  if (config.dependencies?.[bundle] !== source || !config.dsh?.profile?.bundles?.includes(bundle)) {
     run('plugin', '--profile', 'web', 'add', source)
   }
   run('web', ...args)

@@ -1,5 +1,6 @@
 import { build } from 'esbuild'
 import { readFile, writeFile } from 'node:fs/promises'
+const { name } = JSON.parse(await readFile('package.json', 'utf8'))
 const { outputFiles } = await build({ entryPoints: ['src/atlas/view.ts'], bundle: true, write: false })
 const html = await readFile('src/atlas/index.html', 'utf8')
 await writeFile(
@@ -15,7 +16,7 @@ await build({
   external: ['react'],
   outfile: 'dist/client.js',
   banner: {
-    js: "window.__ModuleLoader__.load({id:'dsh-world-engine', factory(require){const module={exports:{}};"
+    js: `window.__ModuleLoader__.load({id:${JSON.stringify(name)}, factory(require){const module={exports:{}};`
   },
   footer: { js: 'return module.exports;}});' }
 })

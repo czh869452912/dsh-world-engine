@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { advance, plan, forecast } from 'dsh-world-engine/engine'
+import { advance, plan, forecast } from '@czh869452912/dsh-world-engine/engine'
 function example() {
   const goal = (id, stage, priority) => ({
     id,

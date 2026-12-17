@@ -1,12 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { openWorld } from 'dsh-world-engine/services'
+import { openWorld } from '@czh869452912/dsh-world-engine/services'
 import { blank, evaluate } from '../dist/project/schema.js'
 import { applyBatch } from '../dist/application/operations.js'
 import { editTask, submit, candidate } from '../dist/application/tasks.js'
 import { query } from '../dist/knowledge/query.js'
 import { dispatch } from '../dist/dsh/remote.js'
-import { mind } from 'dsh-world-engine/engine'
+import { mind } from '@czh869452912/dsh-world-engine/engine'
 
 test('school comedy: an unscripted reply stays a proposal and changes only the intended perspective', async () => {
   const app = await openWorld(':memory:')

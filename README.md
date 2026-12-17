@@ -6,7 +6,7 @@
 
 <p align="center"><strong>当主角走进灯塔，港口的其他人还在做什么？</strong></p>
 <p align="center">
-  <a href="https://github.com/czh869452912/dsh-world-engine/releases/tag/v0.1.0-alpha.1">下载 Alpha 1</a>　·　
+  <a href="https://github.com/czh869452912/dsh-world-engine/releases/tag/v0.1.0-alpha.2">下载 Alpha 2</a>　·　
   <a href="#快速开始">快速开始</a>　·　
   <a href="docs/overview/workbench.md">工作台导览</a>　·　
   <a href="docs/overview/native.md">创作指南</a>　·　
@@ -49,20 +49,22 @@
 
 ## 快速开始
 
-**v0.1.0-alpha.1** 面向单人在本机试用。已在官方 TypeScript 版 DSH Web **0.3.0-rc.1、rc.2、rc.3** 上验证。首次体验建议从样例开始，升级前请备份书库。
+**v0.1.0-alpha.2** 面向单人在本机试用。已在官方 TypeScript 版 DSH Web **0.3.0-rc.1、rc.2、rc.3** 上验证。首次体验建议从样例开始，升级前请备份书库。
+
+> **从 Alpha 1 升级**　为避免与社区同名包冲突，安装标识已改为 `@czh869452912/dsh-world-engine`。先停止写入并备份书库。仅当确认旧版 `dsh-world-engine` 来自本仓库的 Alpha 1 时，才从该配置卸载旧版，然后刷新索引并安装新版。不要同时启用本项目的新旧版本。书库路径与格式保持不变。使用 `npm run dsh` 的本地开发环境会在下次启动时迁移本目录的链接。
 
 ### 已有 DSH
 
-在「插件 → 实验性插件」启用「自定义插件索引」，进入「发现 → 添加索引源」，粘贴下方地址。找到「世界引擎」，核对版本和仓库后确认安装。
+在「插件 → 实验性插件」启用「自定义插件索引」，进入「发现 → 添加索引源」，粘贴下方地址。添加后关闭「索引源」弹窗，找到「世界引擎」，核对版本和仓库后确认安装。安装完成后点「立即启用」。
 
 ```text
 https://raw.githubusercontent.com/czh869452912/dsh-world-engine/main/market/index.json
 ```
 
-也可以用命令行安装[预编译包](https://github.com/czh869452912/dsh-world-engine/releases/tag/v0.1.0-alpha.1)。两种方式任选一种。若 Web 已运行，请在安装后重启该配置。
+也可以用命令行安装[预编译包](https://github.com/czh869452912/dsh-world-engine/releases/tag/v0.1.0-alpha.2)。两种方式任选一种。若 Web 已运行，请在安装后重启该配置。
 
 ```sh
-dsh plugin --profile web add https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.1/dsh-world-engine-0.1.0-alpha.1.tgz
+dsh plugin --profile web add https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.2/dsh-world-engine-0.1.0-alpha.2.tgz
 dsh web
 ```
 
@@ -80,19 +82,22 @@ npm run dsh
 
 ### 试写第一幕
 
-浏览器打开后，在当前 DSH 配置中连接你的模型。新建对话，选「世界创作」，打开「选择世界」，从**港口样例**创建。试着发出这条指令。
+浏览器打开后，新建会话，在预设菜单中将「标准模式」切换为「世界创作」。打开「选择世界」，填写世界名称，在「创作起点」选**港口样例**，点「从港口样例创建」。这一步无需模型，可以先打开「关系图谱」看看码头上都有谁。
+
+在当前 DSH 配置中连接模型后，试着发出这条指令。
 
 > 沈澄在灯塔修灯。让世界前进一个时刻，写一段她眼前的事，同时推演码头上没有出场的人做了什么。暂时别向读者揭晓密信。写好后，把正文和场外变化一起交给我审阅。
 
 打开「世界动态 → 概览」查看本轮进展。在审阅卡上对照差异，采纳、退回或留下修改意见。**只有采纳才会写入正史。** 世界时间由推演操作驱动，闲置时保持不变。
 
-**想先看看引擎，不连接模型？** 在完成 `npm ci` 后运行 `npm run studio`，访问 [本地工作台](http://127.0.0.1:4317)。也可以运行 `npm run demo`，在浏览器中打开生成的 `dist/atlas.html` 查看离线样例。
+**想跳过安装？** [下载离线图谱「潮汐来信」](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.2/dsh-world-engine-atlas-0.1.0-alpha.2.html)，用浏览器打开就能试验故事选择。使用源码时也可以在完成 `npm ci` 后运行 `npm run studio`，访问 [本地工作台](http://127.0.0.1:4317)。
 
 ## 数据、边界与开发
 
-- **书库在本地。** 直接安装的插件默认使用 `$DSH_HOME/world-engine/library.db`（通常为 `~/.dsh/world-engine/library.db`），源码启动默认使用 `.world/library.db`。可用 `DSH_WORLD_DB` 指定书库。先停止写入再备份，勿分享配置、会话与凭据。卸载可运行 `dsh plugin --profile web remove dsh-world-engine`。
+- **书库在本地。** 直接安装的插件默认使用 `$DSH_HOME/world-engine/library.db`（通常为 `~/.dsh/world-engine/library.db`），源码启动默认使用 `.world/library.db`。可用 `DSH_WORLD_DB` 指定书库。先停止写入再备份，勿分享配置、会话与凭据。卸载可运行 `dsh plugin --profile web remove @czh869452912/dsh-world-engine`。
 - **模型由你选择。** 发送给模型的正文和设定会交给配置的服务，可能产生费用。作者视图包含幕后信息，人物和读者视角只用于叙事核对。请使用可信的本机环境，详见[安全说明](SECURITY.md)。
 - **参与开发。** `npm run verify` 构建并运行自动化测试。安装 Chrome 和上面的官方 CLI 后，`npm run test:native` 用临时书库和固定模型跑浏览器流程。更多示例见[文档索引](docs/overview/guide.md)。
+- **维护发行版。** [打包与索引更新](docs/reference/release.md)介绍如何从提交生成插件、美术工程和离线样例，验证各安装入口。
 
 <p align="center"><img src="docs/overview/images/logo.svg" alt="World Engine 标识" width="48"></p>
 <p align="center">独立社区项目 · <a href="LICENSE">MIT License</a></p>

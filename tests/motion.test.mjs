@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { evaluate } from '../dist/project/schema.js'
-import { openWorld } from 'dsh-world-engine/services'
+import { openWorld } from '@czh869452912/dsh-world-engine/services'
 import { campus } from '../dist/sample/campus.js'
 import { tide } from '../dist/sample/tide.js'
 import { pact } from '../dist/sample/pact.js'

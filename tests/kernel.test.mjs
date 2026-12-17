@@ -10,7 +10,7 @@ import {
   observe,
   readWork,
   compareRuns
-} from 'dsh-world-engine/engine'
+} from '@czh869452912/dsh-world-engine/engine'
 import { harbor, hero, edition } from '../dist/sample/harbor.js'
 import { theatre } from '../dist/sample/theatre.js'
 

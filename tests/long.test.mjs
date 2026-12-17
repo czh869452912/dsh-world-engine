@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { advance, snapshot } from 'dsh-world-engine/engine'
+import { advance, snapshot } from '@czh869452912/dsh-world-engine/engine'
 test('10k events across 1000 people survive incremental replay and a late prerequisite', () => {
   const actions = Array.from({ length: 10000 }, (_, i) => ({
     id: 'ev' + i,

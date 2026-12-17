@@ -20,7 +20,7 @@ flowchart TD
   Decision --> DB[(SQLite 正史)]
 ```
 
-图中两个启动入口各自拥有服务实例。官方 Web 在 `world-service` 挂载一次，预设和 Remote 通过 Cordis 注入同一服务。会话独立绑定书和选段。独立 HTTP 工作台由 `openWorld(file)` 启动自己的 Cordis 根，浏览器侧用随构建发布的内置规则。离线引擎入口 `dsh-world-engine/engine` 保持纯函数。DSH 管理模型、会话、上下文压缩、工具执行、取消和轨迹。
+图中两个启动入口各自拥有服务实例。官方 Web 在 `world-service` 挂载一次，预设和 Remote 通过 Cordis 注入同一服务。会话独立绑定书和选段。独立 HTTP 工作台由 `openWorld(file)` 启动自己的 Cordis 根，浏览器侧用随构建发布的内置规则。离线引擎入口 `@czh869452912/dsh-world-engine/engine` 保持纯函数。DSH 管理模型、会话、上下文压缩、工具执行、取消和轨迹。
 
 | 内置插件 | 主要贡献 |
 | --- | --- |
@@ -46,7 +46,7 @@ flowchart TD
 通过公开子路径挂载可信 TypeScript 模块。下面的插件增加章节统计和一个作者面板。
 
 ```ts
-import { domainPlugin, openWorld, type Domain } from 'dsh-world-engine/services'
+import { domainPlugin, openWorld, type Domain } from '@czh869452912/dsh-world-engine/services'
 
 const chapters: Domain = {
   id: 'chapter-stats',

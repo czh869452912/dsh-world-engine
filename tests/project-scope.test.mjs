@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { openWorld, authorContext } from 'dsh-world-engine/services'
+import { openWorld, authorContext } from '@czh869452912/dsh-world-engine/services'
 import { dispatch } from '../dist/dsh/remote.js'
 import { applyBatch } from '../dist/application/operations.js'
 import { graph } from '../dist/knowledge/graph.js'

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mind, observe } from 'dsh-world-engine/engine'
+import { mind, observe } from '@czh869452912/dsh-world-engine/engine'
 import { campus } from '../dist/sample/campus.js'
 import { evaluate } from '../dist/project/schema.js'
 import { query } from '../dist/knowledge/query.js'

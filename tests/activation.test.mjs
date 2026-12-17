@@ -1,7 +1,7 @@
 import { livingHarbor } from '../dist/sample/harbor.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { forecast, advance, plan, observe, explain } from 'dsh-world-engine/engine'
+import { forecast, advance, plan, observe, explain } from '@czh869452912/dsh-world-engine/engine'
 import { blank, evaluate } from '../dist/project/schema.js'
 function scenario() {
   const actor = '守灯人'

@@ -1,4 +1,4 @@
-import { advance, compareRuns, snapshot } from 'dsh-world-engine/engine'
+import { advance, compareRuns, snapshot } from '@czh869452912/dsh-world-engine/engine'
 import { harbor } from '../dist/sample/harbor.js'
 import { theatre } from '../dist/sample/theatre.js'
 

@@ -1,10 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { openWorld, authorContext } from 'dsh-world-engine/services'
+import { openWorld, authorContext } from '@czh869452912/dsh-world-engine/services'
 import { dispatch } from '../dist/dsh/remote.js'
 import { editTask, submit, candidate } from '../dist/application/tasks.js'
 import { query } from '../dist/knowledge/query.js'
-import { snapshot, mind } from 'dsh-world-engine/engine'
+import { snapshot, mind } from '@czh869452912/dsh-world-engine/engine'
 test('a rescue displaces treaty settlement, writing resolves only the selected turn and trust changes on delivery', async () => {
   const a = await openWorld(':memory:'),
     { db } = a

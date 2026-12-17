@@ -4,8 +4,8 @@ import { neighborhood } from '../dist/knowledge/neighborhood.js'
 import { campus } from '../dist/sample/campus.js'
 import { tide } from '../dist/sample/tide.js'
 import { evaluate } from '../dist/project/schema.js'
-import { openWorld } from 'dsh-world-engine/services'
-import { observe } from 'dsh-world-engine/engine'
+import { openWorld } from '@czh869452912/dsh-world-engine/services'
+import { observe } from '@czh869452912/dsh-world-engine/engine'
 
 const project = (v) =>
   v.events.map((event) => ({

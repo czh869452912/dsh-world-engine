@@ -2,7 +2,7 @@ import { livingHarbor } from '../dist/sample/harbor.js'
 import { compare } from '../dist/project/changes.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { advance, mind, observe, plan, forecast } from 'dsh-world-engine/engine'
+import { advance, mind, observe, plan, forecast } from '@czh869452912/dsh-world-engine/engine'
 import { blank, evaluate } from '../dist/project/schema.js'
 
 function memory(delta, delay = 0, note = '如约送到') {

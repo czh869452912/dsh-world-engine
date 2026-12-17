@@ -17,7 +17,8 @@ for (const path of [bundle.main, bundle.exports['./client'], bundle.icon, bundle
 const url = bundle.repository.url.replace(/^git\+/, '').replace(/\.git$/, '')
 const file = 'market/index.json'
 const indexUrl = url.replace('github.com', 'raw.githubusercontent.com') + '/main/' + file
-const previous = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')).plugins[0].versions : []
+const existing = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')).plugins : []
+const previous = existing.find((plugin) => plugin.name === bundle.name)?.versions ?? []
 const released = previous.find((v) => v.version === bundle.version)
 if (released && released.source.commit !== commit) throw Error('Already released ' + tag)
 const meta = (field) => ({

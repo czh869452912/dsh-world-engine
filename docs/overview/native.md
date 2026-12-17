@@ -95,7 +95,7 @@ dsh plugin --profile web add ("link:" + (Get-Location).Path)
 dsh web
 ```
 
-停服后可执行 `dsh plugin --profile web remove dsh-world-engine`。本地开发启动器下次运行会重新链接它自己的 profile。
+停服后可执行 `dsh plugin --profile web remove @czh869452912/dsh-world-engine`。本地开发启动器下次运行会重新链接它自己的 profile。
 
 ## 可重复验收
 

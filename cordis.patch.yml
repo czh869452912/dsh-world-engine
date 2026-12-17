@@ -1,6 +1,6 @@
 - insert:
     - id: world-service
-      name: dsh-world-engine
+      name: '@czh869452912/dsh-world-engine'
       config:
         host: true
     - id: preset-world
@@ -28,7 +28,7 @@
                 送审前可用 world_read 的 draft、actor、at 核对行动者和旁观者在当时所知，避免把作者资料写成人物知识。
                 讨论和试演不改正史。正式修改交由作者审阅，只有作者采纳后才生效。
           - id: world-tools
-            name: dsh-world-engine
+            name: '@czh869452912/dsh-world-engine'
             config:
               sessions: true
           - id: compaction

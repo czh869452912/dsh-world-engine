@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { advance, forecast, snapshot, observe, plan } from 'dsh-world-engine/engine'
+import { advance, forecast, snapshot, observe, plan } from '@czh869452912/dsh-world-engine/engine'
 function port() {
   return {
     world: '港',

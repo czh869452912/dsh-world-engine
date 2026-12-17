@@ -1,10 +1,10 @@
 import { dispatch } from '../dist/dsh/remote.js'
-import { assemble } from 'dsh-world-engine/services'
+import { assemble } from '@czh869452912/dsh-world-engine/services'
 import { graph } from '../dist/knowledge/graph.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { z } from 'zod'
-import { openWorld, domainPlugin, operation, condition, Registry, builtin } from 'dsh-world-engine/services'
+import { openWorld, domainPlugin, operation, condition, Registry, builtin } from '@czh869452912/dsh-world-engine/services'
 import { blank } from '../dist/project/schema.js'
 import { editTask, submit } from '../dist/application/tasks.js'
 const sample = {

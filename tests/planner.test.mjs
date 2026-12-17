@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { advance, snapshot, plan } from 'dsh-world-engine/engine'
+import { advance, snapshot, plan } from '@czh869452912/dsh-world-engine/engine'
 const actor = '渡鸦'
 export function fixture() {
   const facts = { 位置: '岸', 桥: '通' }

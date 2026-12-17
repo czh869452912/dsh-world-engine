@@ -26,7 +26,7 @@ export const inject = [
   'remote',
   'locale'
 ]
-const id = 'dsh-world-engine'
+const id = '@czh869452912/dsh-world-engine'
 import { theme } from './theme.js'
 const style =
   `

@@ -19,7 +19,7 @@ function inspectBook(check) {
   }
 }
 
-import { cli, node, path } from './dsh.mjs'
+import { bundle, cli, node, path } from './dsh.mjs'
 const live = process.argv.includes('--live')
 const { WORLD_MODEL_URL: endpoint, WORLD_MODEL: modelId, WORLD_MODEL_KEY: key } = process.env
 if (live) {
@@ -1122,7 +1122,7 @@ try {
     await ended
   }
   try {
-    if (installed) plugin('remove', 'dsh-world-engine')
+    if (installed) plugin('remove', bundle)
   } finally {
     rmSync(home, { recursive: true, force: true, maxRetries: 4 })
   }

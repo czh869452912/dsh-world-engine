@@ -12,7 +12,7 @@ import { mountWorld, selectDomains } from '../services/world.js'
 import { evaluate, scenario } from '../project/schema.js'
 import { forecast, observe } from '../engine/index.js'
 
-export const name = 'dsh-world-engine'
+export const name = '@czh869452912/dsh-world-engine'
 export const inject = ['tools', 'systemPrompt']
 export async function apply(
   ctx: Context,

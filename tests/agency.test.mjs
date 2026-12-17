@@ -3,7 +3,7 @@ import { applyBatch, validate } from '../dist/application/operations.js'
 import { query } from '../dist/knowledge/query.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { advance, forecast, observe } from 'dsh-world-engine/engine'
+import { advance, forecast, observe } from '@czh869452912/dsh-world-engine/engine'
 function world() {
   const policy = { gains: { 守信: 40 }, fears: { 失船: 10 }, target: { 救人: true } }
   return {

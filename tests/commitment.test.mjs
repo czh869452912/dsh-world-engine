@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { advance, assess, history } from 'dsh-world-engine/engine'
+import { advance, assess, history } from '@czh869452912/dsh-world-engine/engine'
 
 const actor = '舟娘'
 function crossing() {

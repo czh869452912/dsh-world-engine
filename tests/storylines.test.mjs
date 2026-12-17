@@ -1,10 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { openWorld } from 'dsh-world-engine/services'
+import { openWorld } from '@czh869452912/dsh-world-engine/services'
 import { dispatch } from '../dist/dsh/remote.js'
 import { editTask, submit, candidate } from '../dist/application/tasks.js'
 import { query } from '../dist/knowledge/query.js'
-import { explain, mind } from 'dsh-world-engine/engine'
+import { explain, mind } from '@czh869452912/dsh-world-engine/engine'
 test('changing only a later report changes trust and who pilots the boat, without rewriting canon', async () => {
   const app = await openWorld(':memory:'),
     { db } = app
