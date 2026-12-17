@@ -1,0 +1,103 @@
+<p align="center">
+  <img src="docs/overview/images/harbor.jpg" width="100%" alt="DSH World Engine · 世界模拟与叙事引擎。海港、灯塔与分岔的通信线路">
+</p>
+
+<h1 align="center">DSH World Engine</h1>
+
+<p align="center"><strong>当主角走进灯塔，港口的其他人还在做什么？</strong></p>
+<p align="center">
+  <a href="https://github.com/czh869452912/dsh-world-engine/releases/tag/v0.1.0-alpha.2">下载 Alpha 2</a>　·　
+  <a href="#快速开始">快速开始</a>　·　
+  <a href="docs/overview/workbench.md">工作台导览</a>　·　
+  <a href="docs/overview/native.md">创作指南</a>　·　
+  <a href="docs/overview/guide.md">开发文档</a>　·　
+  <a href="https://github.com/czh869452912/dsh-world-engine/tree/main/artwork">Blender 工程</a>　·　
+  <a href="LICENSE">MIT</a>
+</p>
+
+这是一个为 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 开发的社区插件。把人物、势力和故事线放进同一个世界，在对话里写作，在沙盘上追踪变化。你决定哪些改动成为正史。
+
+**同一封信，三种时间。** 信使已经离岸，守塔人还不知道船已开走，读者要到下一章才看见那封信。引擎分别记录事件发生、消息送达与正文披露的时刻。改动其中一环，就能回看谁在什么时候知道了什么。
+
+## 从全局到一个人
+
+第一章动笔之前，先把人物放上沙盘。Agent 每次保存草稿，跟随中的图谱都会更新。点选一个势力收起无关的连线，再点一对人物，查看他们从同门到决裂的经过。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/overview/images/network-night.png">
+  <img alt="关系沙盘，46 个人物与势力分区，右侧列出 69 对关系和提及" src="docs/overview/images/network-day.png" width="100%">
+</picture>
+
+[浅色档案](docs/overview/images/network-day.png) · [深色观测](docs/overview/images/network-night.png) · [关系与暗线指南](docs/overview/relationships.md)
+
+实线表示已记录的关系。虚线表示文本中的提及，点开可核对原句。分区只提示关联，人物是否属于某个组织由你确认。
+
+## 顺着一条消息追到原文
+
+在「世界 → 探索 → 图谱」旋转星图，沿着线索找到事件、人物与地点。切到人物视角，检查当时已经收到的消息。选中一个节点，点「指定给 Agent」，就能回到对话继续写这一场戏。
+
+![港口样例的三维星图，右侧展示选中事件的前因、影响和原文入口](docs/overview/images/atlas.png)
+
+## 让一个选择走向两种结局
+
+| 回到过去 | 试演未来 |
+| --- | --- |
+| [![版本谱系、故事时刻和多条世界线](docs/overview/images/worldlines.png)](docs/overview/images/worldlines.png) | [![同一场邀约走向试探和直说两条路径](docs/overview/images/forecast.png)](docs/overview/images/forecast.png) |
+| 选中一个旧版本，回看那一刻的关系。要补写一段同期暗线，可以关联到已有场景，再审阅后续影响。 | 给同一场邀约设计「试探」和「直说」两条路径。先看各自能抵达哪些故事锚点，再决定要保留哪条世界线。 |
+
+[世界线、分岔与交汇](docs/reference/worldlines.md) · [角色行动与消息传播](docs/reference/society.md) · [伏笔和审阅](docs/overview/native.md)
+
+## 快速开始
+
+**v0.1.0-alpha.2** 面向单人在本机试用。已在官方 TypeScript 版 DSH Web **0.3.0-rc.1、rc.2、rc.3** 上验证。首次体验建议从样例开始，升级前请备份书库。
+
+> **从 Alpha 1 升级**　为避免与社区同名包冲突，安装标识已改为 `@czh869452912/dsh-world-engine`。先停止写入并备份书库。仅当确认旧版 `dsh-world-engine` 来自本仓库的 Alpha 1 时，才从该配置卸载旧版，然后刷新索引并安装新版。不要同时启用本项目的新旧版本。书库路径与格式保持不变。使用 `npm run dsh` 的本地开发环境会在下次启动时迁移本目录的链接。
+
+### 已有 DSH
+
+在「插件 → 实验性插件」启用「自定义插件索引」，进入「发现 → 添加索引源」，粘贴下方地址。添加后关闭「索引源」弹窗，找到「世界引擎」，核对版本和仓库后确认安装。安装完成后点「立即启用」。
+
+```text
+https://raw.githubusercontent.com/czh869452912/dsh-world-engine/main/market/index.json
+```
+
+也可以用命令行安装[预编译包](https://github.com/czh869452912/dsh-world-engine/releases/tag/v0.1.0-alpha.2)。两种方式任选一种。若 Web 已运行，请在安装后重启该配置。
+
+```sh
+dsh plugin --profile web add https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.2/dsh-world-engine-0.1.0-alpha.2.tgz
+dsh web
+```
+
+### 从源码启动独立环境
+
+推荐 Node.js **24.22.3** 和 npm。以下命令会在项目内安装 DSH **0.3.0-rc.1** 并使用独立配置。
+
+```sh
+git clone https://github.com/czh869452912/dsh-world-engine.git
+cd dsh-world-engine
+npm ci
+npm run setup:dsh
+npm run dsh
+```
+
+### 试写第一幕
+
+浏览器打开后，新建会话，在预设菜单中将「标准模式」切换为「世界创作」。打开「选择世界」，填写世界名称，在「创作起点」选**港口样例**，点「从港口样例创建」。这一步无需模型，可以先打开「关系图谱」看看码头上都有谁。
+
+在当前 DSH 配置中连接模型后，试着发出这条指令。
+
+> 沈澄在灯塔修灯。让世界前进一个时刻，写一段她眼前的事，同时推演码头上没有出场的人做了什么。暂时别向读者揭晓密信。写好后，把正文和场外变化一起交给我审阅。
+
+打开「世界动态 → 概览」查看本轮进展。在审阅卡上对照差异，采纳、退回或留下修改意见。**只有采纳才会写入正史。** 世界时间由推演操作驱动，闲置时保持不变。
+
+**想跳过安装？** [下载离线图谱「潮汐来信」](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.2/dsh-world-engine-atlas-0.1.0-alpha.2.html)，用浏览器打开就能试验故事选择。使用源码时也可以在完成 `npm ci` 后运行 `npm run studio`，访问 [本地工作台](http://127.0.0.1:4317)。
+
+## 数据、边界与开发
+
+- **书库在本地。** 直接安装的插件默认使用 `$DSH_HOME/world-engine/library.db`（通常为 `~/.dsh/world-engine/library.db`），源码启动默认使用 `.world/library.db`。可用 `DSH_WORLD_DB` 指定书库。先停止写入再备份，勿分享配置、会话与凭据。卸载可运行 `dsh plugin --profile web remove @czh869452912/dsh-world-engine`。
+- **模型由你选择。** 发送给模型的正文和设定会交给配置的服务，可能产生费用。作者视图包含幕后信息，人物和读者视角只用于叙事核对。请使用可信的本机环境，详见[安全说明](SECURITY.md)。
+- **参与开发。** `npm run verify` 构建并运行自动化测试。安装 Chrome 和上面的官方 CLI 后，`npm run test:native` 用临时书库和固定模型跑浏览器流程。更多示例见[文档索引](docs/overview/guide.md)。
+- **维护发行版。** [打包与索引更新](docs/reference/release.md)介绍如何从提交生成插件、美术工程和离线样例，验证各安装入口。
+
+<p align="center"><img src="docs/overview/images/logo.svg" alt="World Engine 标识" width="48"></p>
+<p align="center">独立社区项目 · <a href="LICENSE">MIT License</a></p>
