@@ -1,0 +1,50 @@
+{
+  "format": 1,
+  "title": {
+    "en": "DSH World Engine",
+    "zh": "世界引擎 · DSH World Engine"
+  },
+  "plugins": [
+    {
+      "name": "dsh-world-engine",
+      "title": {
+        "en": "DSH World Engine",
+        "zh": "世界引擎 · DSH World Engine"
+      },
+      "description": {
+        "en": "Write fiction with a live character and faction map, track who knows what, and review alternate timelines before accepting a draft.",
+        "zh": "在对话中写作，在沙盘上追踪人物、势力和暗线。回看角色所知，试演不同世界线，审阅后再采纳。"
+      },
+      "icon": "../docs/overview/images/icon.png",
+      "author": "czh869452912",
+      "homepage": "https://github.com/czh869452912/dsh-world-engine#readme",
+      "repository": {
+        "url": "https://github.com/czh869452912/dsh-world-engine"
+      },
+      "metadata": {
+        "keywords": [
+          "dsh-plugin",
+          "deepseek-harness",
+          "dsh-bundle",
+          "storytelling",
+          "worldbuilding",
+          "interactive-fiction"
+        ]
+      },
+      "versions": [
+        {
+          "version": "0.1.0-alpha.1",
+          "publishTimestamp": 1797480824,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czh869452912/dsh-world-engine",
+            "commit": "4a87502dcf3195db4cc83be2486e9a2e4d4ca15c"
+          },
+          "engines": {
+            "dsh": ">=0.3.0-rc.1 <=0.3.0-rc.3"
+          }
+        }
+      ]
+    }
+  ]
+}

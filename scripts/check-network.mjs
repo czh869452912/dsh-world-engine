@@ -62,6 +62,8 @@ export async function checkNetwork(page, file) {
     await panel.locator('.dwLineLink').click()
     const desk = page.locator('dialog.dwLineDesk')
     await desk.getByText(/设定阶段/).waitFor()
+    // The relationship snapshot is fetched separately from the timeline.
+    await desk.locator('.dwNetNode').nth(3).waitFor()
     assert.equal(await desk.locator('.dwMapPort .dwPoint[data-current]').count(), 0)
     assert.equal(await desk.locator('.dwNetNode').count(), 4)
     await desk.getByLabel('起点版本').selectOption({ index: 1 })
