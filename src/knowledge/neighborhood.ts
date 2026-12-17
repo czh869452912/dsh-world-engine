@@ -1,0 +1,123 @@
+import type { Outcome } from '../engine/index.js'
+
+// Entries have already been projected to the selected time and point of view.
+// In character mode there is no Outcome, only the disclosed information.
+export type Entry = {
+  name: string
+  at: number
+  track: string
+  relation?: [string, string, string]
+  text: string
+  event?: Outcome
+  recipients?: string[]
+  positions?: Record<string, unknown>
+}
+export type Target = { kind: 'person' | 'place'; name: string } | { kind: 'event'; entry: Entry }
+export type Link = { target: Target; caption: string; side: 0 | 1 }
+export function neighborhood(entries: Entry[]) {
+  const people = new Map<string, Set<Entry>>()
+  const sites = new Map<string, Set<Entry>>()
+  const here = new Map<string, string>()
+  const occupants = new Map<string, Set<string>>()
+  const locations = new Map<Entry, Map<string, string>>()
+  const byId = new Map<string, Entry>()
+  const outgoing = new Map<string, Map<Entry, string>>()
+  const names = (v: Entry) =>
+    new Set([v.event?.actor, ...(v.relation?.slice(0, 2) ?? [])].filter((s): s is string => !!s))
+  function include(index: Map<string, Set<Entry>>, key: string, entry: Entry) {
+    if (!index.has(key)) index.set(key, new Set())
+    index.get(key)!.add(entry)
+  }
+  const lastReport = new Map<string, number>()
+  for (const v of entries) {
+    const e = v.event
+    if (e) {
+      byId.set(e.id, v)
+      for (const id of [...e.causes, ...e.informedBy]) {
+        if (!outgoing.has(id)) outgoing.set(id, new Map())
+        outgoing.get(id)!.set(v, e.informedBy.includes(id) ? '知情行动' : '直接影响')
+      }
+    }
+    for (const n of names(v)) include(people, n, v)
+    for (const n of v.recipients ?? []) include(people, n, v)
+    const changes = new Map<string, string>()
+    const facts = e ? (e.status === 'success' ? e.sets : {}) : (v.positions ?? {})
+    for (const [key, value] of Object.entries(facts)) {
+      if (!key.startsWith('位置/') || typeof value !== 'string') continue
+      const actor = key.slice(3)
+      if (!actor) continue
+      include(people, actor, v)
+      changes.set(actor, value)
+      const prev = here.get(actor)
+      if (prev && prev !== '在途') {
+        include(sites, prev, v)
+        occupants.get(prev)?.delete(actor)
+      }
+      if (!e && lastReport.get(actor) === v.at && here.get(actor) !== value) {
+        here.delete(actor)
+        if (value !== '在途') include(sites, value, v)
+        continue
+      }
+      lastReport.set(actor, v.at)
+      here.set(actor, value)
+      if (value !== '在途') {
+        include(sites, value, v)
+        if (!occupants.has(value)) occupants.set(value, new Set())
+        occupants.get(value)!.add(actor)
+      }
+    }
+    locations.set(v, changes)
+  }
+
+  function explore(target: Target) {
+    const links: Link[] = []
+    const event = (entry: Entry, caption: string, side: 0 | 1) =>
+      links.push({ target: { kind: 'event', entry }, caption, side })
+    const person = (name: string, caption: string, side: 0 | 1) =>
+      links.push({ target: { kind: 'person', name }, caption, side })
+    const place = (name: string, caption: string) =>
+      links.push({ target: { kind: 'place', name }, caption, side: 1 })
+    if (target.kind === 'event') {
+      const v = target.entry,
+        e = v.event
+      const prev = new Set([...(e?.causes ?? []), ...(e?.informedBy ?? [])])
+      for (const id of prev) {
+        const source = byId.get(id)
+        if (source) event(source, e?.informedBy.includes(id) ? '消息来源' : '前因', 0)
+      }
+      if (e) for (const [item, caption] of outgoing.get(e.id) ?? []) event(item, caption, 1)
+      const changes = locations.get(v)!
+      for (const name of new Set([...names(v), ...changes.keys()])) {
+        person(name, name === e?.actor ? '行动者' : (v.relation?.[2] ?? '人物'), 0)
+      }
+      for (const who of v.recipients ?? []) if (!names(v).has(who)) person(who, '已收信', 1)
+      for (const [actor, site] of changes) if (site !== '在途') place(site, actor + ' · 位置')
+      const index = entries.indexOf(v)
+      for (const side of [0, 1] as const) {
+        if (links.some((l) => l.side === side)) continue
+        const step = side === 0 ? -1 : 1
+        const neighbor = entries[index + step]
+        if (neighbor) event(neighbor, side === 0 ? '上一记录' : '下一记录', side)
+      }
+    } else if (target.kind === 'person') {
+      const name = target.name
+      const site = here.get(name)
+      if (site && site !== '在途') place(site, '当前位置')
+      const seen = new Set<string>()
+      for (const v of [...(people.get(name) ?? [])].reverse()) {
+        event(v, v.track, 0)
+        if (!v.relation) continue
+        const [a, b, label] = v.relation
+        if (a !== name && b !== name) continue
+        const other = a === name ? b : a
+        if (!seen.has(other) && other !== name) person(other, a === name ? '→ ' + label : label + ' ←', 1)
+        seen.add(other)
+      }
+    } else {
+      for (const v of [...(sites.get(target.name) ?? [])].reverse()) event(v, '位置记录', 0)
+      for (const actor of occupants.get(target.name) ?? []) person(actor, '当前在场', 1)
+    }
+    return links
+  }
+  return { people, sites, here, explore }
+}

@@ -1,0 +1,367 @@
+import { storyStyle } from './storyStyle.js'
+import { progress, latestTurn } from './progress.js'
+import { RunPanel, RunLabel } from './Progress.jsx'
+import { progressStyle } from './progressStyle.js'
+import { lineStyle } from './lineStyle.js'
+import { networkStyle } from './networkStyle.js'
+import { navigationStyle } from './navigationStyle.js'
+import { ToolRow, Submission } from './Chat.jsx'
+import { submissions, turnKey } from './turn.js'
+import { chatStyle } from './chatStyle.js'
+import { fieldStyle } from './fieldStyle.js'
+import { Library } from './Library.jsx'
+import { workspaceStyle } from './workspaceStyle.js'
+import { useAppearance } from './Observatory.jsx'
+import { instrument } from './instrument.js'
+import { Workspace } from './Workspace.jsx'
+import React, { useEffect, useState, useRef } from 'react'
+import { remote } from '../dsh/contract.ts'
+export const inject = [
+  'sessions',
+  'uiConversation',
+  'conversation',
+  'slots',
+  'sidebarRightTabs',
+  'sidebarRight',
+  'remote',
+  'locale'
+]
+const id = 'dsh-world-engine'
+import { theme } from './theme.js'
+const style =
+  `
+.dwe{font:14px/1.65 system-ui,sans-serif;color:inherit;height:100%;min-height:160px;overflow:auto;padding:18px;overflow-wrap:anywhere;box-sizing:border-box;container-type:inline-size}
+.dwe h2{font:600 22px/1.5 Georgia,SimSun,serif;margin:8px 0}
+.dwe .line{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0}
+.dwe input,.dwe select,.dwe textarea,.dwe button{max-width:100%;box-sizing:border-box;color:inherit;border:1px solid color-mix(in srgb,currentColor 20%,transparent);border-radius:8px;background:transparent;padding:6px 10px;font:inherit}
+.dwe button{cursor:pointer}.dwe button:hover,.dwe button[aria-pressed=true]{background:var(--tint,color-mix(in srgb,#30b29c 18%,transparent))}
+.dwe small{opacity:.75}.dwe section{border-top:1px solid color-mix(in srgb,currentColor 14%,transparent);padding:12px 0}
+.dwe textarea{display:block;width:100%;margin:10px 0;font:17px/1.9 Georgia,SimSun,serif}.dwe pre{white-space:pre-wrap}.dwe button:disabled{opacity:.5;cursor:not-allowed}
+.dwe .atlas{--edge:color-mix(in srgb,currentColor 12%,transparent);--tint:color-mix(in srgb,#30b29c 12%,transparent)}
+.dwe .atlas .bar,.dwe .atlas .row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.dwe .atlas .bar{justify-content:space-between}
+.dwe .atlas .stack,.dwe .atlas .cols{display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:10px}
+.dwe .atlas .cols{gap:22px}
+.dwe .atlas .scroll{overflow:auto;max-height:55vh;overscroll-behavior:contain}
+.dwe .atlas .laneDot{display:inline-block;margin-right:6px;width:7px;height:7px;border-radius:50%}
+.dwe .atlas .currentLane{background:var(--tint)}
+.dwe .atlas .relationshipHistory{max-height:260px;overflow:auto;padding:2px}
+.dwe .atlas .scroll svg [role=button]:focus-visible{outline:2px solid var(--accent)}
+.dwe .atlas .muted{opacity:.75;font-size:13px}
+.dwe .atlas .pill{background:var(--tint);padding:2px 8px;border-radius:10px}
+.dwe .atlas h2{font-size:18px;margin:0}
+.dwe .atlas input[type=range]{accent-color:var(--accent);padding:0}
+.dwe .atlas table{border-collapse:separate;width:100%;border-spacing:0}
+.dwe .atlas th,.dwe .atlas td{border-bottom:1px solid var(--edge);padding:4px;text-align:center;white-space:nowrap}
+.dwe .atlas td:first-child,.dwe .atlas th{font-weight:600;background:var(--tint)}
+.dwe .atlas table button{display:block;margin:4px auto;background:var(--tint);border-color:transparent}
+.dwe .atlas button.active{background:#15685e;color:white}
+.dwe .atlas .warn,.dwe .atlas .notice,.dwe .atlas button.failed,.dwe .atlas button.expired{border:1px solid var(--gold)}
+@container(min-width:780px){.dwe .atlas .cols{grid-template-columns:minmax(0,1.8fr) minmax(260px,1fr)}}
+.dwe .primary{background:#15685e;color:white}.dwe .primary:hover{background:#19574d}
+` +
+  theme +
+  instrument +
+  fieldStyle +
+  lineStyle +
+  networkStyle +
+  workspaceStyle +
+  navigationStyle
+export async function apply(ctx) {
+  const unmount = await ctx.remote.$mount(remote)
+  ctx.inject(['remote.worldEngine'], (ctx) => {
+    // A conversation may contain hundreds of tool calls. Share one stylesheet
+    // across cards and both workspace surfaces for the lifetime of the plugin.
+    ctx.effect(() => {
+      const element = document.createElement('style')
+      element.textContent = style + chatStyle + progressStyle + storyStyle
+      document.head.append(element)
+      return () => element.remove()
+    }, 'world styles')
+    const send = async (session, action) => {
+      const result = await ctx.remote.worldEngine.dispatch(JSON.stringify({ session, action }))
+      if (!result.ok) throw Error(result.error?.message || '无法连接世界服务')
+      const data = JSON.parse(result.value)
+      if (data.error) throw Error(data.error)
+      return data
+    }
+    const ask = async (sessionId, text) => {
+      const scope = ctx.sessions.scope(sessionId)
+      if (!scope) throw Error('当前会话不可用，请重新打开对话')
+      const conversation = scope.get('conversation')
+      if (!conversation) throw Error('当前会话尚未就绪')
+      await conversation.send(text)
+    }
+    // One lightweight watcher per session. Cards do not poll the entire book.
+    const watches = new Map()
+    const refresh = (session) => watches.get(session)?.check(true)
+    function subscribe(session, listener) {
+      if (!watches.has(session)) {
+        const listeners = new Set()
+        let summary,
+          revision = 0
+        let checking = false
+        const check = async (force = false) => {
+          if (checking && !force) return
+          checking = true
+          const sequence = ++revision
+          try {
+            const next = await send(session, { op: 'summary', token: force ? undefined : summary?.token })
+            if (sequence !== revision || next.unchanged) return
+            summary = next
+            for (const fn of listeners) fn(next)
+          } catch {
+            // A dropped connection will retry on the next tick.
+          } finally {
+            if (sequence === revision) checking = false
+          }
+        }
+        watches.set(session, { listeners, check, timer: setInterval(check, 2200), current: () => summary })
+        check()
+      }
+      const watch = watches.get(session)
+      watch.listeners.add(listener)
+      if (watch.current()) {
+        listener(watch.current())
+        watch.check()
+      }
+      return () => {
+        watch.listeners.delete(listener)
+        if (!watch.listeners.size) {
+          clearInterval(watch.timer)
+          watches.delete(session)
+        }
+      }
+    }
+    // Some host surfaces (notably the sidebar) are global slots. Relay
+    // the same immutable Turn snapshot from the session-scoped composer.
+    const turns = new Map()
+    function useTurn(sessionId, useConversation) {
+      const turn = useConversation?.(latestTurn)
+      const [fallback, publish] = useState(() => turns.get(sessionId)?.value)
+      React.useLayoutEffect(() => {
+        if (!sessionId) return
+        if (!turns.has(sessionId)) turns.set(sessionId, { listeners: new Set() })
+        const entry = turns.get(sessionId)
+        entry.listeners.add(publish)
+        if (entry.value) publish(entry.value)
+        return () => {
+          entry.listeners.delete(publish)
+          if (!entry.listeners.size) turns.delete(sessionId)
+        }
+      }, [sessionId])
+      React.useLayoutEffect(() => {
+        const entry = turns.get(sessionId)
+        if (!entry || !turn || turn === entry.value) return
+        entry.value = turn
+        for (const fn of entry.listeners) fn(turn)
+      }, [sessionId, turn])
+      return turn ?? fallback
+    }
+    function Panel({ sessionId, initialTab, useConversation }) {
+      const turn = useTurn(sessionId, useConversation)
+      const [data, set] = useState(null),
+        [error, fail] = useState(''),
+        writing = useRef(false),
+        revision = useRef(0)
+      const run = async (action) => {
+        if (writing.current) return false
+        writing.current = true
+        revision.current++
+        try {
+          const value = await send(sessionId, action)
+          if (!value.unchanged) set(value)
+          refresh(sessionId)
+          fail('')
+          return true
+        } catch (e) {
+          fail(String(e))
+        } finally {
+          writing.current = false
+        }
+      }
+      useEffect(() => {
+        let live = true,
+          busy = false
+        const refresh = async () => {
+          if (busy || writing.current) return
+          const start = revision.current
+          busy = true
+          try {
+            const value = await send(sessionId, { op: 'state', stamp: data?.stamp })
+            if (live && start === revision.current && !value.unchanged) set(value)
+          } catch (e) {
+            if (live && start === revision.current) fail(String(e))
+          } finally {
+            busy = false
+          }
+        }
+        refresh()
+        const stop = subscribe(sessionId, refresh)
+        return () => {
+          live = false
+          stop()
+        }
+      }, [sessionId, data?.stamp])
+      const mode = useAppearance()
+      const head = data?.head
+      return (
+        <div
+          className="dwe dwTerminal"
+          data-mode={mode}
+          style={
+            initialTab === 'atlas'
+              ? { paddingBottom: 'max(175px, 21vh)', scrollPaddingBottom: 'max(175px, 21vh)' }
+              : undefined
+          }
+        >
+          {error && <p role="alert">{error}</p>}
+          {!data && !error && <p>正在读取项目…</p>}
+          {data && !head ? (
+            <>
+              <RunPanel turn={turn} />
+              {turn?.status !== 'open' && <Library library={data.library} mode={mode} run={run} />}
+            </>
+          ) : (
+            head && (
+              <>
+                <Workspace
+                  key={data.book}
+                  turn={turn}
+                  mode={mode}
+                  initialTab={initialTab}
+                  followCards={initialTab === 'activity' ? (read) => followCards(sessionId, read) : undefined}
+                  data={data}
+                  ask={(text) => ask(sessionId, text)}
+                  send={(a) => send(sessionId, a)}
+                  run={run}
+                  fail={fail}
+                />
+              </>
+            )
+          )}
+        </div>
+      )
+    }
+    const Surface = ({ sessionId, useConversation }) => (
+      <Panel key={sessionId} sessionId={sessionId} useConversation={useConversation} initialTab="activity" />
+    )
+    const FullView = ({ sessionId, useConversation }) => (
+      <Panel key={sessionId} sessionId={sessionId} useConversation={useConversation} initialTab="atlas" />
+    )
+    const slot = (name, options, view) =>
+      ctx.slots.inject(name, () => ctx.slots.register({ name, ...options }, view))
+    ctx.effect(
+      () =>
+        ctx.sidebarRightTabs.register({
+          id,
+          kind: 'world',
+          title: () => '世界动态',
+          guide: [
+            { id: 'world', order: 28, title: () => '世界动态', description: () => '创作与审阅当前会话的世界' }
+          ]
+        }),
+      'world tab'
+    )
+    // The host may mount the sidebar only after the tool card was clicked.
+    const links = new Map(),
+      receivers = new Map()
+    const deliver = (session) => {
+      const receiver = receivers.get(session),
+        link = links.get(session)
+      if (!receiver || !link) return
+      links.delete(session)
+      if (Date.now() < link.expires) receiver(link.request)
+    }
+    const followCards = (session, read) => {
+      receivers.set(session, read)
+      deliver(session)
+      return () => {
+        if (receivers.get(session) === read) receivers.delete(session)
+      }
+    }
+    const open = (session, request) => {
+      if (request) links.set(session, { request, expires: Date.now() + 15000 })
+      else links.delete(session)
+      ctx.sidebarRight.openTab('world')
+      deliver(session)
+    }
+    const tools = {
+      world_context: '读取世界',
+      world_edit: '整理草稿',
+      world_validate: '验证任务',
+      world_submit: '提交审阅',
+      world_review: '确认任务',
+      world_changes: '查看版本变化',
+      world_status: '查看当前状态',
+      world_help: '查看工具指南',
+      world_search: '搜索世界',
+      world_read: '查阅世界',
+      world_query: '查询关联',
+      world_scene: '读取场景',
+      world_diff: '对照提案',
+      world_next: '预见下一次变化',
+      world_simulate: '试演世界',
+      world_preview: '试演后果',
+      world_draft: '拟写正文',
+      world_propose: '提交世界提案'
+    }
+    for (const [key, label] of Object.entries(tools))
+      slot('tool.call.toolview', { key }, (props) => (
+        <ToolRow
+          {...props}
+          tool={key}
+          label={label}
+          openWorld={(request) => open(props.sessionId, request)}
+        />
+      ))
+    ctx.uiConversation.events.register(submissions)
+    ctx.uiConversation.events.register(progress)
+    slot('conversation.chat.turnTail', { id: turnKey, order: 15 }, ({ sessionId, turn, seq }) => {
+      const receipts = turn.data.get(turnKey)
+      return (
+        <>
+          <RunPanel turn={turn} compact />
+          {receipts
+            ?.filter((v) => v.seq <= (turn.end?.seq ?? seq))
+            .map((receipt) => (
+              <Submission
+                key={sessionId + receipt.call}
+                {...{ sessionId, receipt, send, subscribe, refresh }}
+                ask={(text) => ask(sessionId, text)}
+                openWorld={(request) => open(sessionId, request)}
+              />
+            ))}
+        </>
+      )
+    })
+    function Entry({ sessionId, useSessions, useConversation, first }) {
+      const turn = useTurn(sessionId, useConversation)
+      const preset = useSessions((state) => state.byId[sessionId]?.projectionValues?.agentPreset)
+      const [summary, set] = useState(null)
+      useEffect(() => {
+        if (preset === 'world') return subscribe(sessionId, set)
+      }, [sessionId, preset])
+      if (preset !== 'world') return null
+      const bound = summary?.world
+      return (
+        <div className="dwEntry">
+          {first && !bound && <span>直接说出故事构想，或</span>}
+          <button type="button" onClick={() => open(sessionId)} title="打开世界动态">
+            {turn?.status === 'open' ? <RunLabel turn={turn} /> : <b>{bound || '选择世界'}</b>}
+            {!!summary?.pending && <span>待审 {summary.pending}</span>}
+          </button>
+        </div>
+      )
+    }
+    slot('sidebar.right.pane.tab', { key: id }, Surface)
+    slot('conversation.view', { id: 'world', order: 20, label: () => '世界' }, FullView)
+    slot('conversation.hero.options', { id, order: 15 }, (props) => (
+      <Entry key={props.sessionId} {...props} first />
+    ))
+    slot('conversation.composer.dock', { id, order: 15 }, (props) => (
+      <Entry key={props.sessionId} {...props} />
+    ))
+  })
+  return unmount
+}

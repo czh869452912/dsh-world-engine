@@ -1,0 +1,96 @@
+{
+  "name": "dsh-world-engine",
+  "version": "0.0.1",
+  "description": "Local world simulation and interactive storytelling for DeepSeek Harness",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/czh869452912/dsh-world-engine.git"
+  },
+  "homepage": "https://github.com/czh869452912/dsh-world-engine#readme",
+  "bugs": "https://github.com/czh869452912/dsh-world-engine/issues",
+  "private": true,
+  "type": "module",
+  "main": "./dist/dsh/index.js",
+  "exports": {
+    ".": "./dist/dsh/index.js",
+    "./client": "./dist/client.js",
+    "./typert": "./dist/dsh/contract.js",
+    "./services": "./dist/services/world.js",
+    "./engine": "./dist/engine/index.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist/client.js",
+    "dist/dsh",
+    "dist/engine",
+    "dist/services",
+    "dist/plugins",
+    "dist/sample",
+    "dist/atlas.html",
+    "src/engine/media.ts",
+    "cordis.patch.yml",
+    "README.md",
+    "SECURITY.md",
+    "docs",
+    "dist/project",
+    "dist/knowledge",
+    "dist/application",
+    "dist/studio.js",
+    "dist/studio.html"
+  ],
+  "dsh": {
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-sidebar-right",
+        "@deepseek-ai/dsh-api-remotes",
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ]
+    },
+    "bundle": {
+      "patch": "cordis.patch.yml"
+    }
+  },
+  "scripts": {
+    "prepack": "npm run build",
+    "demo": "npm run build && node scripts/compare.mjs",
+    "build": "tsc && node scripts/atlas.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "verify": "npm run build && npm test",
+    "studio": "npm run build && node dist/project/start.js",
+    "setup:dsh": "npm install --prefix .world/dsh-lab --no-audit --no-fund @deepseek-ai/dsh@0.3.0-rc.1",
+    "dsh": "npm run build && node scripts/start-dsh.mjs",
+    "test:campus:live": "npm run build && node scripts/check-native.mjs --campus --live",
+    "test:lines:live": "npm run build && node scripts/check-native.mjs --lines --live",
+    "test:serial:live": "npm run build && node scripts/check-native.mjs --serial --live",
+    "test:campus:open:live": "npm run build && node scripts/check-native.mjs --open-campus --live",
+    "test:resume:live": "npm run build && node scripts/check-native.mjs --resume --live",
+    "test:book:live": "npm run build && node scripts/check-native.mjs --open-book --live",
+    "test:open:live": "npm run build && node scripts/check-native.mjs --open-writing --live",
+    "test:agent:live": "npm run build && node scripts/check-native.mjs --live",
+    "test:native": "npm run build && node scripts/check-native.mjs --network && node scripts/check-native.mjs --first-story && node scripts/check-native.mjs && node scripts/check-native.mjs --tide && node scripts/check-native.mjs --pact && node scripts/check-native.mjs --campus && node scripts/check-native.mjs --open-writing && node scripts/check-native.mjs --open-campus && node scripts/check-native.mjs --resume",
+    "test:studio": "npm run build && node scripts/check-studio.mjs && node scripts/measure-studio.mjs"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "~4.2.0",
+    "@deepseek-ai/dsh-tools": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-typert-protocol": "0.3.0-rc.1"
+  },
+  "devDependencies": {
+    "@deepseek-ai/dsh-session-data": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-session-projection": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-system-prompt": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-tool-registry-native": "0.3.0-rc.1",
+    "@types/node": "22.18.0",
+    "esbuild": "0.25.12",
+    "playwright-core": "^1.56.1",
+    "typescript": "5.9.3"
+  },
+  "dependencies": {
+    "three": "0.186.1",
+    "zod": "3.25.76",
+    "zod4": "npm:zod@^4.6.6"
+  }
+}

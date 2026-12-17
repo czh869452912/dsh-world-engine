@@ -1,0 +1,259 @@
+import { resultOf } from './turn.js'
+
+export const progressKey = 'world-progress'
+const tools = {
+  world_read: '查阅世界',
+  world_query: '查找资料',
+  world_simulate: '试演走向',
+  world_edit: '编写草稿',
+  world_submit: '提交审阅'
+}
+export function describeCall(name, raw) {
+  let args
+  try {
+    args = typeof raw === 'string' ? JSON.parse(raw) : raw
+  } catch {}
+  args ??= {}
+
+  switch (name) {
+    case 'world_read':
+      if (args.capabilities) return '核对工具用法'
+      if (args.actor) return '核对人物所知'
+      if (args.query) return args.draft ? '搜索草稿' : '查找资料'
+      if (args.passage || args.selected) return '核对原文'
+      if (args.refs) return args.draft ? '核对草稿资料' : '核对资料'
+      if (args.since != null || args.compareTo) return '对照版本'
+      if (args.draft) return '回看草稿'
+      return '查阅世界'
+    case 'world_edit':
+      if (args.draft) return '修订草稿'
+      if (args.changes?.some?.((c) => c?.op === 'chapter.append')) return '续写章节'
+      if (args.changes?.some?.((c) => c?.op === 'entity.put')) return '构建设定'
+  }
+  return tools[name]
+}
+
+// Keep only small, author-facing facts. Never put prompt, reasoning, tool
+// arguments or raw errors in the progress projection or session header.
+function issue(message) {
+  const reason = message.content?.find((c) => c.type === 'text')?.text || ''
+  if (/interruptWhen|duration|Interruption/.test(reason)) return '行动条件需要修正'
+  if (/needs|sets|domain|Invalid value|values/.test(reason)) return '属性或取值不匹配'
+  if (/response|消息依据/.test(reason)) return '人物行动缺少消息依据'
+  if (/quote|原句|引用|伏笔/.test(reason)) return '引文与原文不匹配'
+  if (/段落版本/.test(reason)) return '段落版本需要更新'
+  if (/版本|基线/.test(reason)) return '版本已变化'
+  if (/checks|验收/.test(reason)) return '验收条件需要修正'
+  return '这一步未完成'
+}
+const stateNames = {
+  validated: '校验通过',
+  pending: '已送审',
+  accepted: '已采纳',
+  rejected: '已退回',
+  blocked: '校验未通过',
+  stale: '需对照新版本'
+}
+// Only an actual save or submission receipt can move this marker. Author
+// searches and hypothetical timelines must never replace a saved draft.
+function checkpoint(v, totals) {
+  if (!Object.hasOwn(stateNames, v.status)) return
+  const first = v.writing?.chapters?.[0]
+  const title = v.objective && v.objective !== '创作草稿' ? v.objective : first
+  const moments = v.changes?.paragraphTimes
+  return {
+    label: typeof title === 'string' && title ? title.slice(0, 60) : '本轮草稿',
+    stage: stateNames[v.status],
+    totals,
+    mail: Array.isArray(v.changes?.mail)
+      ? v.changes.mail
+          .filter(
+            (m) =>
+              Number.isInteger(m?.at) &&
+              typeof m.actor === 'string' &&
+              ['在途', '送达', '移除', '变更'].includes(m.state)
+          )
+          .slice(0, 3)
+          .map(({ at, actor, state }) => ({ at, actor: actor.slice(0, 200), state }))
+      : [],
+    moments: Array.isArray(moments)
+      ? moments
+          .filter((m) => Number.isInteger(m?.at) && Number.isInteger(m.from) && Number.isInteger(m.to))
+          .slice(0, 10)
+          .map(({ at, from, to }) => ({ at, from, to }))
+      : []
+  }
+}
+export function outcome(name, message, result) {
+  if (message.isError) return { state: 'error', detail: issue(message) }
+  const v = result === undefined ? resultOf(message) : result
+  if (!v) return { state: 'done', detail: '已返回' }
+  if (name === 'world_edit' || name === 'world_submit') {
+    const blocked = v.status === 'blocked' || v.status === 'stale'
+    const clock = v.changes
+    const parts = [
+      v.writing?.characters ? v.writing.characters + ' 字' : '',
+      v.writing?.added ? '新增 ' + v.writing.added + ' 段' : '',
+      v.writing?.revised ? '改写 ' + v.writing.revised + ' 段' : '',
+      v.writing?.relinked ? '调整场景 ' + v.writing.relinked + ' 段' : '',
+      clock?.totalEvents ? clock.totalEvents + ' 个事件' : '',
+      v.evolution?.advanced ? '场外推进 ' + v.evolution.advanced + ' 项' : '',
+      v.evolution?.pause ? '场外暂缓' : v.evolution?.check && v.status === 'validated' ? '待核对暗线' : '',
+      clock && clock.from !== clock.to ? 'T' + clock.from + ' → T' + clock.to : '',
+      clock?.totalMail ? clock.totalMail + ' 条消息变化' : '',
+      clock?.totalPlanned ? clock.totalPlanned + ' 项待发生' : '',
+      clock?.earlyQuotes?.length ? '需核对消息时刻' : '',
+      clock?.scenes?.some?.((s) => s?.check) ? '需核对场景摘要' : '',
+      v.writing?.promises?.some?.((c) => c.state === '已回收' && c.before !== '已回收') ? '伏笔已回收' : ''
+    ]
+    const totals = parts.filter(Boolean).join(' · ')
+    const marker = checkpoint(v, totals)
+    return {
+      state: blocked ? 'error' : 'done',
+      detail: [totals, marker?.stage].filter(Boolean).join(' · ') || '已返回',
+      status: v.status,
+      ...(marker && { marker })
+    }
+  }
+  if (name === 'world_query' || (name === 'world_read' && Array.isArray(v.results)))
+    return { state: 'done', detail: (v.total ?? v.results?.length ?? 0) + ' 项匹配' }
+  if (name === 'world_simulate') {
+    if (v.paths?.length) return { state: 'done', detail: v.paths.length + ' 条候选' }
+    // Forecast stops at the next change. A full trial reports a bounded
+    // timeline and arrivals separately. Never add the same delivery twice.
+    const full = Array.isArray(v.timeline)
+    const n = full ? v.timeline.length + (v.remainingEvents || 0) : (v.events?.length ?? 0)
+    const mail = full
+      ? (v.arrivals?.length ?? 0) + (v.remainingArrivals || 0)
+      : (v.deliveries?.length ?? v.arrivals?.length ?? 0)
+    const expired = v.expired?.length ?? 0
+    const through = full ? '试演至 T' + v.until : v.at != null ? '下一次变化在 T' + v.at : '截至 T' + v.until
+    return {
+      state: 'done',
+      detail: [
+        through,
+        n ? n + ' 个事件' : '',
+        mail ? mail + ' 条消息送达' : '',
+        expired ? expired + ' 项到期' : '',
+        !n && !mail && !expired ? '没有新变化' : ''
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    }
+  }
+  if (Array.isArray(v)) return { state: 'done', detail: v.length + ' 类资料' }
+  if (v.mind)
+    return { state: 'done', detail: 'T' + v.horizon + ' · ' + (v.observations?.length ?? 0) + ' 条观察' }
+  if (v.passage)
+    return {
+      state: 'done',
+      detail:
+        [v.passage.chapter, v.horizon != null ? 'T' + v.horizon : ''].filter(Boolean).join(' · ') ||
+        '已读取段落'
+    }
+  if (v.draft) return { state: 'done', detail: v.feedback ? '已读取审核意见' : '已读取草稿' }
+  if (v.base === 0) return { state: 'done', detail: '新故事' }
+  return {
+    state: 'done',
+    detail: v.base ? '正史 v' + v.base + (v.horizon == null ? '' : ' · T' + v.horizon) : '已查阅'
+  }
+}
+export const progress = {
+  kind: progressKey,
+  match({ type, data }) {
+    if (type === 'turn/start') return { id: String(data.turn), role: 'start' }
+    if ((type === 'tool/call' && Object.hasOwn(tools, data.name)) || type === 'tool/result')
+      return { id: String(data.turn), role: 'update' }
+    return null
+  },
+  start(_, { event }) {
+    return { turn: event.data.turn, started: event.time, steps: [] }
+  },
+  update({ state }, { event }) {
+    const { name, callId, arguments: raw, message } = event.data
+    const id = String(callId ?? message?.source?.callId)
+    const index = state.steps.findIndex((c) => c.id === id)
+    if (event.type === 'tool/call') {
+      if (index !== -1) return state
+      let args
+      try {
+        args = typeof raw === 'string' ? JSON.parse(raw) : raw
+      } catch {}
+      const step = {
+        id,
+        tool: name,
+        title: describeCall(name, args || {}),
+        state: 'running',
+        at: event.time,
+        ...(name === 'world_read' && typeof args?.actor === 'string' && { actor: args.actor.slice(0, 200) }),
+        ...(name === 'world_query' && typeof args?.query === 'string' && { subject: args.query.slice(0, 32) })
+      }
+      return { ...state, steps: [...state.steps, step] }
+    }
+    if (index < 0 || !message || state.steps[index].state !== 'running') return state
+    const steps = [...state.steps],
+      old = steps[index]
+    steps[index] = { ...old, ...outcome(old.tool, message), finished: event.time }
+    return { ...state, steps }
+  },
+  buildLocationData({ state }, scope, previous) {
+    if (scope !== 'turn' || !state) return null
+    if (previous?.value === state) return previous
+    return { kind: 'turn', turn: state.turn, key: progressKey, value: state }
+  }
+}
+export function latestTurn(snapshot) {
+  const timeline = snapshot?.views.get('chat')?.timeline
+  return timeline?.turns.get(timeline.turnOrder.at(-1))
+}
+export function summarize(turn) {
+  const data = turn?.data.get(progressKey)
+  if (!data) return null
+  const { steps, started } = data
+  const open = turn.status === 'open' && !turn.end
+  const active = steps.find((s) => s.state === 'running')
+  const last = steps.at(-1)
+  const saved = steps.findLast((s) => s.marker)
+  const waiting = saved?.status === 'pending'
+  const handled = new Set()
+  const retried = new Set()
+  for (let i = steps.length - 1; i >= 0; i--) {
+    const step = steps[i]
+    if (step.state === 'done') retried.add(step.tool)
+    else if (step.state === 'error' && retried.has(step.tool)) handled.add(step.id)
+  }
+  const interrupted = turn.end && turn.end.data.reason?.kind !== 'completed'
+  const heading = !open
+    ? interrupted
+      ? '本轮已停止'
+      : waiting
+        ? '送审完成'
+        : last?.state === 'error'
+          ? '需要处理'
+          : saved?.status === 'validated'
+            ? '已保存草稿'
+            : '本轮完成'
+    : active
+      ? active.title
+      : !last
+        ? '等待模型回应'
+        : last.state === 'error'
+          ? '等待修正'
+          : waiting
+            ? '整理回复'
+            : saved?.status === 'validated'
+              ? '草稿已校验'
+              : '等待模型回应'
+  return {
+    turn: data.turn,
+    steps,
+    started,
+    open,
+    heading,
+    interrupted,
+    ended: turn.end?.time,
+    waiting,
+    marker: saved?.marker,
+    handled
+  }
+}

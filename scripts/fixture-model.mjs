@@ -1,0 +1,458 @@
+import { createServer } from 'node:http'
+export const model = createServer(async (req, res) => {
+  const chunks = []
+  for await (const c of req) chunks.push(c)
+  const r = JSON.parse(Buffer.concat(chunks).toString())
+  const messages = r.messages || []
+  // The host also delivers context updates as user-role blocks between tool calls.
+  const pinned = messages.some(
+    (m) => m.role === 'user' && JSON.stringify(m.content).includes('核对星图选中对象')
+  )
+  const campus = messages.some((m) => m.role === 'user' && JSON.stringify(m.content).includes('保留纸条误会'))
+  const lineText = messages
+    .filter((m) => m.role === 'user')
+    .flatMap((m) => (typeof m.content === 'string' ? [m.content] : m.content.map((c) => c.text ?? '')))
+    .find((t) => t.includes('请推演世界线草图'))
+  const sketch = lineText && JSON.parse(lineText.split('\n').find((t) => t.startsWith('{"line":')))
+  const resume = messages
+    .flatMap((m) =>
+      m.role === 'user'
+        ? [typeof m.content === 'string' ? m.content : m.content.map((c) => c.text ?? '').join('')]
+        : []
+    )
+    .map((t) => t.match(/继续修订指定草稿 (\{"draft":".+?"\})/))
+    .find(Boolean)
+  const tools = messages
+    .slice(
+      messages.findLastIndex(
+        (m) =>
+          m.role === 'user' &&
+          /新建故事《末班车》|补充人物和车站|细写发现车票|让沈澄在灯塔修灯|沿用前文|请推演世界线草图|保留纸条误会|核对星图选中对象|继续修订指定草稿/.test(
+            JSON.stringify(m.content)
+          )
+      ) + 1
+    )
+    .filter((m) => m.role === 'tool')
+  const enabled =
+    r.tools
+      ?.map((t) => t.function?.name)
+      .filter((n) => n?.startsWith('world_'))
+      .sort()
+      .join(',') === 'world_edit,world_query,world_read,world_simulate,world_submit'
+  const read = (i) => {
+    try {
+      return JSON.parse(tools[i].content)
+    } catch {
+      return {}
+    }
+  }
+  const base = read(0).base ?? 1
+  const text = '灯芯轻轻一跳，远处的铁索又响了。'
+  const page = { op: 'passage.write', id: 'draft-' + base, chapter: '夜汛', text }
+  const prior =
+    base === 2
+      ? [
+          ['world_read', { draft: read(0).drafts?.[0]?.draft }],
+          ['world_read', { since: 1 }]
+        ]
+      : []
+  const signal = read(1).signals?.[0]
+  const grounded = {
+    op: 'event.put',
+    item: {
+      id: 'borrow',
+      actor: signal?.actor,
+      after: [signal?.last?.event],
+      at: 5,
+      expects: { 邀约对象: '小满' },
+      response: { ...signal?.basis, reason: '她想拿回纸条，又不愿承认自己看错了。' },
+      fragment: { title: '借橡皮', track: '纸条', detail: '小满借着拿橡皮，试着取回纸条。' }
+    }
+  }
+  const beats = sketch?.goals.map((g) => ({
+    op: 'event.put',
+    item: {
+      id: g.id,
+      actor: g.actor,
+      at: g.at,
+      after: g.after ? [g.after] : undefined,
+      fragment: { title: g.title, detail: '演算结果', track: '文化祭' }
+    }
+  }))
+  if (sketch)
+    beats.splice(1, 0, {
+      op: 'event.put',
+      item: {
+        id: 'bell-live',
+        at: 7,
+        fragment: { title: '礼堂钟响', track: '文化祭', detail: '门外响起钟声。' }
+      }
+    })
+  const openWriting = messages.some(
+    (m) => m.role === 'user' && JSON.stringify(m.content).includes('继续写下一章')
+  )
+  const firstStory = messages.some(
+    (m) => m.role === 'user' && JSON.stringify(m.content).includes('新建故事《末班车》')
+  )
+  const setting = messages.some(
+    (m) => m.role === 'user' && JSON.stringify(m.content).includes('补充人物和车站')
+  )
+  const revision = messages.some(
+    (m) => m.role === 'user' && JSON.stringify(m.content).includes('细写发现车票')
+  )
+  const firstSteps = revision
+    ? [
+        [
+          'world_edit',
+          {
+            objective: '改写发现车票的过程',
+            changes: [
+              {
+                op: 'passage.write',
+                id: 'ticket-2',
+                text:
+                  '两束光从车窗外扫过。' + '周宁用手背擦过结雾的车窗。'.repeat(34) + '车票印的是明天的日期。'
+              }
+            ]
+          }
+        ],
+        ['world_submit', { draft: read(0).draft }]
+      ]
+    : setting && resume
+      ? [
+          ['world_read', JSON.parse(resume[1])],
+          [
+            'world_edit',
+            {
+              draft: read(0).draft,
+              changes: [
+                {
+                  op: 'entity.put',
+                  item: { kind: 'location', id: 'station', name: '青桥站', summary: '仍在运营的夜班车站' }
+                }
+              ]
+            }
+          ],
+          ['world_submit', { draft: read(1).draft }]
+        ]
+      : setting
+        ? [
+            [
+              'world_edit',
+              {
+                objective: '末班车上的人和地点',
+                changes: [
+                  {
+                    op: 'entity.put',
+                    item: { kind: 'character', id: 'zhou', name: '周宁', summary: '从未误过点的夜班司机' }
+                  },
+                  {
+                    op: 'entity.put',
+                    item: { kind: 'location', id: 'station', name: '青桥站', summary: '已经停用三年的老车站' }
+                  }
+                ]
+              }
+            ],
+            ['world_submit', { draft: read(0).draft }]
+          ]
+        : firstStory
+          ? [
+              ['world_read', {}],
+              [
+                'world_edit',
+                {
+                  title: '末班车',
+                  objective: '让车票的来历保持悬念',
+                  changes: [
+                    {
+                      op: 'chapter.append',
+                      id: 'ticket',
+                      chapter: '第一章 雨夜',
+                      at: 1,
+                      paragraphs: [
+                        '周宁关了车灯。最后一名乘客已经在三站前下车了。',
+                        '后排的座椅上躺着一张车票，日期是明天。'
+                      ]
+                    }
+                  ]
+                }
+              ],
+              ['world_submit', { draft: read(1).draft }]
+            ]
+          : null
+  const steps =
+    firstSteps ??
+    (openWriting && read(0).world === '纸条的背面'
+      ? [
+          ['world_read', {}],
+          ['world_simulate', { until: 4, assumptions: [] }],
+          [
+            'world_edit',
+            {
+              base,
+              changes: [
+                {
+                  op: 'chapter.append',
+                  id: 'face',
+                  chapter: '正面',
+                  at: 4,
+                  paragraphs: [
+                    '小满忍着没点开语音，直到夏禾冲她指了指耳机。',
+                    '“你翻个面。”',
+                    '小满抬手把手机翻了个面，惹得夏禾一阵笑。'
+                  ]
+                }
+              ]
+            }
+          ],
+          ['world_submit', { draft: read(2).draft }]
+        ]
+      : resume
+        ? [
+            ['world_read', JSON.parse(resume[1])],
+            [
+              'world_edit',
+              {
+                draft: read(0).draft,
+                changes: [
+                  { op: 'promise.defer', id: 'knot' },
+                  { op: 'passage.write', id: 'answer-2', text: '陆七看了眼蓝绳结，摇了摇头。' }
+                ]
+              }
+            ],
+            ['world_submit', { draft: read(1).draft }]
+          ]
+        : openWriting
+          ? [
+              ['world_read', {}],
+              ['world_simulate', { until: 12, assumptions: [] }],
+              [
+                'world_edit',
+                {
+                  base,
+                  changes: [
+                    {
+                      op: 'chapter.append',
+                      id: 'answer',
+                      chapter: '第二章',
+                      at: 12,
+                      paragraphs: [
+                        '塔楼下响了两声。',
+                        '陆七承认，信角的蓝绳结是他打的。',
+                        '她攥着信，直到窗外最后一盏灯也熄了。'
+                      ]
+                    },
+                    { op: 'promise.payoff', id: 'knot', quote: '蓝绳结是他打的' }
+                  ]
+                }
+              ],
+              ['world_submit', { draft: read(2).draft }]
+            ]
+          : sketch
+            ? [
+                ['world_read', {}],
+                [
+                  'world_simulate',
+                  {
+                    base: sketch.base,
+                    draft: sketch.draft,
+                    until: sketch.until,
+                    paths: [
+                      { id: '坦白', changes: beats },
+                      { id: '犹豫', changes: beats.slice(0, 2) }
+                    ]
+                  }
+                ]
+              ]
+            : pinned
+              ? [['world_read', { selected: true }]]
+              : campus
+                ? [
+                    ['world_read', {}],
+                    ['world_simulate', { base, until: 6 }],
+                    [
+                      'world_edit',
+                      {
+                        base,
+                        objective: '试演语音送达',
+                        changes: [
+                          { op: 'advance', to: 4 },
+                          {
+                            op: 'anchor.put',
+                            item: {
+                              id: 'knows',
+                              title: '小满知道了邀约对象',
+                              condition: {
+                                kind: 'belief',
+                                actor: '小满',
+                                key: '邀约对象',
+                                equals: '小满',
+                                at: 5
+                              }
+                            }
+                          },
+                          ...['borrow', 'ask'].map((event, i) => ({
+                            op: 'anchor.put',
+                            item: {
+                              id: event,
+                              title: i ? '直接开口' : '借橡皮试探',
+                              strength: 'exploratory',
+                              condition: { kind: 'event', event, before: 6 }
+                            }
+                          }))
+                        ]
+                      }
+                    ],
+                    ['world_read', { draft: read(2).draft, actor: '小满', at: 4 }],
+                    [
+                      'world_edit',
+                      {
+                        draft: read(2).draft,
+                        changes: [
+                          grounded,
+                          { op: 'advance', to: 5 },
+                          {
+                            op: 'passage.write',
+                            id: 'reply',
+                            event: 'borrow',
+                            text: '“借块橡皮。”小满把手伸向纸条。夏禾看了看她掌心的两块橡皮，把第三块放了上去。'
+                          }
+                        ]
+                      }
+                    ],
+                    ['world_read', { draft: read(4).draft, actor: '林澈', at: 5 }],
+                    ['world_query', { draft: read(4).draft, type: 'signal', state: 'answered' }],
+                    [
+                      'world_simulate',
+                      {
+                        draft: read(2).draft,
+                        until: 5,
+                        shared: ['knows'],
+                        paths: [
+                          { id: '试探', anchors: ['borrow'], changes: [grounded] },
+                          {
+                            id: '直说',
+                            anchors: ['ask'],
+                            changes: [
+                              {
+                                op: 'event.put',
+                                item: {
+                                  ...grounded.item,
+                                  id: 'ask',
+                                  response: { ...grounded.item.response, reason: '决定向同桌说清楚' },
+                                  fragment: {
+                                    title: '直接要回纸条',
+                                    track: '纸条',
+                                    detail: '小满说出了自己的误会。'
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ],
+                    ['world_submit', { draft: read(4).draft }]
+                  ]
+                : [
+                    ['world_read', {}],
+                    ['world_simulate', { base, until: 16 }],
+                    ['world_query', { query: '罗岚', type: 'character' }],
+                    [
+                      'world_query',
+                      { from: read(2).results?.[0]?.ref ?? 'character:罗岚', depth: 2, type: 'event' }
+                    ],
+                    [
+                      'world_edit',
+                      {
+                        base,
+                        objective: '推进暗线并写出铁索声',
+                        checks: [{ kind: 'passage', id: page.id, contains: '铁索' }],
+                        changes: [
+                          { op: 'advance', to: read(1).at ?? 9 },
+                          { ...page, text: '灯芯微动。' }
+                        ]
+                      }
+                    ],
+                    ['world_edit', { draft: read(4).draft, changes: [page] }],
+                    ['world_submit', { draft: read(5).draft }],
+                    ...prior
+                  ])
+  const [name, args] = steps[tools.length] ?? []
+  const call = enabled && !!name
+  const firstResult =
+    setting && resume && !revision
+      ? read(0).feedback === '车站还在运营' && read(2).status === 'pending'
+      : revision || setting
+        ? read(1).status === 'pending'
+        : firstStory
+          ? read(0).base === 0 && read(2).status === 'pending'
+          : null
+  const ok =
+    firstResult ??
+    (openWriting && read(0).world === '纸条的背面'
+      ? read(1).arrivals?.[0].beliefs.邀约对象 === '小满' && read(3).status === 'pending'
+      : resume
+        ? read(0).feedback?.includes('未回收') && read(1).step === 2 && read(2).status === 'pending'
+        : openWriting
+          ? read(1).timeline?.some((e) => e.changes.港簿) && read(3).status === 'pending'
+          : sketch
+            ? read(0).line === sketch.line && read(1).shared?.length === 2
+            : pinned
+              ? read(0).selection?.ref === 'character:沈澄' && read(0).horizon === 9
+              : campus
+                ? signal?.last?.event === 'pass' &&
+                  read(3).mind?.beliefs?.邀约对象 === '小满' &&
+                  read(5).mind?.beliefs?.邀约对象 === '小满' &&
+                  !JSON.stringify(read(5)).includes('暗恋') &&
+                  read(6).results?.length === 1 &&
+                  read(7).shared?.[0]?.allMet &&
+                  read(8).status === 'pending'
+                : read(4).status === 'blocked' &&
+                  read(5).status === 'validated' &&
+                  read(5).validation?.ok &&
+                  read(6).status === 'pending' &&
+                  read(3).results?.length > 0 &&
+                  (base === 1 || (read(7).committed === 2 && read(8).to === 2)))
+  const delta = call
+    ? {
+        role: 'assistant',
+        tool_calls: [
+          {
+            index: 0,
+            id: 'call_' + crypto.randomUUID(),
+            type: 'function',
+            function: { name, arguments: JSON.stringify(args) }
+          }
+        ]
+      }
+    : {
+        role: 'assistant',
+        content: enabled
+          ? ok
+            ? sketch
+              ? '两条候选已试演。'
+              : pinned
+                ? '已核对沈澄在 T9 的关联。'
+                : revision
+                  ? '改写稿已送审。'
+                  : setting
+                    ? '人物和车站设定已送审。'
+                    : '本轮正文已送审。'
+            : '任务验收失败。'
+          : firstStory
+            ? '末班车'
+            : '灯塔来信'
+      }
+  const chunk = (delta, end = null) => ({
+    id: 'test',
+    object: 'chat.completion.chunk',
+    created: 1,
+    model: 'world-fixture',
+    choices: [{ index: 0, delta, finish_reason: end }]
+  })
+  res.writeHead(200, { 'content-type': 'text/event-stream' })
+  for (const part of [chunk(delta), chunk({}, call ? 'tool_calls' : 'stop')])
+    res.write('data: ' + JSON.stringify(part) + '\n\n')
+  res.end('data: [DONE]\n\n')
+})

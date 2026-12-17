@@ -1,0 +1,113 @@
+export const fieldStyle = `
+.dwTerminal .atlas .dwMapGrid{align-items:start;gap:12px}
+.dwTerminal .dwMapGrid .dwInspector{min-width:0;max-height:clamp(360px,44vh,600px);overflow:auto;overscroll-behavior:contain}
+.dwTerminal .dwInspector .dwOrbitDock:not([hidden])+.panel{display:none}
+.dwTerminal .dwInspector .dwOrbitDock{background:var(--card);padding:16px;border-left:3px solid var(--flare)}
+.dwTerminal .dwInspector .dwOrbitDock button{text-align:left}
+.dwTerminal .dwInspector .panel h2,.dwTerminal .dwOrbitDock h2{font-size:18px}
+.dwTerminal .dwField{
+  min-width:0;background:var(--plot);color:var(--ink);--light:var(--accent);
+  --fog:var(--mute);
+  border:1px solid var(--edge);padding:0;
+}
+
+.dwTerminal .atlas .dwField>.bar{margin:0;padding:7px 12px;gap:5px}
+.dwTerminal .dwField>.bar strong{letter-spacing:.08em;border-left:3px solid var(--light);padding-left:9px}
+.dwTerminal .dwField>.bar .row{gap:4px}
+.dwTerminal .dwField>.bar :is(button,select){font-size:13px;padding:3px 8px;line-height:20px;color:var(--ink);min-width:30px}
+.dwTerminal .dwField>.bar select{max-width:156px;height:28px}
+.dwTerminal .dwField .bar .muted{font-size:12px;opacity:1;color:var(--mute)}
+.dwTerminal .dwViewport{
+ position:relative;overflow:hidden;height:clamp(280px,34vh,500px);touch-action:none;cursor:grab;isolation:isolate;
+ border-block:1px solid var(--edge);background-image:radial-gradient(circle at center,var(--wash),transparent 65%),
+ linear-gradient(var(--mesh) 1px,transparent 1px),linear-gradient(90deg,var(--mesh) 1px,transparent 1px),radial-gradient(var(--mesh) 1px,transparent 1px);
+ background-size:auto,24px 24px,24px 24px,24px 24px;background-position:center;
+}
+.dwTerminal .dwViewport:focus-visible{outline:2px solid var(--light);outline-offset:-2px}
+.dwTerminal .dwViewport:active{cursor:grabbing}
+.dwTerminal .dwPlane,.dwTerminal .dwPlane svg{position:absolute;inset:0;width:100%;height:100%}
+.dwTerminal .dwPlane svg{overflow:visible;pointer-events:none}
+.dwTerminal .dwPlane path{stroke:var(--light);fill:none;stroke-width:1.4}
+.dwTerminal .dwPlane path.person{stroke:var(--mark);stroke-dasharray:6 4}
+.dwTerminal .dwPlane path.place{stroke:var(--gold);stroke-dasharray:2 4}
+.dwTerminal .dwDial,.dwTerminal .dwHub,.dwTerminal .dwPlane .dwSatellite{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);margin:0}
+.dwTerminal .dwDial{height:82%;aspect-ratio:1;pointer-events:none;border-radius:50%;border:1px solid var(--mesh);
+ box-shadow:0 0 0 11px var(--mesh),0 0 0 12px var(--mesh),0 0 0 35px var(--mesh),0 0 0 36px var(--mesh),inset 0 0 52px var(--mesh)}
+.dwTerminal .dwDial:before,.dwTerminal .dwDial:after{content:'';inset:4%;position:absolute;border-radius:50%}
+.dwTerminal .dwDial:before{background:repeating-conic-gradient(var(--rule) 0 .5deg,transparent .5deg 4deg);mask:radial-gradient(closest-side,transparent 93%,black 94%)}
+.dwTerminal .dwDial:after{inset:12%;border:1px solid var(--mesh);border-top:2px solid var(--light);border-bottom:2px solid var(--light);transform:rotate(-32deg)}
+.dwTerminal .dwPlane .dwSatellite,.dwTerminal .dwHub{
+ box-sizing:border-box;display:grid;gap:2px;line-height:1.35;width:27%;max-width:225px;text-align:left;--line:var(--light);
+ background:var(--card);color:var(--ink);padding:7px 11px;border:1px solid var(--edge);border-left:3px solid var(--line);
+}
+.dwTerminal .dwPlane .person{--line:var(--mark)}
+.dwTerminal .dwPlane .place{--line:var(--gold)}
+.dwTerminal .dwPlane .dwSatellite:hover:not(:disabled),.dwTerminal .dwPlane .dwSatellite:focus-visible{
+ background:var(--focus-fill);border-color:var(--line);color:var(--ink);box-shadow:0 0 14px var(--wash)
+}
+.dwTerminal .dwPlane :is(b,small){display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.dwTerminal .dwPlane small{color:var(--line);font:12px/1.4 var(--mono)}
+.dwTerminal .dwPlane .dwHub{width:26%;text-align:center;max-width:220px;box-shadow:0 0 22px #0004;background:var(--card);border:1px solid var(--light);padding:13px 6px;outline:none}
+.dwTerminal .dwHub b{font-size:16px}
+@container(min-width:880px){
+ .dwTerminal .atlas>.stack>.bar>.row:first-child{flex:1}
+ .dwTerminal .atlas input[type=range]{flex:1;margin-right:20px}
+}
+@container(max-width:525px){
+ .dwTerminal .dwField>.bar{padding-inline:6px}
+ .dwTerminal .dwField>.bar select{max-width:98px}
+ .dwTerminal .dwPlane :is(.dwSatellite,.dwHub){width:31%;padding:6px 4px}
+ .dwTerminal .dwPlane small{font-size:11px}
+ .dwTerminal .dwPlane b{font-size:12px}
+ .dwTerminal .dwViewport{height:294px}
+ .dwTerminal .dwDial{height:auto;width:45%}
+}
+@media(prefers-reduced-motion:no-preference){
+ .dwTerminal .dwPlane .dwSatellite{animation:dwAcquire .18s ease-out}
+ @keyframes dwAcquire{from{opacity:.35;translate:0 4px}}
+}
+
+.dwTerminal .dwField [hidden]{display:none}
+.dwTerminal .dwSky,.dwTerminal .dwSky canvas,.dwTerminal .dwSkyPoints{position:absolute;inset:0;width:100%;height:100%}
+.dwTerminal .dwSky{background:radial-gradient(ellipse at center,var(--plot-center),var(--plot) 65%,var(--plot-edge));user-select:none}
+.dwTerminal .dwSky .dwStar,.dwTerminal .dwSky .dwStar:hover:not(:disabled){
+ position:absolute;width:24px;height:24px;transform:translate(-50%,-50%);padding:0;border:0;background:none;overflow:visible
+}
+.dwTerminal .dwSky .dwStar span{position:absolute;box-sizing:border-box;line-height:20px;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 4px;background:var(--card);border-left:2px solid currentColor;pointer-events:auto}
+.dwTerminal .dwStar:focus-visible{outline:1px solid white}
+.dwTerminal .dwBearing,.dwTerminal .dwLegend{position:absolute;top:10px;right:12px;font:11px/1.5 var(--mono);color:var(--mute);pointer-events:none}
+.dwTerminal .dwLegend{left:12px;right:auto;display:flex;gap:14px;color:var(--mute)}
+.dwTerminal .dwLegend span:nth-child(2){color:var(--mark)}
+.dwTerminal .dwLegend span:last-child{color:var(--gold)}
+.dwTerminal .dwField>.bar button[aria-pressed]{color:var(--light);background:var(--card);border-color:var(--edge)}
+.dwTerminal .dwField:has(.dwSky:not([hidden])) .dwViewport{height:clamp(325px,41vh,560px)}
+@container(max-width:420px){.dwTerminal .dwBearing{display:none}}
+
+.dwTerminal .dwPlayback{display:flex;gap:3px;align-items:center}
+.dwTerminal .atlas .dwPlayback :is(button,select){padding:4px 7px;line-height:19px;min-width:28px;white-space:nowrap;font:13px var(--mono)}
+.dwTerminal .dwPlayback button[aria-pressed]{background:var(--ink);color:var(--card);min-width:66px}
+.dwTerminal .dwPlayback button[aria-pressed=true]{background:var(--accent)}
+.dwTerminal .dwPlayback button:disabled{opacity:.45}
+.dwTerminal .atlas .dwPlayback select{min-height:29px}
+.dwTerminal .atlas .row:has(>.dwPlayback){min-width:min(390px,100%);flex:1}
+.dwTerminal .atlas .row:has(>.dwPlayback)>input[type=range]{min-width:64px;margin-inline:0;flex:1}
+@container(max-width:520px){.dwTerminal .atlas .dwPlayback{flex-basis:100%}}
+
+.dwTerminal .dwField .bar .dwAssign{background:var(--light);color:var(--active-ink);font-weight:650;border:1px solid var(--light)}
+.dwTerminal .dwAgentRef{display:flex;align-items:center;justify-content:space-between;gap:8px;border-left:3px solid var(--flare);background:var(--card);margin-bottom:8px;padding:7px 12px}
+.dwTerminal .dwAgentRef small{display:block}
+.dwTerminal .dwAgentRef button{white-space:nowrap}
+
+.dwTerminal .dwField .dwChanges{display:flex;gap:6px;align-items:center;overflow:auto;padding:7px 10px;border-top:1px solid var(--edge);white-space:nowrap}
+.dwTerminal .dwChanges button{flex:none;max-width:92%;overflow:hidden;text-overflow:ellipsis;border-left:3px solid var(--mark);color:var(--mark);padding:4px 7px}
+.dwTerminal .dwChanges :is(.promise,.departure,.arrival){color:var(--gold);border-color:var(--gold)}
+.dwTerminal .dwField .dwAssign:hover:not(:disabled){color:var(--ink);background:var(--card)}
+
+.dwe .dwPaths{border:1px solid var(--edge);padding:12px;background:var(--wash);line-height:1.8;font-size:13px}
+.dwe .dwPaths .dwFlex{flex-wrap:wrap;gap:3px;margin-bottom:8px}
+.dwe .dwPaths button{width:100%;display:grid;grid-template-columns:minmax(50px,24%) 1fr auto;align-items:center;gap:16px;padding:6px 10px;text-align:left;border-radius:1px;margin-bottom:6px}
+.dwe .dwPathLine{height:1px;background:currentColor;position:relative}
+.dwe .dwPathLine i{display:block;width:7px;height:7px;background:var(--accent);position:absolute;transform:translate(-50%,-50%) rotate(45deg)}
+.dwTerminal .dwAnchors section{padding:7px 0}
+.dwTerminal .dwAnchors label{cursor:pointer}
+`

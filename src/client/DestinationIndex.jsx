@@ -1,0 +1,118 @@
+import React, { useRef, useEffect, useState } from 'react'
+import { destinations } from './navigation.js'
+
+export function DestinationIndex({ data, tab, navigate, close }) {
+  const ref = useRef(null)
+  const [query, type] = useState('')
+  useEffect(() => {
+    const dialog = ref.current
+    dialog.showModal()
+    dialog.querySelector('input').focus()
+    return () => dialog.close()
+  }, [])
+  const groups = destinations(data)
+    .map(([title, rows]) => [
+      title,
+      rows.filter(([, name, desc]) => (title + name + desc).includes(query.trim()))
+    ])
+    .filter(([, rows]) => rows.length)
+  return (
+    <dialog
+      aria-label="功能索引"
+      className="dwIndex"
+      ref={ref}
+      onCancel={close}
+      onClick={(e) => {
+        if (e.target === ref.current) close()
+      }}
+    >
+      <div>
+        <div className="dwIndexControls">
+          <header>
+            <strong>功能索引</strong>
+            <small>INDEX / {data.head.project.branch}</small>
+            <button onClick={close}>关闭</button>
+          </header>
+          <input
+            aria-label="查找功能"
+            placeholder="查找功能，如 暗线、势力、推演…"
+            type="search"
+            value={query}
+            onChange={(e) => type(e.target.value)}
+            onKeyDown={(e) => {
+              if (!e.nativeEvent.isComposing && e.key === 'Enter' && groups.length) {
+                e.preventDefault()
+                navigate(groups[0][1][0][0])
+              }
+            }}
+          />
+        </div>
+        {!groups.length && <p>没有匹配的功能，可缩短关键词。</p>}
+        <div className="dwIndexGrid">
+          {groups.map(([title, rows], i) => (
+            <section key={title}>
+              <h3>
+                <small>0{i + 1}</small>
+                {title}
+              </h3>
+              {rows.map(([id, name, desc]) => (
+                <button key={id} aria-current={tab === id ? 'page' : undefined} onClick={() => navigate(id)}>
+                  <b>{name}</b>
+                  <small>{desc}</small>
+                </button>
+              ))}
+            </section>
+          ))}
+        </div>
+        {!data.lines.length && <small>采纳首稿后可回看版本、分岔和推演。</small>}
+      </div>
+    </dialog>
+  )
+}
+export function Stations({ go, desk, available }) {
+  return (
+    <div className="dwStations">
+      {[
+        ['network', '关系图谱', '人物与势力'],
+        ['timeline', '故事轨迹', '主线与场外'],
+        ['desk', '世界线观测', '回看与推演']
+      ].map(([id, title, desc], i) => (
+        <button
+          key={id}
+          disabled={id === 'desk' && !available}
+          onClick={() => (id === 'desk' ? desk({}) : go(id))}
+        >
+          <svg viewBox="0 0 72 34" aria-hidden="true" stroke="currentColor" fill="none" strokeWidth="1.5">
+            {i === 0 ? (
+              <>
+                <path d="M7 12L33 24L46 6L65 20L33 24L18 4" />
+                {[
+                  [7, 12],
+                  [33, 24],
+                  [46, 6],
+                  [65, 20],
+                  [18, 4]
+                ].map(([x, y]) => (
+                  <circle key={x} cx={x} cy={y} r="3" fill="var(--card)" />
+                ))}
+              </>
+            ) : i === 1 ? (
+              <>
+                <path d="M3 8H66 M3 25H66 M23 8L47 25" />
+                <path d="M19 8l4 -4 4 4 -4 4z M43 25l4 -4 4 4 -4 4z" fill="currentColor" />
+              </>
+            ) : (
+              <>
+                <path d="M2 17H67M14 17C34 17 27 5 42 5H64M23 17C41 17 39 29 52 29H68" />
+                <circle cx="14" cy="17" r="4" fill="var(--card)" />
+                <circle cx="57" cy="5" r="3" fill="currentColor" />
+              </>
+            )}
+          </svg>
+          <b>{title}</b>
+          <small>{id === 'desk' && !available ? '采纳后开启' : desc}</small>
+        </button>
+      ))}
+    </div>
+  )
+}

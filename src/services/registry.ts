@@ -1,0 +1,184 @@
+import type { AuthorInput, Fragment, assemble } from './context.js'
+import { z } from 'zod'
+import { id, type Project, type compiledActions } from '../project/model.js'
+import type { View } from '../knowledge/graph.js'
+
+export interface GraphWriter {
+  add(
+    type: string,
+    id: string,
+    title?: string,
+    data?: unknown,
+    summary?: string,
+    time?: number,
+    state?: string
+  ): string
+  edge(from: string, to: string, kind: string, source?: string): void
+}
+export type Verdict = { ok: boolean; reason?: string; [key: string]: unknown }
+export type Command = { op: string; [key: string]: unknown }
+export type Check = { kind: string; [key: string]: unknown }
+export function operation<T extends Command>(
+  schema: z.ZodType<T, z.ZodTypeDef, unknown>,
+  help: string,
+  apply: (p: Project, input: T, version: string) => void,
+  options: { preserveHistory?: boolean } = {}
+) {
+  return {
+    schema,
+    help,
+    preserveHistory: !!options.preserveHistory,
+    run: (p: Project, input: unknown, version: string) => apply(p, schema.parse(input), version)
+  }
+}
+export function condition<T extends Check>(
+  schema: z.ZodType<T, z.ZodTypeDef, unknown>,
+  help: string,
+  test: (v: View, input: T) => Verdict
+) {
+  return { schema, help, run: (v: View, input: unknown) => test(v, schema.parse(input)) }
+}
+const panelRows = z.array(
+  z.object({
+    title: z.string(),
+    detail: z.string(),
+    ref: z.string().optional(),
+    event: z.string().optional()
+  })
+)
+export type PanelRow = { title: string; detail: string; ref?: string; event?: string }
+export type Panel = {
+  placement?: 'attention' | 'timeline' | 'catalog' | 'diagnostics'
+  id: string
+  title: string
+  order: number
+  rows?: (view: View, context: ReturnType<typeof assemble>) => PanelRow[]
+}
+export interface Domain {
+  /** Limit projections to relevant projects. Commands and replay stay available. */
+  appliesTo?: (view: View, at: number) => boolean
+  nodes?: string[]
+  panels?: Panel[]
+  id: string
+  removals?: Record<string, (project: Project, id: string) => void>
+  commands?: Record<string, ReturnType<typeof operation>>
+  checks?: Record<string, ReturnType<typeof condition>>
+  simulation?: {
+    version: string
+    compile: (data: unknown, project: Readonly<Project>) => z.infer<typeof compiledActions>
+  }
+  context?: (input: AuthorInput) => Fragment[]
+  graph?: (view: View, at: number, writer: GraphWriter) => void
+}
+export class Registry {
+  private revision = 0
+  get generation() {
+    return this.revision
+  }
+  private entries = new Map<string, Domain>()
+  constructor(domains: readonly Domain[] = []) {
+    for (const d of domains) this.register(d)
+  }
+  get domains() {
+    return [...this.entries.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+  }
+  forView(view: View, at = view.through) {
+    return this.domains.filter((d) => !d.appliesTo || d.appliesTo(view, at))
+  }
+  register(domain: Domain) {
+    if (!/^[a-z][a-z0-9.-]*$/.test(domain.id) || this.entries.has(domain.id))
+      throw Error('Invalid or duplicate plugin ' + domain.id)
+    if (domain.commands && Object.hasOwn(domain.commands, 'remove')) throw Error('Reserved command remove')
+    for (const kind of ['commands', 'checks', 'removals'] as const)
+      for (const key of Object.keys(domain[kind] ?? {})) {
+        if (this.find(kind, key)) throw Error('Duplicate ' + kind + ' ' + key)
+      }
+    const ids = new Set(this.domains.flatMap((d) => d.panels?.map((p) => p.id) ?? []))
+    for (const panel of domain.panels ?? []) {
+      if (ids.has(panel.id)) throw Error('Duplicate panel ' + panel.id)
+      ids.add(panel.id)
+    }
+    this.entries.set(domain.id, domain)
+    this.revision++
+    return () => {
+      if (this.entries.get(domain.id) === domain) {
+        this.entries.delete(domain.id)
+        this.revision++
+      }
+    }
+  }
+  private find<K extends 'commands' | 'checks' | 'removals'>(kind: K, key: string) {
+    for (const d of this.entries.values()) {
+      const table = d[kind]
+      if (table && Object.hasOwn(table, key)) return table[key] as NonNullable<Domain[K]>[string]
+    }
+  }
+  private lookup(key: string) {
+    if (key !== 'remove') return this.find('commands', key)
+    const types = this.domains.flatMap((d) => Object.keys(d.removals ?? {})).sort()
+    if (!types.length) return
+    return operation(
+      z.object({ op: z.literal('remove'), type: z.enum(types as [string, ...string[]]), id }).strict(),
+      'remove(type,id) 支持 ' + types.join('、'),
+      (p, c) => {
+        const remove = this.find('removals', c.type)
+        if (!remove) throw Error('Unknown removal ' + c.type)
+        remove(p, c.id)
+      }
+    )
+  }
+  command(key: string) {
+    const item = this.lookup(key)
+    if (!item) throw Error('Unknown operation ' + key)
+    return item
+  }
+  check(key: string) {
+    const item = this.find('checks', key)
+    if (!item) throw Error('Unknown check ' + key)
+    return item
+  }
+  parser<K extends 'op' | 'kind'>(type: K) {
+    return z
+      .object({ [type]: z.string() })
+      .passthrough()
+      .transform((v, ctx) => {
+        const key = v[type] as string
+        const item = type === 'op' ? this.lookup(key) : this.find('checks', key)
+        if (!item) {
+          ctx.addIssue({ code: 'custom', message: 'Unknown ' + type + ' ' + key })
+          return z.NEVER
+        }
+        const result = item.schema.safeParse(v)
+        if (!result.success) {
+          for (const issue of result.error.issues) ctx.addIssue(issue)
+          return z.NEVER
+        }
+        return result.data as K extends 'op' ? Command : Check
+      })
+  }
+  panels(view: View, context: ReturnType<typeof assemble>) {
+    return this.forView(view)
+      .flatMap((d) =>
+        (d.panels ?? []).map(({ rows, ...meta }) => {
+          const panel = { placement: 'catalog', ...meta, source: d.id }
+          try {
+            return { ...panel, rows: rows ? panelRows.parse(rows(view, context)) : undefined }
+          } catch {
+            return { ...panel, rows: [{ title: '面板数据加载失败', detail: '请检查插件 ' + d.id }] }
+          }
+        })
+      )
+      .sort((a, b) => a.order - b.order)
+  }
+  describe() {
+    return {
+      nodeTypes: [...new Set(this.domains.flatMap((d) => d.nodes ?? []))].sort(),
+      plugins: this.domains.map((d) => d.id),
+      operations: [
+        ...this.domains.flatMap((d) => Object.values(d.commands ?? {}).map((v) => v.help)),
+        ...(this.domains.some((d) => d.removals) ? [this.command('remove').help] : [])
+      ],
+      checks: this.domains.flatMap((d) => Object.values(d.checks ?? {}).map((v) => v.help))
+    }
+  }
+}

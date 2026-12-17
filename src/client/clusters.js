@@ -1,0 +1,92 @@
+// Only a unique direct faction link places an actor in a region. Mentions
+// remain suggestions, and shared contacts stay in the ungrouped area.
+export function neighborhoods(nodes, edges) {
+  const factions = new Map(
+    nodes.filter((n) => n.ref.startsWith('faction:')).map((n) => [n.ref, { hub: n, near: [] }])
+  )
+  if (factions.size < 2 || nodes.length < 10) return null
+  const links = new Map()
+  for (const { from, to } of edges) {
+    if (factions.has(from) === factions.has(to)) continue
+    const [hub, person] = factions.has(from) ? [from, to] : [to, from]
+    if (links.has(person)) links.set(person, null)
+    else links.set(person, hub)
+  }
+  for (const n of nodes) factions.get(links.get(n.ref))?.near.push(n)
+  const regions = [...factions.values()].filter((g) => g.near.length >= 1)
+  if (regions.length < 2) return null
+  const grouped = new Set(regions.flatMap((g) => [g.hub, ...g.near]))
+  if (grouped.size < nodes.length * 0.35) return null
+  return { regions, other: nodes.filter((n) => !grouped.has(n)) }
+}
+
+export function groupLayout({ regions, other }, compact = false) {
+  const width = compact ? 378 : 454
+  const large = regions.filter((g) => g.near.length > 1)
+  const pairs = regions.filter((g) => g.near.length === 1)
+  const columns = compact ? 1 : Math.max(2, Math.ceil(Math.sqrt(Math.max(large.length, pairs.length / 4))))
+  const nodes = new Map(),
+    frames = []
+  const put = (n, x, y, cluster) => nodes.set(n.ref, { ...n, x, y, cluster })
+  const w = columns * width
+  let h = 0
+  for (let i = 0; i < large.length; i += columns) {
+    const row = large.slice(i, i + columns)
+    const height = Math.max(150, ...row.map((g) => Math.ceil(g.near.length / 2) * 44 + 24))
+    const size = w / row.length
+    row.forEach(({ hub, near }, j) => {
+      const left = j * size
+      frames.push({ left, top: h, width: size, height, hub: hub.ref })
+      put(hub, left + size / 2, h + height / 2, hub.ref)
+      near.forEach((n, k) => {
+        const col = k % 2
+        const length = Math.ceil((near.length - col) / 2)
+        const y = h + 12 + ((Math.floor(k / 2) + 0.5) * (height - 24)) / length
+        put(n, left + (col ? size - 68 : 68), y, hub.ref)
+      })
+    })
+    h += height
+  }
+  // Small factions share a row. Giving a single contact a whole sector
+  // would squeeze all labels as soon as a book has many organizations.
+  const slots = Math.floor(w / 248)
+  for (let i = 0; i < pairs.length; i += slots) {
+    const row = pairs.slice(i, i + slots)
+    const width = w / row.length
+    row.forEach(({ hub, near }, j) => {
+      const left = j * width
+      frames.push({ left, top: h, width, height: 64, hub: hub.ref, small: true })
+      put(hub, left + width / 2 - Math.min(89, width / 2 - 61), h + 32, hub.ref)
+      put(near[0], left + width / 2 + Math.min(89, width / 2 - 61), h + 32, hub.ref)
+    })
+    h += 64
+  }
+  const count = Math.max(1, Math.floor((w - 20) / 112))
+  for (let i = 0; i < other.length; i += count) {
+    const row = other.slice(i, i + count)
+    row.forEach((n, j) => put(n, ((j + 0.5) * w) / row.length, h + 45))
+    h += 90
+  }
+  return { nodes, w, h, frames }
+}
+
+// In a grid, a straight line through another badge can imply a false link.
+// Bow the line away from the center of its sector and label the curve itself.
+export function connection(field, a, b) {
+  const start = 'M' + a.x + ' ' + a.y
+  const x = (a.x + b.x) / 2,
+    y = (a.y + b.y) / 2
+  const end = b.x + ' ' + b.y
+  if (!field.frames) return { path: start + 'L' + end, x, y }
+  const hub = field.nodes.get(a.cluster)
+  let dx = 0,
+    dy = 0
+  if (a.y === b.y && a.x !== b.x) {
+    const crosses = [...field.nodes.values()].some((n) => n.y === a.y && (n.x - a.x) * (n.x - b.x) < 0)
+    if (crosses) dy = hub ? -38 : a.x < b.x ? 34 : -34
+  } else if (a.x === b.x && hub && a.cluster === b.cluster && Math.abs(b.y - a.y) > 66) {
+    dx = hub.x > a.x ? 65 : -65
+  }
+  if (!dx && !dy) return { path: start + 'L' + end, x, y }
+  return { path: start + 'Q' + (x + 2 * dx) + ' ' + (y + 2 * dy) + ' ' + end, x: x + dx, y: y + dy }
+}

@@ -1,0 +1,267 @@
+import { manuscriptMarkdown, manuscriptFilename } from '../project/markdown.ts'
+import React, { useState, useRef, useLayoutEffect } from 'react'
+
+export function Manuscript({
+  p,
+  page,
+  index,
+  jump,
+  base,
+  edit,
+  draft,
+  sendDraft,
+  pin,
+  pinned,
+  size,
+  resize,
+  reading,
+  read,
+  review,
+  current,
+  showEvent,
+  label,
+  go
+}) {
+  const download = () => {
+    const file = new Blob([manuscriptMarkdown(p.passages)], { type: 'text/markdown;charset=utf-8' })
+    const href = URL.createObjectURL(file)
+    const link = document.createElement('a')
+    link.href = href
+    link.download = manuscriptFilename(p.world, p.branch, base)
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(href), 1000)
+  }
+  const [term, find] = useState('')
+  const [hasRange, setRange] = useState(false)
+  const field = useRef(),
+    currentRow = useRef()
+  const chapters = []
+  p.passages.forEach((t, i) => {
+    const title = t.chapter || '正文'
+    if (chapters.at(-1)?.title !== title) chapters.push({ title, start: i, items: [] })
+    chapters.at(-1).items.push(t)
+  })
+  const chapter = chapters.find((c) => index >= c.start && index < c.start + c.items.length)
+  const needle = term.trim().toLowerCase()
+  const hits = needle
+    ? p.passages.flatMap((t, i) => {
+        const at = t.text.toLowerCase().indexOf(needle)
+        return at < 0 && !t.chapter?.toLowerCase().includes(needle)
+          ? []
+          : [{ i, text: t.text.slice(Math.max(0, at - 12), Math.max(0, at) + 38) }]
+      })
+    : []
+  useLayoutEffect(() => {
+    const el = field.current
+    if (!el) return
+    const fit = () => {
+      el.style.height = '0px'
+      el.style.height = el.scrollHeight + 4 + 'px'
+    }
+    let width = 0
+    const observer = new ResizeObserver(() => {
+      if (el.clientWidth !== width) {
+        width = el.clientWidth
+        fit()
+      }
+    })
+    observer.observe(el)
+    fit()
+    return () => observer.disconnect()
+  }, [page, size, draft !== null, reading])
+  useLayoutEffect(() => {
+    const el = currentRow.current
+    if (el) el.scrollIntoView({ block: 'nearest' })
+  }, [index, reading, !!draft])
+  useLayoutEffect(() => {
+    const el = field.current
+    if (!el) return
+    const restore = pinned?.base === base && pinned.passage === page?.id
+    if (restore) el.setSelectionRange(pinned.start, pinned.end)
+    const sync = () => setRange(el.selectionStart !== el.selectionEnd)
+    sync()
+    el.addEventListener('selectionchange', sync)
+    el.addEventListener('select', sync)
+    return () => {
+      el.removeEventListener('selectionchange', sync)
+      el.removeEventListener('select', sync)
+    }
+  }, [base, page?.id, pinned?.base, pinned?.passage, pinned?.start, pinned?.end, !!draft])
+  const pick = (n) => {
+    jump(n)
+    find('')
+  }
+  return (
+    <div className={'dwBook' + (reading ? ' dwQuiet' : '')} style={{ '--size': size + 'px' }}>
+      {!reading && (
+        <aside>
+          <div className="dwFlex">
+            <strong>目录</strong>
+            <small>
+              {chapters.length} 章 · {p.passages.length} 段
+            </small>
+          </div>
+          <input
+            type="search"
+            placeholder="查找章节或正文"
+            aria-label="检索手稿"
+            value={term}
+            disabled={!!draft}
+            onChange={(e) => find(e.target.value)}
+          />
+          <div className="dwOutline">
+            {needle ? (
+              <>
+                <small>{hits.length} 个匹配段落</small>
+                {hits.map(({ i, text }) => (
+                  <button key={i} onClick={() => pick(i)}>
+                    <small>第 {i + 1} 段</small>
+                    {text}
+                  </button>
+                ))}
+              </>
+            ) : (
+              chapters.map((c) => (
+                <button
+                  key={c.start}
+                  aria-pressed={c === chapter}
+                  disabled={!!draft}
+                  onClick={() => pick(c.start)}
+                >
+                  <span>{c.title}</span>
+                  <small>{c.items.length}</small>
+                </button>
+              ))
+            )}
+          </div>
+        </aside>
+      )}
+      <div className="dwPaper">
+        <div className="dwFlex dwTools">
+          <div className="line">
+            <button disabled={!index || !!draft} onClick={() => pick(index - 1)} aria-label="上一段">
+              ‹
+            </button>
+            <select
+              aria-label="选择段落"
+              disabled={!!draft}
+              value={index}
+              onChange={(e) => pick(Number(e.target.value))}
+            >
+              {p.passages.map((t, i) => (
+                <option value={i} key={t.id}>
+                  {t.chapter || '正文'} · 第 {i + 1} 段
+                </option>
+              ))}
+            </select>
+            <button
+              disabled={index + 1 >= p.passages.length || !!draft}
+              onClick={() => pick(index + 1)}
+              aria-label="下一段"
+            >
+              ›
+            </button>
+          </div>
+          <div className="line">
+            <button aria-label="减小字号" disabled={size <= 14} onClick={() => resize(size - 2)}>
+              A−
+            </button>
+            <button aria-label="增大字号" disabled={size >= 26} onClick={() => resize(size + 2)}>
+              A+
+            </button>
+            <button aria-pressed={reading} onClick={() => read(!reading)}>
+              {reading ? '显示目录' : '专注阅读'}
+            </button>
+          </div>
+        </div>
+        {draft ? (
+          <div className="dwDraft">
+            <input
+              aria-label="章节"
+              value={draft.chapter}
+              onChange={(e) => edit({ ...draft, chapter: e.target.value })}
+            />
+            <textarea
+              aria-label="修改正文"
+              rows={10}
+              value={draft.text}
+              onChange={(e) => edit({ ...draft, text: e.target.value })}
+            />
+            <small>
+              {Array.from(draft.text).length} 字 ·{' '}
+              {draft.base !== base ? '正史已更新，请复制草稿后重新编辑。' : '仅在本面板暂存，关闭前请送审。'}
+            </small>
+            <div className="line">
+              <button onClick={() => edit(null)}>取消编辑</button>
+              <button
+                className="primary"
+                disabled={draft.base !== base || !draft.text.trim() || !draft.chapter.trim()}
+                onClick={sendDraft}
+              >
+                送审
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
+            {chapter && (
+              <article>
+                <small>
+                  第 {chapters.indexOf(chapter) + 1} 章　/　{chapter.items.length} 段
+                </small>
+                <h2>{chapter.title}</h2>
+                {chapter.items.map((t, n) =>
+                  chapter.start + n === index ? (
+                    <div key={t.id} ref={currentRow} className="dwSelected">
+                      <textarea aria-label="正史原文" readOnly ref={field} rows={1} value={t.text} />
+                      <div className="line">
+                        <button onClick={() => edit({ ...page, chapter: chapter.title, base })}>
+                          改写本段
+                        </button>
+                        <button className="primary" onClick={() => pin(field.current)}>
+                          {hasRange ? '指定 DSH 选段' : '指定 DSH 整段'}
+                        </button>
+                        {current && (
+                          <button onClick={() => showEvent(current.id)}>
+                            T{current.at} · {label(current)}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ) : (
+                    <button key={t.id} className="dwProse" onClick={() => pick(chapter.start + n)}>
+                      {t.text}
+                    </button>
+                  )
+                )}
+              </article>
+            )}
+            {!page && <p>暂无正文，可从对话或面板起笔。</p>}
+            <div className="line">
+              <button onClick={() => edit({ base, text: '', chapter: chapter?.title || '第一章' })}>
+                追加一段
+              </button>
+              {p.passages.length > 0 && (
+                <button onClick={download} title={'当前世界线 v' + base + ' 的全部已采纳正文'}>
+                  导出正文 Markdown
+                </button>
+              )}
+              {review.promises.length > 0 && (
+                <button onClick={() => go('promises')}>
+                  截至第 {index + 1} 段 · {review.promises.length} 条伏笔
+                </button>
+              )}
+            </div>
+            {review.promises.map((q, i) => (
+              <div key={i}>
+                <small>
+                  {q.title} · {q.state}
+                </small>
+              </div>
+            ))}
+          </>
+        )}
+      </div>
+    </div>
+  )
+}

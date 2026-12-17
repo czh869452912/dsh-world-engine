@@ -1,0 +1,192 @@
+/** All time coordinates are integer story ticks. IDs are stable within a branch. */
+export type Value = string | number | boolean
+export type Facts = Record<string, Value>
+export interface Fragment {
+  title: string
+  detail: string
+  track: string
+  /** Author-only story alignment. Neither a prerequisite nor a message. */
+  origin?: string
+  offstage?: boolean
+  relation?: [string, string, string]
+}
+
+export interface Memory {
+  attitude?: { person: string; aspects: Facts }
+  note: string
+  trust?: { person: string; delta: number }
+}
+export interface Message {
+  memory?: Memory
+  to: string
+  via: string
+  delay?: number
+  believes?: Facts
+  // Explicit disclosure, never a fallback to the full event description.
+  fragment?: Fragment
+}
+
+export interface TrustGate {
+  person: string
+  min: number
+}
+export interface TrustCheck extends TrustGate {
+  score: number
+  sources: string[]
+  rule?: string
+}
+export type Reaction =
+  | {
+      kind: 'forward'
+      key: string
+      via: string
+      channel: string
+      delay: number
+      to: string[]
+      trust?: TrustGate
+    }
+  | { kind: 'verify'; key: string; source: string; via: string; reward: number; penalty: number }
+export interface Commitment {
+  thread: string
+  milestones: Facts[]
+  withdrawVia?: string
+}
+export interface Policy {
+  commitment?: Commitment
+  target?: Facts
+  gains: Record<string, number>
+  fears: Record<string, number>
+  veto?: string
+  trust?: TrustGate
+  notice?: string
+}
+export interface Workload {
+  produce?: Record<string, number>
+  interruptWhen?: Facts
+  duration?: number
+  consume?: Record<string, number>
+}
+export interface Occupation {
+  interruptWhen?: Facts
+  until: number
+  release: string
+  resources: string[]
+}
+export interface ResponseBasis {
+  index?: number
+  source: string
+  via: string
+  delivered: number
+  reason: string
+}
+export interface Option extends Workload {
+  response?: ResponseBasis
+  repeat?: { every: number; end?: number }
+  routine?: string
+  // Paired actions (e.g. departure and arrival) already provide their own completion.
+  hold?: { until: number; release: string }
+  policy?: Policy
+  reaction?: Reaction
+  decision?: {
+    assessment?: { score: number; gains: Policy['gains']; fears: Policy['fears']; sources: string[] }
+    pursuit?: { thread: string; stage: number; total: number; completed: boolean; changedFrom?: string }
+    milestone?: boolean
+    previous?: string
+    trust?: TrustCheck[]
+    activation?: { source: string; delivered: number }
+    rule: string
+    steps: string[]
+    beliefs: string
+  }
+  id: string
+  at: number
+  until?: number
+  after?: string[]
+  actor?: string
+  goal?: string
+  priority?: number
+  // Alternatives in a group stop being considered once one has been attempted.
+  choice?: string
+  expects?: Facts
+  needs?: Facts
+  sets?: Facts
+  // Reserve a resource for this tick (longer possession is a state transition).
+  uses?: string[]
+  messages?: Message[]
+  onFailure?: { sets?: Facts; messages?: Message[] }
+  // Author-only metadata.
+  fragment?: Fragment
+}
+export interface Scenario {
+  goals?: import('./planner.js').Goal[]
+  rules?: import('./planner.js').Rule[]
+  world: string
+  branch: string
+  domains: Record<string, Value[]>
+  actions: Option[]
+}
+
+export interface Evidence {
+  key: string
+  value: Value
+  source: string
+}
+export type Issue = {
+  kind: 'prerequisite' | 'belief' | 'unknown' | 'mismatch' | 'busy' | 'deadline' | 'interrupted'
+  key: string
+  expected?: Value
+  actual?: Value
+  source?: string
+}
+export interface Outcome {
+  response?: ResponseBasis
+  routine?: string
+  occupation?: Occupation
+  produced?: Record<string, number>
+  spent?: Record<string, number>
+  decision?: Option['decision']
+  id: string
+  at: number
+  actor?: string
+  goal?: string
+  choice?: string
+  status: 'success' | 'failed' | 'expired'
+  causes: string[]
+  informedBy: string[]
+  issues: Issue[]
+  sets: Facts
+  messages: Message[]
+  fragment?: Fragment
+}
+export interface Waiting {
+  id: string
+  issues: Issue[]
+  until?: number
+}
+export interface Log {
+  world: string
+  branch: string
+  through: number
+  events: Outcome[]
+}
+export interface Run extends Log {
+  /** Internal cursor only. Committed results are not visible before completion. */
+  pending?: Outcome[]
+  waiting: Waiting[]
+  paused: boolean
+  /** Bind a resume to the exact same declarative input. Not an authorization token. */
+  input: string
+}
+export function tick(n: number) {
+  if (!Number.isSafeInteger(n) || n < 0) throw Error('Invalid tick ' + n)
+  return n
+}
+export function disclose(f: Fragment): Fragment {
+  const { title, detail, track, relation } = f
+  return {
+    title,
+    detail,
+    track,
+    ...(relation ? { relation: [...relation] as [string, string, string] } : {})
+  }
+}

@@ -1,0 +1,167 @@
+import { z } from 'zod'
+import { schema, id, relation } from '../project/model.js'
+import { operation, condition, type Domain } from '../services/registry.js'
+import { plan, received } from '../engine/index.js'
+import { put, byId, removeById } from './shared.js'
+const fields = schema.shape
+const time = z.number().int().nonnegative().max(1000000)
+
+export const characters: Domain = {
+  id: 'characters',
+  nodes: [
+    'character',
+    'location',
+    'object',
+    'faction',
+    'thread',
+    'lore',
+    'goal',
+    'memory',
+    'rule',
+    'relation'
+  ],
+  panels: [{ id: 'people', title: '人物', order: 50 }],
+  context: ({ view }) => [
+    ...(view.project.entities?.some((e) => e.kind === 'character' || e.kind === 'faction') &&
+    !view.project.relations?.length
+      ? [
+          {
+            priority: 92,
+            text: '设定阶段不推进时间。人物与势力间明确的关系请同时用 relation.put 记录，避免仅写在简介中。严禁把提及当成已确认关系。'
+          }
+        ]
+      : []),
+    ...(view.project.goals.length ? [{ priority: 45, text: `人物目标 ${view.project.goals.length}。` }] : [])
+  ],
+  graph(view, at, { add, edge }) {
+    const p = view.project
+    for (const e of p.entities ?? []) add(e.kind, e.id, e.name, e, e.summary)
+    const character = (name: string) => add('character', name)
+
+    const events = view.events.filter((e) => e.at <= at)
+    const occurred = new Map(events.filter((e) => e.status === 'success').map((e) => [e.id, e.at]))
+    for (const r of p.relations ?? []) {
+      if (r.event && !occurred.has(r.event)) continue
+      const ref = add(
+        'relation',
+        r.id,
+        r.label,
+        r,
+        r.from + ' → ' + r.to,
+        r.event ? occurred.get(r.event) : 0,
+        r.ended ? 'ended' : 'recorded'
+      )
+      edge(r.from, ref, 'from', ref)
+      edge(ref, r.to, 'to', ref)
+      if (r.event) edge('event:' + r.event, ref, 'changes', ref)
+    }
+    for (const e of events) {
+      const ref = 'event:' + e.id
+      if (e.actor) edge(character(e.actor), ref, 'acted', ref)
+      if (e.fragment) edge(ref, add('thread', e.fragment.track), 'thread', ref)
+      const rel = e.fragment?.relation
+      if (rel) {
+        const [a, b, kind] = rel
+        edge(character(a), character(b), kind, ref)
+        for (const name of [a, b]) edge(ref, character(name), 'participant', ref)
+      }
+
+      e.messages.forEach((m, i) => {
+        const t = e.at + (m.delay ?? 0)
+        if (t > at) return
+        edge(ref, character(m.to), 'informs', ref)
+        if (m.memory) {
+          const mem = add('memory', e.id + ':' + i, m.via, m.memory, m.memory.note, t)
+          edge(ref, mem, 'delivered', ref)
+          edge(character(m.to), mem, 'remembers', ref)
+          if (m.memory.trust) edge(mem, character(m.memory.trust.person), 'trust', ref)
+        }
+      })
+    }
+    for (const g of p.goals) {
+      if (g.at > at) continue
+      const intent = plan(
+        p,
+        events.map((e) => ({ ...e, messages: e.messages.filter((m) => e.at + (m.delay ?? 0) <= at) })),
+        g,
+        at + 1
+      )
+      const ref = add('goal', g.id, g.id, { ...g, intent }, intent.steps.join(' → '), g.at, intent.state)
+      edge(character(g.actor), ref, 'pursues')
+    }
+    for (const rule of p.rules) edge(character(rule.actor), add('rule', rule.id, rule.id, rule), 'can')
+    for (const e of events) if (e.goal) edge('goal:' + e.goal, 'event:' + e.id, 'attempt', 'event:' + e.id)
+  },
+  removals: { goal: (p, id) => removeById(p.goals, id), rule: (p, id) => removeById(p.rules, id) },
+  commands: {
+    'relation.put': operation(
+      z.object({ op: z.literal('relation.put'), item: relation }).strict(),
+      'relation.put(item:{id,from:"character:人物ID",to:"faction:势力ID",label:"隶属",event?,ended?}) 两端均可为人物或势力。初始关系省略 event。变化用新 id 绑定成功事件，同方向最新状态生效，解除加 ended:true。',
+      (p, op) => put((p.relations ??= []), op.item, byId)
+    ),
+    'entity.put': operation(
+      z.object({ op: z.literal('entity.put'), item: fields.entities.unwrap().element }).strict(),
+      'entity.put(item:{kind,id,name,aliases?,summary?}) kind 选 character/location/object/faction/thread/lore。用 lore 记世界观、禁忌、自然规律，thread 记未解线索。summary 写叙事内容。',
+      (p, op) => {
+        put((p.entities ??= []), op.item, (v) => v.kind + ':' + v.id)
+      }
+    ),
+    'message.add': operation(
+      z
+        .object({
+          op: z.literal('message.add'),
+          event: id,
+          message: fields.actions.element.shape.messages.unwrap().element
+        })
+        .strict(),
+      'message.add(event,message:{to,via,delay?,believes?,memory?:{note,attitude?:{person,aspects:{维度:文字或数值或布尔}},trust?}})',
+      (p, op) => {
+        const e = p.actions.find((a) => a.id === op.event)
+        if (!e) throw Error('找不到预设事件 ' + op.event)
+        ;(e.messages ??= []).push(op.message)
+      }
+    ),
+    'goal.put': operation(
+      z.object({ op: z.literal('goal.put'), item: fields.goals.element }).strict(),
+      'goal.put(item:{id,actor,at,until,target,priority?,trigger?,withdraw?,trust?,paused?,motive?:{id,stage,thread}}) 同一动机从阶段 1 连续编号',
+      (p, op) => {
+        put(p.goals, op.item, byId)
+      }
+    ),
+    'rule.put': operation(
+      z.object({ op: z.literal('rule.put'), item: fields.rules.element }).strict(),
+      'rule.put(item:{id,actor,needs,sets,duration?,produce?,interruptWhen?,consume?,uses?,cost?,...}) 仅定义人物为达成目标可选的行动。needs/sets 为已定义的属性值，如 {灯亮:true}。duration 为耗时，interruptWhen 需搭配 duration 且格式同 needs。说明文字用 fragment:{title,track,detail}。cost 仅影响选路',
+      (p, op) => {
+        put(p.rules, op.item, byId)
+      }
+    )
+  },
+  checks: {
+    undisclosed: condition(
+      z.object({ kind: z.literal('undisclosed'), actor: id, key: id, through: time }).strict(),
+      'undisclosed(actor,key,through) 仅查结构化消息',
+      (view, c) => {
+        const p = view.project
+        if (c.through > view.through || !Object.hasOwn(p.domains, c.key))
+          return { ok: false, reason: '时间或属性不在验收范围' }
+        if (
+          ![
+            p.entities?.some((v) => v.kind === 'character' && v.id === c.actor),
+            p.goals.some((g) => g.actor === c.actor),
+            view.events.some(
+              (e) =>
+                e.actor === c.actor ||
+                e.messages.some((m) => m.to === c.actor) ||
+                e.fragment?.relation?.slice(0, 2).includes(c.actor)
+            )
+          ].some(Boolean)
+        )
+          return { ok: false, reason: '未知人物' }
+        const leak = received(view.events, c.actor, c.through).find((r) =>
+          Object.hasOwn(r.message.believes ?? {}, c.key)
+        )
+        return { ok: !leak, source: leak?.source, at: leak?.delivered }
+      }
+    )
+  }
+}

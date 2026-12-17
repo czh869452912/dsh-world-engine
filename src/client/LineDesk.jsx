@@ -1,0 +1,865 @@
+import { NodePreview } from './NodePreview.jsx'
+import { useSketch } from './Sketch.jsx'
+import { LineMap } from './LineMap.jsx'
+import { ModeSwitch, useAppearance } from './Observatory.jsx'
+import React, { useState, useEffect, useRef } from 'react'
+
+const latest = (line) => line.versions.at(-1)
+const show = (v) => (v === undefined ? '无' : typeof v === 'object' ? JSON.stringify(v) : String(v))
+const flip = (values, v) => (values.includes(v) ? values.filter((x) => x !== v) : [...values, v])
+function useRead(send, request) {
+  const key = request && JSON.stringify(request)
+  const [record, set] = useState({})
+  useEffect(() => {
+    if (!key) return
+    let active = true
+    send(request).then(
+      (data) => {
+        if (active) set({ key, data })
+      },
+      (e) => {
+        if (active) set({ key, error: String(e) })
+      }
+    )
+    return () => {
+      active = false
+    }
+  }, [key])
+  return record.key === key ? record : {}
+}
+function Facts({ facts }) {
+  return (
+    <div>
+      {Object.entries(facts ?? {}).map(([key, v]) => (
+        <div className="dwFlex" key={key}>
+          <small>{key}</small>
+          <b>{show(v)}</b>
+        </div>
+      ))}
+    </div>
+  )
+}
+function Observation({ book, version, send, at, clock }) {
+  const [cut, read] = useState(version.cut),
+    [mode, setMode] = useState('reader'),
+    [actor, setActor] = useState(''),
+    [query, search] = useState('')
+  const scope = { request: version.request, mode, at, cut, query, ...(mode === 'character' ? { actor } : {}) }
+  const { data: v, error } = useRead(
+    send,
+    mode === 'character' && !actor ? null : { op: 'lineRead', book, scope }
+  )
+  return (
+    <>
+      <div className="dwLens">
+        <label>
+          故事时刻　<b>T{at}</b>
+          <input
+            aria-label="回看时刻"
+            type="range"
+            min="0"
+            max={version.time}
+            value={at}
+            onChange={(e) => clock(+e.target.value)}
+          />
+        </label>
+        <label>
+          已读进度　
+          <b>
+            {cut} / {version.cut} 段
+          </b>
+          <input
+            aria-label="已读段数"
+            type="range"
+            min="0"
+            max={version.cut}
+            value={cut}
+            onChange={(e) => read(+e.target.value)}
+          />
+        </label>
+      </div>
+      <div className="line">
+        <select aria-label="回看视角" value={mode} onChange={(e) => setMode(e.target.value)}>
+          <option value="reader">读者 · 正文</option>
+          <option value="character">人物 · 已披露的所知</option>
+          <option value="author">作者 · 世界与手稿</option>
+        </select>
+        {mode === 'character' && (
+          <input placeholder="输入人物全名" value={actor} onChange={(e) => setActor(e.target.value)} />
+        )}
+        <input
+          aria-label="回看检索"
+          placeholder="检索当前范围"
+          value={query}
+          onChange={(e) => search(e.target.value)}
+        />
+      </div>
+      {error && <p role="alert">{error}</p>}
+      {v?.passages?.map((t) => (
+        <article key={t.number}>
+          <small>
+            § {t.number}　{t.chapter} · T{t.at}
+          </small>
+          <p>{t.text}</p>
+        </article>
+      ))}
+      {v?.passages?.length === 0 && <p>此范围没有匹配的正文。</p>}
+      {v?.events && (
+        <>
+          <h3>世界事实</h3>
+          <Facts facts={v.facts} />
+          <h3>已发生事件</h3>
+          {v.events.map((e, i) => (
+            <p key={i}>
+              <b>
+                T{e.at}　{e.title}
+              </b>
+              　{e.text}
+            </p>
+          ))}
+        </>
+      )}
+      {v?.promises?.map((p, i) => (
+        <p key={i}>
+          {p.title} · {p.state}
+        </p>
+      ))}
+      {v?.mind && (
+        <>
+          <small>仅含已读段落明确披露、且此时已收到的消息。</small>
+          <Facts facts={v.mind.beliefs} />
+          {v.observations.map((o, i) => (
+            <p key={i}>
+              T{o.at} · {o.via}　{o.memory?.note ?? o.fragment?.detail}
+            </p>
+          ))}
+          {!v.observations.length && <p>没有匹配的已披露消息。</p>}
+        </>
+      )}
+    </>
+  )
+}
+function Difference({ book, left, right, send }) {
+  const { data, error } = useRead(send, { op: 'lineCompare', book, left, right })
+  if (!data) return <p>{error || '正在比较…'}</p>
+  return (
+    <div className="dwDiffLines">
+      <p>
+        事件差异 {data.events.length}　事实差异 {data.facts.length}　人物差异 {data.minds.length}　正文差异{' '}
+        {data.passages.length}
+      </p>
+      {data.anchors.map(({ item, other, same }) => (
+        <p key={item.id}>
+          ◆ {item.title} ·{' '}
+          {!same
+            ? '定义不同或缺失'
+            : item.state === 'met' && other?.state === 'met'
+              ? '共同达成'
+              : '尚未共同达成'}
+        </p>
+      ))}
+      {data.events.map((e) => (
+        <div className="dwPair" key={e.id}>
+          <span>
+            {e.before ? 'T' + e.from + ' ' + e.before : '—'}
+            <small>{e.statusBefore && e.statusBefore !== 'success' ? ' · 未成功' : ''}</small>
+            {e.detailBefore && <p>{e.detailBefore}</p>}
+          </span>
+          <span>
+            {e.after ? 'T' + e.to + ' ' + e.after : '—'}
+            <small>{e.statusAfter && e.statusAfter !== 'success' ? ' · 未成功' : ''}</small>
+            {e.detailAfter && <p>{e.detailAfter}</p>}
+          </span>
+        </div>
+      ))}
+      {data.facts.map((f) => (
+        <p key={f.key}>
+          {f.key}　{show(f.before)} → {show(f.after)}
+        </p>
+      ))}
+      {data.minds.map((m) => (
+        <details key={m.actor}>
+          <summary>{m.actor} · 所知与经历</summary>
+          <div className="dwPair">
+            {[m.before, m.after].map((v, i) => (
+              <div key={i}>
+                <Facts facts={v.beliefs} />
+                {v.memories.map((a, j) => (
+                  <p key={j}>
+                    T{a.at} {a.note}
+                  </p>
+                ))}
+                {v.trust.map((a) => (
+                  <p key={a.person}>
+                    {a.person} · 信任 {a.score}
+                  </p>
+                ))}
+                {v.relations?.map((a, k) => (
+                  <p key={k}>
+                    {a.person} · {a.aspect} {String(a.value)}
+                  </p>
+                ))}
+              </div>
+            ))}
+          </div>
+        </details>
+      ))}
+      {data.passages.map((t) => (
+        <div key={t.id} className="dwPair">
+          <article>
+            {t.chapterBefore && (
+              <small>
+                {t.chapterBefore}
+                <br />
+              </small>
+            )}
+            {t.before ?? '—'}
+          </article>
+          <article>
+            {t.chapterAfter && (
+              <small>
+                {t.chapterAfter}
+                <br />
+              </small>
+            )}
+            {t.after ?? '—'}
+          </article>
+        </div>
+      ))}
+    </div>
+  )
+}
+function ReviewLines({ plan }) {
+  return (
+    <div className="dwLinePreview">
+      {plan.summaries.map((l) => (
+        <div key={l.name}>
+          <strong>
+            {l.name} · T{l.through}
+          </strong>
+          <p>
+            事件变化 {l.events.length}　段落变化 {l.passages.length}
+          </p>
+          {l.events.map((e) => (
+            <p key={e.id}>
+              {e.after ? 'T' + e.after.at : '移除'}　{e.after?.fragment?.title ?? e.id}　
+              {e.after?.fragment?.detail}
+            </p>
+          ))}
+          {l.passages.map((p) => (
+            <article key={p.id}>{p.after?.text ?? '移除 ' + p.id}</article>
+          ))}
+          {l.anchors.map((a) => (
+            <p key={a.id}>
+              ◆ {a.title} ·{' '}
+              {a.state === 'met'
+                ? '已达成'
+                : a.state === 'violated'
+                  ? '未满足'
+                  : a.state === 'unknown'
+                    ? '依据不足'
+                    : a.state === 'dormant'
+                      ? '未激活'
+                      : '等待中'}
+            </p>
+          ))}
+          <details>
+            <summary>核对事件、记忆与正文变更</summary>
+            <pre>{JSON.stringify({ events: l.events, passages: l.passages, fields: l.fields }, null, 2)}</pre>
+          </details>
+        </div>
+      ))}
+    </div>
+  )
+}
+function Plan({ book, source, other, kind, trial, send, run, done }) {
+  const [name, rename] = useState(trial?.name ?? ''),
+    [otherName, setOtherName] = useState(''),
+    [note, write] = useState(''),
+    [chapter, setChapter] = useState('')
+  const [actor, choose] = useState(''),
+    [alias, setAlias] = useState(''),
+    [recipient, to] = useState(''),
+    [memories, pick] = useState([]),
+    [requires, requireAnchor] = useState([]),
+    [incoming, take] = useState([])
+  const [preview, review] = useState(null),
+    [error, fail] = useState(''),
+    [busy, wait] = useState(false)
+  const paired = kind === 'meeting' || kind === 'parallel'
+  const local = useRead(send, paired || kind === 'fork' ? { op: 'lineInfo', book, request: source } : null)
+  const visiting = useRead(
+    send,
+    paired ? { op: 'lineInfo', book, request: other, actor: actor || undefined } : null
+  )
+  const allowed = Object.keys(visiting.data?.facts ?? {}).filter(
+    (k) => !k.startsWith('位置/') && local.data?.facts[k] !== visiting.data.facts[k]
+  )
+  const recipe = trial
+    ? { ...trial, name }
+    : {
+        kind,
+        source,
+        name,
+        other,
+        note,
+        otherName,
+        chapter,
+        requires,
+        anchors: requires,
+        actor,
+        alias,
+        recipient,
+        memories,
+        facts: allowed.filter((k) => incoming.includes(k)).map((key) => ({ key, choice: 'incoming' }))
+      }
+  const base = { op: 'linePlan', book, recipe }
+  async function submit() {
+    wait(true)
+    fail('')
+    try {
+      if (!preview) review(await send(base))
+      else if (await run({ ...base, token: preview.token })) done(name)
+      else fail('未能保存，请检查名称或重新预览。')
+    } catch (e) {
+      fail(String(e))
+    } finally {
+      wait(false)
+    }
+  }
+  const people = (label, values, value, change) => (
+    <select aria-label={label} value={value} onChange={(e) => change(e.target.value)}>
+      <option value="">{label}</option>
+      {values?.map((n) => (
+        <option key={n}>{n}</option>
+      ))}
+    </select>
+  )
+  return (
+    <>
+      {trial && (
+        <p>
+          从试演「{trial.path}」保存到 T{trial.until}，
+          {trial.draft ? '包含本次试演所用的草稿。' : '使用所选正史版本。'}
+        </p>
+      )}
+      <fieldset disabled={busy || !!preview}>
+        <input
+          placeholder="新世界线名称"
+          aria-label="新世界线名称"
+          value={name}
+          onChange={(e) => rename(e.target.value)}
+        />
+        {kind === 'fork' && (
+          <small>从所选版本独立续写。可以勾选本线优先关注的锚点，全部锁定条件继续生效。</small>
+        )}
+        {kind === 'parallel' && (
+          <>
+            <input
+              placeholder="第二条新线名称"
+              value={otherName}
+              onChange={(e) => setOtherName(e.target.value)}
+            />
+            <input placeholder="共同章节名称" value={chapter} onChange={(e) => setChapter(e.target.value)} />
+            <small>同一段正文将分别追加到两条新线的下一刻。勾选必须在两边都达成的锚点。</small>
+          </>
+        )}
+        {(kind === 'fork' || kind === 'parallel') &&
+          local.data?.anchors.map((a) => (
+            <label key={a.id}>
+              <input
+                type="checkbox"
+                checked={requires.includes(a.id)}
+                onChange={() => requireAnchor(flip(requires, a.id))}
+              />
+              {a.title} · {a.state === 'met' ? '已达成' : '待核对'}
+            </label>
+          ))}
+        {kind === 'meeting' && (
+          <>
+            <small>
+              以当前线为承接世界。选取另一条线的一名人物，用新身份在下一刻出现。只携带勾选的记忆原句。
+            </small>
+            <div className="line">
+              {people('来访人物', visiting.data?.people, actor, (n) => {
+                choose(n)
+                pick([])
+              })}
+              {people('本线接触人', local.data?.people, recipient, to)}
+            </div>
+            <input
+              aria-label="来访者新身份"
+              placeholder="来访者新身份"
+              value={alias}
+              onChange={(e) => setAlias(e.target.value)}
+            />
+            {visiting.data?.memories.map((m, i) => (
+              <label key={i}>
+                <input
+                  type="checkbox"
+                  checked={memories.includes(i)}
+                  onChange={() => pick(flip(memories, i))}
+                />{' '}
+                T{m.at}　{m.note}
+              </label>
+            ))}
+            {!!allowed.length && (
+              <small>默认保留本线事实。仅勾选决定采用的来访线值，按承接世界的规则重新校验。</small>
+            )}
+            {allowed.map((k) => (
+              <label key={k}>
+                <input
+                  type="checkbox"
+                  checked={incoming.includes(k)}
+                  onChange={() => take(flip(incoming, k))}
+                />{' '}
+                {k}　{show(local.data.facts[k])} → {show(visiting.data.facts[k])}
+              </label>
+            ))}
+          </>
+        )}
+        {paired && (
+          <textarea
+            value={note}
+            onChange={(e) => write(e.target.value)}
+            placeholder={kind === 'parallel' ? '共用的正文段落' : '相遇经过（将写入接触人的记忆）'}
+          />
+        )}
+      </fieldset>
+      {(error || local.error || visiting.error) && (
+        <p role="alert">{error || local.error || visiting.error}</p>
+      )}
+      {preview && <ReviewLines plan={preview} />}
+      <div className="line">
+        {preview && <button onClick={() => review(null)}>返回调整</button>}
+        <button
+          className="primary"
+          disabled={
+            busy ||
+            !name.trim() ||
+            (kind === 'meeting' && (!actor || !recipient || !alias.trim())) ||
+            (kind === 'parallel' && (!chapter.trim() || !otherName.trim())) ||
+            (paired && (!note.trim() || !local.data || !visiting.data))
+          }
+          onClick={submit}
+        >
+          {preview ? '确认创建世界线' : '预览世界线'}
+        </button>
+        <small>原世界线保持不变</small>
+      </div>
+    </>
+  )
+}
+const stamp = (v) => 'v' + v.revision + ' · T' + v.time
+function Backfill({ event, ask, book, current, close }) {
+  const [intent, set] = useState(''),
+    [busy, lock] = useState(false),
+    [error, fail] = useState('')
+  return (
+    <details>
+      <summary>从这里补叙暗线或修正历史</summary>
+      <p>
+        以当前正史 v{current.revision} 为基线，回到 T{event.at}
+        。重算后续影响，送审后由你决定是否采纳。若想保留另一条走向，可在右侧选择「从此分岔」。
+      </p>
+      <textarea
+        aria-label="历史修订意图"
+        placeholder="写下这个时刻幕后发生了什么，或需要修正的内容"
+        value={intent}
+        onChange={(e) => set(e.target.value)}
+      />
+      <button
+        disabled={busy || !intent.trim()}
+        onClick={async () => {
+          lock(true)
+          try {
+            await ask(
+              '请按以下要求补叙或修正历史。预期 line=' +
+                book +
+                '，base=' +
+                current.revision +
+                '，场景 ' +
+                event.id +
+                ' 在 T' +
+                event.at +
+                '。先 world_read 核对基线与事件，若有变化请停下。独立新建 world_edit 草稿，不用 chapter.append 或 advance。同期暗线用 thread.step 的 origin 关联该场景，若是修正则先读取 action 再修改。保留无关内容，核对 historyChange、后续影响和正文，提交审阅。我的要求如下。\n' +
+                intent
+            )
+            close()
+          } catch (e) {
+            fail(String(e))
+            lock(false)
+          }
+        }}
+      >
+        发给 Agent 拟稿
+      </button>
+      {error && <p role="alert">{error}</p>}
+    </details>
+  )
+}
+function AttachStory({ book, request, event, events, send, close, inspect }) {
+  const [origin, choose] = useState(event.origin ?? ''),
+    [thread, name] = useState(event.track),
+    [sync, align] = useState(false)
+  const [busy, lock] = useState(false),
+    [error, fail] = useState('')
+  const target = events.find((e) => e.id === origin)
+  return (
+    <details>
+      <summary>关联到已有场景</summary>
+      <p>只调整这条暗线，原版本可回看。勾选同步才会移动事件，并重新计算后续结果。</p>
+      <select aria-label="暗线对应场景" value={origin} onChange={(e) => choose(e.target.value)}>
+        <option value="">选择同刻或更早的正文场景</option>
+        {events
+          .filter((e) => !e.offstage && e.at <= event.at && e.status === 'success' && e.editable)
+          .map((e) => (
+            <option value={e.id} key={e.id}>
+              T{e.at} · {e.title}
+            </option>
+          ))}
+      </select>
+      <input aria-label="暗线名称" value={thread} maxLength={200} onChange={(e) => name(e.target.value)} />
+      <label>
+        <input type="checkbox" checked={sync} onChange={(e) => align(e.target.checked)} />
+        同步时刻 {target && 'T' + event.at + ' → T' + target.at}
+      </label>
+      <button
+        disabled={busy || !target || !thread.trim()}
+        onClick={async () => {
+          lock(true)
+          try {
+            const result = await send({
+              op: 'attachStory',
+              book,
+              request,
+              event: event.id,
+              origin,
+              thread,
+              sync
+            })
+            close()
+            await inspect(result.request)
+          } catch (e) {
+            fail(String(e))
+            lock(false)
+          }
+        }}
+      >
+        生成修订稿并审阅
+      </button>
+      {error && <p role="alert">{error}</p>}
+    </details>
+  )
+}
+export function LineDesk({
+  data: { lines, book, head },
+  trial: inputTrial,
+  initial = {},
+  run,
+  send,
+  close,
+  draft,
+  ask,
+  inspect
+}) {
+  const ref = useRef()
+  const mode = useAppearance()
+  useEffect(() => {
+    const dialog = ref.current
+    dialog.showModal()
+    return () => dialog.close()
+  }, [])
+  const [trial, setTrial] = useState(inputTrial)
+  const current = lines.find((l) => l.book === book)
+  const [source, start] = useState(trial?.source ?? latest(current).request)
+  const [kind, action] = useState(trial ? 'trial' : (initial.kind ?? 'read')),
+    [target, select] = useState(''),
+    [notice, tell] = useState('')
+  const version = current.versions.find((v) => v.request === source)
+  const all = lines.flatMap((l) => l.versions.map((v) => ({ ...v, line: l })))
+  const choices = all
+    .filter((v) => (kind === 'compare' ? v.request !== source : v.line !== current))
+    .reverse()
+  const other = choices.find((v) => v.request === target) ?? choices[0]
+  const [cursor, seek] = useState(initial.at == null ? null : { request: source, at: initial.at })
+  const [peek, view] = useState(null),
+    [point, focus] = useState(null)
+  const reading = kind === 'read' && all.find((v) => v.request === peek)
+  const looking = reading || (kind === 'compare' ? other : version)
+  const at = cursor?.request === looking?.request ? (cursor?.at ?? looking?.time) : looking?.time
+  const mapped = useRead(send, looking ? { op: 'lineMap', book, request: looking.request } : null)
+  // A specific event wins over another event at the same time. Scrubbing
+  // away from it clears the evidence so it cannot describe a future state.
+  const clock = (at) => {
+    seek({ request: looking.request, at })
+    focus((prev) => (prev?.request === looking.request && prev.value?.at === at ? prev : null))
+  }
+  const entry = useRef(initial.event)
+  useEffect(() => {
+    if (!entry.current || !mapped.data) return
+    const event = mapped.data.events.find((e) => e.id === entry.current)
+    entry.current = null
+    if (event) focus({ request: source, value: { ...event, kind: '事件' } })
+  }, [mapped.data])
+  const choose = (n) => {
+    tell('')
+    if (kind === 'compare') {
+      if (n.request !== source) select(n.request)
+      return
+    }
+    if (n.line === current) {
+      start(n.request)
+      view(null)
+    } else {
+      view(n.request)
+      select(n.request)
+    }
+  }
+  const done = (name) => {
+    tell(
+      '已创建「' +
+        name +
+        '」' +
+        (kind === 'parallel' ? '及另一条新线' : '') +
+        '，当前仍在「' +
+        current.name +
+        '」。'
+    )
+    action('read')
+  }
+  const sketch = useSketch({
+    active: kind === 'sketch',
+    book,
+    version,
+    send,
+    ask,
+    line: current.name,
+    stale: latest(current).request !== source,
+    projection: mapped.data,
+    back: () => action('read'),
+    save: (link) => {
+      setTrial(link.trial)
+      action('trial')
+    }
+  })
+  const [compact, fold] = useState(false)
+
+  return (
+    <dialog
+      data-mode={kind}
+      data-compact={compact}
+      ref={ref}
+      className="dwLineDesk"
+      aria-label="世界线"
+      onCancel={close}
+    >
+      <NodePreview dialog={ref} />
+      <div className="dwLineTop">
+        <strong>
+          世界线观测台　<small>WORLDLINES / {String(lines.length).padStart(2, '0')}</small>
+        </strong>
+        <div className="dwHeadTools">
+          <ModeSwitch mode={mode} />
+          <button onClick={close}>关闭</button>
+        </div>
+      </div>
+      {notice && <p role="status">{notice}</p>}
+      <div className="dwLineGrid">
+        <div className="dwMapPanel">
+          <LineMap
+            initial={initial}
+            sketch={sketch}
+            compact={compact}
+            fold={fold}
+            lines={lines}
+            active={looking?.request}
+            book={book}
+            choose={choose}
+            through={looking?.time}
+            time={at}
+            seek={clock}
+            backfill={
+              kind === 'read' && !reading && ask
+                ? (e) =>
+                    head.project.actions.some((a) => a.id === e.id && a.at === e.at) &&
+                    (e.offstage ? (
+                      looking.request === head.request &&
+                      e.editable && (
+                        <AttachStory
+                          key={looking.request + e.id}
+                          {...{ book, send, close, inspect }}
+                          event={e}
+                          request={looking.request}
+                          events={mapped.data.events}
+                        />
+                      )
+                    ) : (
+                      <Backfill
+                        key={looking.request + e.id}
+                        event={e}
+                        {...{ book, ask, close }}
+                        current={latest(current)}
+                      />
+                    ))
+                : null
+            }
+            projection={mapped.data}
+            error={mapped.error}
+            focus={point && point.request === looking?.request ? point.value : null}
+            onFocus={(value) => {
+              focus({ request: looking.request, value })
+              if (value?.at <= looking.time) seek({ request: looking.request, at: value.at })
+            }}
+            design={
+              kind === 'read' && looking?.request === latest(current).request
+                ? () => {
+                    tell('')
+                    fold(false)
+                    action('sketch')
+                  }
+                : null
+            }
+            compare={kind === 'compare'}
+            locked={!['read', 'compare'].includes(kind)}
+          />
+        </div>
+        {sketch ? (
+          sketch.inspector
+        ) : (
+          <div className="dwLineWork">
+            <div className="dwStation">
+              <small>
+                创作目标　/　{current.name}　{stamp(latest(current))}
+              </small>
+              <strong>
+                {kind === 'compare'
+                  ? '对照 · ' + other.line.name
+                  : reading
+                    ? '浏览 · ' + reading.line.name
+                    : current.name}
+                　{looking && stamp(looking)}
+              </strong>
+              {reading && (
+                <div className="line">
+                  <button
+                    onClick={() => {
+                      view(null)
+                      action('compare')
+                    }}
+                  >
+                    和起点对照
+                  </button>
+                  <button onClick={() => view(null)}>返回起点</button>
+                </div>
+              )}
+            </div>
+            <div className="line">
+              <select
+                aria-label="起点版本"
+                disabled={kind === 'trial'}
+                value={source}
+                onChange={(e) => {
+                  view(null)
+                  start(e.target.value)
+                }}
+              >
+                {[...current.versions].reverse().map((v) => (
+                  <option key={v.request} value={v.request}>
+                    {current.name} · {stamp(v)}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label="世界线操作"
+                value={kind}
+                onChange={(e) => {
+                  view(null)
+                  if (e.target.value === 'trial') start(trial.source)
+                  action(e.target.value)
+                  tell('')
+                }}
+              >
+                <option value="read">回看</option>
+                <option value="fork" disabled={!!reading}>
+                  {reading ? '请先切换创作线再分岔' : '从此分岔'}
+                </option>
+                <option value="compare" disabled={all.length < 2}>
+                  对照版本
+                </option>
+                <option value="parallel" disabled={lines.length < 2}>
+                  共同章节
+                </option>
+                <option value="meeting" disabled={lines.length < 2}>
+                  跨线相遇
+                </option>
+                {trial && <option value="trial">保存试演</option>}
+              </select>
+            </div>
+            {['parallel', 'meeting', 'compare'].includes(kind) && (
+              <select aria-label="对方版本" value={other?.request} onChange={(e) => select(e.target.value)}>
+                {choices.map((v) => (
+                  <option key={v.request} value={v.request}>
+                    {v.line.name} · {stamp(v)}
+                  </option>
+                ))}
+              </select>
+            )}
+            {!version ? (
+              <p>未找到来源版本，请重新试演。</p>
+            ) : kind === 'read' ? (
+              <Observation
+                key={looking.request}
+                book={book}
+                version={looking}
+                send={send}
+                at={at}
+                clock={clock}
+              />
+            ) : kind === 'compare' ? (
+              <Difference book={book} left={source} right={other.request} send={send} />
+            ) : (
+              <Plan
+                key={[source, other?.request, kind].join('/')}
+                {...{
+                  book,
+                  source,
+                  other: other?.request,
+                  kind,
+                  trial: kind === 'trial' ? trial : null,
+                  send,
+                  run,
+                  done
+                }}
+              />
+            )}
+          </div>
+        )}
+      </div>
+      {!sketch && (
+        <div className="dwSwitch">
+          <b>切换创作</b>
+          {lines.map((l) => (
+            <button
+              key={l.book}
+              disabled={!!draft || l === current}
+              aria-pressed={l === current}
+              aria-label={'切换到' + l.name}
+              onClick={async () => {
+                if (!(await run({ op: 'lineSwitch', book, target: l.book }))) tell('切换失败，请关闭并刷新。')
+              }}
+            >
+              {l === current ? '● ' : ''}
+              {l.name}　v{latest(l).revision}
+            </button>
+          ))}
+          <small>
+            {draft
+              ? '请先处理未送审的正文再切换。'
+              : '切换会更改会话写入目标，保留聊天。请等待智能体结束当前任务。'}
+          </small>
+        </div>
+      )}
+    </dialog>
+  )
+}
