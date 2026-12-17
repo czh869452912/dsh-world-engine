@@ -18,6 +18,7 @@ import { beliefs, forecast, mind, observe } from '../engine/index.js'
 import { newStory } from './binding.js'
 import { blank, evaluate, scenario } from '../project/schema.js'
 import { compare } from '../project/changes.js'
+import { threadPage } from '../project/threads.js'
 import { readScene } from './scene.js'
 
 const str = { type: 'string' } as const,
@@ -86,16 +87,26 @@ function receipt(r: ReturnType<typeof review>) {
       ' 项未来安排，最晚 T' +
       clock.lastPlanned +
       '，尚未发生。'
+  const coverage =
+    r.evolution?.remaining && r.evolution.advanced && clock.to > clock.from
+      ? '本轮已推进 ' +
+        r.evolution.progressed +
+        '/' +
+        r.evolution.threads +
+        ' 条登记暗线。核对 evolution.candidates 的动机、知情范围和未来安排，有合理进展再补 thread.step，无需凑齐。'
+      : ''
   const next = latestStep
     ? '该步骤已有修订，用 world_read 读取 latestDraft。'
     : ((
         {
-          validated: scheduled
-            ? scheduled +
-              '若本章应包含这些行动，先 world_edit({draft,changes:[{op:"advance",to:' +
-              clock.lastPlanned +
-              '}]}) 推演到作者要求的时刻，确认后再送审。仅预排未来行动可直接送审。'
-            : '校验已通过。若作者要求写作并送审，可直接用 world_submit({draft})，无需重复保存。',
+          validated:
+            coverage +
+            (scheduled
+              ? scheduled +
+                '若本章应包含这些行动，先 world_edit({draft,changes:[{op:"advance",to:' +
+                clock.lastPlanned +
+                '}]}) 推演到作者要求的时刻，确认后再送审。仅预排未来行动可直接送审。'
+              : '校验已通过。若作者要求写作并送审，可直接用 world_submit({draft})，无需重复保存。'),
           pending:
             '已送审，等作者决定。正史未变。' +
             (scheduled || '草稿世界时刻 T' + clock.to + '。') +
@@ -164,9 +175,10 @@ export function registerCompact(
     defineTool({
       name: 'world_read',
       description:
-        '空参一次读当前章节末段、已确认事实 facts、人物已知 people、在途消息 scheduled、近期伏笔与草稿。omitted 表示省略，按需查证。传 lines:true 查看同源世界线和各版 request。传 request,at,cut（已读段数）,mode（reader、author 或 character，后者必带 actor）回看；加 query 筛选。单传 query 或 draft 加 query 时按作者视角搜索。传 request 和 compareTo 比较两个版本。可单选 selected 选段或星图对象（单独传 true）、passage 指定段、actor 仅人物所知（可加 draft 和 at 核对草稿或旧时刻）、refs 对象、draft 稿件摘要和审核决定（加 passage 读草稿原段）、since 版本变化、capabilities 领域名数组（空数组列出领域，active 表示当前作品正在使用，可按名称读取其他领域）。',
+        '空参一次读当前章节末段、已确认事实 facts、人物已知 people、在途消息 scheduled、近期伏笔与草稿。omitted 表示省略，按需查证。传 threads:true 分页读作者暗线和场外记录，可加 draft、query、offset，按 nextOffset 翻页。传 lines:true 查看同源世界线和各版 request。传 request,at,cut（已读段数）,mode（reader、author 或 character，后者必带 actor）回看；加 query 筛选。单传 query 或 draft 加 query 时按作者视角搜索。传 request 和 compareTo 比较两个版本。可单选 selected 选段或星图对象（单独传 true）、passage 指定段、actor 仅人物所知（可加 draft 和 at 核对草稿或旧时刻）、refs 对象、draft 稿件摘要和审核决定（加 passage 读草稿原段）、since 版本变化、capabilities 领域名数组（空数组列出领域，active 表示当前作品正在使用，可按名称读取其他领域）。',
       parameters: {
         lines: { type: 'boolean' },
+        threads: { type: 'boolean' },
         request: str,
         compareTo: str,
         mode: str,
@@ -188,6 +200,14 @@ export function registerCompact(
       async execute(args, exec) {
         const { actor, passage, selected, base, refs, fields, offset, at, draft, since, capabilities } = args
         const fresh = unbound(exec.agent?.session.id)
+        if (args.threads) {
+          if (fresh) throw Error('请先选择或建立世界。')
+          if (Object.keys(args).some((k) => !['threads', 'draft', 'base', 'offset', 'query'].includes(k)))
+            throw Error('暗线进度只供作者查看，不能与其他视角或回看参数混用。')
+          const s = source(resolve(exec), draft, base)
+          if (base !== undefined && base !== s.base) throw Error('正史已更新，请重新读取')
+          return JSON.stringify({ base: s.base, ...threadPage(s.view, offset, args.query) })
+        }
         if (fresh && !capabilities) {
           if (draft || selected || args.request || args.compareTo || passage || refs)
             throw Error('此会话没有对应资料。' + newStory)

@@ -56,6 +56,20 @@ export const networkStyle = `
 .dwNetDetail b{color:var(--accent)}
 .dwNetDetail details :is(button,input,select){margin:6px 5px 0 0}
 .dwNetDetail summary{color:var(--accent);cursor:pointer}
+.dwTerminal .dwNetwork .dwRelationForm{font-size:13px;color:var(--ink);padding:8px 12px;border-block:1px solid var(--edge);background:var(--ground);margin:0}
+.dwTerminal .dwNetwork .dwRelationForm summary{color:var(--mark);cursor:pointer;font-weight:bold}
+.dwTerminal .dwNetwork .dwRelationForm :is(select,input:not([type=checkbox])){display:block;width:100%;box-sizing:border-box;min-width:0;max-width:100%}
+.dwTerminal .dwNetwork .dwRelationForm :is(select,button,small,label,input){margin:6px 0 0}
+.dwTerminal .dwNetwork .dwRelationForm :is(small,label){display:block;overflow-wrap:anywhere}
+.dwTerminal .dwNetwork .dwRelationForm input[type=checkbox]{width:auto;vertical-align:middle;margin-right:6px}
+.dwTerminal .dwNetwork .dwRelationEnds{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:4px}
+.dwTerminal .dwNetwork .dwRelationEnds button{padding:4px}
+.dwTerminal .dwNetwork .dwNetDetail .dwRelationForm{margin-top:8px}
+.dwTerminal .dwNetDelta{overflow-wrap:anywhere}
+.dwTerminal .dwNetwork .dwRelationQueue{padding:8px 12px;background:var(--tint);border-left:3px solid var(--flare);font-size:13px}
+.dwTerminal .dwNetwork .dwRelationQueue summary{cursor:pointer;color:var(--mark);font-weight:bold}
+.dwTerminal .dwNetwork .dwRelationQueue>div{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;overflow-wrap:anywhere;border-block-start:1px solid var(--edge);padding:6px 0}
+.dwTerminal .dwNetwork .dwRelationQueue small{display:block;color:var(--mute)}
 .dwNetRows{overflow:auto;max-height:195px}
 .dwe.dwTerminal .dwNetwork .dwNetRows button,.dwNetRows>div{display:block;text-align:left;width:100%;background:transparent;border:0;border-top:1px solid var(--edge);padding:7px 12px;border-radius:0}
 .dwTerminal .dwNetRows small{color:var(--accent);font-size:12px;display:inline-block;min-width:44px}

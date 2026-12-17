@@ -4,6 +4,7 @@ import { RunPanel, RunLabel } from './Progress.jsx'
 import { progressStyle } from './progressStyle.js'
 import { lineStyle } from './lineStyle.js'
 import { networkStyle } from './networkStyle.js'
+import { threadStyle } from './threadStyle.js'
 import { navigationStyle } from './navigationStyle.js'
 import { ToolRow, Submission } from './Chat.jsx'
 import { submissions, turnKey } from './turn.js'
@@ -65,6 +66,7 @@ const style =
   fieldStyle +
   lineStyle +
   networkStyle +
+  threadStyle +
   workspaceStyle +
   navigationStyle
 export async function apply(ctx) {

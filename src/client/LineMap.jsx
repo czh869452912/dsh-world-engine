@@ -602,6 +602,7 @@ export function LineMap({
   locked,
   compare,
   projection,
+  caption,
   error,
   onFocus,
   focus,
@@ -642,7 +643,7 @@ export function LineMap({
   }, [focus])
   const selected = entities.find((n) => n.ref === entity)
   const [display, show] = useState(initial.network ? 'network' : 'threads')
-  const memory = useRef({ focus: initial.focus })
+  const memory = useRef({ focus: initial.focus, pinned: initial.pinned })
   const point = (id) => onFocus({ ...events.find((e) => e.id === id), kind: '事件' })
   const setup = projection && !events.length
   const social = setup || display === 'network'
@@ -704,7 +705,7 @@ export function LineMap({
               map={projection.network}
               time={time}
               onTime={(at) => seek?.(at ?? through)}
-              caption="作者 · 当前版本"
+              caption={caption}
             />
           )}
         </>

@@ -200,3 +200,4 @@ SQLite 的 creative_tasks 逐步保存任务目标、条件、操作、完整候
 - npm run verify 覆盖同名人物、查询、回放证据、原子编辑、跨会话重启、拒绝重提和版本过期。
 - npm run test:native 在隔离的官方 Web profile 用固定模型走两轮，检查图谱查询、失败后修订、采纳与拒绝、作者留言、轨迹和恢复。
 - npm run test:agent:live 需要由环境提供 WORLD_MODEL_URL、WORLD_MODEL、WORLD_MODEL_KEY。使用支持工具和流式输出的 OpenAI 兼容接口，URL 指向 API 根路径，例如带 /v1 的地址。该命令通过 DSH 向所选服务发送测试提示与样例上下文，可能产生费用。测试检查轨迹、送审正文、采纳版本和下一轮恢复。请使用专门的测试环境。
+- `npm run test:threads:live` 使用同一套环境配置，在独立的 DSH Web 资料目录中以虚构样书连续测试设定、第一章、开放式续写和回到第一章补叙。每轮均检查正史未被直写，模拟作者采纳后再继续。加上 `-- --long-threads` 可单独测试在 17 条暗线中查找摘要之外的一条，并把行动补回旧场景。这些测试会调用真实模型并产生费用，结果受模型输出影响。普通的 `npm run verify` 和 `npm run test:native` 不会运行此测试。

@@ -3,6 +3,7 @@ import { storyIndex } from './story.js'
 import { Edition, FirstSetting, Activity } from './StoryOverview.jsx'
 import { cast } from './characters.js'
 import { Tracks } from './Tracks.jsx'
+import { ThreadSummary } from './Threads.jsx'
 import { Pulse } from './Pulse.jsx'
 import React, { useEffect, useState } from 'react'
 import { mind } from '../engine/index.ts'
@@ -102,6 +103,7 @@ export function Digest({ desk, data, go, showEvent, open, jump, select, inspect,
           </div>
         )
       )}
+      <ThreadSummary {...{head,go}} />
       <Tracks head={head} compact showEvent={showEvent} select={select} />
       <Activity {...{ story, open, name, showEvent, viewPerson, agenda }} />
       <Pulse {...{ data, go, open, showEvent }} />

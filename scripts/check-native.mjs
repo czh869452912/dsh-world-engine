@@ -230,6 +230,15 @@ try {
     const { resume } = await import('./resume.mjs')
     await resume({ page, click, wait, inspectBook })
     assert.deepEqual(errors, [])
+  } else if (live && process.argv.includes('--thread-journal')) {
+    await page.getByLabel('世界名称').fill('双灯记')
+    await click('创建空白世界')
+    await wait('写下第一个场景')
+    await click('请选择模型')
+    await page.getByText('World Fixture', { exact: true }).last().click()
+    const { threadJournal } = await import('./thread-journal.mjs')
+    await threadJournal({ page, click, wait, inspectBook })
+    assert.deepEqual(errors, [])
   } else if (live && process.argv.includes('--open-book')) {
     await page.getByLabel('世界名称').fill('末班车')
     await click('创建空白世界')

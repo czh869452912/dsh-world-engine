@@ -5,7 +5,7 @@ import { trajectory } from '../knowledge/trajectory.js'
 import { network } from '../knowledge/network.js'
 import { candidate, editTask } from '../application/tasks.js'
 import { randomUUID } from 'node:crypto'
-import { storyTracks } from '../project/threads.js'
+import { storyTracks, threadPreview } from '../project/threads.js'
 import { contrast, lineDetails, planLines, recipe } from '../application/lineage.js'
 import { observation, scopedRead } from '../knowledge/scope.js'
 import { campus } from '../sample/campus.js'
@@ -27,6 +27,7 @@ import { binding } from './binding.js'
 import { Library } from '../project/store.js'
 import { blank, id } from '../project/schema.js'
 import { livingHarbor, edition } from '../sample/harbor.js'
+const attachment = z.object({ event: id, origin: id, thread: id.optional(), sync: z.boolean() })
 const request = z.object({
   session: id,
   action: z.discriminatedUnion('op', [
@@ -37,14 +38,14 @@ const request = z.object({
     z.object({ op: z.literal('sketchRead'), book: id, source: id, task: id.optional() }),
     z.object({ op: z.literal('lineMap'), book: id, request: id }),
     z.object({ op: z.literal('network'), book: id, base: z.number().int().nonnegative() }),
+    z.object({ op: z.literal('reviewNetwork'), book: id, request: id }),
+    z.object({ op: z.literal('threads'), book: id, base: z.number().int().nonnegative() }),
+    attachment.extend({ op: z.literal('attachStory'), book: id, request: id }),
     z.object({
-      op: z.literal('attachStory'),
+      op: z.literal('attachStories'),
       book: id,
       request: id,
-      event: id,
-      origin: id,
-      thread: id.optional(),
-      sync: z.boolean()
+      items: z.array(attachment).min(1).max(20)
     }),
     z.object({ op: z.literal('lineInfo'), book: id, request: id, actor: id.optional() }),
     z.object({ op: z.literal('lineCompare'), book: id, left: id, right: id }),
@@ -200,22 +201,32 @@ export function dispatch(db: Library, input: unknown) {
     if (a.op === 'sketchWatch') return db.sketchProgress(session, book, a.source, a.task, a.cursor)
     if (a.op === 'sketchRead') return { sketch: db.sketch(session, book, a.source, a.task) }
     if (a.op === 'lineMap') return trajectory(db, book, a.request)
-    if (a.op === 'attachStory') {
+    if (a.op === 'attachStory' || a.op === 'attachStories') {
       const head = db.head(book)
       if (!head || head.request !== a.request) throw Error('请回到最新正史核对事件')
-      const event = head.events.find((e) => e.id === a.event)
-      const origin = head.events.find((e) => e.id === a.origin)
-      const { hidden } = storyTracks(head)
-      if (
-        !event ||
-        !origin ||
-        !hidden(event) ||
-        hidden(origin) ||
-        origin.status !== 'success' ||
-        event.status !== 'success'
-      )
-        throw Error('请选择已发生的场外事件和主场景')
-      const change = { op: 'thread.attach', event: a.event, origin: a.origin, thread: a.thread, sync: a.sync }
+      const items = a.op === 'attachStory' ? [a] : a.items
+      const events = new Map(head.events.map((e) => [e.id, e]))
+      const actions = new Set(head.project.actions.map((a) => a.id))
+      const { hidden, prose } = storyTracks(head)
+      if (new Set(items.map((i) => i.event)).size !== items.length) throw Error('同一行动只能关联一次')
+      const changes = items.map(({ event: id, origin: key, thread, sync }) => {
+        const event = events.get(id)
+        const origin = events.get(key)
+        if (
+          !event?.fragment ||
+          !origin ||
+          !actions.has(id) ||
+          !actions.has(key) ||
+          !hidden(event) ||
+          hidden(origin) ||
+          prose.has(id) ||
+          origin.status !== 'success' ||
+          event.status !== 'success' ||
+          origin.at > event.at
+        )
+          throw Error('请选择已发生的场外事件和同刻或更早的主场景')
+        return { op: 'thread.attach', event: id, origin: key, thread, sync }
+      })
       const report = editTask(
         db,
         book,
@@ -223,9 +234,13 @@ export function dispatch(db: Library, input: unknown) {
           task: randomUUID(),
           step: 0,
           base: head.base + 1,
-          objective: '修订暗线 · ' + (event.fragment?.title ?? event.id).slice(0, 140),
-          operations: [change],
-          checks: [{ kind: 'event', id: a.event, status: 'success' }]
+          objective:
+            '修订暗线 · ' +
+            (items.length === 1
+              ? (events.get(items[0].event)?.fragment?.title ?? items[0].event).slice(0, 140)
+              : items.length + ' 项场外行动'),
+          operations: changes,
+          checks: items.map((i) => ({ kind: 'event', id: i.event, status: 'success' }))
         },
         true
       )
@@ -235,11 +250,17 @@ export function dispatch(db: Library, input: unknown) {
       db.record(book, session, '修订暗线', undefined, result.request, report.base)
       return { request: result.request }
     }
-    if (a.op === 'network') {
+    if (a.op === 'network' || a.op === 'threads') {
       const head = db.workingHead(book)
-      if (!head || head.base + 1 !== a.base) throw Error('版本已变化，请刷新关系图')
+      if (!head || head.base + 1 !== a.base) throw Error('版本已变化，请刷新后重试')
       const draft = db.liveDraft(book, session, a.base)
       const live = draft && (!draft.status || draft.status === 'pending') ? draft : null
+      if (a.op === 'threads') {
+        if (!live) return { draft: null }
+        const v = candidate(db, book, live.task, live.step)
+        const changed = new Set(compare(head, v).events.map((e) => e.id))
+        return { draft: { ...live, ...threadPreview(v, changed) } }
+      }
       return {
         canon: network(head),
         draft: live && { ...live, map: network(candidate(db, book, live.task, live.step)) }
@@ -288,9 +309,13 @@ export function dispatch(db: Library, input: unknown) {
       if (!result.request || result.status !== 'pending') throw Error('草稿状态已变化，请重新读取')
       if (!current.request) db.record(book, session, '草稿送审', undefined, result.request, result.base)
       return { request: result.request }
-    } else if (a.op === 'read' || a.op === 'decide') {
+    } else if (a.op === 'read' || a.op === 'decide' || a.op === 'reviewNetwork') {
       const item = db.read(a.request)
       if (item.book !== book) throw Error('提案不属于本书')
+      if (a.op === 'reviewNetwork') {
+        const baseline = item.base ? db.baseline(item) : db.startingPoint(book)
+        return { map: network(item), baseline: baseline && network(baseline) }
+      }
       if (a.op === 'read') {
         const baseline = item.base ? db.baseline(item) : db.startingPoint(book)
         return {

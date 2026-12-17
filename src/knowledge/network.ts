@@ -100,17 +100,22 @@ export function network(view: View) {
       add({ ...row, at: m.until + 1, ended: true })
     }
   }
-  const success = new Map(events.filter((e) => e.status === 'success').map((e) => [e.id, e]))
+  // Apply explicit records at their own event, after that event's shorthand.
+  // Two scenes at the same clock tick may still have different effects.
+  const attached = new Map<string, NonNullable<typeof p.relations>[number][]>()
   for (const r of p.relations ?? []) {
-    const e = r.event ? success.get(r.event) : undefined
-    if (r.event && !e) continue
-    add({ ...r, at: e?.at ?? 0, layer: '关系', source: e?.fragment?.title ?? e?.id ?? '初始设定' })
+    if (!r.event) add({ ...r, at: 0, layer: '关系', source: '初始设定' })
+    else {
+      if (!attached.has(r.event)) attached.set(r.event, [])
+      attached.get(r.event)!.push(r)
+    }
   }
   for (const e of events) {
     const at = e.at,
       event = e.id,
       source = e.fragment?.title ?? event
     if (e.actor) ensure(person(e.actor), at)
+    if (e.status !== 'success') continue
     const r = e.fragment?.relation
     if (r)
       add({
@@ -123,6 +128,7 @@ export function network(view: View) {
         event,
         detail: e.fragment?.detail
       })
+    for (const relation of attached.get(event) ?? []) add({ ...relation, at, layer: '关系', source })
     if (e.fragment?.detail)
       mention(e.fragment.detail, source, at, e.actor ? person(e.actor) : undefined, event)
     for (const m of e.messages) {

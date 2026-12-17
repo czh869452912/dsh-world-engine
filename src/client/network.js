@@ -1,4 +1,15 @@
 const pairKey = (a, b) => JSON.stringify(a < b ? [a, b] : [b, a])
+// A correction is inserted after the chosen action, including within a single tick.
+export function relationAt(map, events, from,to,event) {
+  const index = event ? events.findIndex(e=>e.id===event) : -1
+  const included = new Set(events.slice(0,index+1).map(e=>e.id))
+  let result
+  for(const r of map.records){
+    if(r.layer!=='关系'||r.from!==from||r.to!==to||r.event&&!included.has(r.event))continue
+    result=r.ended?undefined:r
+  }
+  return result
+}
 // Collapse a pair to a single visual edge. Each direction and attitude keeps its own state.
 export function frame(map, at, mentions = true) {
   const nodes = new Map(map.nodes.filter((n) => n.at <= at).map((n) => [n.ref, n]))
@@ -29,7 +40,10 @@ export function frame(map, at, mentions = true) {
     if (!active.length && pair.history.some((r) => r.layer !== '提及')) continue
     pair.hint = !active.length
     pair.current = active.length ? active : [pair.history.at(-1)]
-    pair.signature = JSON.stringify(pair.current.map((r) => [r.from, r.to, r.label, r.at, r.source]))
+    // A repeated mention or a renamed scene changes evidence, not the relationship.
+    pair.signature = JSON.stringify(pair.current.map((r) =>
+      JSON.stringify([r.from,r.to,r.layer,r.aspect,r.label])
+    ).sort())
     edges.set(pair.key, pair)
   }
   return { nodes, edges, pairs }
@@ -38,13 +52,15 @@ export function networkDiff(now, before) {
   const added = new Set(),
     touched = new Set(),
     changed = new Map(),
-    removed = []
+    removed = [],
+    missing = []
   if (before) {
     for (const [key, node] of now.nodes) {
       const prior = before.nodes.get(key)
       if (!prior) added.add(key)
       else if (prior.name !== node.name || prior.summary !== node.summary) touched.add(key)
     }
+    for(const [key,node] of before.nodes)if(!now.nodes.has(key))missing.push(node)
     for (const [key, e] of before.edges)
       if (!now.edges.has(key)) {
         removed.push(e)
@@ -59,7 +75,7 @@ export function networkDiff(now, before) {
       touched.add(e.to)
     }
   }
-  return { added, touched, changed, removed }
+  return { added, touched, changed, removed, missing }
 }
 // Stable initial positions and collision separation, independent of the animation clock.
 export function arrange(items, edges, center, previous,compact=false) {

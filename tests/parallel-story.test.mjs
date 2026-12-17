@@ -7,6 +7,7 @@ import { dispatch } from '../dist/dsh/remote.js'
 import { scopedRead } from '../dist/knowledge/scope.js'
 import { trajectory } from '../dist/knowledge/trajectory.js'
 import { evaluate } from '../dist/project/schema.js'
+import { threadLedger, threads, storyTracks, evolution } from '../dist/project/threads.js'
 const chapter = { op: 'chapter.append', id: 'c', chapter: '入城', at: 1, paragraphs: ['城门初开。'] }
 const shadow = {
   op: 'thread.step',
@@ -56,10 +57,16 @@ test('agent receives offstage check and can advance a thread alongside prose wit
   assert.equal(ready.status, 'pending')
   assert.equal(db.head(book).request, request)
   assert.equal(run({ op: 'network', base: 1 }).draft.step, 2)
+  const preview = run({ op: 'threads', base: 1 }).draft
+  assert.equal(preview.log.rows[0].events[0].changed, true)
+  assert.equal(preview.log.rows[0].events[0].fragment.origin, 'scene-c')
+  assert.doesNotMatch(JSON.stringify(preview), /城门初开|messages|informedBy|passages/)
   run({ op: 'bind' }, 'other')
   assert.equal(run({ op: 'network', base: 1 }, 'other').draft, null)
+  assert.equal(run({ op: 'threads', base: 1 }, 'other').draft, null)
   approve(ready.request)
   assert.equal(run({ op: 'network', base: 2 }).draft, null)
+  assert.equal(run({ op: 'threads', base: 2 }).draft, null)
   const v = trajectory(db, book, ready.request)
   assert.equal(v.events.length, 2)
   const b = v.events.find((e) => e.id === 'b')
@@ -124,4 +131,150 @@ test('legacy offstage events can be reattached and retimed under review without 
   approve(pending.request)
   assert.throws(() => run(attach), /最新正史/)
   assert.equal(db.read(base.request).events.at(-1).at, 4)
+})
+test('chapter receipts count distinct threads, not total events or future plans', async (t) => {
+  const { edit, submit, db, book, approve, invoke } = await fixture(t)
+  const v = await edit([
+    { op: 'entity.put', item: { id: 'signal', kind: 'thread', name: '烟火', aliases: ['引信'] } },
+    chapter,
+    shadow,
+    { ...shadow, id: 'second' },
+    { ...shadow, id: 'future', at: 3, thread: '引信' }
+  ])
+  assert.equal(v.evolution.progressed, 1)
+  assert.equal(v.evolution.remaining, 1)
+  assert.equal(v.evolution.advanced, 2)
+  assert.equal(v.evolution.candidates[0].id, 'signal')
+  assert.equal(v.evolution.candidates[0].next, 3)
+  assert.match(v.next, /1\/2/)
+  assert.match(v.next, /未来安排/)
+  approve((await submit(v.draft)).request)
+  const head = db.head(book)
+  const log = threadLedger(head)
+  assert.equal(log.planned, 1)
+  assert.equal(log.started, 1)
+  assert.deepEqual(log.times, [1])
+  assert.equal(log.rows[0].planned[0].id, 'future')
+  assert.equal(log.rows[1].events.length, 2)
+  assert.equal((await invoke('world_read')).threads[0].next, 3)
+})
+test('authors can page past the brief and search draft threads without exposing them in a character read', async (t) => {
+  const { edit, invoke, submit, approve } = await fixture(t)
+  const more = Array.from({ length: 16 }, (_, n) => ({
+    op: 'entity.put',
+    item: { kind: 'thread', name: '航路' + n, id: 'r' + n }
+  }))
+  const v = await edit([...more, chapter, shadow])
+  const staged = await invoke('world_read', { threads: true, draft: v.draft, query: '销毁' })
+  assert.equal(staged.total, 1)
+  assert.equal(staged.threads[0].latest.origin, 'scene-c')
+  assert.doesNotMatch(JSON.stringify(staged), /城门初开|账页化成灰/)
+  assert.equal((await invoke('world_read', { threads: true })).total, 1)
+  approve((await submit(v.draft)).request)
+  const short = await invoke('world_read')
+  assert.equal(short.threads.length + short.omitted.threads, 17)
+  const first = await invoke('world_read', { threads: true })
+  const second = await invoke('world_read', { threads: true, offset: first.nextOffset, base: first.base })
+  assert.equal(first.total, 17)
+  assert.equal(second.nextOffset, undefined)
+  assert.equal(new Set([...first.threads, ...second.threads].map((t) => t.id)).size, 17)
+  await assert.rejects(invoke('world_read', { threads: true, actor: '甲' }), /作者/)
+  await assert.rejects(invoke('world_read', { threads: true, mode: 'reader' }), /作者/)
+  await assert.rejects(invoke('world_read', { threads: true, base: 1 }), /正史已更新/)
+  await assert.rejects(invoke('world_read', { threads: true, offset: -1 }), /offset/)
+})
+test('batch reattachment checks every item before saving and only retimes the selected events', async (t) => {
+  const { db, book, edit, submit, approve, run } = await fixture(t)
+  const v = await edit([
+    chapter,
+    ...[2, 3].map((at) => ({
+      op: 'event.put',
+      item: { id: 'a' + at, at, actor: '乙', fragment: { track: '暗线', title: '停靠', detail: '雾港' } }
+    })),
+    { op: 'advance', to: 3 }
+  ])
+  const { request } = await submit(v.draft)
+  approve(request)
+  const items = [2, 3].map((i) => ({ event: 'a' + i, origin: 'scene-c', thread: '账本', sync: i === 2 }))
+  const send = (items) => run({ op: 'attachStories', request, items })
+  const count = db.tasks(book).length
+  assert.throws(() => send([items[0], items[0]]), /一次/)
+  assert.throws(() => send([items[0], { ...items[1], origin: 'a2' }]), /主场景/)
+  assert.equal(db.tasks(book).length, count)
+  const proposal = send(items)
+  assert.equal(db.head(book).request, request)
+  const pending = db.read(proposal.request)
+  assert.equal(pending.status, 'pending')
+  assert.equal(pending.through, 3)
+  assert.deepEqual(pending.project.passages, db.head(book).project.passages)
+  assert.equal(threadLedger(db.head(book)).loose, 2)
+  assert.equal(threadLedger(pending).loose, 0)
+  assert.deepEqual(
+    threadLedger(pending).rows[0].events.map((e) => e.at),
+    [1, 3]
+  )
+  approve(proposal.request)
+  assert.throws(() => send(items), /最新正史/)
+  assert.equal(threadLedger(db.read(request)).loose, 2)
+})
+test('unrelated receipts, unsuccessful attempts and changes to earlier history do not cover a new chapter', () => {
+  const entry = { id: 'e', at: 2, actor: '甲', status: 'success', causes: [], informedBy: [] }
+  const declared = { kind: 'thread', id: 't', name: '信件', aliases: ['纸张'] }
+  const v = { through: 2, project: { passages: [], actions: [], entities: [declared] }, events: [] }
+  const attempt = { ...entry, fragment: { track: '纸张', offstage: true }, status: 'failed' }
+  for (const e of [
+    attempt,
+    { ...attempt, status: 'expired' },
+    { ...attempt, status: 'success', at: 1 },
+    { ...entry, response: {} },
+    { ...entry, routine: 's' }
+  ]) {
+    const result = evolution({ ...v, events: [e] }, [e], true, 1)
+    assert.equal(result.progressed, 0)
+    assert.equal(result.check, true)
+  }
+  const event = { ...attempt, status: 'success' }
+  const success = evolution({ ...v, events: [event] }, [event], true, 1)
+  assert.equal(success.progressed, 1)
+  assert.equal(success.check, false)
+  assert.equal(threads({ ...v, events: [attempt] })[0].last, undefined)
+})
+test('the author ledger resolves unambiguous names and leaves old loose actions available for repair', () => {
+  const entities = [
+    { kind: 'thread', id: 'letter', name: '信件', aliases: ['纸张', '密信'] },
+    { kind: 'thread', id: 'oil', name: '灯油', aliases: ['密信', 'letter'] }
+  ]
+  const make = (id, actor, track, at) => ({
+    id,
+    actor,
+    at,
+    status: 'success',
+    fragment: { track },
+    causes: [],
+    informedBy: []
+  })
+  const events = [
+    make('c', '甲', '灯油', 1),
+    make('a', '甲', '暗线', 2),
+    make('b', '乙', '暗线', 2),
+    make('f', '甲', '纸张', 3)
+  ]
+  const v = { through: 3, events, project: { passages: [{ event: 'c' }], entities, actions: events } }
+  const tracks = storyTracks(v)
+  assert.equal(tracks.resolve('密信'), undefined)
+  assert.equal(tracks.resolve('letter'), 'letter')
+  assert.deepEqual(events.map(tracks.lane), ['正文', '暗线 · 甲', '暗线 · 乙', 'letter'])
+  const log = threadLedger(v)
+  assert.equal(log.loose, 3)
+  assert.deepEqual(log.times, [1, 2, 3])
+  assert.deepEqual(log.scenes, [events[0]])
+  assert.equal(log.started, 1)
+  assert.deepEqual(
+    log.rows.map((x) => x.name),
+    ['灯油', '信件', '暗线 · 甲', '暗线 · 乙']
+  )
+  assert.deepEqual(
+    threadLedger({ ...v, events: [], project: { entities, passages: [], actions: [] } }).times,
+    []
+  )
 })

@@ -70,6 +70,42 @@ export function groupLayout({ regions, other }, compact = false) {
   return { nodes, w, h, frames }
 }
 
+// Pick the smallest clear curve in a free layout. Keep the grid router below
+// for large sector layouts, where the hubs and aisles are already known.
+function detour(field, a, b) {
+  const vx = b.x - a.x,
+    vy = b.y - a.y
+  const length = Math.hypot(vx, vy)
+  if (length < 90 || field.nodes.size > 100) return [0, 0]
+  const steps = Math.ceil(length / 14)
+  const obstacles = [...field.nodes.values()].filter((n) => n !== a && n !== b)
+  let best = Infinity,
+    result = [0, 0]
+  for (const bend of [0, 36, -36, 65, -65, 92, -92]) {
+    const dx = (-vy * bend) / length,
+      dy = (vx * bend) / length
+    let score = 0
+    for (let i = 1; i < steps; i++) {
+      const t = i / steps,
+        control = 4 * t * (1 - t)
+      const x = a.x + t * vx + control * dx,
+        y = a.y + t * vy + control * dy
+      if (x < 6 || y < 6 || x > field.w - 6 || y > field.h - 6) {
+        score = Infinity
+        break
+      }
+      if (obstacles.some((n) => Math.abs(n.x - x) < 54 && Math.abs(n.y - y) < 22)) score++
+      if (score >= best) break
+    }
+    if (score < best) {
+      best = score
+      result = [dx, dy]
+    }
+    if (!score) break
+  }
+  return result
+}
+
 // In a grid, a straight line through another badge can imply a false link.
 // Bow the line away from the center of its sector and label the curve itself.
 export function connection(field, a, b) {
@@ -77,11 +113,12 @@ export function connection(field, a, b) {
   const x = (a.x + b.x) / 2,
     y = (a.y + b.y) / 2
   const end = b.x + ' ' + b.y
-  if (!field.frames) return { path: start + 'L' + end, x, y }
   const hub = field.nodes.get(a.cluster)
   let dx = 0,
     dy = 0
-  if (a.y === b.y && a.x !== b.x) {
+  if (!field.frames) {
+    ;[dx, dy] = detour(field, a, b)
+  } else if (a.y === b.y && a.x !== b.x) {
     const crosses = [...field.nodes.values()].some((n) => n.y === a.y && (n.x - a.x) * (n.x - b.x) < 0)
     if (crosses) dy = hub ? -38 : a.x < b.x ? 34 : -34
   } else if (a.x === b.x && hub && a.cluster === b.cluster && Math.abs(b.y - a.y) > 66) {

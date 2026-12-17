@@ -1,7 +1,7 @@
 import { trackNames } from './story.js'
 import React, { useRef, useState, useLayoutEffect } from 'react'
+import { storyTracks } from '../project/threads.ts'
 
-const lane = (e) => e.fragment?.track || '设定'
 const title = (e) => e.fragment?.title || e.decision?.rule || e.id
 const palette = ['var(--accent)', 'var(--mark)', 'var(--org)', 'var(--gold)', 'var(--rose)', 'var(--blue)']
 
@@ -18,6 +18,7 @@ export function Tracks({ head, showEvent, compact = false, track = '', select, s
     return () => observer.disconnect()
   }, [!!head.events.length])
   const label = trackNames(head.project)
+  const lane = head.project.passages ? storyTracks(head).lane : (e) => e.track
   const groups = new Map()
   for (const e of head.events) {
     if (!groups.has(lane(e))) groups.set(lane(e), [])
@@ -78,7 +79,7 @@ export function Tracks({ head, showEvent, compact = false, track = '', select, s
             aria-hidden="true"
           >
             {pins.map(([x, i], j) => {
-              const mid = (x + slot(focus)) / 2
+              const mid = x === slot(focus) ? x + (x === steps ? -0.55 : 0.55) : (x + slot(focus)) / 2
               return (
                 <path
                   key={j}

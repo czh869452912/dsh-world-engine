@@ -14,6 +14,7 @@ export const tabs = {
   atlas: [
     ['atlas', '图谱'],
     ['network', '关系'],
+    ['threads', '暗线'],
     ['timeline', '时间线'],
     ['catalog', '资料库']
   ],
@@ -35,6 +36,7 @@ export function destinations(data) {
       [
         ['activity', '概览', '当前进度、人物动向与待办'],
         ['network', '关系图谱', '人物、势力、实时草稿与演进'],
+        ['threads', '暗线进度', '并行演进、场外行动、补叙与关联场景'],
         ['atlas', '事件图谱', '三维星图、局部关联与人物所知'],
         ['timeline', '时间线', '正文与场外行动、消息和来源']
       ]

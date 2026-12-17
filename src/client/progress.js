@@ -98,6 +98,9 @@ export function outcome(name, message, result) {
       v.writing?.relinked ? '调整场景 ' + v.writing.relinked + ' 段' : '',
       clock?.totalEvents ? clock.totalEvents + ' 个事件' : '',
       v.evolution?.advanced ? '场外推进 ' + v.evolution.advanced + ' 项' : '',
+      v.evolution?.threads && v.changes?.to > v.changes?.from
+        ? '登记暗线 ' + (v.evolution.progressed ?? 0) + '/' + v.evolution.threads
+        : '',
       v.evolution?.pause ? '场外暂缓' : v.evolution?.check && v.status === 'validated' ? '待核对暗线' : '',
       clock && clock.from !== clock.to ? 'T' + clock.from + ' → T' + clock.to : '',
       clock?.totalMail ? clock.totalMail + ' 条消息变化' : '',

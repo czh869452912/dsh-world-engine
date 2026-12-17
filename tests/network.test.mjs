@@ -2,9 +2,10 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { blank, evaluate } from '../dist/project/schema.js'
 import { network } from '../dist/knowledge/network.js'
-import { frame, networkDiff, arrange } from '../src/client/network.js'
+import { frame, networkDiff, arrange, relationAt } from '../src/client/network.js'
 import { applyBatch, command } from '../dist/application/operations.js'
 import { graph } from '../dist/knowledge/graph.js'
+import { connection } from '../src/client/clusters.js'
 
 const people = [
   { id: 'a', kind: 'character', name: '周宁', summary: '许川是老师，照影会曾邀她加入。' },
@@ -88,11 +89,67 @@ test('a failed action cannot change a relationship', () => {
     domains: { door: [true, false] },
     actions: [
       { id: 'closed', sets: { door: false }, at: 0 },
-      { id: 'fail', at: 2, needs: { door: true } }
+      {
+        id: 'fail',
+        at: 2,
+        needs: { door: true },
+        fragment: { track: '正文', title: '求援', detail: '未能联系', relation: ['a', 'b', '结盟'] }
+      }
     ],
     relations: [{ id: 'r', from, to, event: 'fail', label: '同盟' }]
   }
   assert.equal(frame(network(evaluate(p)), 3, false).edges.size, 0)
+})
+test('a direct correction overrides its source scene, without overriding later scenes at the same tick', () => {
+  const actions = ['a1', 'a2'].map((id, i) => ({
+    id,
+    at: 1,
+    fragment: { track: '正文', title: id, detail: '一封信', relation: ['a', 'b', i ? '反目' : '好友'] }
+  }))
+  const p = {
+    ...initial,
+    horizon: 1,
+    actions,
+    relations: [{ id: 'a', from, to, label: '师徒', event: 'a1' }]
+  }
+  const v = evaluate(p)
+  const net = network(v)
+  const first = relationAt(net, v.events, from, to, 'a1')
+  assert.equal(first.label, '师徒')
+  const last = relationAt(net, v.events, from, to, 'a2')
+  assert.equal(last.label, '反目')
+  assert.equal(relationAt(net, v.events, from, to, ''), undefined)
+  const ended = network(
+    evaluate({
+      ...p,
+      relations: [...p.relations, { id: 'b', from, to, label: '反目', event: 'a2', ended: true }]
+    })
+  )
+  assert.equal(frame(ended, 1, false).edges.size, 0)
+  assert.equal(relationAt(ended, v.events, from, to, 'a2'), undefined)
+  const delta = networkDiff(frame(ended, 1, false), frame(net, 1, false))
+  assert.equal(delta.removed[0].current[0].label, '反目')
+})
+test('pinning compares states across versions and ignores equivalent evidence', () => {
+  const v = evaluate({ ...initial, relations: [{ id: 'a', from, to, label: '师徒' }] })
+  const at0 = frame(network(v), 0, false)
+  const changed = frame(
+    network(
+      evaluate({
+        ...v.project,
+        horizon: 1,
+        actions: [{ id: 'c', at: 1 }],
+        relations: [{ id: 'b', event: 'c', from, to, label: '师徒' }]
+      })
+    ),
+    1,
+    false
+  )
+  assert.equal(networkDiff(changed, at0).changed.size, 0)
+  const empty = frame(network(evaluate(blank('空白'))), 0)
+  const delta = networkDiff(empty, at0)
+  assert.equal(delta.missing.length, 3)
+  assert.equal(delta.removed.length, 1)
 })
 test('dense layouts use deterministic, distinct coordinates and keep the focus centered', () => {
   const nodes = Array.from({ length: 48 }, (_, i) => ({ ref: 'character:' + i }))
@@ -101,4 +158,16 @@ test('dense layouts use deterministic, distinct coordinates and keep the focus c
   assert.equal(a.nodes.get(nodes[0].ref).x, a.w / 2)
   assert.deepEqual(a, arrange(nodes, edges, nodes[0].ref))
   assert.equal(new Set([...a.nodes.values()].map((n) => n.x + ',' + n.y)).size, 48)
+})
+test('a free-layout link detours around an unrelated badge but stays straight in a clear lane', () => {
+  const a = { ref: 'a', x: 60, y: 42 },
+    b = { ref: 'b', x: 360, y: 42 },
+    c = { ref: 'c', x: 210, y: 42 }
+  const field = { w: 420, h: 240, nodes: new Map([a, b, c].map((n) => [n.ref, n])) }
+  const route = connection(field, a, b)
+  assert.match(route.path, /Q/)
+  assert.ok(route.y > c.y + 22)
+  field.nodes.delete('c')
+  assert.equal(connection(field, a, b).y, 42)
+  assert.match(connection(field, a, b).path, /L/)
 })

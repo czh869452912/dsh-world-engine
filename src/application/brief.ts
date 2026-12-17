@@ -227,7 +227,7 @@ export function authorBrief(db: Library, head: NonNullable<ReturnType<Library['h
     1200
   )
   add('anchors', anchors, 6, 1450)
-  if (active.has('storylines') && p.entities?.some(e=>e.kind==='thread'))
+  if (active.has('storylines') && p.entities?.some((e) => e.kind === 'thread'))
     add('threads', threads(head), 6, 1000)
   if (focus.size)
     add(
@@ -296,7 +296,8 @@ export function authorBrief(db: Library, head: NonNullable<ReturnType<Library['h
   add('events', recentEvents.map(eventRow), 10, 2100, true, head.events.length)
   if (Object.keys(omitted).length)
     result.more =
-      '省略数量见 omitted。按 passage 读原段，按 actor 查人物，按 refs 读对象或用 world_query 搜索。'
+      '省略数量见 omitted。按 passage 读原段，按 actor 查人物，按 refs 读对象或用 world_query 搜索。' +
+      (omitted.threads ? '用 world_read({threads:true}) 分页检查暗线。' : '')
   else delete result.omitted
   return JSON.stringify(result)
 }

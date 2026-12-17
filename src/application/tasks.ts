@@ -139,7 +139,8 @@ export function review(db: Library, book: string, task: string, step?: number, i
   const activity = evolution(
     current,
     diff.events.flatMap((e) => (e.after ? [e.after] : [])),
-    diff.passages.some((p) => !p.before && p.after) && current.through > original.through
+    diff.passages.some((p) => !p.before && p.after) && current.through > original.through,
+    original.through
   )
   return {
     task,

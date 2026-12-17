@@ -4,15 +4,17 @@ import { Chronology } from './Chronology.jsx'
 import { deliveryChanges } from '../project/deliveries.ts'
 import { DeliveryChanges } from './DeliveryChanges.jsx'
 import { trackNames } from './story.js'
+import { storyTracks } from '../project/threads.ts'
 import { RunPanel } from './Progress.jsx'
 import { cast, participants } from './characters.js'
 import { PlannedActions } from './PlannedActions.jsx'
 import { TaskList } from './TaskList.jsx'
 import { LineDesk } from './LineDesk.jsx'
-import { LiveNetwork } from './Network.jsx'
+import { LiveNetwork, ReviewNetwork } from './Network.jsx'
 import { AnchorReview } from './Worldlines.jsx'
 import { assessAnchors, changedLocks } from '../project/anchors.ts'
 import { Tracks } from './Tracks.jsx'
+import { ThreadDesk, ThreadReview } from './Threads.jsx'
 import { Masthead } from './Observatory.jsx'
 import { Clues, ClueWarnings } from './Pulse.jsx'
 import { Revisions, ReviewTrail } from './Revisions.jsx'
@@ -367,7 +369,8 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
       note(approve ? '已采纳' : '已拒绝')
     }
   }
-  const entries = head.events.filter((e) => !track || (e.fragment?.track || '设定') === track)
+  const { lane } = storyTracks(head)
+  const entries = head.events.filter((e) => !track || lane(e) === track)
   const group = sectionOf(tab, active?.placement)
   const parent =
     active?.placement === 'diagnostics'
@@ -539,6 +542,14 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
           )}
         </section>
       ))}
+      {tab === 'threads' && (
+        <ThreadDesk
+          data={data}
+          {...{ head, book, send, go, showEvent, ask, inspect, open }}
+          memory={screen.memory}
+          desk={setDesk}
+        />
+      )}
       {tab === 'network' && (
         <LiveNetwork
           {...{ data, send, open, run, inspect, showEvent }}
@@ -616,7 +627,7 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
               }}
             >
               <option value="">全部故事线</option>
-              {[...new Set(head.events.flatMap((e) => [e.fragment?.track || '设定']))].map((t) => (
+              {[...new Set(head.events.map(lane))].map((t) => (
                 <option value={t} key={t}>
                   {trackTitle(t)}
                 </option>
@@ -649,7 +660,7 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
                   </div>
                 )}
                 <small>
-                  T{e.at}　{e.fragment?.track || '设定'}　{status[e.status]}
+                  T{e.at}　{trackTitle(lane(e))}　{status[e.status]}
                 </small>
                 <div className="line">
                   <button
@@ -920,6 +931,11 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
             <section className="dwProposal">
               <h2>{proposal.label}</h2>
               {proposal.pause && <p>场外暂缓 · {proposal.pause}</p>}
+              {diff && <ThreadReview {...{ proposal, diff }} />}
+              {proposal.project.entities?.some((e) => ['character', 'faction'].includes(e.kind)) ||
+              original?.entities?.some((e) => ['character', 'faction'].includes(e.kind)) ? (
+                <ReviewNetwork key={proposal.request} {...{ proposal, book, send }} />
+              ) : null}
               <small>
                 {base ? '当前正史 v' + base : '新故事'} ·{' '}
                 {proposal.base ? '对比基线 v' + proposal.base : '首版'} ·{' '}

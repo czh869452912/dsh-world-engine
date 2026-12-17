@@ -1,4 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
+import { useProjection } from './useProjection.js'
+import { RelationForm, StagedRelations, stageRelation } from './RelationForm.jsx'
 import { arrange, frame, networkDiff } from './network.js'
 import { neighborhoods, groupLayout, connection } from './clusters.js'
 import { ModeSwitch, useAppearance } from './Observatory.jsx'
@@ -51,6 +53,11 @@ function Field({ nodes, edges, center, delta, select, pick, edge, zoom, memory, 
     [nodes, edges, center, compact, groups]
   )
   const [hover, highlight] = useState('')
+  const routes = useMemo(
+    () =>
+      new Map(edges.map((e) => [e.key, connection(field, field.nodes.get(e.from), field.nodes.get(e.to))])),
+    [field, edges]
+  )
   const light = nodes.some((n) => n.ref === hover) ? hover : ''
   const link = edges.find((e) => e.key === edge)
   const neighbors = new Set(
@@ -156,7 +163,7 @@ function Field({ nodes, edges, center, delta, select, pick, edge, zoom, memory, 
                 : 'var(--mark)'
           const linked = light && (light === a.ref || light === b.ref)
           const cross = groups && (!a.cluster || a.cluster !== b.cluster)
-          const { path, x, y } = connection(field, a, b)
+          const { path, x, y } = routes.get(e.key)
           return (
             <g
               key={e.key}
@@ -164,7 +171,17 @@ function Field({ nodes, edges, center, delta, select, pick, edge, zoom, memory, 
               aria-label={title}
               aria-pressed={selected}
               opacity={
-                selected || linked ? 1 : light ? 0.1 : cross ? 0.2 : e.hint && edges.length > 15 ? 0.58 : 1
+                selected || linked
+                  ? 1
+                  : light
+                    ? 0.1
+                    : link
+                      ? 0.18
+                      : cross
+                        ? 0.2
+                        : e.hint && edges.length > 15
+                          ? 0.58
+                          : 1
               }
             >
               <title>{title}</title>
@@ -179,7 +196,9 @@ function Field({ nodes, edges, center, delta, select, pick, edge, zoom, memory, 
                 strokeWidth={selected || linked ? 3 : e.hint ? 1.65 : hot ? 2.6 : 2}
                 strokeDasharray={e.hint ? '.025 .024' : undefined}
               />
-              {(selected || (!e.hint && (center || edges.length <= 9))) && (
+              {(selected ||
+                (linked && !e.hint) ||
+                (!light && !link && !e.hint && (center || edges.length <= 9))) && (
                 <text
                   textAnchor="middle"
                   x={x}
@@ -254,57 +273,11 @@ function Field({ nodes, edges, center, delta, select, pick, edge, zoom, memory, 
     </div>
   )
 }
-function DefineRelation({ edge, name, project, propose }) {
-  const [label, write] = useState(''),
-    [reverse, flip] = useState(false),
-    [busy, lock] = useState(false)
-  const source = edge.current[0]
-  const from = reverse ? source.to : source.from,
-    to = reverse ? source.from : source.to
-  const [event, bind] = useState(source.event ?? '')
-  if (![from, to].every((ref) => project.entities?.some((e) => e.kind + ':' + e.id === ref))) return null
-  return (
-    <details>
-      <summary>把提及整理成关系</summary>
-      <button onClick={() => flip(!reverse)}>
-        {name(from)} → {name(to)} ⇄
-      </button>
-      <select aria-label="关系生效依据" value={event} onChange={(e) => bind(e.target.value)}>
-        <option value="">初始设定</option>
-        {project.actions
-          .filter((a) => a.at <= project.horizon)
-          .map((a) => (
-            <option value={a.id} key={a.id}>
-              T{a.at} · {a.fragment?.title ?? a.id}
-            </option>
-          ))}
-      </select>
-      <input
-        aria-label="关系说明"
-        value={label}
-        maxLength={200}
-        placeholder="例如 隶属、师徒、竞争"
-        onChange={(e) => write(e.target.value)}
-      />
-      <button
-        disabled={!label.trim() || busy}
-        onClick={async () => {
-          lock(true)
-          try {
-            await propose({ id: crypto.randomUUID(), from, to, label: label.trim(), ...(event && { event }) })
-          } finally {
-            lock(false)
-          }
-        }}
-      >
-        生成关系提案
-      </button>
-    </details>
-  )
-}
 export function Network({
   map,
   baseline,
+  baselineLabel = '正史',
+  compareAt = false,
   initial = '',
   time,
   onTime,
@@ -314,7 +287,7 @@ export function Network({
   memory,
   showEvent,
   desk,
-  project,
+  head,
   propose
 }) {
   const [focus, setFocus] = useState(memory?.focus ?? initial),
@@ -324,6 +297,11 @@ export function Network({
     [grouped, group] = useState(memory?.grouped ?? true),
     [zoom, scale] = useState(memory?.zoom ?? 0),
     [playing, play] = useState(false)
+  const [pinned, pin] = useState(memory?.pinned ?? null)
+  const compareFrom = (value) => {
+    if (memory) memory.pinned = value
+    pin(value)
+  }
   useEffect(() => {
     if (memory) Object.assign(memory, { focus, edge, layer, hints, zoom, grouped })
   }, [memory, focus, edge, layer, hints, zoom, grouped])
@@ -334,12 +312,14 @@ export function Network({
   const now = useMemo(() => frame(map, at, mentions), [map, at, mentions])
   const before = useMemo(
     () =>
-      baseline && time == null
-        ? frame(baseline, baseline.through, mentions)
-        : prior != null
-          ? frame(map, prior, mentions)
-          : null,
-    [map, baseline, prior, mentions, time]
+      pinned
+        ? frame(pinned.map, pinned.at, mentions)
+        : baseline && (compareAt || time == null)
+          ? frame(baseline, compareAt ? Math.min(at, baseline.through) : baseline.through, mentions)
+          : prior != null
+            ? frame(map, prior, mentions)
+            : null,
+    [map, baseline, prior, mentions, time, pinned, compareAt, at]
   )
   const delta = useMemo(() => networkDiff(now, before), [now, before])
   const all = [...now.nodes.values()]
@@ -363,10 +343,13 @@ export function Network({
       return true
     }
     const eligible = [...now.edges.values()].filter(
-      (e) => matches(e) && (activeLayer !== 'changes' || delta.changed.has(e.key))
+      (e) =>
+        matches(e) &&
+        (activeLayer !== 'changes' || delta.changed.has(e.key)) &&
+        (activeLayer !== 'hints' || e.hint)
     )
     for (const e of eligible)
-      if (e.from === center || e.to === center || (!center && activeLayer === 'members')) {
+      if (e.from === center || e.to === center || (!center && ['members', 'hints'].includes(activeLayer))) {
         near.add(e.from)
         near.add(e.to)
       }
@@ -377,12 +360,18 @@ export function Network({
           (activeLayer === 'changes' && (delta.touched.has(n.ref) || delta.added.has(n.ref))) ||
           (activeLayer === 'people' && !faction(n.ref)) ||
           (activeLayer === 'groups' && faction(n.ref)) ||
-          (activeLayer === 'members' && near.has(n.ref)) ||
+          (['members', 'hints'].includes(activeLayer) && near.has(n.ref)) ||
           n.ref === center)
     )
-    return { nodes, edges: eligible, removed: delta.removed.filter(matches) }
+    return {
+      nodes,
+      edges: eligible,
+      removed: delta.removed.filter((e) => matches(e) && (activeLayer !== 'hints' || e.hint))
+    }
   }, [now, activeLayer, center, delta])
-  const current = edges.find((e) => e.key === edge)
+  const lost = removed.find((e) => e.key === edge)
+  const current = edges.find((e) => e.key === edge) ?? lost
+  const priorEdge = before?.edges.get(edge)
   const regions = useMemo(() => (center ? null : neighborhoods(nodes, edges)), [center, nodes, edges])
   const selected = now.nodes.get(center)
   const name = (ref) => now.nodes.get(ref)?.name ?? before?.nodes.get(ref)?.name ?? ref
@@ -402,7 +391,9 @@ export function Network({
       <div className="dwNetHead">
         <strong>关系图谱　T{at}</strong>
         <span>{caption}</span>
-        {desk && <button onClick={() => desk({ network: true, focus: center, at })}>世界线回看 ↗</button>}
+        {desk && (
+          <button onClick={() => desk({ network: true, focus: center, at, pinned })}>世界线回看 ↗</button>
+        )}
         {controls}
       </div>
       <div className="dwNetControls">
@@ -419,6 +410,7 @@ export function Network({
           value={activeLayer}
           onChange={(e) => {
             filter(e.target.value)
+            if (e.target.value === 'hints') toggle(true)
             pick('')
           }}
         >
@@ -426,12 +418,26 @@ export function Network({
           <option value="people">人物间</option>
           <option value="groups">势力间</option>
           <option value="members">人物与势力</option>
+          <option value="hints">待核实提及</option>
           <option value="changes" disabled={!before}>
             只看变化
           </option>
         </select>
-        <button aria-pressed={mentions} onClick={() => toggle(!mentions)}>
+        <button
+          aria-pressed={mentions}
+          onClick={() => {
+            if (layer === 'hints') filter('all')
+            toggle(!mentions)
+          }}
+        >
           虚线提及
+        </button>
+        <button
+          aria-pressed={!!pinned}
+          title="锁定当前关系快照，再切换时刻或版本"
+          onClick={() => compareFrom(pinned ? null : { map, at, caption })}
+        >
+          {pinned ? '取消对照' : '固定对照'}
         </button>
         {regions && (
           <button
@@ -559,28 +565,60 @@ export function Network({
           </div>
           {before && (
             <div role="status" className="dwNetDelta">
-              {baseline && time == null ? '相对正史' : '较 T' + prior}　全局新增 {delta.added.size} 个对象 ·{' '}
-              {delta.changed.size} 对连线变化 · 移除 {delta.removed.length} 对
+              {pinned
+                ? '对照 ' + pinned.caption + ' · T' + pinned.at
+                : baseline && (compareAt || time == null)
+                  ? '相对' + baselineLabel + (compareAt ? ' · T' + Math.min(at, baseline.through) : '')
+                  : '较 T' + prior}
+              　全局新增 {delta.added.size} 个对象 · {delta.changed.size} 对连线变化 · 移除{' '}
+              {delta.removed.length} 对
+              {!!delta.missing.length && (
+                <details>
+                  <summary>减少 {delta.missing.length} 个对象</summary>
+                  {delta.missing.map((n) => n.name).join('、')}
+                </details>
+              )}
             </div>
           )}
+          <StagedRelations {...{ propose, name, head }} />
           {current ? (
             <div className="dwNetDetail">
               <button onClick={() => pick('')}>收起</button>　
-              <button onClick={() => select(current.from)}>{name(current.from)}</button> ／{' '}
-              <button onClick={() => select(current.to)}>{name(current.to)}</button>
-              {current.hint && propose && (
-                <DefineRelation key={current.key} edge={current} {...{ name, project, propose }} />
+              <button disabled={!now.nodes.has(current.from)} onClick={() => select(current.from)}>
+                {name(current.from)}
+              </button>{' '}
+              ／{' '}
+              <button disabled={!now.nodes.has(current.to)} onClick={() => select(current.to)}>
+                {name(current.to)}
+              </button>
+              {lost && <div>已移除 · 以下为对照时的记录</div>}
+              {!lost && priorEdge && delta.changed.has(current.key) && (
+                <div className="dwNetDelta">
+                  对照时 ·{' '}
+                  {priorEdge.current
+                    .map((r) => name(r.from) + ' → ' + name(r.to) + '　' + r.label)
+                    .join(' ／ ')}
+                </div>
+              )}
+              {!lost && propose && (
+                <RelationForm
+                  key={head.request + current.key}
+                  edge={current}
+                  {...{ name, head, map, propose }}
+                />
               )}
               {[...current.history].reverse().map((r, i) => (
                 <div key={i}>
                   <b>
-                    {current.current.includes(r) ? '当前 · ' : ''}T{r.at}　{name(r.from)} → {name(r.to)} ·{' '}
-                    {r.ended ? '解除 ' : ''}
+                    {current.current.includes(r) ? (lost ? '对照时 · ' : '当前 · ') : ''}T{r.at}　
+                    {name(r.from)} → {name(r.to)} · {r.ended ? '解除 ' : ''}
                     {r.label}
                   </b>
                   <div>
                     {r.source}
-                    {r.event && showEvent && <button onClick={() => showEvent(r.event)}>追溯事件 ↗</button>}
+                    {r.event && showEvent && !lost && (
+                      <button onClick={() => showEvent(r.event)}>追溯事件 ↗</button>
+                    )}
                     {r.detail ? '　' + r.detail : ''}
                   </div>
                 </div>
@@ -594,6 +632,9 @@ export function Network({
                   {open && <button onClick={() => open(center)}>资料 ↗</button>}
                   <div>{selected.summary}</div>
                 </div>
+              )}
+              {propose && (
+                <RelationForm key={head.request + center} {...{ center, name, head, map, propose }} />
               )}
               <div className="dwNetRows">
                 {[...edges]
@@ -612,9 +653,9 @@ export function Network({
                     </button>
                   ))}
                 {removed.map((e) => (
-                  <div key={e.key}>
-                    已移除 · {name(e.from)} ／ {name(e.to)}　{e.current[0].label}
-                  </div>
+                  <button key={e.key} onClick={() => pick(e.key)}>
+                    已移除 · {name(e.from)} ／ {name(e.to)}　{e.current[0].label}　›
+                  </button>
                 ))}
               </div>
               {!edges.length && !!all.length && (
@@ -652,45 +693,99 @@ function NetworkDesk({ children, close, title }) {
   )
 }
 
+export function ReviewNetwork({ proposal, send, book }) {
+  const [opened, expand] = useState(false)
+  const [view, set] = useState()
+  const [error, fail] = useState('')
+  const [time, seek] = useState(null)
+  const memory = useRef({ layer: 'changes' })
+  useEffect(() => {
+    if (!opened || view) return
+    let active = true
+    send({ op: 'reviewNetwork', book, request: proposal.request }).then(
+      (result) => {
+        if (active) {
+          set(result)
+          fail('')
+        }
+      },
+      (error) => {
+        if (active) fail(String(error))
+      }
+    )
+    return () => {
+      active = false
+    }
+  }, [opened, view, book, proposal.request])
+  return (
+    <>
+      <button onClick={() => expand(true)} aria-haspopup="dialog">
+        对照提案关系图 ↗
+      </button>
+      {opened && (
+        <NetworkDesk title="提案对照" close={() => expand(false)}>
+          {view ? (
+            <Network
+              {...view}
+              time={time}
+              onTime={seek}
+              memory={memory.current}
+              compareAt
+              baselineLabel={'基线 v' + proposal.base}
+              caption="提案 · 只读"
+            />
+          ) : error ? (
+            <p role="alert">{error}</p>
+          ) : (
+            <p>读取关系…</p>
+          )}
+        </NetworkDesk>
+      )}
+    </>
+  )
+}
 export function LiveNetwork({ data, send, initial, open, run, inspect, showEvent, desk, memory }) {
   const [wide, expand] = useState(memory.wide ?? false)
   useEffect(() => {
     memory.wide = wide
   }, [memory, wide])
-  const [value, set] = useState(),
-    [error, fail] = useState(''),
-    [canon, lock] = useState(memory.canon ?? false),
+  const { value, error } = useProjection('network', data, send)
+  const [canon, lock] = useState(memory.canon ?? false),
     [time, seek] = useState(memory.time ?? null)
   useEffect(() => {
     Object.assign(memory, { canon, time })
   }, [memory, canon, time])
   const base = data.head.base + 1
-  useEffect(() => {
-    let live = true
-    send({ op: 'network', book: data.book, base }).then(
-      (v) => {
-        if (live) {
-          set({ ...v, base })
-          fail('')
-        }
-      },
-      (e) => {
-        if (live) fail(String(e))
-      }
-    )
-    return () => {
-      live = false
-    }
-  }, [data.stamp])
+  const [batch, stage] = useState(memory.batch)
+  const [busy, lockForm] = useState(false)
+  const items = batch?.request === data.head.request ? (batch?.items ?? []) : []
+  const save = (items) => {
+    memory.batch = { request: data.head.request, items }
+    stage(memory.batch)
+  }
   if (error) return <p role="alert">{error}</p>
-  if (!value || value.base !== base) return <p>读取关系…</p>
+  if (!value) return <p>读取关系…</p>
   const draft = !canon && value.draft
-  const propose = async (r) => {
+  const submit = async (r) => {
+    lockForm(true)
     const request = crypto.randomUUID(),
       p = data.head.project
-    const project = { ...p, relations: [...(p.relations ?? []), r] }
-    if (await run({ op: 'propose', book: data.book, base, project, request, label: '人物与势力关系' }))
-      await inspect(request)
+    const project = { ...p, relations: [...(p.relations ?? []), ...stageRelation(items, r)] }
+    try {
+      if (await run({ op: 'propose', book: data.book, base, project, request, label: '人物与势力关系' })) {
+        save([])
+        await inspect(request)
+      }
+    } finally {
+      lockForm(false)
+    }
+  }
+  const propose = {
+    submit,
+    items,
+    busy,
+    add: (r) => save(stageRelation(items, r)),
+    remove: (id) => save(items.filter((e) => e.id !== id))
   }
   const panel = (
     <Network
@@ -701,7 +796,7 @@ export function LiveNetwork({ data, send, initial, open, run, inspect, showEvent
       desk={base && !draft ? desk : null}
       open={draft ? null : open}
       onTime={seek}
-      project={data.head.project}
+      head={data.head}
       propose={base && !draft && time == null ? propose : null}
       caption={
         draft ? (draft.status ? '待审' : '草稿') + ' · 第 ' + draft.step + ' 步 · 未采纳' : '正史 v' + base
