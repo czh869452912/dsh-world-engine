@@ -1,0 +1,78 @@
+import type { evaluate } from './schema.js';
+type Snapshot = ReturnType<typeof evaluate>;
+type Change = {
+    id: string;
+};
+/** Trace explicit evidence on both sides. A changed cause can warrant review
+ * even if an existing downstream event still has the same successful outcome. */
+export declare function revisionImpact(before: Snapshot, after: Snapshot, events: Change[], passages: Change[]): {
+    before: {
+        passages: {
+            passage: string;
+            position: number;
+            event: string;
+            evidence: boolean;
+            edited: boolean;
+        }[];
+        promises: {
+            index: number;
+            question: string;
+            anchors: {
+                passage: string;
+                quote: string;
+                role: string;
+            }[];
+        }[];
+        assets: {
+            name: string;
+            mediaId: string | undefined;
+            revision: number | undefined;
+            links: {
+                id: string;
+                kind: "event" | "person" | "thread" | "chapter" | "passage" | "other";
+                version?: string | undefined;
+            }[];
+        }[];
+        affected: string[];
+        paths: {
+            from: string;
+            to: string;
+            type: "cause" | "observation";
+        }[];
+    };
+    after: {
+        passages: {
+            passage: string;
+            position: number;
+            event: string;
+            evidence: boolean;
+            edited: boolean;
+        }[];
+        promises: {
+            index: number;
+            question: string;
+            anchors: {
+                passage: string;
+                quote: string;
+                role: string;
+            }[];
+        }[];
+        assets: {
+            name: string;
+            mediaId: string | undefined;
+            revision: number | undefined;
+            links: {
+                id: string;
+                kind: "event" | "person" | "thread" | "chapter" | "passage" | "other";
+                version?: string | undefined;
+            }[];
+        }[];
+        affected: string[];
+        paths: {
+            from: string;
+            to: string;
+            type: "cause" | "observation";
+        }[];
+    };
+};
+export {};
