@@ -6,7 +6,7 @@
   },
   "plugins": [
     {
-      "name": "dsh-world-engine",
+      "name": "@czh869452912/dsh-world-engine",
       "title": {
         "en": "DSH World Engine",
         "zh": "世界引擎 · DSH World Engine"
@@ -33,12 +33,12 @@
       },
       "versions": [
         {
-          "version": "0.1.0-alpha.1",
-          "publishTimestamp": 1797480824,
+          "version": "0.1.0-alpha.2",
+          "publishTimestamp": 1797481826,
           "source": {
             "type": "git",
             "url": "https://github.com/czh869452912/dsh-world-engine",
-            "commit": "4a87502dcf3195db4cc83be2486e9a2e4d4ca15c"
+            "commit": "2cf2bebe179a2c0b119102c6df37ff4a123e7d72"
           },
           "engines": {
             "dsh": ">=0.3.0-rc.1 <=0.3.0-rc.3"
