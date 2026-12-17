@@ -4,7 +4,7 @@
 
 | 入口 | 常见参数 | 返回 |
 | --- | --- | --- |
-| `world_read` | 空参数、`selected`、`actor`、`passage`、`refs`、`since`、`draft` 或 `capabilities` | 当前场景与最近五个任务、选段、角色投影、对象、版本增量、审核状态或能力说明 |
+| `world_read` | 空参数、`selected`、`actor`、`passage`、`refs`、`removal`、`since`、`draft` 或 `capabilities` | 当前场景与最近五个任务、选段、角色投影、对象、删除影响、版本增量、审核状态或能力说明 |
 | `world_query` | `query`、`type`、`state`、`from`、`to`、`depth`、`at`、`draft` | 有分页的搜索结果与关系路径 |
 | `world_simulate` | `until`、可选 `assumptions` 与 `draft` | 下一次变化，或将假设与原方案推演至同一时刻并比较 |
 | `world_edit` | `changes`，可选 `base`、`draft`，首次可带 `objective`、`checks`，新会话起稿可带 `title` | 草稿引用、验收证据及变化摘要 |
@@ -21,6 +21,36 @@
 自然规律、传统和禁忌可用 `{"op":"entity.put","item":{"kind":"lore","id":"逆潮","name":"逆潮","summary":"每夜海水倒流七分钟。"}}` 记录。在资料库选「世界观」或用 `world_query({"type":"lore"})` 查阅。人物只会从自身收到的消息中获得知识。未解线索可以先用 `thread` 记录，写入正文、有准确引文后再建立伏笔。
 
 需要由引擎推演的状态先用 `domain.set` 列出所有允许值，再用事件的 `sets` 初始化。人物为了目标可以采用的行动用 `rule.put`。例如耗时两刻的行动受到灯灭打断，可写 `"duration":2,"interruptWhen":{"灯亮":false}`，前提是已经定义布尔属性「灯亮」。
+
+### 删除和纠错
+
+1. 用 `world_query({"type":"character","query":"周临"})` 查完整引用。精确别名、名称和 ID 优先于文本提及。同名时核对简介和关联对象，不能凭排序猜测。纠正草稿时，查询、预览和编辑都带同一个 `draft`。
+2. 用 `world_read({"removal":"character:extra"})` 查看删除影响。仅作者可读，可带 `base`、`draft`、`offset`。按 `nextOffset` 翻页。`registered` 表示有独立档案，`relations` 是随档案移除的正式关系数，`blockers` 是必须修正的引用处数。没有独立档案时，只处理生成节点的来源。
+3. 将预览里的 `operation` 放进 `world_edit` 的 `changes`。多线作品另带最新 `line` 和 `base`。首次可把 `check` 放进 `checks`，以后修订会重复核验。下面的例子假定原场景错用了行动者且带有错误简写关系，已确认正确人物为 zhou。
+
+```json
+{
+  "changes": [
+    {"op":"event.patch","event":"scene-trip","actor":"zhou","relation":null},
+    {"op":"remove","type":"entity","id":"character:extra"}
+  ],
+  "checks":[{"kind":"absent","ref":"character:extra"}]
+}
+```
+
+实体删除用完整引用，支持 `character`、`location`、`object`、`faction`、`thread`、`lore`。按稳定 ID 匹配。检查包括未来行动、失败消息、记忆、规则、目标、锚点、素材关联和内置扩展定义。仍有引用时整批不保存，核对错误中的来源后重试。引用较多可以先分步修正，再删除实体。改动旧剧情请另建普通修订稿，续写稿保留原有历史保护。
+
+| 需要纠正 | 操作 |
+| --- | --- |
+| 一条正式关系 | `{"op":"remove","type":"relation","id":"r1"}`。仅删指定记录，可能恢复此前状态。剧情中解除用新记录和 `ended:true`。未生效的作者记录可查 `type:"relation",state:"inactive"` |
+| 场景角色、简写关系或故事线 | `event.patch(event,actor?,relation?,track?)`。用 `null` 清除可省略的行动者或关系。保留正文。其他修改先读 `action:事件ID`，再用 `event.put` 整条替换 |
+| 误挂主场景 | `thread.detach(event,origin)`，保留当前时刻、场外事件和因果依赖 |
+| 一条消息 | `message.remove(event,index,to,via,onFailure?)`，按原行动的消息数组从 0 编号，多条从后往前删。若消息已有回应，先修正回应依据 |
+| 任职或初始位置 | `member.remove(faction,actor)` 保留其他成员。只剩一人时用 `faction.put` 更正或 `remove` 的 `faction` 删除成员表。势力档案用 `entity` 和 `faction:ID`。初始位置用 `remove` 的 `position` 和人物 ID，先处理行程 |
+| 素材和链接 | `asset.unlink(id,ref)` 仅解开指定链接。删除素材版本用 `remove` 的 `asset` 和 `mediaId@版本`，保留磁盘文件和其他版本 |
+| 属性和旧伏笔 | `remove` 的 `domain` 用属性键。先处理依赖。旧伏笔用 `promise` 和查询返回的 `@序号`，移除后保留相邻条目的编号 |
+
+`world_read({"capabilities":[]})` 在各领域的 `remove` 里列出可移除类型。`changes.removed` 汇总本稿相对正史移除的基础定义，`changes.stepRemoved` 可核对修订时从前一步撤掉的误建对象，各最多返回前 16 个引用。用 `world_read({draft,refs})` 确认，核对 `historyChange` 和作者审阅差异，再 `world_submit({draft})`。只在采纳后更新当前世界线。旧版仍可回看，不按名字或「作废」后缀批量清除文本。
 
 ### 世界时刻和未来安排
 

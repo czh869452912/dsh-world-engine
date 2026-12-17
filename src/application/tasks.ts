@@ -7,6 +7,7 @@ import type { Library } from '../project/store.js'
 import { id, evaluate, type Project } from '../project/schema.js'
 import { writingSummary } from './manuscript.js'
 import { compare } from '../project/changes.js'
+import { assetId } from '../project/model.js'
 import { applyBatch, validate, type Check, type Command } from './operations.js'
 
 const edit = (db: Library) =>
@@ -29,6 +30,29 @@ type Draft = {
   preserveHistory?: boolean
   pause?: string
   input: string
+  removed?: ReturnType<typeof removedReferences>
+}
+
+// Compare definitions, not generated outcomes. Include a distinct step receipt
+// when an agent undoes a mistake that never existed in the accepted baseline.
+function removedReferences(before: Project, after: Project) {
+  function refs(p: Project) {
+    return [
+      ...(p.entities ?? []).map((e) => e.kind + ':' + e.id),
+      ...(p.relations ?? []).map((r) => 'relation:' + r.id),
+      ...Object.keys(p.domains).map((k) => 'domain:' + k),
+      ...p.assets.map((a, i) => 'asset:' + assetId(a, i)),
+      ...p.promises.map((q, i) => 'promise:' + (q.id ?? '@' + i)),
+      ...p.passages.map((t) => 'passage:' + t.id),
+      ...p.actions.map((a) => 'action:' + a.id),
+      ...p.goals.map((g) => 'goal:' + g.id),
+      ...p.rules.map((r) => 'rule:' + r.id),
+      ...(p.storyAnchors ?? []).map((a) => 'anchor:' + a.id)
+    ]
+  }
+  const next = new Set(refs(after))
+  const removed = refs(before).filter((ref) => !next.has(ref))
+  if (removed.length) return { total: removed.length, refs: removed.slice(0, 16) }
 }
 function load(db: Library, book: string, task: string, step?: number) {
   const row = db.task(book, task, step)
@@ -99,6 +123,10 @@ export function editTask(db: Library, book: string, input: unknown, automatic = 
       objective,
       checks,
       operations,
+      removed:
+        old && operations.some((o) => o.op === 'remove')
+          ? removedReferences(old.project, view.project)
+          : undefined,
       project: view.project,
       preserveHistory,
       session,
@@ -177,6 +205,8 @@ export function review(db: Library, book: string, task: string, step?: number, i
       }
     }),
     changes: {
+      removed: removedReferences(original.project, current.project),
+      stepRemoved: data.removed,
       from: diff.from,
       to: diff.to,
       ...(time.groups.length && {
@@ -226,7 +256,8 @@ export function changesSince(db: Library, book: string, since: number) {
   if (!Number.isSafeInteger(since) || since < 1 || since > head.base + 1) throw Error('版本范围无效')
   const to = Math.min(since + 1, head.base + 1)
   const after = db.baseline({ book, base: to })
-  const d = compare(db.baseline({ book, base: since }), after)
+  const before = db.baseline({ book, base: since })
+  const d = compare(before, after)
   return {
     from: since,
     to,
@@ -234,6 +265,7 @@ export function changesSince(db: Library, book: string, since: number) {
     more: to < head.base + 1,
     request: after.request,
     fields: d.fields,
+    removed: removedReferences(before.project, after.project),
     events: d.events.slice(0, 20).map((e) => e.id),
     eventCount: d.events.length,
     passages: d.passages.slice(0, 20).map((e) => e.id),

@@ -5,7 +5,7 @@ import type { View } from '../knowledge/graph.js'
 import { operation, condition, type Domain } from '../services/registry.js'
 import { agencyData, weigh, tick } from './agency.js'
 import { mandate } from './society.js'
-import { put, byId, removeById } from './shared.js'
+import { put, byId, removeById, removeDomain } from './shared.js'
 
 const name = id.max(60)
 const party = z.object({ actor: name, faction: name.optional(), give: name }).strict()
@@ -269,6 +269,22 @@ export const diplomacy: Domain = {
   id: 'diplomacy',
   appliesTo: (v, at) => !!v.project.extensions?.diplomacy,
   nodes: ['deal', 'holding'],
+  entityLinks(p, link) {
+    if (!p.extensions?.diplomacy) return
+    const { stocks, deals } = read(p)
+    for (const s of stocks) {
+      const group = s.owner.startsWith('faction:')
+      link(group ? 'faction' : 'character', group ? s.owner.slice(8) : s.owner, 'stock:' + s.id, 'owner')
+      link('object', s.id, 'stock:' + s.id, 'id')
+    }
+    for (const d of deals) {
+      link('thread', d.id, 'deal:' + d.id, 'id')
+      for (const side of ['from', 'to'] as const) {
+        link('character', d[side].actor, 'deal:' + d.id, side + '.actor')
+        link('faction', d[side].faction, 'deal:' + d.id, side + '.faction')
+      }
+    }
+  },
   commands: {
     'stock.put': operation(
       z.object({ op: z.literal('stock.put'), item: stock }).strict(),
@@ -282,8 +298,14 @@ export const diplomacy: Domain = {
     )
   },
   removals: {
-    deal: (p, id) => edit(p, (d) => removeById(d.deals, id)),
-    stock: (p, id) => edit(p, (d) => removeById(d.stocks, id))
+    deal: (p, id) => {
+      edit(p, (d) => removeById(d.deals, id))
+      if (Object.hasOwn(p.domains, alliance(id))) removeDomain(p, alliance(id))
+    },
+    stock: (p, id) => {
+      edit(p, (d) => removeById(d.stocks, id))
+      if (Object.hasOwn(p.domains, owns(id))) removeDomain(p, owns(id))
+    }
   },
   simulation: { version: '1', compile: (_, p) => compile(p) },
   checks: {

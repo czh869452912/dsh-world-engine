@@ -214,9 +214,26 @@ try {
       await revision.getByText('已采纳 · v3').waitFor()
       assert.match(db.head(first.book).project.passages[1].text, /车票印的是明天的日期/)
       assert.equal(await card.count(), 4)
+      await page.getByRole('button', { name: '收起右侧边栏' }).first().click()
+      await input.fill('删除误建的周临，别改成作废。保留周宁和正文，送审。')
+      await input.press('Enter')
+      await wait('人物和关系移除稿已送审。')
+      const correction = card.filter({ hasText: '移除人物' })
+      await correction.getByText('移除关系', { exact: true }).waitFor()
+      await correction.getByText('character:extra', { exact: true }).waitFor()
+      assert.equal(db.head(first.book).project.relations.length, 1)
+      await correction.getByText('采纳设定').click()
+      await correction.getByText('已采纳 · v4').waitFor()
+      const final = db.head(first.book).project
+      assert.deepEqual(
+        final.entities.map((e) => e.id),
+        ['zhou', 'station']
+      )
+      assert.equal(final.relations.length, 0)
+      assert.match(final.passages[1].text, /车票印的是明天的日期/)
       assert.deepEqual(errors, [])
       console.log(
-        'Official DSH Web passed: first story, replay, inline approval and rejection, manuscript and overview'
+        'Official DSH Web passed: first story, replay, inline approval and rejection, manuscript and entity removal'
       )
     } finally {
       db.close()

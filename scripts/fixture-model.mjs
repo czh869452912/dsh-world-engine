@@ -27,7 +27,7 @@ export const model = createServer(async (req, res) => {
       messages.findLastIndex(
         (m) =>
           m.role === 'user' &&
-          /新建故事《末班车》|补充人物和车站|细写发现车票|让沈澄在灯塔修灯|沿用前文|请推演世界线草图|保留纸条误会|核对星图选中对象|继续修订指定草稿/.test(
+          /新建故事《末班车》|补充人物和车站|细写发现车票|删除误建的周临|让沈澄在灯塔修灯|沿用前文|请推演世界线草图|保留纸条误会|核对星图选中对象|继续修订指定草稿/.test(
             JSON.stringify(m.content)
           )
       ) + 1
@@ -100,6 +100,9 @@ export const model = createServer(async (req, res) => {
   const revision = messages.some(
     (m) => m.role === 'user' && JSON.stringify(m.content).includes('细写发现车票')
   )
+  const correction = messages.some(
+    (m) => m.role === 'user' && JSON.stringify(m.content).includes('删除误建的周临')
+  )
   const firstSteps = revision
     ? [
         [
@@ -149,6 +152,14 @@ export const model = createServer(async (req, res) => {
                   {
                     op: 'entity.put',
                     item: { kind: 'location', id: 'station', name: '青桥站', summary: '已经停用三年的老车站' }
+                  },
+                  {
+                    op: 'entity.put',
+                    item: { kind: 'character', id: 'extra', name: '周临' }
+                  },
+                  {
+                    op: 'relation.put',
+                    item: { id: 'partner', from: 'character:extra', to: 'character:zhou', label: '搭班' }
                   }
                 ]
               }
@@ -181,7 +192,14 @@ export const model = createServer(async (req, res) => {
             ]
           : null
   const steps =
-    firstSteps ??
+    (correction
+      ? [
+          ['world_query', { type: 'character', query: '周临' }],
+          ['world_read', { removal: read(0).results?.[0]?.ref }],
+          ['world_edit', { base: read(1).base, changes: [read(1).operation] }],
+          ['world_submit', { draft: read(2).draft }]
+        ]
+      : firstSteps) ??
     (openWriting && read(0).world === '纸条的背面'
       ? [
           ['world_read', {}],
@@ -389,7 +407,9 @@ export const model = createServer(async (req, res) => {
           ? read(0).base === 0 && read(2).status === 'pending'
           : null
   const ok =
-    firstResult ??
+    (correction
+      ? read(1).relations === 1 && read(2).changes?.removed?.total === 2 && read(3).status === 'pending'
+      : firstResult) ??
     (openWriting && read(0).world === '纸条的背面'
       ? read(1).arrivals?.[0].beliefs.邀约对象 === '小满' && read(3).status === 'pending'
       : resume
@@ -434,11 +454,13 @@ export const model = createServer(async (req, res) => {
               ? '两条候选已试演。'
               : pinned
                 ? '已核对沈澄在 T9 的关联。'
-                : revision
-                  ? '改写稿已送审。'
-                  : setting
-                    ? '人物和车站设定已送审。'
-                    : '本轮正文已送审。'
+                : correction
+                  ? '人物和关系移除稿已送审。'
+                  : revision
+                    ? '改写稿已送审。'
+                    : setting
+                      ? '人物和车站设定已送审。'
+                      : '本轮正文已送审。'
             : '任务验收失败。'
           : firstStory
             ? '末班车'

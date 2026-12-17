@@ -20,6 +20,7 @@ import { blank, evaluate, scenario } from '../project/schema.js'
 import { compare } from '../project/changes.js'
 import { threadPage } from '../project/threads.js'
 import { readScene } from './scene.js'
+import { removalPreview } from '../project/removal.js'
 
 const str = { type: 'string' } as const,
   num = { type: 'integer' } as const
@@ -52,6 +53,14 @@ function editError(error: unknown, draft?: string) {
         .join(' / ') + '。操作格式见 world_read({capabilities:[]}) 及对应领域。'
   }
   const hints: string[] = []
+  if (
+    /Unknown op (?:entity|relation)\.(?:delete|remove)|Unknown op delete|\.type Invalid enum value/.test(
+      reason
+    )
+  )
+    hints.push(
+      '删除误建实体用 {op:"remove",type:"entity",id:"character:人物ID"}，只删误录关系用 {op:"remove",type:"relation",id:"记录ID"}。'
+    )
   if (reason.includes('interruptWhen') || reason.startsWith('Interruption requires'))
     hints.push(
       'interruptWhen 需搭配同级 duration 正整数，如 duration:2,interruptWhen:{灯亮:true}。条件值必须在 domain.set 定义。'
@@ -175,8 +184,10 @@ export function registerCompact(
     defineTool({
       name: 'world_read',
       description:
+        '删误建实体前传 removal:"character:人物ID" 等完整 ref 查看影响、引用来源和操作，可带 draft 和 offset。' +
         '空参一次读当前章节末段、已确认事实 facts、人物已知 people、在途消息 scheduled、近期伏笔与草稿。omitted 表示省略，按需查证。传 threads:true 分页读作者暗线和场外记录，可加 draft、query、offset，按 nextOffset 翻页。传 lines:true 查看同源世界线和各版 request。传 request,at,cut（已读段数）,mode（reader、author 或 character，后者必带 actor）回看；加 query 筛选。单传 query 或 draft 加 query 时按作者视角搜索。传 request 和 compareTo 比较两个版本。可单选 selected 选段或星图对象（单独传 true）、passage 指定段、actor 仅人物所知（可加 draft 和 at 核对草稿或旧时刻）、refs 对象、draft 稿件摘要和审核决定（加 passage 读草稿原段）、since 版本变化、capabilities 领域名数组（空数组列出领域，active 表示当前作品正在使用，可按名称读取其他领域）。',
       parameters: {
+        removal: str,
         lines: { type: 'boolean' },
         threads: { type: 'boolean' },
         request: str,
@@ -200,6 +211,15 @@ export function registerCompact(
       async execute(args, exec) {
         const { actor, passage, selected, base, refs, fields, offset, at, draft, since, capabilities } = args
         const fresh = unbound(exec.agent?.session.id)
+        if (args.removal !== undefined) {
+          if (Object.keys(args).some((k) => !['removal', 'draft', 'base', 'offset'].includes(k)))
+            throw Error('删除影响仅供作者查看，只可搭配 draft、base、offset。')
+          const s = source(resolve(exec), draft, base)
+          return JSON.stringify({
+            base: s.base,
+            ...removalPreview(s.view.project, args.removal, db.registry, offset)
+          })
+        }
         if (args.threads) {
           if (fresh) throw Error('请先选择或建立世界。')
           if (Object.keys(args).some((k) => !['threads', 'draft', 'base', 'offset', 'query'].includes(k)))
@@ -296,11 +316,12 @@ export function registerCompact(
             const active = new Set(db.registry.forView(view))
             return JSON.stringify(
               domains
-                .filter((d) => d.nodes || d.commands || d.checks)
+                .filter((d) => d.nodes || d.commands || d.checks || d.removals)
                 .map((d) => ({
                   id: d.id,
                   active: active.has(d),
                   commands: Object.keys(d.commands ?? {}),
+                  ...(d.removals && { remove: Object.keys(d.removals) }),
                   ...(active.has(d) && { nodes: d.nodes, checks: Object.keys(d.checks ?? {}) })
                 }))
                 .sort((a, b) => Number(b.active) - Number(a.active))
@@ -316,6 +337,13 @@ export function registerCompact(
                 operations: Object.values(d.commands ?? {}).map((c) => c.help),
                 checks: Object.values(d.checks ?? {}).map((c) => c.help),
                 remove: Object.keys(d.removals ?? {}),
+                ...(d.removals && {
+                  removeExample: {
+                    op: 'remove',
+                    type: Object.keys(d.removals)[0],
+                    id: id === 'characters' ? 'character:人物ID' : id === 'assets' ? 'mediaId@1' : '原始ID'
+                  }
+                }),
                 ...(id === 'simulation'
                   ? {
                       example: {
@@ -523,6 +551,7 @@ export function registerCompact(
     defineTool({
       name: 'world_edit',
       description:
+        '误建实体先用 world_query 核对 ref，同名勿猜。world_read({removal:ref}) 查引用，changes 用 {op:"remove",type:"entity",id:"character:人物ID"}，同删直接关系。勿改名作废。只删误录关系用 {op:"remove",type:"relation",id:"记录ID"}，场景简写关系用 {op:"event.patch",event:"事件ID",relation:null}。' +
         '保存草稿并自动校验。人物、势力间已明确的关系要同时用 {op:"relation.put",item:{id:"r1",from:"character:甲",to:"faction:社",label:"社长"}}，变化用新 id 加 event。续写并行暗线用 {op:"thread.step",id:"s1",thread:"线索ID",origin:"scene-c2",actor:"乙",title:"转移",detail:"场外进展"}，放在 chapter.append 后，默认与 origin 同刻，可指定 at。要补叙已过去的暗线，另建不含 chapter.append 的草稿，挂到原场景并核对 historyChange，无需推进时间。设定可直接用 {op:"entity.put",item:{kind:"lore",id:"潮汐",name:"潮汐",summary:"夜间倒流"}}，kind 也可用 character/location/object/faction/thread。rule.put 仅供人物行动规划。首次写稿省略 draft，服务自动分配。多世界线新草稿须带 world_read() 返回的当前 line 和 base。续写例 changes:[{op:"chapter.append",id:"c2",chapter:"第二章",at:9,actor:"行动者ID",detail:"本章关键变化",paragraphs:["首段","次段"]}]。at 取正史之后，自动推进并保留过去，段号 c2-1、c2-2，默认同一时刻。跨时刻时用 {op:"passage.link",ids:["c2-2"],event:"对应事件ID"} 逐场关联，先用 event.put 安排或复用已有事件。可加 track、relation:[人物ID,人物ID,关系]、messages:[{to,via,memory:{note}}]。回收可再加 {op:"promise.payoff",id,quote} 逐字引用新段。暂缓回收用 {op:"promise.defer",id}。单段用 {op:"passage.write",id,chapter,text}，改写用原 id。若情节变化，用 {op:"scene.describe",event:"scene-c2",detail:"新的场景摘要"} 更新 changes.scenes 中关联的事件。checks 可选，仅首步可传，如 [{kind:"passage",id:"c2-1",contains:"首段"}]。修订只传 draft 和非空 changes。人物回应可用 event.put，item 含 id、actor、at、response:{...signal.basis,reason:行动理由}、expects 和 fragment:{title,track,detail}。event.put 只安排事件。若要求推进至 T3，在 changes 最后加 {op:"advance",to:3}，以回执 changes.to 为准。其他操作见 world_read capabilities。',
       parameters: {
         base: num,
@@ -599,13 +628,23 @@ export function registerCompact(
                   objective ??
                   (draft
                     ? undefined
-                    : operations.some((o) => o.op === 'thread.step') && !writes.length
-                      ? '暗线推进'
-                      : operations.every((op) =>
-                            ['entity.put', 'relation.put', 'faction.put'].includes(String(op.op))
-                          )
-                        ? '世界设定'
-                        : '创作草稿'),
+                    : operations.some((o) =>
+                          [
+                            'remove',
+                            'message.remove',
+                            'member.remove',
+                            'asset.unlink',
+                            'thread.detach'
+                          ].includes(String(o.op))
+                        )
+                      ? '移除与修订'
+                      : operations.some((o) => o.op === 'thread.step') && !writes.length
+                        ? '暗线推进'
+                        : operations.every((op) =>
+                              ['entity.put', 'relation.put', 'faction.put'].includes(String(op.op))
+                            )
+                          ? '世界设定'
+                          : '创作草稿'),
                 checks: criteria,
                 operations
               },

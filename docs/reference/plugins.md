@@ -80,6 +80,7 @@ try {
 
 - 每个 Cordis 根维护自己的注册表。通过 `ctx.effect` 登记和卸载。重复插件 ID、命令、删除类型、验收名或面板 ID 会被拒绝。各插件按 ID 排序。
 - `commands` 用 `operation(schema, help, apply)` 定义，`checks` 用 `condition(schema, help, test)` 定义。使用 Zod 3，操作的 `op`、验收的 `kind` 分别使用与键同名的字面量。通过 `removals` 向通用 `remove` 命令登记类型。只在草稿副本上编辑，验收返回结果及证据。
+- 扩展数据会引用实体或生成图谱节点时，实现只读的 `entityLinks(project, link)`，对每个结构化来源调用 `link(kind, id, source, field)`，例如 `link('character', j.actor, 'journey:' + j.id, 'actor')`。包括未生效的安排，避免只遍历当前图谱。删除预览、整批删除检查和 `absent` 验收共用这些引用。只把可编辑的来源编号和字段名交给回调，不传正文、消息内容或密钥。
 - `nodes` 声明节点类型，`graph(view, at, writer)` 写入节点和有向边。先收集全部节点，再关联存在的端点。使用稳定的 `type:id`，尊重历史查询时刻，区分计划和实际发生的事件。该图仅供作者查询。
 - `context` 贡献可选摘要。系统提示保留绑定版号、故事时间、选段提醒。按优先级降序放入完整片段，去重，默认上限 600 个 Unicode 码点，包含换行。只传受控计数和状态，勿将书稿或任务自由文本插进系统提示。DSH 负责模型 token 预算。作者可用 侧栏更多菜单中的「上下文」检查本次组装，实际请求以宿主轨迹为准。角色配置走 `observe`，不加载作者摘要。
 - `panels` 用 placement 将内容放入资料库 catalog、提醒 attention、时间线 timeline 或诊断 diagnostics，默认归入资料库，不扩展一级导航。文本行，可携带事件 ID 跳到世界线。行内容由 React 文本渲染。摘要和面板异常局部降级。内置富交互页面由客户端按稳定 ID 渲染。独立工作台有自己的页面布局。

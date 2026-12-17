@@ -1,6 +1,6 @@
 import { defaults } from '../plugins/index.js'
 import type { Project } from './model.js'
-import { schema, compiledActions } from './model.js'
+import { schema, compiledActions, assetId } from './model.js'
 export * from './model.js'
 import { advance, readWork, type Run } from '../engine/index.js'
 export function scenario(project: Project, registry = defaults) {
@@ -32,7 +32,7 @@ export function parseProject(input: unknown) {
     ...(project.relations ?? []).map((r) => 'relation:' + r.id),
     ...(project.entities ?? []).map((e) => e.kind + ':' + e.id),
     ...promises.map((q, i) => 'promise:' + (q.id ?? '@' + i)),
-    ...project.assets.map((v, i) => 'asset:' + (v.mediaId ?? '@' + i) + '@' + (v.revision ?? 1))
+    ...project.assets.map((v, i) => 'asset:' + assetId(v, i))
   ]
   if (new Set(refs).size !== refs.length) throw Error('对象引用重复')
   const known = new Set(refs)

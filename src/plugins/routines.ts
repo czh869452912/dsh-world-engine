@@ -5,6 +5,7 @@ import { id, schema, type Project } from '../project/model.js'
 import { put, byId, removeById } from './shared.js'
 import type { View } from '../knowledge/graph.js'
 import type { Outcome } from '../engine/index.js'
+import { actionLinks } from '../project/removal.js'
 
 const tick = z.number().int().min(0).max(1000000)
 const routine = schema.shape.actions.element
@@ -73,6 +74,9 @@ export const routines: Domain = {
   id: 'routines',
   appliesTo: (v, at) => !!v.project.extensions?.routines,
   nodes: ['routine'],
+  entityLinks(p, link) {
+    for (const r of definitions(p)) actionLinks(r, 'routine:' + r.id, link)
+  },
   commands: {
     'routine.put': operation(
       z.object({ op: z.literal('routine.put'), item: routine }).strict(),

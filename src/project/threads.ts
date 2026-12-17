@@ -1,10 +1,8 @@
 import type { View } from '../knowledge/graph.js'
 import type { Outcome } from '../engine/index.js'
 
-/** One author-side interpretation of scene and offstage labels, also for legacy manuscripts. */
-export function storyTracks(v: View) {
-  const prose = new Set(v.project.passages.map((p) => p.event))
-  const declarations = (v.project.entities ?? []).filter((e) => e.kind === 'thread')
+export function threadNames(project: View['project']) {
+  const declarations = (project.entities ?? []).filter((e) => e.kind === 'thread')
   const ids = new Set(declarations.map((e) => e.id))
   const aliases = new Map<string, string | null>()
   for (const t of declarations) {
@@ -16,6 +14,13 @@ export function storyTracks(v: View) {
   // Resolve explicit ids first. Names shared by several threads stay unassigned.
   const resolve = (track?: string) =>
     track ? (ids.has(track) ? track : (aliases.get(track) ?? undefined)) : undefined
+  return { resolve, declarations }
+}
+
+/** One author-side interpretation of scene and offstage labels, also for legacy manuscripts. */
+export function storyTracks(v: View) {
+  const prose = new Set(v.project.passages.map((p) => p.event))
+  const { resolve, declarations } = threadNames(v.project)
   const lane = (e: Outcome) => {
     const raw = e.fragment?.track
     if (prose.has(e.id) && !e.fragment?.offstage) return '正文'

@@ -54,11 +54,36 @@ export async function checkNetwork(page, file) {
     )
     await net.getByText(/草稿 · 第 2 步/).waitFor()
     assert.equal(await net.locator('.dwNetNode').count(), 4)
+    const mistaken = edit(
+      '开篇',
+      [
+        entity('错录者'),
+        {
+          op: 'relation.put',
+          item: { id: 'wrong', from: 'character:错录者', to: 'character:许川', label: '误录关系' }
+        }
+      ],
+      next.step
+    )
+    await net.getByLabel('聚焦错录者', { exact: true }).waitFor()
+    await net
+      .locator('.dwNetRows')
+      .getByText(/误录关系/)
+      .waitFor()
+    const correctedSetting = edit(
+      '开篇',
+      [{ op: 'remove', type: 'entity', id: 'character:错录者' }],
+      mistaken.step
+    )
+    await net.getByText(/草稿 · 第 4 步/).waitFor()
+    assert.equal(await net.locator('.dwNetNode').count(), 4)
+    assert.equal(await net.getByLabel('聚焦错录者', { exact: true }).count(), 0)
+    assert.equal(await net.getByText(/误录关系/).count(), 0)
     await net.getByLabel('聚焦许川', { exact: true }).click()
     assert.equal(await net.locator('.dwNetNode').count(), 3)
     await net.getByText('返回全局').click()
     await net.screenshot({ path: 'dist/dsh-live-network.png' })
-    accept(next)
+    accept(correctedSetting)
     await net.getByText('正史 v2', { exact: true }).waitFor()
     await net.getByLabel('关系图层').selectOption('hints')
     await net.locator('.dwNetRows').getByText(/白枫/).click()

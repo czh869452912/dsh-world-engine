@@ -90,25 +90,32 @@ export function query(view: View, input: unknown, registry = defaults, includeTy
     }
     const name = n.title.toLowerCase(),
       text = n.summary.toLowerCase()
+    const aliases = (n.data as { aliases?: unknown } | null)?.aliases
+    const matchedAlias =
+      q && Array.isArray(aliases)
+        ? aliases.find((a) => typeof a === 'string' && a.toLowerCase() === q)
+        : undefined
+    const ref = n.ref.toLowerCase()
     const rank =
-      !q || name === q || n.ref.toLowerCase() === q
+      !q || name === q || ref === q || ref.slice(ref.indexOf(':') + 1) === q || matchedAlias
         ? 0
-        : name.includes(q) || n.ref.toLowerCase().includes(q)
+        : name.includes(q) || ref.includes(q)
           ? 1
           : text.includes(q)
             ? 2
             : JSON.stringify(n.data).toLowerCase().includes(q)
               ? 3
               : 4
-    if (rank < 4) rows.push({ n, rank, path: paths.get(n.ref) })
+    if (rank < 4) rows.push({ n, rank, matchedAlias, path: paths.get(n.ref) })
   }
   rows.sort((a, b) => a.rank - b.rank || (a.path?.length ?? 0) - (b.path?.length ?? 0))
-  const results = rows.slice(f.offset, f.offset + f.limit).map(({ n, rank, path }) => {
+  const results = rows.slice(f.offset, f.offset + f.limit).map(({ n, rank, matchedAlias, path }) => {
     const i = rank === 2 ? Math.max(0, n.summary.toLowerCase().indexOf(q) - 40) : 0
     return {
       ...brief(n),
       summary: n.summary.slice(i, i + 160),
       match: q ? ['exact', 'name', 'text', 'field'][rank] : undefined,
+      ...(matchedAlias && { matchedAlias }),
       path
     }
   })

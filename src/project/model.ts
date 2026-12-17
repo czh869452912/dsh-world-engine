@@ -279,6 +279,8 @@ export const schema = z
   })
   .strict()
 export type Project = z.infer<typeof schema>
+export const assetId = (item: Project['assets'][number], index: number) =>
+  (item.mediaId ?? '@' + index) + '@' + (item.revision ?? 1)
 
 export function blank(world: string): Project {
   return {

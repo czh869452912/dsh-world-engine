@@ -90,6 +90,95 @@ test('first story starts at a validated edit, with no automatic canon or side ef
   assert.equal(continued.base, 1)
 })
 
+test('the agent previews and corrects a mistaken actor across drafts, review, rejection and replay', async (t) => {
+  const { db, invoke, run } = fixture(t)
+  const listed = (await invoke('world_read', { capabilities: [] })).find((d) => d.id === 'characters')
+  assert.ok(listed.remove.includes('entity') && listed.remove.includes('relation'))
+  const [help] = await invoke('world_read', { capabilities: ['characters'] })
+  assert.equal(help.removeExample.type, 'entity')
+  const removal = 'character:extra'
+  const item = { kind: 'character', name: '周宁-作废', id: 'extra' }
+  const relation = { id: 'old', from: removal, to: 'character:zhou', label: '搭班' }
+  const first = await invoke('world_edit', {
+    changes: [
+      ...changes,
+      { op: 'entity.put', item },
+      { op: 'relation.put', item: relation },
+      { op: 'chapter.append', id: 'trip', chapter: '一', at: 1, actor: 'extra', paragraphs: ['车到了。'] }
+    ]
+  })
+  const book = db.bound('a')
+  const initial = await invoke('world_submit', { draft: first.draft }, 'a', 'opening')
+  run({ op: 'decide', book, request: initial.request, approve: true })
+  const graph = (base) => run({ op: 'network', book, base })
+  const plan = await invoke('world_read', { removal, base: 1 })
+  assert.equal(plan.registered, true)
+  assert.equal(plan.blockers, 1)
+  assert.equal(plan.relations, 1)
+  assert.equal(plan.references[0].source, 'action:scene-trip')
+  assert.equal(graph(1).draft, null)
+  for (const extra of [
+    { actor: 'zhou' },
+    { at: 0 },
+    { mode: 'reader' },
+    { selected: true },
+    { request: initial.request }
+  ])
+    await assert.rejects(invoke('world_read', { removal, ...extra }), /仅供作者/)
+  await assert.rejects(invoke('world_edit', { changes: [plan.operation] }), /action:scene-trip/)
+  assert.equal(graph(1).draft, null)
+  const correction = await invoke('world_edit', {
+    base: 1,
+    checks: [plan.check, { kind: 'absent', ref: 'relation:old' }],
+    changes: [{ op: 'event.patch', event: 'scene-trip', actor: 'zhou' }, plan.operation]
+  })
+  assert.equal(correction.status, 'validated')
+  assert.deepEqual(correction.changes.removed, { total: 2, refs: [removal, 'relation:old'] })
+  assert.ok(correction.historyChange.events.includes('scene-trip'))
+  assert.equal((await invoke('world_read', { removal, draft: correction.draft })).registered, false)
+  assert.equal(graph(1).draft.map.nodes.length, 1)
+  assert.equal(graph(1).draft.map.records.length, 0)
+  assert.equal(graph(1).canon.nodes.length, 2)
+  const proposal = await invoke('world_submit', { draft: correction.draft }, 'a', 'correct')
+  const card = run({ op: 'card', call: 'correct' })
+  assert.deepEqual(
+    card.settings.map((r) => r.change + r.type),
+    ['移除人物', '移除关系']
+  )
+  const map = run({ op: 'reviewNetwork', book, request: proposal.request })
+  assert.equal(map.map.nodes.length, 1)
+  assert.equal(map.baseline.records.length, 1)
+  run({ op: 'decide', book, request: proposal.request, approve: false, note: '再核对司机简介' })
+  assert.equal(graph(1).canon.nodes.length, 2)
+  const updated = await invoke('world_edit', {
+    draft: correction.draft,
+    changes: [{ op: 'entity.put', item: { ...changes[0].item, summary: '代班司机' } }]
+  })
+  const revised = await invoke('world_submit', { draft: updated.draft }, 'a', 'fixed')
+  run({ op: 'decide', book, request: revised.request, approve: true })
+  assert.equal(graph(2).canon.nodes.length, 1)
+  assert.equal(graph(2).canon.records.length, 0)
+  assert.deepEqual((await invoke('world_read', { since: 1 })).removed, correction.changes.removed)
+  assert.equal((await invoke('world_query', { query: '作废' })).results.length, 0)
+  assert.equal((await invoke('world_read', { refs: [removal] })).results[0].missing, true)
+  assert.equal(db.read(initial.request).project.entities.length, 2)
+  assert.deepEqual(db.head(book).project.passages, db.read(initial.request).project.passages)
+  await assert.rejects(invoke('world_read', { removal, base: 1 }), /正史已更新/)
+})
+
+test('undoing an unsubmitted mistake includes a step receipt and never writes canon', async (t) => {
+  const { db, invoke } = fixture(t)
+  const first = await invoke('world_edit', {
+    changes: [...changes, { op: 'entity.put', item: { kind: 'object', id: 'token', name: '错票' } }]
+  })
+  const plan = await invoke('world_read', { draft: first.draft, removal: 'object:token' })
+  const corrected = await invoke('world_edit', { draft: first.draft, changes: [plan.operation] })
+  assert.deepEqual(corrected.changes.stepRemoved, { total: 1, refs: ['object:token'] })
+  assert.equal(corrected.changes.removed, undefined)
+  assert.equal((await invoke('world_query', { draft: corrected.draft, type: 'object' })).results.length, 0)
+  assert.equal(db.head(db.bound('a')), null)
+})
+
 test('an old conversation card cannot overwrite a newer accepted world', async (t) => {
   const { invoke, run, db } = fixture(t)
   const a = await invoke('world_edit', { changes })

@@ -4,6 +4,7 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { Library } from '../project/store.js'
 import { candidate, editTask, review, submit, changesSince } from '../application/tasks.js'
 import { query, readNodes } from '../knowledge/query.js'
+import { removalPreview } from '../project/removal.js'
 
 const output = {
   schema: { type: 'string' as const },
@@ -29,6 +30,7 @@ const help = {
     ]
   },
   semantics:
+    '删除误建实体先 world_read({removal:"character:人物ID"})，用 {op:"remove",type:"entity",id:"character:人物ID"}。关系记录用 type:"relation" 和原始 ID。' +
     'put 按原始 id 整条替换。event.put 先读 action:id，事件结果是 event:id。字段中使用去除 type: 前缀的 id。查询草稿请给 world_query 和 world_read 同时传 task 与 step。',
 
   nodes: '可查询类型见 nodeTypes。用 type:id 引用。旧版 @序号仅在该版有效。',
@@ -113,29 +115,33 @@ export function registerAgent(
   ctx.tools.register(
     defineTool({
       name: 'world_read',
-      description: '按 refs 批量读取 1 到 8 个对象及其引用。fields 选择 data 字段，长内容用 offset 分页。',
+      description:
+        '按 refs 批量读取 1 到 8 个对象及其引用。fields 选择 data 字段，长内容用 offset 分页。单传 removal:"character:人物ID" 等完整引用预览删除影响。',
       parameters: {
         base: integer,
         task: str,
         step: integer,
-        refs: { ...list, required: true },
+        refs: list,
+        removal: str,
         fields: list,
         at: integer,
         offset: integer
       },
       output,
-      async execute({ base, refs, at, offset, fields, task, step }, exec) {
+      async execute({ base, refs, removal, at, offset, fields, task, step }, exec) {
         const h = current(resolve(exec), base)
+        const view = task ? candidate(db, h.book, task, step) : h
+        if (removal !== undefined) {
+          if (refs || at !== undefined || fields) throw Error('请单独查询删除影响')
+          return JSON.stringify({
+            base: h.base + 1,
+            ...removalPreview(view.project, removal, db.registry, offset)
+          })
+        }
+        if (!refs) throw Error('请指定 refs 或 removal')
         return JSON.stringify({
           base: h.base + 1,
-          results: readNodes(
-            task ? candidate(db, h.book, task, step) : h,
-            refs,
-            at,
-            offset,
-            fields,
-            db.registry
-          )
+          results: readNodes(view, refs, at, offset, fields, db.registry)
         })
       }
     })

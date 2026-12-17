@@ -66,7 +66,11 @@ export const narrative: Domain = {
     }
   },
   removals: {
-    promise: (p, id) => removeById(p.promises, id),
+    promise: (p, id) => {
+      // Freeze legacy @index references before shifting array positions.
+      p.promises.forEach((q, i) => (q.id ??= '@' + i))
+      removeById(p.promises, id)
+    },
     passage: (p, id) => removeById(p.passages, id)
   },
   commands: {

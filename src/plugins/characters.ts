@@ -3,6 +3,7 @@ import { schema, id, relation } from '../project/model.js'
 import { operation, condition, type Domain } from '../services/registry.js'
 import { plan, received } from '../engine/index.js'
 import { put, byId, removeById } from './shared.js'
+import { entityBlockers, entityRef, removeEntity } from '../project/removal.js'
 const fields = schema.shape
 const time = z.number().int().nonnegative().max(1000000)
 
@@ -41,7 +42,13 @@ export const characters: Domain = {
     const events = view.events.filter((e) => e.at <= at)
     const occurred = new Map(events.filter((e) => e.status === 'success').map((e) => [e.id, e.at]))
     for (const r of p.relations ?? []) {
-      if (r.event && !occurred.has(r.event)) continue
+      if (r.event && !occurred.has(r.event)) {
+        // A future or failed change is still an editable record for the
+        // author. It must not create an active edge or leak into past views.
+        if (at === view.through)
+          add('relation', r.id, r.label, r, r.from + ' → ' + r.to, undefined, 'inactive')
+        continue
+      }
       const ref = add(
         'relation',
         r.id,
@@ -92,16 +99,21 @@ export const characters: Domain = {
     for (const rule of p.rules) edge(character(rule.actor), add('rule', rule.id, rule.id, rule), 'can')
     for (const e of events) if (e.goal) edge('goal:' + e.goal, 'event:' + e.id, 'attempt', 'event:' + e.id)
   },
-  removals: { goal: (p, id) => removeById(p.goals, id), rule: (p, id) => removeById(p.rules, id) },
+  removals: {
+    entity: removeEntity,
+    relation: (p, id) => removeById(p.relations ?? [], id),
+    goal: (p, id) => removeById(p.goals, id),
+    rule: (p, id) => removeById(p.rules, id)
+  },
   commands: {
     'relation.put': operation(
       z.object({ op: z.literal('relation.put'), item: relation }).strict(),
-      'relation.put(item:{id,from:"character:人物ID",to:"faction:势力ID",label:"隶属",event?,ended?}) 两端均可为人物或势力。初始关系省略 event。变化用新 id 绑定成功事件，同方向最新状态生效，解除加 ended:true。',
+      'relation.put(item:{id,from:"character:人物ID",to:"faction:势力ID",label:"隶属",event?,ended?}) 两端均可为人物或势力。初始关系省略 event。变化用新 id 绑定成功事件，同方向最新状态生效，剧情中解除加 ended:true。纠正误录用 {op:"remove",type:"relation",id:"记录ID"}，可能恢复前一条关系。',
       (p, op) => put((p.relations ??= []), op.item, byId)
     ),
     'entity.put': operation(
       z.object({ op: z.literal('entity.put'), item: fields.entities.unwrap().element }).strict(),
-      'entity.put(item:{kind,id,name,aliases?,summary?}) kind 选 character/location/object/faction/thread/lore。用 lore 记世界观、禁忌、自然规律，thread 记未解线索。summary 写叙事内容。',
+      'entity.put(item:{kind,id,name,aliases?,summary?}) kind 选 character/location/object/faction/thread/lore。用 lore 记世界观、禁忌、自然规律，thread 记未解线索。按 kind 和 id 整条替换。误建用 {op:"remove",type:"entity",id:"character:人物ID"}，同删直接关系。勿改名作废。',
       (p, op) => {
         put((p.entities ??= []), op.item, (v) => v.kind + ':' + v.id)
       }
@@ -121,6 +133,36 @@ export const characters: Domain = {
         ;(e.messages ??= []).push(op.message)
       }
     ),
+    'message.remove': operation(
+      z
+        .object({
+          op: z.literal('message.remove'),
+          event: id,
+          index: z.number().int().nonnegative(),
+          to: id,
+          via: id,
+          onFailure: z.boolean().optional()
+        })
+        .strict(),
+      'message.remove(event,index,to,via,onFailure?) 先读 action:事件ID，按从 0 起的序号、收件人和渠道核对。多条从后往前删，失败消息加 onFailure:true。',
+      (p, op) => {
+        const e = p.actions.find((a) => a.id === op.event)
+        const messages = op.onFailure ? e?.onFailure?.messages : e?.messages
+        const m = messages?.[op.index]
+        if (!messages || !m || m.to !== op.to || m.via !== op.via)
+          throw Error('消息不存在或序号、收件人、渠道不符，请重读 action:' + op.event)
+        for (const a of p.actions) {
+          const r = a.response
+          if (r?.source !== op.event || r.index === undefined || r.index < op.index) continue
+          const target = messages[r.index]
+          if (!target || target.to !== a.actor || target.via !== r.via) continue
+          if (r.index === op.index || (e?.messages?.length && e.onFailure?.messages?.length))
+            throw Error('请先修正受该消息序号影响的回应 action:' + a.id)
+          r.index--
+        }
+        messages.splice(op.index, 1)
+      }
+    ),
     'goal.put': operation(
       z.object({ op: z.literal('goal.put'), item: fields.goals.element }).strict(),
       'goal.put(item:{id,actor,at,until,target,priority?,trigger?,withdraw?,trust?,paused?,motive?:{id,stage,thread}}) 同一动机从阶段 1 连续编号',
@@ -137,6 +179,25 @@ export const characters: Domain = {
     )
   },
   checks: {
+    absent: condition(
+      z
+        .object({
+          kind: z.literal('absent'),
+          ref: z
+            .string()
+            .max(210)
+            .refine((s) => entityRef.test(s) || /^relation:.+$/s.test(s))
+        })
+        .strict(),
+      'absent(ref) 验收完整实体引用已无档案及结构化来源，或某条 relation:记录ID 已不存在。可防止修订时意外重建。',
+      ({ project: p }, { ref }, registry) => {
+        if (ref.startsWith('relation:')) return { ok: !p.relations?.some((r) => 'relation:' + r.id === ref) }
+        if (p.entities?.some((e) => e.kind + ':' + e.id === ref)) return { ok: false, reason: '实体仍存在' }
+        if (!registry) return { ok: false, reason: '缺少领域注册表，无法核对派生来源' }
+        const blocked = entityBlockers(p, new Set([ref]), registry)[0]
+        return blocked ? { ok: false, source: blocked.source, field: blocked.field } : { ok: true }
+      }
+    ),
     undisclosed: condition(
       z.object({ kind: z.literal('undisclosed'), actor: id, key: id, through: time }).strict(),
       'undisclosed(actor,key,through) 仅查结构化消息',

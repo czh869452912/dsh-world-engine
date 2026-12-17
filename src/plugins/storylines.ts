@@ -84,6 +84,15 @@ export const storylines: Domain = {
     v.project.goals.some((g) => g.motive) ||
     v.events.some((e) => e.at <= at && e.fragment),
   commands: {
+    'thread.detach': operation(
+      z.object({ op: z.literal('thread.detach'), event: id, origin: id }).strict(),
+      'thread.detach(event,origin) 解除误挂的主场景，保留场外事件、时刻、故事线和因果依赖。',
+      (p, c) => {
+        const fragment = p.actions.find((a) => a.id === c.event)?.fragment
+        if (fragment?.origin !== c.origin) throw Error('场景关联不存在或已变化 ' + c.event)
+        delete fragment.origin
+      }
+    ),
     'thread.attach': operation(
       z
         .object({

@@ -137,6 +137,21 @@ export const agency: Domain = {
   id: 'agency',
   appliesTo: (v, at) => !!v.project.extensions?.agency,
   nodes: ['profile', 'drive'],
+  entityLinks(p, link) {
+    if (!p.extensions?.agency) return
+    const { profiles, drives } = agencyData(p)
+    for (const a of profiles) {
+      const group = a.id.startsWith('faction:')
+      link(group ? 'faction' : 'character', group ? a.id.slice(8) : a.id, 'profile:' + a.id, 'id')
+    }
+    for (const d of drives) {
+      const source = 'drive:' + d.id
+      link('character', d.actor, source, 'actor')
+      link('character', d.trust?.person, source, 'trust.person')
+      link('faction', d.faction, source, 'faction')
+      link('thread', d.commitment?.thread, source, 'commitment.thread')
+    }
+  },
   commands: {
     'profile.put': operation(
       z.object({ op: z.literal('profile.put'), item: profile }).strict(),

@@ -18,17 +18,24 @@ export function graph(view: View, at = view.through, registry = defaults) {
   const pending: Edge[] = []
   const nodes = new Map<string, Node>(),
     links = new Map<string, Edge[]>()
+  const implicit = new Set<string>()
   function add(
     type: string,
     id: string,
     title = id,
-    data: unknown = {},
+    data?: unknown,
     summary = '',
     time?: number,
     state?: string
   ) {
     const ref = type + ':' + id
-    if (!nodes.has(ref)) nodes.set(ref, { ref, type, title, summary, at: time, state, data })
+    // A profile can emit a placeholder before the owning domain supplies
+    // the actual name, aliases and identity. Keep the first real definition.
+    if (!nodes.has(ref) || (implicit.has(ref) && data !== undefined)) {
+      nodes.set(ref, { ref, type, title, summary, at: time, state, data: data === undefined ? {} : data })
+      if (data === undefined) implicit.add(ref)
+      else implicit.delete(ref)
+    }
     return ref
   }
   function edge(from: string, to: string, kind: string, source?: string) {

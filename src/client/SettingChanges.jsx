@@ -11,6 +11,7 @@ export function SettingChanges({ rows, compact = false }) {
         </small>
         <div>
           <b>{title}</b>
+          {change === '移除' && <small>{id}</small>}
           {detail && <div>{detail}</div>}
           {previous && <del>{previous}</del>}
         </div>

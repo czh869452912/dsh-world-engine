@@ -180,10 +180,38 @@ export const society: Domain = {
       (e) => e.at <= at && e.messages.some((m) => m.memory?.trust && e.at + (m.delay ?? 0) <= at)
     ),
   nodes: ['faction', 'dispatch', 'trust'],
+  entityLinks(p, link) {
+    if (!p.extensions?.society) return
+    const { factions, reports, audits } = read(p)
+    for (const f of factions) {
+      link('faction', f.id, 'faction:' + f.id, 'faction.put')
+      for (const m of f.members) link('character', m.actor, 'faction:' + f.id, 'members.actor')
+    }
+    for (const r of reports) {
+      link('character', r.actor, 'dispatch:' + r.id, 'actor')
+      link('character', r.trust?.person, 'dispatch:' + r.id, 'trust.person')
+      link('faction', r.faction, 'dispatch:' + r.id, 'faction')
+      link('thread', r.faction, 'dispatch:' + r.id, 'faction')
+    }
+    for (const a of audits) link('character', a.actor, 'verify:' + a.id, 'actor')
+  },
   commands: {
+    'member.remove': operation(
+      z.object({ op: z.literal('member.remove'), faction: name, actor: name }).strict(),
+      'member.remove(faction,actor) 纠正错误任职，保留其余成员。最后一人请先补上正确成员，或明确移除整张成员表。',
+      (p, c) =>
+        edit(p, (d) => {
+          const group = d.factions.find((f) => f.id === c.faction)
+          if (!group || !group.members.some((m) => m.actor === c.actor))
+            throw Error('任职记录不存在 ' + c.actor)
+          if (group.members.length === 1)
+            throw Error('不能清空成员表，请用 faction.put 更正或 remove 的 faction 移除该表')
+          group.members = group.members.filter((m) => m.actor !== c.actor)
+        })
+    ),
     'faction.put': operation(
       z.object({ op: z.literal('faction.put'), item: faction }).strict(),
-      'faction.put(item:{id,purpose,members:[{actor,role,at?,until?}]})',
+      'faction.put(item:{id,purpose,members:[{actor,role,at?,until?}]}) 移除任职用相同 id 重写成员表。remove 的 faction 只删组织成员表，势力档案另用 entity 和 faction:势力ID。',
       (p, c) => edit(p, (d) => put(d.factions, c.item, byId))
     ),
     'dispatch.put': operation(

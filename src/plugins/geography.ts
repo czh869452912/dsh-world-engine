@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { id, consume, type Project } from '../project/model.js'
 import type { View } from '../knowledge/graph.js'
 import { operation, condition, type Domain } from '../services/registry.js'
-import { put, byId, removeById } from './shared.js'
+import { put, byId, removeById, removeDomain } from './shared.js'
 
 const name = id.max(80)
 const place = name.refine((v) => v !== '在途', '在途是保留状态')
@@ -50,7 +50,26 @@ export const geography: Domain = {
   id: 'geography',
   appliesTo: (v, at) => !!v.project.extensions?.geography,
   nodes: ['journey'],
+  entityLinks(p, link) {
+    for (const j of plans(p)) {
+      const source = 'journey:' + j.id
+      link('character', j.actor, source, 'actor')
+      link('location', j.from, source, 'from')
+      link('location', j.to, source, 'to')
+      link('thread', '行程', source, 'track')
+      for (const item of j.uses ?? []) link('object', item, source, 'uses')
+    }
+  },
   removals: {
+    position: (p, actor) => {
+      const id = 'geography:origin:' + actor
+      const origin = p.actions.find((a) => a.id === id)
+      if (!origin || origin.actor !== actor || origin.at !== 0 || !origin.sets?.[key(actor)])
+        throw Error('找不到该人物的初始位置 ' + actor)
+      if (plans(p).some((j) => j.actor === actor)) throw Error('请先修正该人物的行程 ' + actor)
+      removeById(p.actions, id)
+      removeDomain(p, key(actor))
+    },
     journey: (p, id) => {
       const list = plans(p)
       removeById(list, id)
@@ -60,7 +79,7 @@ export const geography: Domain = {
   commands: {
     'position.put': operation(
       z.object({ op: z.literal('position.put'), actor: name, location: place }).strict(),
-      'position.put(actor,location) 设置 T0 初始位置',
+      'position.put(actor,location) 设置 T0 初始位置。移除用 {op:"remove",type:"position",id:"人物ID"}，先处理该人物行程。',
       (p, c) => {
         allow(p, c.actor, c.location)
         const sets = { [key(c.actor)]: c.location }

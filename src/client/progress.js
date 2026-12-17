@@ -17,6 +17,7 @@ export function describeCall(name, raw) {
 
   switch (name) {
     case 'world_read':
+      if (args.removal) return '核对删除影响'
       if (args.capabilities) return '核对工具用法'
       if (args.actor) return '核对人物所知'
       if (args.query) return args.draft ? '搜索草稿' : '查找资料'
@@ -26,6 +27,12 @@ export function describeCall(name, raw) {
       if (args.draft) return '回看草稿'
       return '查阅世界'
     case 'world_edit':
+      if (
+        args.changes?.some?.((c) =>
+          ['remove', 'message.remove', 'member.remove', 'asset.unlink', 'thread.detach'].includes(c?.op)
+        )
+      )
+        return '拟定移除稿'
       if (args.draft) return '修订草稿'
       if (args.changes?.some?.((c) => c?.op === 'chapter.append')) return '续写章节'
       if (args.changes?.some?.((c) => c?.op === 'entity.put')) return '构建设定'
@@ -37,6 +44,8 @@ export function describeCall(name, raw) {
 // arguments or raw errors in the progress projection or session header.
 function issue(message) {
   const reason = message.content?.find((c) => c.type === 'text')?.text || ''
+  if (/仍有引用|仍被故事锚点引用/.test(reason)) return '还有引用需要修正'
+  if (/没有登记实体|删除对象不存在/.test(reason)) return '请核对删除对象'
   if (/interruptWhen|duration|Interruption/.test(reason)) return '行动条件需要修正'
   if (/needs|sets|domain|Invalid value|values/.test(reason)) return '属性或取值不匹配'
   if (/response|消息依据/.test(reason)) return '人物行动缺少消息依据'
@@ -88,6 +97,8 @@ export function outcome(name, message, result) {
   if (message.isError) return { state: 'error', detail: issue(message) }
   const v = result === undefined ? resultOf(message) : result
   if (!v) return { state: 'done', detail: '已返回' }
+  if (name === 'world_read' && Number.isInteger(v.blockers) && Number.isInteger(v.relations))
+    return { state: 'done', detail: v.blockers + ' 处引用待核对 · 关联 ' + v.relations + ' 条关系' }
   if (name === 'world_edit' || name === 'world_submit') {
     const blocked = v.status === 'blocked' || v.status === 'stale'
     const clock = v.changes
@@ -97,6 +108,7 @@ export function outcome(name, message, result) {
       v.writing?.revised ? '改写 ' + v.writing.revised + ' 段' : '',
       v.writing?.relinked ? '调整场景 ' + v.writing.relinked + ' 段' : '',
       clock?.totalEvents ? clock.totalEvents + ' 个事件' : '',
+      clock?.removed?.total ? '移除 ' + clock.removed.total + ' 项' : '',
       v.evolution?.advanced ? '场外推进 ' + v.evolution.advanced + ' 项' : '',
       v.evolution?.threads && v.changes?.to > v.changes?.from
         ? '登记暗线 ' + (v.evolution.progressed ?? 0) + '/' + v.evolution.threads

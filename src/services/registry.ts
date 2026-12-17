@@ -1,6 +1,6 @@
 import type { AuthorInput, Fragment, assemble } from './context.js'
 import { z } from 'zod'
-import { id, type Project, type compiledActions } from '../project/model.js'
+import type { Project, compiledActions } from '../project/model.js'
 import type { View } from '../knowledge/graph.js'
 
 export interface GraphWriter {
@@ -34,9 +34,13 @@ export function operation<T extends Command>(
 export function condition<T extends Check>(
   schema: z.ZodType<T, z.ZodTypeDef, unknown>,
   help: string,
-  test: (v: View, input: T) => Verdict
+  test: (v: View, input: T, registry?: Registry) => Verdict
 ) {
-  return { schema, help, run: (v: View, input: unknown) => test(v, schema.parse(input)) }
+  return {
+    schema,
+    help,
+    run: (v: View, input: unknown, registry?: Registry) => test(v, schema.parse(input), registry)
+  }
 }
 const panelRows = z.array(
   z.object({
@@ -54,6 +58,9 @@ export type Panel = {
   order: number
   rows?: (view: View, context: ReturnType<typeof assemble>) => PanelRow[]
 }
+// A domain can generate graph nodes without an entity declaration. Report the
+// editable source (including future definitions), not only the current edges.
+export type EntityLink = (kind: string, id: string | undefined, source: string, field: string) => void
 export interface Domain {
   /** Limit projections to relevant projects. Commands and replay stay available. */
   appliesTo?: (view: View, at: number) => boolean
@@ -61,6 +68,7 @@ export interface Domain {
   panels?: Panel[]
   id: string
   removals?: Record<string, (project: Project, id: string) => void>
+  entityLinks?: (project: Project, link: EntityLink) => void
   commands?: Record<string, ReturnType<typeof operation>>
   checks?: Record<string, ReturnType<typeof condition>>
   simulation?: {
@@ -118,8 +126,23 @@ export class Registry {
     const types = this.domains.flatMap((d) => Object.keys(d.removals ?? {})).sort()
     if (!types.length) return
     return operation(
-      z.object({ op: z.literal('remove'), type: z.enum(types as [string, ...string[]]), id }).strict(),
-      'remove(type,id) 支持 ' + types.join('、'),
+      z
+        .object({
+          op: z.literal('remove'),
+          type: z.enum(types as [string, ...string[]]),
+          id: z.string().trim().min(1).max(224)
+        })
+        .strict()
+        .refine(
+          (o) => o.id.length <= (o.type === 'asset' ? 224 : o.type === 'entity' ? 210 : 200),
+          '删除对象 ID 过长'
+        ),
+      'remove(type,id) 支持 ' +
+        types.join('、') +
+        (types.includes('entity')
+          ? '。entity 用完整引用 character:人物ID 等，同删直接关系。relation 用记录 ID。'
+          : '') +
+        (types.includes('asset') ? '素材用 mediaId@版本。' : ''),
       (p, c) => {
         const remove = this.find('removals', c.type)
         if (!remove) throw Error('Unknown removal ' + c.type)
@@ -135,7 +158,7 @@ export class Registry {
   check(key: string) {
     const item = this.find('checks', key)
     if (!item) throw Error('Unknown check ' + key)
-    return item
+    return { ...item, run: (view: View, input: unknown) => item.run(view, input, this) }
   }
   parser<K extends 'op' | 'kind'>(type: K) {
     return z

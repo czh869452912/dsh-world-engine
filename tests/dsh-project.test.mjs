@@ -63,6 +63,13 @@ test('DSH writes only pending proposals, actor configuration cannot see hidden p
       (await invoke('world_query', { filter: { from: 'event:secret', type: 'character' } })).results.length
     )
     assert.equal((await invoke('world_read', { refs: ['character:甲'] })).results[0].title, '甲')
+    const implicit = await invoke('world_read', { removal: 'character:甲' })
+    assert.equal(implicit.registered, false)
+    assert.equal(implicit.references[0].source, 'action:secret')
+    assert.match(
+      help.operations.find((o) => o.startsWith('remove(')),
+      /character:/
+    )
     const t = {
       task: '改稿',
       step: 0,

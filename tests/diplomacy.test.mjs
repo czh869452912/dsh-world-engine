@@ -30,6 +30,15 @@ function ops() {
 }
 const run = (operations, at = 11) => applyBatch(blank('港'), [...operations, { op: 'advance', to: at }], 'v')
 const verify = (v, state) => assert.ok(validate(v, [{ kind: 'deal', id: '同渡', state }]).ok)
+test('removing a deal and stock also retires their generated fact definitions', () => {
+  const v = run(ops())
+  const remove = (type, id) => ({ op: 'remove', type, id })
+  const after = applyBatch(v.project, [remove('deal', '同渡'), remove('stock', '船')], 'revision')
+  assert.ok(!Object.hasOwn(after.project.domains, '同盟/同渡'))
+  assert.ok(!Object.hasOwn(after.project.domains, '持有/船'))
+  assert.deepEqual(after.project.domains['持有/图'], ['叶'])
+  assert.ok(Object.hasOwn(v.project.domains, '同盟/同渡'))
+})
 test('the counteroffer requires two deliveries, changes ownership atomically and survives replay', () => {
   const v = run(ops())
   verify(v, 'allied')

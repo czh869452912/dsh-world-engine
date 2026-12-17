@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { schema, id } from '../project/model.js'
 import { operation, condition, type Domain } from '../services/registry.js'
 import { snapshot, occupations } from '../engine/index.js'
-import { put, byId, removeById } from './shared.js'
+import { put, byId, removeById, removeDomain } from './shared.js'
 const fields = schema.shape
 const time = z.number().int().nonnegative().max(1000000)
 const value = z.union([z.string(), z.boolean(), z.number().finite()])
@@ -65,7 +65,10 @@ export const simulation: Domain = {
       for (const [name, values] of Object.entries(p.domains)) add('domain', name, name, values)
     }
   },
-  removals: { event: (p, id) => removeById(p.actions, id) },
+  removals: {
+    event: (p, id) => removeById(p.actions, id),
+    domain: removeDomain
+  },
   commands: {
     advance: operation(z.object({ op: z.literal('advance'), to: time }).strict(), 'advance(to) 真正推进草稿世界时刻，晚于此时刻的 event.put 只是未来安排', (p, op) => {
       if (op.to < p.horizon) throw Error('不能倒退正史时刻')
@@ -77,6 +80,28 @@ export const simulation: Domain = {
       (p, op) => {
         if (op.key === '__proto__') throw Error('属性名无效')
         p.domains[op.key] = op.values
+      }
+    ),
+    'event.patch': operation(
+      z.object({
+        op: z.literal('event.patch'), event: id, actor: id.nullable().optional(),
+        relation: z.tuple([id, id, id]).nullable().optional(), track: id.optional()
+      }).strict().refine((o) => o.actor !== undefined || o.relation !== undefined || o.track !== undefined,
+        '请指定 actor、relation 或 track'),
+      'event.patch(event,actor?,relation?,track?) 修正已安排事件。actor:null 清除行动者，relation:null 清除场景内简写关系，track 改挂故事线。保留正文、摘要和其他效果。',
+      (p, op) => {
+        const a = p.actions.find((a) => a.id === op.event)
+        if (!a) throw Error('找不到预设事件 ' + op.event)
+        if (op.actor === null && (a.duration || a.response || a.expects || a.consume))
+          throw Error('该行动需要行动者，请指定替代人物或用 event.put 核对整条定义 ' + op.event)
+        if (op.actor === null) delete a.actor
+        else if (op.actor !== undefined) a.actor = op.actor
+        if (op.relation !== undefined || op.track !== undefined) {
+          if (!a.fragment) throw Error('事件没有片段，请先用 event.put 定义 fragment')
+          if (op.relation === null) delete a.fragment.relation
+          else if (op.relation) a.fragment.relation = op.relation
+          if (op.track) a.fragment.track = op.track
+        }
       }
     ),
     'event.put': operation(
