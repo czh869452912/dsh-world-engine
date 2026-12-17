@@ -1,0 +1,137 @@
+import { z } from 'zod';
+import { id } from '../project/model.js';
+export function operation(schema, help, apply, options = {}) {
+    return {
+        schema,
+        help,
+        preserveHistory: !!options.preserveHistory,
+        run: (p, input, version) => apply(p, schema.parse(input), version)
+    };
+}
+export function condition(schema, help, test) {
+    return { schema, help, run: (v, input) => test(v, schema.parse(input)) };
+}
+const panelRows = z.array(z.object({
+    title: z.string(),
+    detail: z.string(),
+    ref: z.string().optional(),
+    event: z.string().optional()
+}));
+export class Registry {
+    revision = 0;
+    get generation() {
+        return this.revision;
+    }
+    entries = new Map();
+    constructor(domains = []) {
+        for (const d of domains)
+            this.register(d);
+    }
+    get domains() {
+        return [...this.entries.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    }
+    forView(view, at = view.through) {
+        return this.domains.filter((d) => !d.appliesTo || d.appliesTo(view, at));
+    }
+    register(domain) {
+        if (!/^[a-z][a-z0-9.-]*$/.test(domain.id) || this.entries.has(domain.id))
+            throw Error('Invalid or duplicate plugin ' + domain.id);
+        if (domain.commands && Object.hasOwn(domain.commands, 'remove'))
+            throw Error('Reserved command remove');
+        for (const kind of ['commands', 'checks', 'removals'])
+            for (const key of Object.keys(domain[kind] ?? {})) {
+                if (this.find(kind, key))
+                    throw Error('Duplicate ' + kind + ' ' + key);
+            }
+        const ids = new Set(this.domains.flatMap((d) => d.panels?.map((p) => p.id) ?? []));
+        for (const panel of domain.panels ?? []) {
+            if (ids.has(panel.id))
+                throw Error('Duplicate panel ' + panel.id);
+            ids.add(panel.id);
+        }
+        this.entries.set(domain.id, domain);
+        this.revision++;
+        return () => {
+            if (this.entries.get(domain.id) === domain) {
+                this.entries.delete(domain.id);
+                this.revision++;
+            }
+        };
+    }
+    find(kind, key) {
+        for (const d of this.entries.values()) {
+            const table = d[kind];
+            if (table && Object.hasOwn(table, key))
+                return table[key];
+        }
+    }
+    lookup(key) {
+        if (key !== 'remove')
+            return this.find('commands', key);
+        const types = this.domains.flatMap((d) => Object.keys(d.removals ?? {})).sort();
+        if (!types.length)
+            return;
+        return operation(z.object({ op: z.literal('remove'), type: z.enum(types), id }).strict(), 'remove(type,id) 支持 ' + types.join('、'), (p, c) => {
+            const remove = this.find('removals', c.type);
+            if (!remove)
+                throw Error('Unknown removal ' + c.type);
+            remove(p, c.id);
+        });
+    }
+    command(key) {
+        const item = this.lookup(key);
+        if (!item)
+            throw Error('Unknown operation ' + key);
+        return item;
+    }
+    check(key) {
+        const item = this.find('checks', key);
+        if (!item)
+            throw Error('Unknown check ' + key);
+        return item;
+    }
+    parser(type) {
+        return z
+            .object({ [type]: z.string() })
+            .passthrough()
+            .transform((v, ctx) => {
+            const key = v[type];
+            const item = type === 'op' ? this.lookup(key) : this.find('checks', key);
+            if (!item) {
+                ctx.addIssue({ code: 'custom', message: 'Unknown ' + type + ' ' + key });
+                return z.NEVER;
+            }
+            const result = item.schema.safeParse(v);
+            if (!result.success) {
+                for (const issue of result.error.issues)
+                    ctx.addIssue(issue);
+                return z.NEVER;
+            }
+            return result.data;
+        });
+    }
+    panels(view, context) {
+        return this.forView(view)
+            .flatMap((d) => (d.panels ?? []).map(({ rows, ...meta }) => {
+            const panel = { placement: 'catalog', ...meta, source: d.id };
+            try {
+                return { ...panel, rows: rows ? panelRows.parse(rows(view, context)) : undefined };
+            }
+            catch {
+                return { ...panel, rows: [{ title: '面板数据加载失败', detail: '请检查插件 ' + d.id }] };
+            }
+        }))
+            .sort((a, b) => a.order - b.order);
+    }
+    describe() {
+        return {
+            nodeTypes: [...new Set(this.domains.flatMap((d) => d.nodes ?? []))].sort(),
+            plugins: this.domains.map((d) => d.id),
+            operations: [
+                ...this.domains.flatMap((d) => Object.values(d.commands ?? {}).map((v) => v.help)),
+                ...(this.domains.some((d) => d.removals) ? [this.command('remove').help] : [])
+            ],
+            checks: this.domains.flatMap((d) => Object.values(d.checks ?? {}).map((v) => v.help))
+        };
+    }
+}
