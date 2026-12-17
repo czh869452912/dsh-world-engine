@@ -99,5 +99,11 @@ npm run dsh
 - **参与开发。** `npm run verify` 构建并运行自动化测试。安装 Chrome 和上面的官方 CLI 后，`npm run test:native` 用临时书库和固定模型跑浏览器流程。更多示例见[文档索引](docs/overview/guide.md)。
 - **维护发行版。** [打包与索引更新](docs/reference/release.md)介绍如何从提交生成插件、美术工程和离线样例，验证各安装入口。
 
+## 插件目录
+
+本项目属于「工作流与自动化」（`workflow`），由 DSH Web 在当前用户权限下加载，读写本机会话绑定和书库。预编译版的安装来源为本项目的 GitHub Release 和固定提交，详见[快速开始](#快速开始)。
+
+本项目授权 [DSH Plugin](https://dsh-plugin.org/) 收录本仓库，并在该站展示插件信息。
+
 <p align="center"><img src="docs/overview/images/logo.svg" alt="World Engine 标识" width="48"></p>
 <p align="center">独立社区项目 · <a href="LICENSE">MIT License</a></p>
