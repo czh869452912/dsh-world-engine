@@ -63,6 +63,7 @@ git(
   head,
   '--',
   'artwork',
+  'screenshots.json',
   'docs/overview/images',
   'LICENSE'
 )

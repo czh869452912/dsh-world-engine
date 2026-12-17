@@ -32,4 +32,6 @@ uv run --no-project python compose.py
 - **字体**沿用本机的 Arial Bold、Consolas、Consolas Bold、微软雅黑。可用 `--fonts` 指定字体目录，支持用 DejaVuSans-Bold.ttf、DejaVuSansMono.ttf、DejaVuSansMono-Bold.ttf 和 NotoSansCJK-Regular.ttc 替代。字体不随仓库分发，替换后应检查字宽和间距。
 - **更新截图**时在项目根目录完成 `npm run setup:dsh` 及 `npm run test:native`，再回到本目录运行 `screenshots.py`。请只使用测试样例，检查画面中没有私人书稿、凭据或会话记录。
 
-预览 `build/preview.png` 和 `build/screenshots/` 后再选取成品替换 [docs/overview/images](../docs/overview/images/)。新生成的 Blender 工程如需保留，核对后再替换本目录的同名文件。源码和发行页中的美术工程遵循项目 [MIT 许可证](../LICENSE)。
+预览 `build/preview.png` 和 `build/screenshots/` 后再选取成品替换 [docs/overview/images](../docs/overview/images/)。[screenshots.json](../screenshots.json) 决定社区市场的图集顺序，第一张用于展示关系沙盘。修改文件名时同步更新清单和 README，运行 `npm run verify` 检查路径。
+
+新生成的 Blender 工程如需保留，核对后再替换本目录的同名文件。源码和发行页中的美术工程遵循项目 [MIT 许可证](../LICENSE)。

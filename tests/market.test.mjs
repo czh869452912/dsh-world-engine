@@ -5,6 +5,18 @@ import { marketInstallTarget, parseMarketIndex } from '@deepseek-ai/dsh-plugin-m
 
 const json = (file) => JSON.parse(readFileSync(new URL('../' + file, import.meta.url), 'utf8'))
 
+test('the storefront gallery contains up to eight distinct, local PNG screenshots', () => {
+  const images = json('screenshots.json')
+  assert.ok(images.length >= 1 && images.length <= 8)
+  assert.equal(new Set(images).size, images.length)
+  for (const path of images) {
+    assert.match(path, /^docs\/overview\/images\/[a-z0-9-]+\.png$/)
+    const data = readFileSync(new URL('../' + path, import.meta.url))
+    assert.equal(data.subarray(0, 8).toString('hex'), '89504e470d0a1a0a')
+    assert.ok(data.readUInt32BE(16) > 0 && data.readUInt32BE(20) > 0)
+  }
+})
+
 test('Discover lists the localized Web bundle and pins every installer to a release commit', () => {
   const pkg = json('package.json')
   const repo = pkg.repository.url.replace(/^git\+/, '').replace(/\.git$/, '')
