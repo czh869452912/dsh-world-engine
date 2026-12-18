@@ -1,6 +1,6 @@
 # 在 DSH 里写作
 
-使用官方 TypeScript DeepSeek Harness Web，当前源码在 `@deepseek-ai/dsh` 0.3.0-rc.1 和 0.3.0-rc.3 通过浏览器回归。通过宿主的「世界创作」Agent 预设进入。一个世界可以关联多个 DSH 会话。世界、章节和版本保存在插件书库，DSH 管理模型和对话。
+使用官方 TypeScript DeepSeek Harness Web。Alpha 5 的档案与审阅流程已在 `@deepseek-ai/dsh` 0.3.0-rc.1、rc.2 和 rc.3 验证。通过宿主的「世界创作」Agent 预设进入。一个世界可以关联多个 DSH 会话。世界、章节和版本保存在插件书库，DSH 管理模型和对话。
 
 ## 从源码启动
 

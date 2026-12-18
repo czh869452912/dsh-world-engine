@@ -3,6 +3,7 @@
 [回到项目首页](../../README.md)
 
 - [世界工作台导览、关系沙盘与功能索引](workbench.md)
+- [六类实体档案、素材导入、草稿回放与图形审阅](dossiers.md)
 - [设定期关系图、跟随 Agent、暗线补叙与历史修正](relationships.md)
 - [故事锚点、世界线分岔、历史回看与平行交汇](../reference/worldlines.md)
 - [开发交接、验证基线与下一阶段验收](../progress/handoff.md)

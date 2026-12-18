@@ -6,7 +6,7 @@
 
 <p align="center"><strong>当主角走进灯塔，港口的其他人还在做什么？</strong></p>
 <p align="center">
-  <a href="https://github.com/czh869452912/dsh-world-engine/releases/tag/v0.1.0-alpha.4">下载 Alpha 4</a>　·　
+  <a href="https://github.com/czh869452912/dsh-world-engine/releases/tag/v0.1.0-alpha.5">下载 Alpha 5</a>　·　
   <a href="#快速开始">快速开始</a>　·　
   <a href="docs/overview/workbench.md">工作台导览</a>　·　
   <a href="docs/overview/native.md">创作指南</a>　·　
@@ -32,11 +32,11 @@
 
 实线表示已记录的关系。虚线表示文本中的提及，点开可核对原句。分区只提示关联，人物是否属于某个组织由你确认。
 
-**Alpha 4 · 纠正误建人物**　可以直接说「删除误建的周临，保留周宁和正文，核对相关引用后送审。」Agent 会预览受影响的记录，移除档案及直接关系。涉及行动、消息或任职时，先核对再修正。[清理旧稿和关系](docs/overview/relationships.md#纠正误建人物和关系) · [工具调用示例](docs/reference/agent.md#删除和纠错)
+**纠正误建人物**　可以直接说「删除误建的周临，保留周宁和正文，核对相关引用后送审。」Agent 会预览受影响的记录，移除档案及直接关系。涉及行动、消息或任职时，先核对再修正。[清理旧稿和关系](docs/overview/relationships.md#纠正误建人物和关系) · [工具调用示例](docs/reference/agent.md#删除和纠错)
 
 **关系与暗线**　[固定一个时刻看关系变化](docs/overview/images/network-compare.png) · [跟随草稿，检查暗线和未关联事件](docs/overview/images/thread-ledger.png)。在审阅中可以对照修订前后的关系图。
 
-**当前源码 · [实体档案与图形审阅](docs/overview/dossiers.md)**　从「概览 → 实体档案」按类型建档，补全旧书的基础字段，关联设定图、音频和视频。Agent 保存草稿后可查看关系网变化与同期剧情，点连线追到场景，采纳前可对照原档。[在本机从源码启动](docs/overview/native.md#从源码启动)
+**Alpha 5 · [实体档案与图形审阅](docs/overview/dossiers.md)**　从「概览 → 实体档案」按类型建档，补全旧书的基础字段，关联设定图、音频和视频。Agent 保存草稿后可查看关系网变化与同期剧情，点连线追到场景，采纳前可对照原档。[剧情演进示例](docs/overview/images/dossier-story-night.png)
 
 | [人物档案与设定图](docs/overview/images/dossier-art-night.png) | [关系与档案变化](docs/overview/images/dossier-review-night.png) |
 | --- | --- |
@@ -59,13 +59,13 @@
 
 ## 快速开始
 
-**v0.1.0-alpha.4** 面向单人在本机试用。已在官方 TypeScript 版 DSH Web **0.3.0-rc.1、rc.2、rc.3** 上验证。首次体验建议从样例开始，升级前请备份书库。
+**v0.1.0-alpha.5** 面向单人在本机试用。已在官方 TypeScript 版 DSH Web **0.3.0-rc.1、rc.2、rc.3** 上验证。首次体验建议从样例开始，升级前请停止写入并备份书库。已有书稿可按需补齐档案。
 
 > **从 Alpha 1 升级**　为避免与社区同名包冲突，安装标识已改为 `@czh869452912/dsh-world-engine`。先停止写入并备份书库。仅当确认旧版 `dsh-world-engine` 来自本仓库的 Alpha 1 时，才从该配置卸载旧版，然后刷新索引并安装新版。不要同时启用本项目的新旧版本。书库路径与格式保持不变。使用 `npm run dsh` 的本地开发环境会在下次启动时迁移本目录的链接。
 
 ### 已有 DSH
 
-[插件安装包](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.4/dsh-world-engine-0.1.0-alpha.4.tgz) · [离线图谱](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.4/dsh-world-engine-atlas-0.1.0-alpha.4.html) · [Blender 与宣传素材](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.4/dsh-world-engine-artwork-0.1.0-alpha.4.zip) · [校验值](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.4/SHA256SUMS)
+[插件安装包](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.5/dsh-world-engine-0.1.0-alpha.5.tgz) · [离线图谱](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.5/dsh-world-engine-atlas-0.1.0-alpha.5.html) · [Blender 与宣传素材](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.5/dsh-world-engine-artwork-0.1.0-alpha.5.zip) · [校验值](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.5/SHA256SUMS)
 
 在「插件 → 实验性插件」启用「自定义插件索引」，进入「发现 → 添加索引源」，粘贴下方地址。添加后关闭「索引源」弹窗，找到「世界引擎」，核对版本和仓库后确认安装。安装完成后点「立即启用」。
 
@@ -73,10 +73,10 @@
 https://raw.githubusercontent.com/czh869452912/dsh-world-engine/main/market/index.json
 ```
 
-也可以用命令行安装[预编译包](https://github.com/czh869452912/dsh-world-engine/releases/tag/v0.1.0-alpha.4)。两种方式任选一种。若 Web 已运行，请在安装后重启该配置。
+也可以用命令行安装[预编译包](https://github.com/czh869452912/dsh-world-engine/releases/tag/v0.1.0-alpha.5)。两种方式任选一种。若 Web 已运行，请在安装后重启该配置。
 
 ```sh
-dsh plugin --profile web add https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.4/dsh-world-engine-0.1.0-alpha.4.tgz
+dsh plugin --profile web add https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.5/dsh-world-engine-0.1.0-alpha.5.tgz
 dsh web
 ```
 
@@ -102,7 +102,7 @@ npm run dsh
 
 打开「世界动态 → 概览」查看本轮进展。在审阅卡上对照差异，采纳、退回或留下修改意见。**只有采纳才会写入正史。** 世界时间由推演操作驱动，闲置时保持不变。
 
-**想跳过安装？** [下载离线图谱「潮汐来信」](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.4/dsh-world-engine-atlas-0.1.0-alpha.4.html)，用浏览器打开就能试验故事选择。使用源码时也可以在完成 `npm ci` 后运行 `npm run studio`，访问 [本地工作台](http://127.0.0.1:4317)。
+**想跳过安装？** [下载离线图谱「潮汐来信」](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.5/dsh-world-engine-atlas-0.1.0-alpha.5.html)，用浏览器打开就能试验故事选择。使用源码时也可以在完成 `npm ci` 后运行 `npm run studio`，访问 [本地工作台](http://127.0.0.1:4317)。
 
 ## 数据、边界与开发
 
