@@ -74,13 +74,14 @@ export function Stations({ go, desk, available }) {
     <div className="dwStations">
       {[
         ['network', '关系图谱', '人物与势力'],
+        ['catalog', '实体档案', '设定与素材'],
         ['timeline', '故事轨迹', '主线与场外'],
         ['desk', '世界线观测', '回看与推演']
       ].map(([id, title, desc], i) => (
         <button
           key={id}
           disabled={id === 'desk' && !available}
-          onClick={() => (id === 'desk' ? desk({}) : go(id))}
+          onClick={() => (id === 'desk' ? desk({}) : go(id, undefined, { station: true }))}
         >
           <svg viewBox="0 0 72 34" aria-hidden="true" stroke="currentColor" fill="none" strokeWidth="1.5">
             {i === 0 ? (
@@ -97,6 +98,12 @@ export function Stations({ go, desk, available }) {
                 ))}
               </>
             ) : i === 1 ? (
+              <>
+                <path d="M14 6H60V29H14ZM37 12H54M37 18H54M37 23H47" />
+                <circle cx="25" cy="14" r="4" />
+                <path d="M18 25Q25 14 32 25" />
+              </>
+            ) : i === 2 ? (
               <>
                 <path d="M3 8H66 M3 25H66 M23 8L47 25" />
                 <path d="M19 8l4 -4 4 4 -4 4z M43 25l4 -4 4 4 -4 4z" fill="currentColor" />

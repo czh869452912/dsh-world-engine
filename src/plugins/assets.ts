@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { schema, id, assetId } from '../project/model.js'
+import { assetTarget } from '../project/media.js'
 import { operation, condition, type Domain } from '../services/registry.js'
 
 import { put } from './shared.js'
@@ -28,8 +29,7 @@ export const assets: Domain = {
     if (at === view.through) {
       p.assets.forEach((asset, i) => {
         const ref = add('asset', assetId(asset, i), asset.name, asset)
-        for (const l of asset.links ?? [])
-          edge(ref, (l.kind === 'person' ? 'character' : l.kind) + ':' + l.id, 'asset')
+        for (const l of asset.links ?? []) edge(ref, assetTarget(l), 'asset')
       })
     }
   },
@@ -50,7 +50,7 @@ export const assets: Domain = {
           id: z.string().trim().min(1).max(224),
           ref: z
             .string()
-            .regex(/^(character|thread|passage|chapter|event|other):.+$/s)
+            .regex(/^(character|faction|object|location|lore|thread|passage|chapter|event|other):.+$/s)
             .max(210)
         })
         .strict(),
@@ -58,9 +58,7 @@ export const assets: Domain = {
       (p, c) => {
         const asset = p.assets.find((a, i) => assetId(a, i) === c.id)
         if (!asset?.links) throw Error('未找到该素材关联 ' + c.id)
-        const keep = asset.links.filter(
-          (l) => (l.kind === 'person' ? 'character' : l.kind) + ':' + l.id !== c.ref
-        )
+        const keep = asset.links.filter((l) => assetTarget(l) !== c.ref)
         if (keep.length === asset.links.length) throw Error('素材未关联到 ' + c.ref)
         asset.links = keep
       }
@@ -72,7 +70,7 @@ export const assets: Domain = {
           item: fields.assets.removeDefault().element.extend({ mediaId: id })
         })
         .strict(),
-      'asset.put(item:{mediaId,name,kind,target,uri,credit,revision?,links?}) 移除指定版本用 {op:"remove",type:"asset",id:"mediaId@1"}，保留文件及其他版本。',
+      'asset.put(item:{mediaId,name,kind,target,uri,credit,revision?,links?}) kind 选 image/audio/video/model3d/other。用 links:[{kind:"character",id:"人物ID"}] 关联档案，支持全部六类实体。target 是用途说明。只登记作者提供的素材，不编造路径。移除指定版本用 {op:"remove",type:"asset",id:"mediaId@1"}，保留文件及其他版本。',
       (p, op) => {
         put(p.assets, op.item, (v) => JSON.stringify([v.mediaId, v.revision ?? 1]))
       }

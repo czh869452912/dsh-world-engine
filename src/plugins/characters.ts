@@ -1,5 +1,6 @@
 import { z } from 'zod'
-import { schema, id, relation } from '../project/model.js'
+import { schema, id, relation, entity, profilePatch } from '../project/model.js'
+import { profileFor, profileGuide } from '../project/dossier.js'
 import { operation, condition, type Domain } from '../services/registry.js'
 import { plan, received } from '../engine/index.js'
 import { put, byId, removeById } from './shared.js'
@@ -23,6 +24,14 @@ export const characters: Domain = {
   ],
   panels: [{ id: 'people', title: '人物', order: 50 }],
   context: ({ view }) => [
+    ...(view.project.entities?.length
+      ? [
+          {
+            priority: 54,
+            text: '人物档案须写性别、身份。未知写“待定”。用 entity.patch 修订字段。详见 world_read({capabilities:["characters"]})。'
+          }
+        ]
+      : []),
     ...(view.project.entities?.some((e) => e.kind === 'character' || e.kind === 'faction') &&
     !view.project.relations?.length
       ? [
@@ -112,10 +121,39 @@ export const characters: Domain = {
       (p, op) => put((p.relations ??= []), op.item, byId)
     ),
     'entity.put': operation(
-      z.object({ op: z.literal('entity.put'), item: fields.entities.unwrap().element }).strict(),
-      'entity.put(item:{kind,id,name,aliases?,summary?}) kind 选 character/location/object/faction/thread/lore。用 lore 记世界观、禁忌、自然规律，thread 记未解线索。按 kind 和 id 整条替换。误建用 {op:"remove",type:"entity",id:"character:人物ID"}，同删直接关系。勿改名作废。',
+      z.object({ op: z.literal('entity.put'), item: entity }).strict(),
+      profileGuide +
+        'profile 最多 32 项，扩展值可用文字、数字或布尔值。用 lore 记世界观、禁忌、自然规律，thread 记未解线索。按 kind 和 id 整条替换，局部改动用 entity.patch。误建用 {op:"remove",type:"entity",id:"character:人物ID"}，同删直接关系。勿改名作废。',
       (p, op) => {
-        put((p.entities ??= []), op.item, (v) => v.kind + ':' + v.id)
+        const { kind, id } = op.item
+        const old = p.entities?.find((e) => e.kind === kind && e.id === id)
+        const profile = profileFor(kind, op.item.profile ?? old?.profile)
+        put((p.entities ??= []), { ...op.item, profile }, (v) => v.kind + ':' + v.id)
+      }
+    ),
+    'entity.patch': operation(
+      z
+        .object({
+          op: z.literal('entity.patch'),
+          ref: z.string().max(210).regex(entityRef),
+          name: id.optional(),
+          aliases: z.array(id).optional(),
+          summary: z.string().optional(),
+          profile: profilePatch.optional()
+        })
+        .strict()
+        .refine((v) => Object.keys(v).length > 2, '请指定要修订的字段'),
+      'entity.patch(ref,name?,aliases?,summary?,profile?) 按完整引用局部改档，如 {op:"entity.patch",ref:"character:lin",profile:{身份:"船长",旧称:null}}。只改指定项，null 只可移除扩展字段。姓名更改不改引用。',
+      (p, op) => {
+        const old = p.entities?.find((e) => e.kind + ':' + e.id === op.ref)
+        if (!old) throw Error('找不到档案 ' + op.ref + '，派生节点请先用原 id 建档')
+        const { op: _, ref, profile: patch, ...fields } = op
+        const profile = profileFor(old.kind, old.profile)
+        for (const [key, value] of Object.entries(patch ?? {})) {
+          if (value === null) delete profile[key]
+          else profile[key] = value
+        }
+        Object.assign(old, entity.parse({ ...old, ...fields, profile }))
       }
     ),
     'message.add': operation(

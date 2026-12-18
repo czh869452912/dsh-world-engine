@@ -36,6 +36,12 @@
 
 **关系与暗线**　[固定一个时刻看关系变化](docs/overview/images/network-compare.png) · [跟随草稿，检查暗线和未关联事件](docs/overview/images/thread-ledger.png)。在审阅中可以对照修订前后的关系图。
 
+**当前源码 · [实体档案与图形审阅](docs/overview/dossiers.md)**　从「概览 → 实体档案」按类型建档，补全旧书的基础字段，关联设定图、音频和视频。Agent 保存草稿后可查看关系网变化与同期剧情，点连线追到场景，采纳前可对照原档。[在本机从源码启动](docs/overview/native.md#从源码启动)
+
+| [人物档案与设定图](docs/overview/images/dossier-art-night.png) | [关系与档案变化](docs/overview/images/dossier-review-night.png) |
+| --- | --- |
+| ![人物卡与可扩展字段](docs/overview/images/dossier-art-night.png) | ![审阅关系网与档案对照](docs/overview/images/dossier-review-night.png) |
+
 ## 顺着一条消息追到原文
 
 在「世界 → 探索 → 图谱」旋转星图，沿着线索找到事件、人物与地点。切到人物视角，检查当时已经收到的消息。选中一个节点，点「指定给 Agent」，就能回到对话继续写这一场戏。

@@ -6,6 +6,8 @@ import { DeliveryChanges } from './DeliveryChanges.jsx'
 import { trackNames } from './story.js'
 import { storyTracks } from '../project/threads.ts'
 import { RunPanel } from './Progress.jsx'
+import { MediaReview } from './Media.jsx'
+import { LiveMovement, ReviewMovement } from './Movement.jsx'
 import { cast, participants } from './characters.js'
 import { PlannedActions } from './PlannedActions.jsx'
 import { TaskList } from './TaskList.jsx'
@@ -24,7 +26,7 @@ import { SettingChanges } from './SettingChanges.jsx'
 import { settingChanges } from '../project/settingChanges.ts'
 import { compare } from '../project/changes.ts'
 import { atlas } from '../studio/atlas.ts'
-import React, { useState, useRef, useEffect } from 'react'
+import React, { useState, useRef, useEffect, useMemo } from 'react'
 import { readWork, observe, mind } from '../engine/index.ts'
 const label = (e) => e?.fragment?.title || e?.decision?.rule || e?.routine?.slice(9) || e?.id
 const status = { success: '成功', failed: '受阻', expired: '已过期' }
@@ -114,6 +116,16 @@ function Pursuit({ event, events, showEvent, open }) {
   )
 }
 
+function FullChange({ name, original, next }) {
+  const [expanded, expand] = useState(false)
+  return (
+    <details onToggle={(e) => expand(e.currentTarget.open)}>
+      <summary>变更 · {name}</summary>
+      {expanded && <pre>{JSON.stringify({ 原: original, 新: next }, null, 2)}</pre>}
+    </details>
+  )
+}
+
 export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, followCards }) {
   const { book, head, pending, trace } = data,
     p = head.project,
@@ -125,7 +137,7 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
   ])
   const screen = stack.at(-1)
   const { id: tab, object } = screen
-  const [search, change] = useState({ query: '', type: '', start: 0 })
+  const [search, change] = useState({ query: '', type: '', start: 0, dossiers: true })
   const [index, jump] = useState(Math.max(0, p.passages.length - 1)),
     [selected, choose] = useState(''),
     [proposal, show] = useState(null),
@@ -139,6 +151,7 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
   const active = data.panels.find((t) => t.id === tab)
   const side = initialTab === 'activity'
   const go = (id, ref, options = {}) => {
+    if (id === 'catalog' && options.station) change({ query: '', type: '', start: 0, dossiers: true })
     if (!ref && id === 'timeline' && tab === 'atlas') {
       choose(
         !viewState.current.viewer && head.events.some((e) => e.id === viewState.current.key)
@@ -157,6 +170,7 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
     }
     note('')
     if (tab === id && ref === object) {
+      if (options.review) route((prev) => [...prev.slice(0, -1), { id, object: ref, memory: options }])
       top.current?.closest('.dwe')?.scrollTo(0, 0)
       return
     }
@@ -256,6 +270,7 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
     try {
       return await send({ ...a, book })
     } catch (e) {
+      if (a.op === 'previewMedia' || a.op === 'importMedia') throw e
       fail(String(e))
     }
   }
@@ -270,15 +285,16 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
     }
     feedbackBox.current?.focus()
   }
-  const inspect = async (request) => {
+  const inspect = async (request, preview) => {
     const sequence = ++inspection.current
-    if (proposal?.request === request && proposal.status === 'pending' && bound) return go('review')
+    const showReview = () => go('review', undefined, { review: { request, preview, sequence } })
+    if (proposal?.request === request && proposal.status === 'pending' && bound) return showReview()
     const result = await action({ op: 'read', request })
     if (result && sequence === inspection.current) {
       confirmLock(null)
       writeFeedback('')
       show(result)
-      go('review')
+      showReview()
     }
   }
   const [desk, setDesk] = useState(null)
@@ -286,7 +302,8 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
     () =>
       followCards?.((link) => {
         if (typeof link === 'string') return inspect(link)
-        if (link.book !== book) return fail('请先切回试演的来源世界线。')
+        if (link.book !== book) return fail('请先切回原世界线。')
+        if (link.review) return inspect(link.review, link.preview)
         if (link.passage) {
           const pos = p.passages.findIndex((v) => v.id === link.passage)
           if (pos < 0) return fail('正文已改动，请查看历史稿件。')
@@ -342,7 +359,16 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
   const [lockId, confirmLock] = useState(null)
   const original = proposal?.baseline?.project
   const proposedName = proposal ? cast(proposal.project) : name
-  const diff = original ? compare(proposal.baseline, proposal) : null
+  const diff = useMemo(() => (original ? compare(proposal.baseline, proposal) : null), [proposal])
+  const settings = useMemo(() => (original ? settingChanges(original, proposal.project) : []), [proposal])
+  const counts = diff
+    ? [
+        ['正文', diff.passages.length],
+        ['事件', diff.events.length],
+        ['信任', diff.trust.length],
+        ['待决', diff.waiting.length]
+      ].filter(([, n]) => n)
+    : []
   const bound = proposal && pending.some((v) => v.request === proposal.request)
   useEffect(() => {
     if (!proposal || proposal.status !== 'pending' || bound) return
@@ -498,6 +524,7 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
         </div>
       )}
       {(tab === 'activity' || turn?.status === 'open') && <RunPanel turn={turn} name={name} />}
+      {tab === 'activity' && data.tasks.length > 0 && <LiveMovement {...{ data, send, inspect, go }} />}
       {data.nodeFocus && (
         <div className="dwAgentRef" role="status">
           <div>
@@ -527,7 +554,7 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
         <Catalog
           key={object || 'list'}
           memory={screen.memory}
-          {...{ data, action, open, object, search, change, go, showEvent, jump, focus }}
+          {...{ data, action, open, object, search, change, go, showEvent, jump, focus, run, inspect }}
         />
       )}
       {active?.rows && <h3>{active.title}</h3>}
@@ -897,7 +924,9 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
         </>
       )}
       {tab === 'promises' && <Clues {...{ data, object, jump, go }} />}
-      {tab === 'tasks' && <TaskList tasks={data.tasks} {...{ base, ask, action, inspect, fail }} />}
+      {tab === 'tasks' && (
+        <TaskList tasks={data.tasks} initial={object} {...{ base, ask, action, inspect, fail }} />
+      )}
       {tab === 'history' &&
         trace.map((v) => (
           <section key={v.id}>
@@ -931,30 +960,34 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
             <section className="dwProposal">
               <h2>{proposal.label}</h2>
               {proposal.pause && <p>场外暂缓 · {proposal.pause}</p>}
-              {diff && <ThreadReview {...{ proposal, diff }} />}
-              {proposal.project.entities?.some((e) => ['character', 'faction'].includes(e.kind)) ||
-              original?.entities?.some((e) => ['character', 'faction'].includes(e.kind)) ? (
-                <ReviewNetwork key={proposal.request} {...{ proposal, book, send }} />
-              ) : null}
               <small>
                 {base ? '当前正史 v' + base : '新故事'} ·{' '}
                 {proposal.base ? '对比基线 v' + proposal.base : '首版'} ·{' '}
                 {{ pending: '待审', accepted: '已采纳', rejected: '已拒绝' }[proposal.status]}
               </small>
+              <ReviewMovement
+                key={proposal.request + '/' + screen.memory.review?.sequence}
+                {...{ proposal, action, head, open, showEvent }}
+                memory={screen.memory}
+              />
+              <MediaReview {...{ proposal, action }} />
+              {diff && <ThreadReview {...{ proposal, diff }} />}
+              {proposal.project.entities?.some((e) => ['character', 'faction'].includes(e.kind)) ||
+              original?.entities?.some((e) => ['character', 'faction'].includes(e.kind)) ? (
+                <ReviewNetwork key={proposal.request} {...{ proposal, book, send }} />
+              ) : null}
               <AnchorReview
                 before={original}
                 view={proposal}
                 confirmed={lockId === proposal.request}
                 onConfirm={(ok) => confirmLock(ok ? proposal.request : null)}
               />
-              {diff && (
-                <div className="dwSummary">
-                  {[
-                    ['正文', diff.passages.length],
-                    ['事件', diff.events.length],
-                    ['信任', diff.trust.length],
-                    ['待决', diff.waiting.length]
-                  ].map(([text, n]) => (
+              {!!counts.length && (
+                <div
+                  className="dwSummary"
+                  style={{ gridTemplateColumns: 'repeat(' + counts.length + ', 1fr)' }}
+                >
+                  {counts.map(([text, n]) => (
                     <div key={text}>
                       <strong>{n}</strong>
                       <small>{text}</small>
@@ -962,7 +995,7 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
                   ))}
                 </div>
               )}
-              {original && <SettingChanges rows={settingChanges(original, proposal.project)} />}
+              {original && <SettingChanges rows={settings} movement={proposal.movement} />}
               {diff && <ReviewTrail {...{ proposal, diff }} defer={bound ? deferPayoff : undefined} />}
               <ClueWarnings proposal={proposal} />
               {diff?.events.map(
@@ -979,46 +1012,49 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
               {diff && <Revisions key={proposal.request} changes={diff.passages} />}
               {diff && (
                 <>
-                  <h3>
-                    世界变化 · T{diff.from} → T{diff.to}
-                  </h3>
+                  {(!!counts.length || diff.from !== diff.to || !!diff.planned.length) && (
+                    <h3>
+                      世界变化 · T{diff.from} → T{diff.to}
+                    </h3>
+                  )}
                   <Chronology timeline={proposal.timeline} />
                   <PlannedActions items={diff.planned} through={diff.to} />
                   <DeliveryChanges items={deliveryChanges(proposal.baseline, proposal)} name={proposedName} />
-                  {!diff.trust.length &&
-                    !diff.events.length &&
-                    !diff.waiting.length &&
-                    !diff.planned.length && <small>没有事件或等待状态变化</small>}
-                  {diff.trust.map((c) => {
-                    const pair = c.after ?? c.before
-                    return (
-                      <p key={c.id}>
-                        {proposedName(pair.actor)} 对 {proposedName(pair.person)} 的信任 ·{' '}
-                        {c.before?.score ?? 0} → {c.after?.score ?? 0}
-                      </p>
-                    )
-                  })}
-                  {diff.events.map((change) => {
-                    const event = change.after || change.before
-                    return (
-                      <details key={change.id}>
-                        <summary>
-                          {!change.before ? '新增' : !change.after ? '移除' : '改写'} · T{event.at} ·{' '}
-                          {event.fragment?.track || '世界'} · {label(event)} · {status[event.status]}
-                        </summary>
-                        <p>{event.fragment?.detail}</p>
-                        {Object.entries(event.sets).map(([k, val]) => (
-                          <div key={k}>
-                            {k} · {String(val)}
-                          </div>
-                        ))}
-                        <details>
-                          <summary>事件记录</summary>
-                          <pre>{JSON.stringify(change, null, 2)}</pre>
-                        </details>
-                      </details>
-                    )
-                  })}
+                  {(!!diff.trust.length || !!diff.events.length) && (
+                    <details>
+                      <summary>核对事件与信任明细 · {diff.events.length + diff.trust.length} 项</summary>
+                      {diff.trust.map((c) => {
+                        const pair = c.after ?? c.before
+                        return (
+                          <p key={c.id}>
+                            {proposedName(pair.actor)} 对 {proposedName(pair.person)} 的信任 ·{' '}
+                            {c.before?.score ?? 0} → {c.after?.score ?? 0}
+                          </p>
+                        )
+                      })}
+                      {diff.events.map((change) => {
+                        const event = change.after || change.before
+                        return (
+                          <details key={change.id}>
+                            <summary>
+                              {!change.before ? '新增' : !change.after ? '移除' : '改写'} · T{event.at} ·{' '}
+                              {event.fragment?.track || '世界'} · {label(event)} · {status[event.status]}
+                            </summary>
+                            <p>{event.fragment?.detail}</p>
+                            {Object.entries(event.sets).map(([k, val]) => (
+                              <div key={k}>
+                                {k} · {String(val)}
+                              </div>
+                            ))}
+                            <details>
+                              <summary>事件记录</summary>
+                              <pre>{JSON.stringify(change, null, 2)}</pre>
+                            </details>
+                          </details>
+                        )
+                      })}
+                    </details>
+                  )}
                   {Object.entries(diff.impact).map(([side, part]) => {
                     if (!part.passages.length && !part.assets.length && !part.paths.length) return null
                     return (
@@ -1073,16 +1109,11 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
                   ))}
                 </details>
               )}
-              <details>
+              <details key={proposal.request}>
                 <summary>查看完整字段变化</summary>
-                {Object.keys(proposal.project)
-                  .filter((k) => JSON.stringify(original?.[k]) !== JSON.stringify(proposal.project[k]))
-                  .map((k) => (
-                    <details key={k}>
-                      <summary>变更 · {k}</summary>
-                      <pre>{JSON.stringify({ 原: original?.[k], 新: proposal.project[k] }, null, 2)}</pre>
-                    </details>
-                  ))}
+                {(diff?.fields ?? Object.keys(proposal.project)).map((k) => (
+                  <FullChange key={k} name={k} original={original?.[k]} next={proposal.project[k]} />
+                ))}
               </details>
               {proposal.feedback && <p>作者意见 · {proposal.feedback}</p>}
               {bound && (

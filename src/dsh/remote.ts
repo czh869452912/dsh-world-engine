@@ -1,8 +1,10 @@
 import { chronology } from '../project/chronology.js'
+import { importMedia, previewMedia, proposeMedia, readMedia } from './media.js'
 import { deliveryChanges } from '../project/deliveries.js'
 import { createSketch, sketchInput } from '../application/sketch.js'
 import { trajectory } from '../knowledge/trajectory.js'
 import { network } from '../knowledge/network.js'
+import { reviewMap } from '../knowledge/reviewMap.js'
 import { candidate, editTask } from '../application/tasks.js'
 import { randomUUID } from 'node:crypto'
 import { storyTracks, threadPreview } from '../project/threads.js'
@@ -27,10 +29,13 @@ import { binding } from './binding.js'
 import { Library } from '../project/store.js'
 import { blank, id } from '../project/schema.js'
 import { livingHarbor, edition } from '../sample/harbor.js'
+import { harborDossiers, sampleDossiers } from '../sample/dossiers.js'
 const attachment = z.object({ event: id, origin: id, thread: id.optional(), sync: z.boolean() })
 const request = z.object({
   session: id,
   action: z.discriminatedUnion('op', [
+    importMedia,
+    previewMedia,
     z.object({ op: z.literal('linePlan'), book: id, recipe, token: z.string().optional() }),
     z.object({ op: z.literal('lineRead'), book: id, scope: observation }),
     z.object({ op: z.literal('sketchCreate'), book: id, plan: sketchInput }),
@@ -38,6 +43,7 @@ const request = z.object({
     z.object({ op: z.literal('sketchRead'), book: id, source: id, task: id.optional() }),
     z.object({ op: z.literal('lineMap'), book: id, request: id }),
     z.object({ op: z.literal('network'), book: id, base: z.number().int().nonnegative() }),
+    z.object({ op: z.literal('movement'), book: id, base: z.number().int().nonnegative() }),
     z.object({ op: z.literal('reviewNetwork'), book: id, request: id }),
     z.object({ op: z.literal('threads'), book: id, base: z.number().int().nonnegative() }),
     attachment.extend({ op: z.literal('attachStory'), book: id, request: id }),
@@ -52,6 +58,8 @@ const request = z.object({
     z.object({ op: z.literal('lineSwitch'), book: id, target: id }),
     z.object({
       op: z.literal('catalog'),
+      dossiers: z.boolean().optional(),
+      incomplete: z.boolean().optional(),
       book: id,
       base: z.number().int(),
       query: z.string().max(400).optional(),
@@ -124,6 +132,7 @@ export function dispatch(db: Library, input: unknown) {
     if (item.book !== book) return { unavailable: true }
     const original = db.baseline(item)
     const diff = compare(original, item)
+    const settings = settingChanges(original.project, item.project)
     const people = new Map(
       item.project.entities?.filter((e) => e.kind === 'character').map((e) => [e.id, e.name])
     )
@@ -165,7 +174,8 @@ export function dispatch(db: Library, input: unknown) {
         detail: (after ?? before)?.fragment?.detail,
         change: !before ? '新增' : !after ? '移除' : '改写'
       })),
-      settings: settingChanges(original.project, item.project),
+      settings,
+      movement: reviewMap(original, item, diff, settings),
       fields: diff.fields,
       clues: promiseChanges(original, item),
       stale: item.review.stale.length,
@@ -184,10 +194,17 @@ export function dispatch(db: Library, input: unknown) {
           : a.sample === 'tide'
             ? tide(a.name, db.registry)
             : blank(a.name)
+    if (typeof a.sample === 'string') p.entities = sampleDossiers[a.sample]
     if (a.sample === true) {
       const s = livingHarbor(),
         w = edition(s, true)
-      Object.assign(p, s, { world: a.name, horizon: 8, passages: w.passages, promises: w.promises })
+      Object.assign(p, s, {
+        world: a.name,
+        horizon: 8,
+        passages: w.passages,
+        promises: w.promises,
+        entities: harborDossiers
+      })
     }
     db.createBound(session, p)
   } else if (a.op === 'bind') {
@@ -196,6 +213,8 @@ export function dispatch(db: Library, input: unknown) {
   } else if (a.op !== 'state') {
     const book = binding(db, session)
     if (a.book !== book) throw Error('会话绑定已更新，请刷新')
+    if (a.op === 'importMedia') return proposeMedia(db, session, a)
+    if (a.op === 'previewMedia') return readMedia(db, a)
     if (a.op === 'lineRead') return scopedRead(db, book, a.scope)
     if (a.op === 'sketchCreate') return createSketch(db, session, book, a.plan)
     if (a.op === 'sketchWatch') return db.sketchProgress(session, book, a.source, a.task, a.cursor)
@@ -250,11 +269,24 @@ export function dispatch(db: Library, input: unknown) {
       db.record(book, session, '修订暗线', undefined, result.request, report.base)
       return { request: result.request }
     }
-    if (a.op === 'network' || a.op === 'threads') {
+    if (a.op === 'network' || a.op === 'threads' || a.op === 'movement') {
       const head = db.workingHead(book)
       if (!head || head.base + 1 !== a.base) throw Error('版本已变化，请刷新后重试')
       const draft = db.liveDraft(book, session, a.base)
       const live = draft && (!draft.status || draft.status === 'pending') ? draft : null
+      if (a.op === 'movement') {
+        if (!live) return { draft: null }
+        return {
+          draft: {
+            task: live.task,
+            step: live.step,
+            status: live.status,
+            request: live.proposal,
+            passed: !!live.passed,
+            movement: reviewMap(head, candidate(db, book, live.task, live.step))
+          }
+        }
+      }
       if (a.op === 'threads') {
         if (!live) return { draft: null }
         const v = candidate(db, book, live.task, live.step)
@@ -278,7 +310,13 @@ export function dispatch(db: Library, input: unknown) {
       const v = db.workingHead(book)
       if (!v || v.base + 1 !== a.base) throw Error('正史已更新，请重新查询')
       if (!a.ref)
-        return query(v, { query: a.query, type: a.type, offset: a.offset, limit: 20 }, db.registry, true)
+        return query(
+          v,
+          { query: a.query, type: a.type, offset: a.offset, limit: 20 },
+          db.registry,
+          true,
+          a.dossiers ? (a.incomplete ? 'incomplete' : 'all') : undefined
+        )
       const g = graph(v, v.through, db.registry),
         node = g.nodes.get(a.ref)
       if (!node) throw Error('未找到对象')
@@ -299,9 +337,12 @@ export function dispatch(db: Library, input: unknown) {
       const offset = a.offset ?? 0
       const related = [...links.values()]
       return { node, related: related.slice(offset, offset + 40), total: related.length }
-    } else if (a.op === 'task')
-      return { ...review(db, book, a.task, a.step, true), history: db.taskHistory(book, a.task, a.step) }
-    else if (a.op === 'taskSubmit') {
+    } else if (a.op === 'task') {
+      return {
+        ...review(db, book, a.task, a.step, true),
+        history: db.taskHistory(book, a.task, a.step)
+      }
+    } else if (a.op === 'taskSubmit') {
       const current = review(db, book, a.task, a.step)
       if (current.latestStep || !['validated', 'pending'].includes(current.status))
         throw Error('只能送审当前正史上最新且校验通过的草稿')
@@ -318,15 +359,18 @@ export function dispatch(db: Library, input: unknown) {
       }
       if (a.op === 'read') {
         const baseline = item.base ? db.baseline(item) : db.startingPoint(book)
+        const diff = baseline && compare(baseline, item)
         return {
           ...item,
+          movement: baseline && diff && reviewMap(baseline, item, diff),
           pause: db.pauseReason(item.request),
           feedback: db.feedback(item.request),
           timeline:
             baseline &&
+            diff &&
             chronology(
               item,
-              new Set(compare(baseline, item).passages.map((p) => p.id)),
+              new Set(diff.passages.map((p) => p.id)),
               db.previousSubmission(book, item) ?? baseline.project
             ),
           baseline

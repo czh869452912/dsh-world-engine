@@ -191,7 +191,29 @@ export const model = createServer(async (req, res) => {
               ['world_submit', { draft: read(1).draft }]
             ]
           : null
-  const steps =
+  const dossier = messages.some((m) => m.role === 'user' && JSON.stringify(m.content).includes('补全港口档案'))
+  const steps = dossier ? [
+    ['world_read', {}],
+    ['world_edit', {
+      objective: '灯塔夜航与港务处的联络',
+      changes: [
+        { op: 'entity.patch', ref: 'character:沈澄', profile: { 身份: '夜航引水员', 呼号: '浮标' } },
+        { op: 'entity.put', item: { kind: 'character', id: '岑遥', name: '岑遥', profile: { 性别: '女', 身份: '译电员' } } },
+        { op: 'entity.put', item: { kind: 'thread', id: '密电', name: '北岸密电', profile: { 核心问题: '谁发出信号', 阶段: '初现' } } },
+        { op: 'relation.put', item: { id: 'a1', from: 'character:岑遥', to: 'faction:港务处', label: '驻站译电' } },
+        { op: 'relation.put', item: { id: 'a2', from: 'character:罗岚', to: 'faction:港务处', label: '执掌' } }
+      ]
+    }],
+    ['world_edit', { draft: read(1).draft, changes: [
+      { op: 'chapter.append', id: 'lantern', at: 10, actor: '沈澄', chapter: '北岸微光',
+        detail: '陆七交还密信，沈澄决定带他一同出港。', relation: ['沈澄', '陆七', '同行'],
+        paragraphs: ['灯还亮着。沈澄把缆绳递给陆七，指了指北岸。'] },
+      { op: 'thread.step', id: 'code', actor: '岑遥', title: '截获密电', detail: '出现第三组不明呼号。',
+        origin: 'scene-lantern', thread: '密电', relation: ['岑遥', '沈澄', '通报'] },
+      { op: 'relation.put', item: { id: 'a3', from: 'character:罗岚', to: 'character:沈澄', label: '委托', ended: true, event: 'scene-lantern' } }
+    ] }],
+    ['world_submit', { draft: read(2).draft }]
+  ] :
     (correction
       ? [
           ['world_query', { type: 'character', query: '周临' }],
@@ -398,6 +420,8 @@ export const model = createServer(async (req, res) => {
                   ])
   const [name, args] = steps[tools.length] ?? []
   const call = enabled && !!name
+  if (call && dossier && [2, 3].includes(tools.length) && model.listenerCount('savedStep'))
+    await new Promise((resolve) => model.emit('savedStep', tools.length - 1, resolve))
   const firstResult =
     setting && resume && !revision
       ? read(0).feedback === '车站还在运营' && read(2).status === 'pending'
@@ -406,7 +430,7 @@ export const model = createServer(async (req, res) => {
         : firstStory
           ? read(0).base === 0 && read(2).status === 'pending'
           : null
-  const ok =
+  const ok = dossier ? read(3).status === 'pending' :
     (correction
       ? read(1).relations === 1 && read(2).changes?.removed?.total === 2 && read(3).status === 'pending'
       : firstResult) ??

@@ -2,6 +2,7 @@ import { defaults } from '../plugins/index.js'
 import { z } from 'zod'
 import { graph, type View, type Edge, type Node } from './graph.js'
 import { beliefs } from '../engine/index.js'
+import { isEntityKind, pendingFields, type Profile } from '../project/dossier.js'
 const ref = z.string().min(1).max(1200)
 export const filters = z
   .object({
@@ -36,7 +37,13 @@ function brief(n: Node) {
     summary: n.summary.slice(0, 160)
   }
 }
-export function query(view: View, input: unknown, registry = defaults, includeTypes = false) {
+export function query(
+  view: View,
+  input: unknown,
+  registry = defaults,
+  includeTypes = false,
+  dossiers?: 'all' | 'incomplete'
+) {
   const f = filters.parse(input)
   const { nodes, links, at } = graph(view, f.at, registry)
   const paths = new Map<string, Edge[]>()
@@ -65,8 +72,10 @@ export function query(view: View, input: unknown, registry = defaults, includeTy
   }
   const q = f.query?.trim().toLowerCase() ?? ''
   const rows = []
+  let incomplete = 0
   for (const n of nodes.values()) {
     if (
+      (dossiers && !isEntityKind(n.type)) ||
       (f.from && !paths.has(n.ref)) ||
       (f.to && f.to !== n.ref) ||
       (f.type && n.type !== f.type) ||
@@ -106,7 +115,13 @@ export function query(view: View, input: unknown, registry = defaults, includeTy
             : JSON.stringify(n.data).toLowerCase().includes(q)
               ? 3
               : 4
-    if (rank < 4) rows.push({ n, rank, matchedAlias, path: paths.get(n.ref) })
+    if (rank >= 4) continue
+    if (dossiers && isEntityKind(n.type)) {
+      const pending = pendingFields(n.type, (n.data as { profile?: Profile } | null)?.profile)
+      if (pending.length) incomplete++
+      else if (dossiers === 'incomplete') continue
+    }
+    rows.push({ n, rank, matchedAlias, path: paths.get(n.ref) })
   }
   rows.sort((a, b) => a.rank - b.rank || (a.path?.length ?? 0) - (b.path?.length ?? 0))
   const results = rows.slice(f.offset, f.offset + f.limit).map(({ n, rank, matchedAlias, path }) => {
@@ -121,6 +136,7 @@ export function query(view: View, input: unknown, registry = defaults, includeTy
   })
   return {
     at,
+    ...(dossiers && { total: rows.length, incomplete }),
     ...(includeTypes && { types: [...new Set([...nodes.values()].map((n) => n.type))].sort() }),
     results,
     truncated,

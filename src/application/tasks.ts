@@ -8,6 +8,8 @@ import { id, evaluate, type Project } from '../project/schema.js'
 import { writingSummary } from './manuscript.js'
 import { compare } from '../project/changes.js'
 import { assetId } from '../project/model.js'
+import { pendingFields } from '../project/dossier.js'
+import { reviewMap } from '../knowledge/reviewMap.js'
 import { applyBatch, validate, type Check, type Command } from './operations.js'
 
 const edit = (db: Library) =>
@@ -139,7 +141,7 @@ export function editTask(db: Library, book: string, input: unknown, automatic = 
 export function candidate(db: Library, book: string, task: string, step?: number) {
   return evaluate(load(db, book, task, step).data.project, db.registry)
 }
-export function review(db: Library, book: string, task: string, step?: number, includePassages = false) {
+export function review(db: Library, book: string, task: string, step?: number, authorDetails = false) {
   const { row, data } = load(db, book, task, step)
   const head = db.workingHead(book)!
   const saved = row.proposal ? db.read(row.proposal) : null
@@ -154,6 +156,19 @@ export function review(db: Library, book: string, task: string, step?: number, i
         : (saved?.status ?? (validation.ok ? 'validated' : 'blocked'))
   const original = db.baseline({ book, base: row.base })
   const diff = compare(original, current)
+  const edited = new Set(
+    data.operations.flatMap((op) => {
+      if (op.op === 'entity.patch') return [op.ref]
+      if (op.op !== 'entity.put') return []
+      const e = op.item as { kind: string; id: string }
+      return [e.kind + ':' + e.id]
+    })
+  )
+  const incomplete = (current.project.entities ?? []).flatMap((e) => {
+    const ref = e.kind + ':' + e.id
+    const fields = pendingFields(e.kind, e.profile)
+    return edited.has(ref) && fields.length ? [{ ref, fields }] : []
+  })
   const time = chronology(
     current,
     new Set(diff.passages.map((p) => p.id)),
@@ -194,7 +209,14 @@ export function review(db: Library, book: string, task: string, step?: number, i
     validation,
     ...(activity && { evolution: { ...activity, pause: data.pause } }),
     writing: writingSummary(original, current, diff.passages),
-    ...(includePassages && { passageChanges: diff.passages }),
+    // Keep the author's full passages and graph out of model tool receipts.
+    ...(authorDetails && {
+      passageChanges: diff.passages,
+      movement:
+        row.step === 1
+          ? reviewMap(original, current, diff)
+          : reviewMap(candidate(db, book, task, row.step - 1), current)
+    }),
     ...(data.preserveHistory && { preserveHistory: true }),
     ...(past.length && {
       historyChange: {
@@ -205,6 +227,11 @@ export function review(db: Library, book: string, task: string, step?: number, i
       }
     }),
     changes: {
+      ...(incomplete.length && {
+        incomplete: incomplete.slice(0, 8),
+        totalIncomplete: incomplete.length,
+        hint: '这些基础字段仍为待定。已有依据请用 entity.patch 补齐，没有依据请留待作者确认。'
+      }),
       removed: removedReferences(original.project, current.project),
       stepRemoved: data.removed,
       from: diff.from,

@@ -1,8 +1,44 @@
 import { z } from 'zod'
+import { fieldLimit, templates, validField } from './dossier.js'
 
 export const id = z.string().trim().min(1).max(200)
 const time = z.number().int().min(0).max(1000000)
 const value = z.union([z.string(), z.boolean(), z.number().finite()])
+const field = z.string().refine(validField, '档案字段名须为 1–40 字，不能有首尾空格或与名称、别名、简介重复')
+const fieldValue = z.union([
+  z.string().trim().min(1, '未知请填“待定”').max(800),
+  z.boolean(),
+  z.number().finite()
+])
+export const profilePatch = z
+  .record(field, fieldValue.nullable())
+  .refine((v) => Object.keys(v).length > 0 && Object.keys(v).length <= fieldLimit, '每次修改 1–32 个档案字段')
+export const entity = z
+  .object({
+    id,
+    kind: z.enum(['character', 'location', 'object', 'faction', 'thread', 'lore']),
+    name: id,
+    aliases: z.array(id).optional(),
+    summary: z.string().optional(),
+    // Omitted only in pre-dossier payloads. An explicit profile is always complete.
+    profile: z
+      .record(field, fieldValue)
+      .refine((v) => Object.keys(v).length <= fieldLimit, '每份档案最多 32 个字段')
+      .optional()
+  })
+  .strict()
+  .superRefine((item, ctx) => {
+    if (!item.profile) return
+    for (const key of templates[item.kind].core) {
+      if (typeof item.profile[key] !== 'string')
+        ctx.addIssue({
+          code: 'custom',
+          path: ['profile', key],
+          message: templates[item.kind].title + '「' + key + '」必填，请用文字，未知填“待定”或“不适用”'
+        })
+    }
+  })
+export type Entity = z.infer<typeof entity>
 const facts = z.record(id, value)
 const party = z
   .string()
@@ -231,19 +267,7 @@ export const schema = z
     extensions: z
       .record(z.string().regex(/^[a-z][a-z0-9.-]*$/), z.object({ version: id, data: z.unknown() }).strict())
       .optional(),
-    entities: z
-      .array(
-        z
-          .object({
-            id,
-            kind: z.enum(['character', 'location', 'object', 'faction', 'thread', 'lore']),
-            name: id,
-            aliases: z.array(id).optional(),
-            summary: z.string().optional()
-          })
-          .strict()
-      )
-      .optional(),
+    entities: z.array(entity).optional(),
     domains: z.record(id, z.array(value).min(1)),
     actions: z.array(action).max(5000),
     goals: z.array(goal).max(100),
@@ -263,7 +287,19 @@ export const schema = z
               .array(
                 z
                   .object({
-                    kind: z.enum(['passage', 'event', 'person', 'thread', 'chapter', 'other']),
+                    kind: z.enum([
+                      'passage',
+                      'event',
+                      'person',
+                      'character',
+                      'faction',
+                      'location',
+                      'object',
+                      'lore',
+                      'thread',
+                      'chapter',
+                      'other'
+                    ]),
                     id,
                     version: id.optional()
                   })

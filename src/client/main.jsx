@@ -1,9 +1,11 @@
 import { storyStyle } from './storyStyle.js'
-import { progress, latestTurn } from './progress.js'
+import { progress, progressKey, latestTurn } from './progress.js'
 import { RunPanel, RunLabel } from './Progress.jsx'
 import { progressStyle } from './progressStyle.js'
 import { lineStyle } from './lineStyle.js'
 import { networkStyle } from './networkStyle.js'
+import { dossierStyle } from './dossierStyle.js'
+import { movementStyle } from './movementStyle.js'
 import { threadStyle } from './threadStyle.js'
 import { navigationStyle } from './navigationStyle.js'
 import { ToolRow, Submission } from './Chat.jsx'
@@ -68,7 +70,8 @@ const style =
   networkStyle +
   threadStyle +
   workspaceStyle +
-  navigationStyle
+  navigationStyle +
+  dossierStyle
 export async function apply(ctx) {
   const unmount = await ctx.remote.$mount(remote)
   ctx.inject(['remote.worldEngine'], (ctx) => {
@@ -76,7 +79,7 @@ export async function apply(ctx) {
     // across cards and both workspace surfaces for the lifetime of the plugin.
     ctx.effect(() => {
       const element = document.createElement('style')
-      element.textContent = style + chatStyle + progressStyle + storyStyle
+      element.textContent = style + chatStyle + progressStyle + storyStyle + movementStyle
       document.head.append(element)
       return () => element.remove()
     }, 'world styles')
@@ -138,19 +141,24 @@ export async function apply(ctx) {
     // Some host surfaces (notably the sidebar) are global slots. Relay
     // the same immutable Turn snapshot from the session-scoped composer.
     const turns = new Map()
+    function watchTurn(sessionId, listener) {
+      if (!turns.has(sessionId)) turns.set(sessionId, { listeners: new Set() })
+      const entry = turns.get(sessionId)
+      entry.listeners.add(listener)
+      return () => {
+        entry.listeners.delete(listener)
+        if (!entry.listeners.size) turns.delete(sessionId)
+      }
+    }
     function useTurn(sessionId, useConversation) {
       const turn = useConversation?.(latestTurn)
       const [fallback, publish] = useState(() => turns.get(sessionId)?.value)
       React.useLayoutEffect(() => {
         if (!sessionId) return
-        if (!turns.has(sessionId)) turns.set(sessionId, { listeners: new Set() })
-        const entry = turns.get(sessionId)
-        entry.listeners.add(publish)
-        if (entry.value) publish(entry.value)
-        return () => {
-          entry.listeners.delete(publish)
-          if (!entry.listeners.size) turns.delete(sessionId)
-        }
+        const stop = watchTurn(sessionId, publish)
+        const value = turns.get(sessionId).value
+        if (value) publish(value)
+        return stop
       }, [sessionId])
       React.useLayoutEffect(() => {
         const entry = turns.get(sessionId)
@@ -213,7 +221,14 @@ export async function apply(ctx) {
           data-mode={mode}
           style={
             initialTab === 'atlas'
-              ? { paddingBottom: 'max(175px, 21vh)', scrollPaddingBottom: 'max(175px, 21vh)' }
+              ? {
+                  // This view spans the host's chat gutters. Keep it above their
+                  // resize handles while leaving the floating composer accessible.
+                  position: 'relative',
+                  zIndex: 1,
+                  paddingBottom: 'max(175px, 21vh)',
+                  scrollPaddingBottom: 'max(175px, 21vh)'
+                }
               : undefined
           }
         >
@@ -288,6 +303,18 @@ export async function apply(ctx) {
       ctx.sidebarRight.openTab('world')
       deliver(session)
     }
+    // The host emits turnTail after a turn closes. While it is open, only
+    // the most recent saved world_edit row owns the live projection.
+    function ActiveEdit({ sessionId, receipt }) {
+      const watch = React.useCallback((notify) => watchTurn(sessionId, notify), [sessionId])
+      const turn = React.useSyncExternalStore(watch, () => {
+        const latest = turns.get(sessionId)?.value
+        if (latest?.status !== 'open' || latest.end) return null
+        const step = latest.data.get(progressKey)?.steps.findLast((s) => s.marker)
+        return step?.tool === 'world_edit' && step.marker.draft === receipt ? latest : null
+      })
+      return turn && <RunPanel turn={turn} compact sessionId={sessionId} send={send} />
+    }
     const tools = {
       world_context: '读取世界',
       world_edit: '整理草稿',
@@ -314,6 +341,7 @@ export async function apply(ctx) {
           {...props}
           tool={key}
           label={label}
+          ActiveEdit={ActiveEdit}
           openWorld={(request) => open(props.sessionId, request)}
         />
       ))

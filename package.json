@@ -95,7 +95,8 @@
     "test:threads:live": "npm run build && node scripts/check-native.mjs --thread-journal --live",
     "test:open:live": "npm run build && node scripts/check-native.mjs --open-writing --live",
     "test:agent:live": "npm run build && node scripts/check-native.mjs --live",
-    "test:native": "npm run build && node scripts/check-native.mjs --network && node scripts/check-native.mjs --first-story && node scripts/check-native.mjs && node scripts/check-native.mjs --tide && node scripts/check-native.mjs --pact && node scripts/check-native.mjs --campus && node scripts/check-native.mjs --open-writing && node scripts/check-native.mjs --open-campus && node scripts/check-native.mjs --resume",
+    "test:dossiers": "npm run build && node scripts/check-native.mjs --dossiers",
+    "test:native": "npm run build && node scripts/check-native.mjs --dossiers && node scripts/check-native.mjs --network && node scripts/check-native.mjs --first-story && node scripts/check-native.mjs && node scripts/check-native.mjs --tide && node scripts/check-native.mjs --pact && node scripts/check-native.mjs --campus && node scripts/check-native.mjs --open-writing && node scripts/check-native.mjs --open-campus && node scripts/check-native.mjs --resume",
     "test:studio": "npm run build && node scripts/check-studio.mjs && node scripts/measure-studio.mjs"
   },
   "peerDependencies": {

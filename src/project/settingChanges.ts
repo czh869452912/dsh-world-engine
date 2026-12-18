@@ -1,15 +1,14 @@
 import { assetId, type Project } from './model.js'
+import { orderedProfile, templates, type Profile } from './dossier.js'
+import { localUri } from './media.js'
 import { changes } from './changes.js'
 import { conditionLabel } from './anchors.js'
 import { memberships } from '../plugins/society.js'
 
-const categories = {
-  character: '人物',
-  location: '地点',
-  object: '物品',
-  faction: '势力',
-  thread: '故事线',
-  lore: '世界观'
+function profileChanges(old?: Profile, next?: Profile) {
+  return [...new Set([...Object.keys(next ?? {}), ...Object.keys(old ?? {})])]
+    .filter((key) => next?.[key] !== old?.[key])
+    .map((key) => ({ key, before: old?.[key], after: next?.[key] }))
 }
 const facts = (values: Record<string, unknown>) =>
   Object.entries(values)
@@ -19,21 +18,35 @@ const facts = (values: Record<string, unknown>) =>
 // Project author-facing differences only. Avoid sending either whole project
 // to each historic turn in a long conversation.
 function settings(p: Project) {
-  const rows: { id: string; type: string; title: string; detail: string }[] = []
+  const rows: {
+    id: string
+    type: string
+    title: string
+    detail: string
+    profile?: Profile
+    uri?: string
+    pair?: string[]
+  }[] = []
   const add = (type: string, id: string, title: string, detail: string) =>
     rows.push({ id, type, title, detail })
   for (const e of p.entities ?? []) {
     const alias = e.aliases?.length ? '又名' + e.aliases.join('、') : ''
-    add(categories[e.kind], e.kind + ':' + e.id, e.name, [alias, e.summary].filter(Boolean).join(' · '))
+    rows.push({
+      type: templates[e.kind].title,
+      id: e.kind + ':' + e.id,
+      title: e.name,
+      detail: [alias, e.summary].filter(Boolean).join(' · '),
+      profile: orderedProfile(e.profile)
+    })
   }
-  const names = new Map(p.entities?.map((e) => [e.kind + ':' + e.id, e.name]))
   for (const r of p.relations ?? [])
-    add(
-      '关系',
-      'relation:' + r.id,
-      (names.get(r.from) ?? r.from) + ' → ' + (names.get(r.to) ?? r.to),
-      (r.ended ? '解除 · ' : '') + r.label + (r.event ? ' · 依据 ' + r.event : ' · 初始设定')
-    )
+    rows.push({
+      id: 'relation:' + r.id,
+      type: '关系',
+      title: '',
+      pair: [r.from, r.to],
+      detail: (r.ended ? '解除 · ' : '') + r.label + (r.event ? ' · 依据 ' + r.event : ' · 初始设定')
+    })
   for (const [key, values] of Object.entries(p.domains)) add('属性', 'domain:' + key, key, values.join(' / '))
   for (const g of p.goals) add('目标', 'goal:' + g.id, g.actor, facts(g.target) + ' · 期限 T' + g.until)
   for (const r of p.rules)
@@ -53,22 +66,48 @@ function settings(p: Project) {
         m.role + ' · T' + m.at + (m.until < 1000000 ? ' 至 T' + m.until : ' 起')
       )
   p.assets.forEach((a, i) =>
-    add(
-      '素材',
-      'asset:' + assetId(a, i),
-      a.name,
-      [a.target, ...(a.links ?? []).map((l) => l.kind + ':' + l.id)].filter(Boolean).join(' · ')
-    )
+    rows.push({
+      type: '素材',
+      id: 'asset:' + assetId(a, i),
+      title: a.name,
+      uri: a.uri,
+      detail: [
+        a.kind,
+        a.target,
+        ...(a.links ?? []).map((l) => l.kind + ':' + l.id + (l.version ? '@' + l.version : '')),
+        a.credit,
+        localUri.test(a.uri) ? '本地素材 v' + (a.revision ?? 1) : '外部引用'
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    })
   )
   return rows
 }
 
 export function settingChanges(before: Project, after: Project) {
-  const rows = changes(settings(before), settings(after)).map(({ before, after }) => ({
-    ...(after ?? before)!,
-    change: !before ? '新增' : !after ? '移除' : '改写',
-    previous: before && after ? [before.title, before.detail].filter(Boolean).join(' · ') : undefined
-  }))
+  // Compare stable references first. A rename need not rewrite every edge.
+  const names = new Map(
+    [...(before.entities ?? []), ...(after.entities ?? [])].map((e) => [e.kind + ':' + e.id, e.name])
+  )
+  const pairName = (pair: string[]) => pair.map((ref) => names.get(ref) ?? ref).join(' → ')
+  const rows = changes(settings(before), settings(after)).map(({ before, after }) => {
+    const { profile, uri, pair, ...row } = (after ?? before)!
+    const replaced = !!before && !!after && uri !== before.uri
+    if (pair) row.title = pairName(pair)
+    if (replaced) row.detail += ' · 已更换引用'
+    return {
+      ...row,
+      ...((profile || before?.profile) && { fields: profileChanges(before?.profile, after?.profile) }),
+      change: !before ? '新增' : !after ? '移除' : '改写',
+      previous:
+        before &&
+        after &&
+        (pair || replaced || before.title !== after.title || before.detail !== after.detail)
+          ? [before.pair ? pairName(before.pair) : before.title, before.detail].filter(Boolean).join(' · ')
+          : undefined
+    }
+  })
   // A deleted future definition has neither an outcome nor a new plan.
   const actions = new Map(after.actions.map((a) => [a.id, a]))
   for (const a of before.actions) {

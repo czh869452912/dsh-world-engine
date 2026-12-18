@@ -1,12 +1,12 @@
 const pairKey = (a, b) => JSON.stringify(a < b ? [a, b] : [b, a])
 // A correction is inserted after the chosen action, including within a single tick.
-export function relationAt(map, events, from,to,event) {
-  const index = event ? events.findIndex(e=>e.id===event) : -1
-  const included = new Set(events.slice(0,index+1).map(e=>e.id))
+export function relationAt(map, events, from, to, event) {
+  const index = event ? events.findIndex((e) => e.id === event) : -1
+  const included = new Set(events.slice(0, index + 1).map((e) => e.id))
   let result
-  for(const r of map.records){
-    if(r.layer!=='关系'||r.from!==from||r.to!==to||r.event&&!included.has(r.event))continue
-    result=r.ended?undefined:r
+  for (const r of map.records) {
+    if (r.layer !== '关系' || r.from !== from || r.to !== to || (r.event && !included.has(r.event))) continue
+    result = r.ended ? undefined : r
   }
   return result
 }
@@ -31,7 +31,7 @@ export function frame(map, at, mentions = true) {
       row = { ...r, base, sum, score, label: '信任 ' + score }
     }
     pair.history.push(row)
-    if (r.ended) pair.states.delete(channel)
+    if (r.ended || r.conflict) pair.states.delete(channel)
     else pair.states.set(channel, row)
   }
   const edges = new Map()
@@ -41,9 +41,9 @@ export function frame(map, at, mentions = true) {
     pair.hint = !active.length
     pair.current = active.length ? active : [pair.history.at(-1)]
     // A repeated mention or a renamed scene changes evidence, not the relationship.
-    pair.signature = JSON.stringify(pair.current.map((r) =>
-      JSON.stringify([r.from,r.to,r.layer,r.aspect,r.label])
-    ).sort())
+    pair.signature = JSON.stringify(
+      pair.current.map((r) => JSON.stringify([r.from, r.to, r.layer, r.aspect, r.label])).sort()
+    )
     edges.set(pair.key, pair)
   }
   return { nodes, edges, pairs }
@@ -58,9 +58,15 @@ export function networkDiff(now, before) {
     for (const [key, node] of now.nodes) {
       const prior = before.nodes.get(key)
       if (!prior) added.add(key)
-      else if (prior.name !== node.name || prior.summary !== node.summary) touched.add(key)
+      else if (
+        prior.name !== node.name ||
+        prior.summary !== node.summary ||
+        JSON.stringify(prior.profile) !== JSON.stringify(node.profile) ||
+        JSON.stringify(prior.aliases) !== JSON.stringify(node.aliases)
+      )
+        touched.add(key)
     }
-    for(const [key,node] of before.nodes)if(!now.nodes.has(key))missing.push(node)
+    for (const [key, node] of before.nodes) if (!now.nodes.has(key)) missing.push(node)
     for (const [key, e] of before.edges)
       if (!now.edges.has(key)) {
         removed.push(e)
@@ -78,10 +84,10 @@ export function networkDiff(now, before) {
   return { added, touched, changed, removed, missing }
 }
 // Stable initial positions and collision separation, independent of the animation clock.
-export function arrange(items, edges, center, previous,compact=false) {
+export function arrange(items, edges, center, previous, compact = false) {
   const count = items.length
-  const cols=Math.ceil(Math.sqrt(count*(compact?.72:1.6)))
-  const w = Math.max(compact?312:580,cols*120)
+  const cols = Math.ceil(Math.sqrt(count * (compact ? 0.72 : 1.6)))
+  const w = Math.max(compact ? 312 : 580, cols * 120)
   const h = Math.max(count <= 5 ? 248 : 352, Math.ceil(count / (w / 120)) * 99)
   const cx = w / 2,
     cy = h / 2

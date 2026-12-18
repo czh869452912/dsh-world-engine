@@ -15,6 +15,7 @@ import { candidate, review, editTask, submit, changesSince } from '../applicatio
 import type { Library } from '../project/store.js'
 import { query, readNodes } from '../knowledge/query.js'
 import { beliefs, forecast, mind, observe } from '../engine/index.js'
+import { profileGuide } from '../project/dossier.js'
 import { newStory } from './binding.js'
 import { blank, evaluate, scenario } from '../project/schema.js'
 import { compare } from '../project/changes.js'
@@ -53,6 +54,10 @@ function editError(error: unknown, draft?: string) {
         .join(' / ') + '。操作格式见 world_read({capabilities:[]}) 及对应领域。'
   }
   const hints: string[] = []
+  if (/\.profile\b|档案字段|Unrecognized key.*(性别|年龄|身份|profile|gender|sex)/i.test(reason))
+    hints.push(
+      '名称用 name，性别、身份等放入 profile。新建要写齐基础字段，未知填“待定”。局部改动用 entity.patch。字段表见 world_read({capabilities:["characters"]})。'
+    )
   if (
     /Unknown op (?:entity|relation)\.(?:delete|remove)|Unknown op delete|\.type Invalid enum value/.test(
       reason
@@ -67,7 +72,7 @@ function editError(error: unknown, draft?: string) {
     )
   if (/interruptWhen|Interruption requires|item\.kind|Unrecognized key.*note/.test(reason))
     hints.push(
-      '描述性规矩请改用 {op:"entity.put",item:{kind:"lore",id:"禁忌",name:"禁忌",summary:"具体内容"}}。'
+      '描述性规矩请改用 {op:"entity.put",item:{kind:"lore",id:"禁忌",name:"禁忌",profile:{范围:"港内",内容:"禁止鸣笛"}}}。'
     )
   if (reason.includes('.values'))
     hints.push('属性范围示例 {op:"domain.set",key:"灯亮",values:[true,false]}，文字设定可改用 lore。')
@@ -552,7 +557,9 @@ export function registerCompact(
       name: 'world_edit',
       description:
         '误建实体先用 world_query 核对 ref，同名勿猜。world_read({removal:ref}) 查引用，changes 用 {op:"remove",type:"entity",id:"character:人物ID"}，同删直接关系。勿改名作废。只删误录关系用 {op:"remove",type:"relation",id:"记录ID"}，场景简写关系用 {op:"event.patch",event:"事件ID",relation:null}。' +
-        '保存草稿并自动校验。人物、势力间已明确的关系要同时用 {op:"relation.put",item:{id:"r1",from:"character:甲",to:"faction:社",label:"社长"}}，变化用新 id 加 event。续写并行暗线用 {op:"thread.step",id:"s1",thread:"线索ID",origin:"scene-c2",actor:"乙",title:"转移",detail:"场外进展"}，放在 chapter.append 后，默认与 origin 同刻，可指定 at。要补叙已过去的暗线，另建不含 chapter.append 的草稿，挂到原场景并核对 historyChange，无需推进时间。设定可直接用 {op:"entity.put",item:{kind:"lore",id:"潮汐",name:"潮汐",summary:"夜间倒流"}}，kind 也可用 character/location/object/faction/thread。rule.put 仅供人物行动规划。首次写稿省略 draft，服务自动分配。多世界线新草稿须带 world_read() 返回的当前 line 和 base。续写例 changes:[{op:"chapter.append",id:"c2",chapter:"第二章",at:9,actor:"行动者ID",detail:"本章关键变化",paragraphs:["首段","次段"]}]。at 取正史之后，自动推进并保留过去，段号 c2-1、c2-2，默认同一时刻。跨时刻时用 {op:"passage.link",ids:["c2-2"],event:"对应事件ID"} 逐场关联，先用 event.put 安排或复用已有事件。可加 track、relation:[人物ID,人物ID,关系]、messages:[{to,via,memory:{note}}]。回收可再加 {op:"promise.payoff",id,quote} 逐字引用新段。暂缓回收用 {op:"promise.defer",id}。单段用 {op:"passage.write",id,chapter,text}，改写用原 id。若情节变化，用 {op:"scene.describe",event:"scene-c2",detail:"新的场景摘要"} 更新 changes.scenes 中关联的事件。checks 可选，仅首步可传，如 [{kind:"passage",id:"c2-1",contains:"首段"}]。修订只传 draft 和非空 changes。人物回应可用 event.put，item 含 id、actor、at、response:{...signal.basis,reason:行动理由}、expects 和 fragment:{title,track,detail}。event.put 只安排事件。若要求推进至 T3，在 changes 最后加 {op:"advance",to:3}，以回执 changes.to 为准。其他操作见 world_read capabilities。',
+        '保存草稿并自动校验。人物、势力间已明确的关系要同时用 {op:"relation.put",item:{id:"r1",from:"character:甲",to:"faction:社",label:"社长"}}，变化用新 id 加 event。续写并行暗线用 {op:"thread.step",id:"s1",thread:"线索ID",origin:"scene-c2",actor:"乙",title:"转移",detail:"场外进展"}，放在 chapter.append 后，默认与 origin 同刻，可指定 at。要补叙已过去的暗线，另建不含 chapter.append 的草稿，挂到原场景并核对 historyChange，无需推进时间。' +
+        profileGuide +
+        '已有档案请用 {op:"entity.patch",ref:"character:lin",profile:{身份:"船长"}} 局部修改。rule.put 仅供人物行动规划。首次写稿省略 draft，服务自动分配。多世界线新草稿须带 world_read() 返回的当前 line 和 base。续写例 changes:[{op:"chapter.append",id:"c2",chapter:"第二章",at:9,actor:"行动者ID",detail:"本章关键变化",paragraphs:["首段","次段"]}]。at 取正史之后，自动推进并保留过去，段号 c2-1、c2-2，默认同一时刻。跨时刻时用 {op:"passage.link",ids:["c2-2"],event:"对应事件ID"} 逐场关联，先用 event.put 安排或复用已有事件。可加 track、relation:[人物ID,人物ID,关系]、messages:[{to,via,memory:{note}}]。回收可再加 {op:"promise.payoff",id,quote} 逐字引用新段。暂缓回收用 {op:"promise.defer",id}。单段用 {op:"passage.write",id,chapter,text}，改写用原 id。若情节变化，用 {op:"scene.describe",event:"scene-c2",detail:"新的场景摘要"} 更新 changes.scenes 中关联的事件。checks 可选，仅首步可传，如 [{kind:"passage",id:"c2-1",contains:"首段"}]。修订只传 draft 和非空 changes。人物回应可用 event.put，item 含 id、actor、at、response:{...signal.basis,reason:行动理由}、expects 和 fragment:{title,track,detail}。event.put 只安排事件。若要求推进至 T3，在 changes 最后加 {op:"advance",to:3}，以回执 changes.to 为准。其他操作见 world_read capabilities。',
       parameters: {
         base: num,
         line: str,
@@ -641,7 +648,9 @@ export function registerCompact(
                       : operations.some((o) => o.op === 'thread.step') && !writes.length
                         ? '暗线推进'
                         : operations.every((op) =>
-                              ['entity.put', 'relation.put', 'faction.put'].includes(String(op.op))
+                              ['entity.put', 'entity.patch', 'relation.put', 'faction.put'].includes(
+                                String(op.op)
+                              )
                             )
                           ? '世界设定'
                           : '创作草稿'),

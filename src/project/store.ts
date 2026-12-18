@@ -46,6 +46,10 @@ export class Library {
     );
     CREATE TABLE IF NOT EXISTS world_sessions(session TEXT PRIMARY KEY,book TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS world_starts(book TEXT PRIMARY KEY,title TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS world_media(
+      root TEXT NOT NULL, hash TEXT NOT NULL, mime TEXT NOT NULL, content BLOB NOT NULL,
+      PRIMARY KEY(root,hash)
+    );
     CREATE TABLE IF NOT EXISTS world_lines(
       book TEXT PRIMARY KEY,root TEXT NOT NULL,name TEXT NOT NULL,origin TEXT NOT NULL, UNIQUE(root,name)
     );
@@ -95,6 +99,31 @@ export class Library {
       this.db.exec('ROLLBACK')
       throw e
     }
+  }
+  // Blobs are immutable across the book's branches. Only the references enter
+  // proposals and revision history. Rejected proposals remain inspectable.
+  proposeMedia(
+    session: string,
+    source: ReturnType<Library['read']>,
+    file: { hash: string; mime: string; data: Buffer },
+    label: string
+  ) {
+    const { book, base, project } = source
+    return this.tx(() => {
+      if (this.bound(session) !== book || this.head(book)?.request !== source.request)
+        throw Error('世界线或版本已变化，请重新选择素材')
+      const entry = this.propose(book, base + 1, label, project)
+      this.db
+        .prepare('INSERT OR IGNORE INTO world_media(root,hash,mime,content) VALUES(?,?,?,?)')
+        .run(this.family(book), file.hash, file.mime, file.data)
+      this.record(book, session, '素材送审', undefined, entry.request, entry.base)
+      return { request: entry.request }
+    })
+  }
+  media(book: string, hash: string) {
+    return this.db
+      .prepare('SELECT mime,content FROM world_media WHERE root=? AND hash=?')
+      .get(this.family(book), hash) as { mime: string; content: Uint8Array } | undefined
   }
   saveSketch(session: string, book: string, source: string, task: string, plan: string, create: () => void) {
     this.tx(() => {
@@ -226,13 +255,21 @@ export class Library {
   liveDraft(book: string, session: string, base: number) {
     return this.db
       .prepare(
-        `SELECT t.task,t.step,e.status FROM creative_tasks t
+        `SELECT t.task,t.step,e.status,t.proposal,json_extract(t.payload,'$.passed') passed FROM creative_tasks t
       LEFT JOIN entries e ON e.request=t.proposal
       WHERE t.book=? AND t.base=? AND json_extract(t.payload,'$.session')=?
       AND t.step=(SELECT MAX(step) FROM creative_tasks WHERE book=t.book AND task=t.task)
       ORDER BY t.rowid DESC LIMIT 1`
       )
-      .get(book, base, session) as { task: string; step: number; status: string | null } | undefined
+      .get(book, base, session) as
+      | {
+          task: string
+          step: number
+          status: string | null
+          proposal: string | null
+          passed: number
+        }
+      | undefined
   }
   tasks(book: string) {
     return this.db

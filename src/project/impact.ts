@@ -1,4 +1,6 @@
 import { impact } from '../engine/index.js'
+import { assetTarget } from './media.js'
+import { orderedProfile } from './dossier.js'
 import type { evaluate } from './schema.js'
 
 type Snapshot = ReturnType<typeof evaluate>
@@ -9,6 +11,16 @@ type Change = { id: string }
 export function revisionImpact(before: Snapshot, after: Snapshot, events: Change[], passages: Change[]) {
   const roots = new Set(events.map((c) => c.id))
   const edited = new Set(passages.map((c) => c.id))
+  const entities = (v: Snapshot) =>
+    new Map(
+      (v.project.entities ?? []).map((e) => [
+        e.kind + ':' + e.id,
+        JSON.stringify([e.name, e.aliases, e.summary, orderedProfile(e.profile)])
+      ])
+    )
+  const old = entities(before),
+    next = entities(after)
+  const revisions = new Set([...old.keys(), ...next.keys()].filter((key) => old.get(key) !== next.get(key)))
   const prior = new Map(before.project.passages.map((p, i) => [p.id, i]))
   after.project.passages.forEach((p, i) => {
     if (prior.has(p.id) && prior.get(p.id) !== i) edited.add(p.id)
@@ -53,6 +65,7 @@ export function revisionImpact(before: Snapshot, after: Snapshot, events: Change
     const chapters = new Set(view.project.passages.filter((p) => ids.has(p.id)).map((p) => p.chapter))
     const assets = view.project.assets.flatMap((asset) => {
       const links = asset.links?.filter((l) => {
+        if (revisions.has(assetTarget(l))) return true
         switch (l.kind) {
           case 'passage':
             return ids.has(l.id)
@@ -61,6 +74,7 @@ export function revisionImpact(before: Snapshot, after: Snapshot, events: Change
           case 'thread':
             return threads.has(l.id)
           case 'person':
+          case 'character':
             return people.has(l.id)
           case 'chapter':
             return chapters.has(l.id)

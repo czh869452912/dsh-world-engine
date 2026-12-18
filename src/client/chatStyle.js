@@ -1,5 +1,5 @@
 export const chatStyle = `
-.dwTool,.dwSubmission,.dwEntry{
+.dwTool,.dwSubmission,.dwEntry,.dwChatRun{
   --quiet:var(--dsw-alias-label-secondary,#677177);--hair:color-mix(in srgb,currentColor 14%,transparent);
   --tone:var(--dsw-alias-state-business-primary,#416ac7);--paper:var(--dsw-alias-bg-base,Canvas);
   font:14px/1.6 system-ui,sans-serif;min-width:0;overflow-wrap:anywhere;

@@ -1,6 +1,7 @@
 import type { Library } from '../project/store.js'
 import type { View } from '../knowledge/graph.js'
 import { threads } from '../project/threads.js'
+import { bookFields, kinds, unknownField, templates } from '../project/dossier.js'
 import { assessAnchors } from '../project/anchors.js'
 import { highlights } from '../plugins/responses.js'
 import { beliefs, reportBeliefs, type Outcome, type Message } from '../engine/index.js'
@@ -262,6 +263,9 @@ export function authorBrief(db: Library, head: NonNullable<ReturnType<Library['h
         id: e.id,
         kind: e.kind,
         name: e.name,
+        profile: Object.fromEntries(
+          templates[e.kind].core.map((key) => [key, clip(String(e.profile?.[key] ?? unknownField), 44)])
+        ),
         summary: e.summary ? clip(e.summary, 100) : undefined
       }))
       .sort((a, b) => b.rank - a.rank)
@@ -277,6 +281,15 @@ export function authorBrief(db: Library, head: NonNullable<ReturnType<Library['h
       goals.map((g) => ({ id: g.id, actor: g.actor, until: g.until, target: g.target })),
       5,
       700
+    )
+    add(
+      'profileFields',
+      kinds.flatMap((kind) => {
+        const fields = bookFields(kind, p.entities).slice(0, 6)
+        return fields.length ? [{ kind, fields: Object.fromEntries(fields.map((f) => [f.key, f.type])) }] : []
+      }),
+      kinds.length,
+      620
     )
   }
   const recentEvents: Outcome[] = []

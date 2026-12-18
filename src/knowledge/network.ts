@@ -1,8 +1,17 @@
 import type { View } from './graph.js'
 import { memberships } from '../plugins/society.js'
+import { orderedProfile, type Profile } from '../project/dossier.js'
 
-type Party = { ref: string; name: string; at: number; summary?: string }
+type Party = {
+  ref: string
+  name: string
+  at: number
+  summary?: string
+  profile?: Profile
+  aliases?: string[]
+}
 type RecordEdge = {
+  id?: string
   from: string
   to: string
   at: number
@@ -14,11 +23,13 @@ type RecordEdge = {
   detail?: string
   delta?: number
   aspect?: string
+  value?: string | number | boolean
+  conflict?: boolean
 }
 
 // This index is for the author only. Never send it as a reader or character projection.
 // Keep observations separate from changes of state, including in older, text-only books.
-export function network(view: View) {
+export function network(view: View, includeMentions = true) {
   const { project: p, through, events } = view
   const nodes = new Map<string, Party>()
   const records: RecordEdge[] = []
@@ -41,6 +52,8 @@ export function network(view: View) {
     if (e.kind !== 'character' && e.kind !== 'faction') continue
     const ref = e.kind + ':' + e.id
     ensure(ref, 0, e.name, e.summary)
+    Object.assign(nodes.get(ref)!, { profile: orderedProfile(e.profile), aliases: e.aliases })
+    if (!includeMentions) continue
     const parts = e.name.match(/^(.+?)[（(]([^）)]+)[）)]$/)
     for (const alias of [e.name, e.id, ...(e.aliases ?? []), ...(parts?.slice(1) ?? [])]) {
       if (alias.length < 2 || (/^\w+$/.test(alias) && alias !== e.name && !e.aliases?.includes(alias)))
@@ -87,7 +100,7 @@ export function network(view: View) {
     }
   }
   for (const e of entities) {
-    if (!e.summary) continue
+    if (!includeMentions || !e.summary) continue
     const ref = e.kind + ':' + e.id
     if (nodes.has(ref) || e.kind === 'lore') mention(e.summary, e.name, 0, nodes.has(ref) ? ref : undefined)
   }
@@ -129,7 +142,7 @@ export function network(view: View) {
         detail: e.fragment?.detail
       })
     for (const relation of attached.get(event) ?? []) add({ ...relation, at, layer: '关系', source })
-    if (e.fragment?.detail)
+    if (includeMentions && e.fragment?.detail)
       mention(e.fragment.detail, source, at, e.actor ? person(e.actor) : undefined, event)
     for (const m of e.messages) {
       const delivered = at + (m.delay ?? 0)
@@ -147,11 +160,22 @@ export function network(view: View) {
             to: person(attitude.person),
             layer: '态度',
             aspect,
+            value,
             label: aspect + ' · ' + value
           })
     }
   }
   records.sort((a, b) => a.at - b.at)
+  // Match engine.attitudes at every tick, including a third simultaneous
+  // report that happens to agree with one of two conflicting reports.
+  const opinions = new Map<string, RecordEdge>()
+  for (const row of records) {
+    if (row.layer !== '态度') continue
+    const key = JSON.stringify([row.from, row.to, row.aspect])
+    const prior = opinions.get(key)
+    if (prior?.at === row.at && (prior.conflict || prior.value !== row.value)) row.conflict = true
+    opinions.set(key, row)
+  }
   const times = [...new Set([0, through, ...events.map((e) => e.at), ...records.map((e) => e.at)])].sort(
     (a, b) => a - b
   )

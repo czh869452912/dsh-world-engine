@@ -7,6 +7,7 @@ import { describeCall, outcome } from './progress.js'
 import { resultOf } from './turn.js'
 import { Worldlines } from './Worldlines.jsx'
 import { SettingChanges } from './SettingChanges.jsx'
+import { Movement } from './Movement.jsx'
 import { Revisions } from './Revisions.jsx'
 
 const status = {
@@ -32,7 +33,7 @@ function describe(v) {
   return '已完成'
 }
 
-export function ToolRow({ label, tool, phase, block, inspect, openWorld }) {
+export function ToolRow({ label, tool, phase, block, inspect, openWorld, ActiveEdit, sessionId }) {
   const done = phase === 'result'
   const error = done && block.isError
   const value = done && !error ? resultOf(block) : null
@@ -58,6 +59,7 @@ export function ToolRow({ label, tool, phase, block, inspect, openWorld }) {
           </button>
         )}
       </div>
+      {tool === 'world_edit' && value?.draft && <ActiveEdit sessionId={sessionId} receipt={value.draft} />}
       {paths && (
         <div className="dwe dwTrial">
           <Worldlines report={value} save={openWorld} />
@@ -203,6 +205,16 @@ export function Submission({ receipt, sessionId, send, openWorld, subscribe, ref
       </header>
       <h3>{chapter || card.label}</h3>
       {chapter && card.label !== chapter && card.label !== '创作草稿' && <small>{card.label}</small>}
+      <Movement
+        movement={card.movement}
+        caption="提案变化"
+        onObject={(ref, prior) =>
+          openWorld({ book: card.book, review: card.request, preview: { ref, prior } })
+        }
+        onScene={(m) =>
+          openWorld({ book: card.book, review: card.request, preview: { id: m.id, after: !!m.after } })
+        }
+      />
       {passages.length > 0 && (
         <>
           {!plain && (
@@ -246,7 +258,7 @@ export function Submission({ receipt, sessionId, send, openWorld, subscribe, ref
         </>
       )}
       <Chronology timeline={card.timeline} />
-      <SettingChanges compact rows={card.settings} />
+      <SettingChanges compact rows={card.settings} movement={card.movement} />
       {card.pause && <p>场外暂缓 · {card.pause}</p>}
       <PlannedActions items={card.planned} through={card.to} />
       <DeliveryChanges items={card.deliveries} />
@@ -275,7 +287,7 @@ export function Submission({ receipt, sessionId, send, openWorld, subscribe, ref
       ))}
       <div className="dwConsequences">
         {events.length > 0 && (
-          <details open={!passages.length}>
+          <details>
             <summary>
               {events.length} 个事件　T{card.from} → T{card.to}
             </summary>

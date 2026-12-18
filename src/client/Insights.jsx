@@ -1,4 +1,7 @@
 import { Stations } from './DestinationIndex.jsx'
+import { Dossier, DossierGrid } from './Dossier.jsx'
+import { DossierEditor } from './DossierEditor.jsx'
+import { isEntityKind, kinds, templates } from '../project/dossier.ts'
 import { storyIndex } from './story.js'
 import { Edition, FirstSetting, Activity } from './StoryOverview.jsx'
 import { cast } from './characters.js'
@@ -103,7 +106,7 @@ export function Digest({ desk, data, go, showEvent, open, jump, select, inspect,
           </div>
         )
       )}
-      <ThreadSummary {...{head,go}} />
+      <ThreadSummary {...{ head, go }} />
       <Tracks head={head} compact showEvent={showEvent} select={select} />
       <Activity {...{ story, open, name, showEvent, viewPerson, agenda }} />
       <Pulse {...{ data, go, open, showEvent }} />
@@ -126,16 +129,35 @@ export function Attitudes({ actor, name = (id) => id }) {
     </div>
   ))
 }
-export function Catalog({ data, action, open, object, search, change, go, showEvent, jump, focus, memory }) {
+export function Catalog({
+  data,
+  action,
+  open,
+  object,
+  search,
+  change,
+  go,
+  showEvent,
+  jump,
+  memory,
+  run,
+  inspect
+}) {
   const name = cast(data.head.project)
   const { head } = data
   const [types, setTypes] = useState([])
-  const [result, set] = useState(null)
+  const [response, set] = useState(null)
+  const [editor, edit] = useState(null)
+  const form = editor && (
+    <DossierEditor source={editor} {...{ data, run, inspect }} close={() => edit(null)} />
+  )
   const [offset, page] = useState(memory.offset ?? 0)
   useEffect(() => {
     memory.offset = offset
   }, [memory, offset])
-  const { query, type, start } = search
+  const { query, type, start, dossiers, incomplete = false } = search
+  const searchKey = JSON.stringify([head.request, object, query, type, start, offset, dossiers, incomplete])
+  const result = response?.key === searchKey ? response.data : null
   useEffect(() => {
     let live = true
     set(null)
@@ -144,11 +166,13 @@ export function Catalog({ data, action, open, object, search, change, go, showEv
         const r = await action({
           op: 'catalog',
           base: head.base + 1,
-          ...(object ? { ref: object, offset } : { query, type: type || undefined, offset: start })
+          ...(object
+            ? { ref: object, offset }
+            : { query, type: type || undefined, offset: start, dossiers, incomplete })
         })
         if (live) {
           if (r?.types) setTypes(r.types)
-          set(r ?? false)
+          set({ key: searchKey, data: r ?? false })
         }
       },
       object ? 0 : 140
@@ -157,7 +181,7 @@ export function Catalog({ data, action, open, object, search, change, go, showEv
       live = false
       clearTimeout(timer)
     }
-  }, [data.stamp, object, query, type, start, offset])
+  }, [head.request, object, query, type, start, offset, dossiers, incomplete])
   const list = (items) =>
     items.map((n) => (
       <button key={n.ref} className="dwItem" onClick={() => open(n.ref)}>
@@ -172,19 +196,55 @@ export function Catalog({ data, action, open, object, search, change, go, showEv
   if (!object)
     return (
       <>
+        {form}
+        <div className="dwCatalogHead">
+          <div className="dwModes">
+            <button
+              aria-pressed={dossiers}
+              onClick={() => change({ query, type: '', start: 0, dossiers: true })}
+            >
+              实体档案
+            </button>
+            <button
+              aria-pressed={!dossiers}
+              onClick={() => change({ query, type: '', start: 0, dossiers: false })}
+            >
+              全部资料
+            </button>
+          </div>
+          <button
+            className="primary"
+            onClick={() =>
+              edit({
+                head,
+                item: { id: '', name: '', kind: isEntityKind(type) ? type : 'character' }
+              })
+            }
+          >
+            ＋ 新建档案
+          </button>
+        </div>
         <div className="dwSearch">
           <input
             type="search"
             aria-label="搜索世界"
-            placeholder="搜索人名、地点、细节…"
+            placeholder={dossiers ? '搜索名称、别名、档案字段…' : '搜索人物、事件、原文…'}
             maxLength={400}
             value={query}
-            onChange={(e) => change({ type, query: e.target.value, start: 0 })}
+            onChange={(e) => change({ ...search, query: e.target.value, start: 0 })}
           />
           <select
             aria-label="资料类型"
             value={type}
-            onChange={(e) => change({ type: e.target.value, query, start: 0 })}
+            onChange={(e) =>
+              change({
+                type: e.target.value,
+                query,
+                start: 0,
+                incomplete,
+                dossiers: isEntityKind(e.target.value) || (!e.target.value && dossiers)
+              })
+            }
           >
             <option value="">全部类型</option>
             {[...new Set([...types, ...(type ? [type] : [])])].map((t) => (
@@ -194,6 +254,32 @@ export function Catalog({ data, action, open, object, search, change, go, showEv
             ))}
           </select>
         </div>
+        {dossiers && (
+          <div className="dwFileFilters" aria-label="档案分类">
+            {kinds
+              .filter((k) => types.includes(k))
+              .map((k) => (
+                <button
+                  key={k}
+                  aria-pressed={type === k}
+                  onClick={() => change({ ...search, type: k === type ? '' : k, start: 0 })}
+                >
+                  {templates[k].title}
+                </button>
+              ))}
+            {(incomplete || !!result?.incomplete) && (
+              <button
+                aria-pressed={incomplete}
+                className="dwIncomplete"
+                title="只看尚未建档或有基础字段待定的对象"
+                onClick={() => change({ ...search, start: 0, incomplete: !incomplete })}
+              >
+                待完善{result && ' · ' + result.incomplete}
+              </button>
+            )}
+            {result?.total != null && <small>{result.total} 份</small>}
+          </div>
+        )}
         {!query && !type && data.panels.some((p) => p.placement === 'catalog' && p.rows?.length) && (
           <select className="dwTopics" aria-label="资料专题" value="" onChange={(e) => go(e.target.value)}>
             <option value="" disabled>
@@ -210,8 +296,25 @@ export function Catalog({ data, action, open, object, search, change, go, showEv
         )}
         {result?.results && (
           <>
-            {list(result.results)}
-            {!result.results.length && <p>暂无匹配资料</p>}
+            {dossiers ? (
+              <DossierGrid entries={result.results} {...{ head, action, open }} />
+            ) : (
+              list(result.results)
+            )}
+            {!result.results.length && (
+              <p>
+                {dossiers && incomplete
+                  ? '当前范围没有待完善档案。'
+                  : dossiers && !query && !type
+                    ? '还没有档案。可新建一份，或在对话中请 Agent 整理设定。'
+                    : '暂无匹配资料'}
+              </p>
+            )}
+            {!result.results.length && dossiers && query && (
+              <button onClick={() => change({ query, type: '', start: 0, dossiers: false })}>
+                在全部资料中搜索 ↗
+              </button>
+            )}
             <div className="line">
               {start > 0 && <button onClick={() => change({ ...search, start: start - 20 })}>上一页</button>}
               {result.nextOffset !== null && (
@@ -222,7 +325,13 @@ export function Catalog({ data, action, open, object, search, change, go, showEv
         )}
       </>
     )
-  if (!result?.node) return <small>{result === false ? '资料不可用' : '正在读取…'}</small>
+  if (!result?.node)
+    return (
+      <>
+        {form}
+        <small>{result === false ? '资料已变更或不再可用' : '正在读取…'}</small>
+      </>
+    )
   const { node: n, related, total } = result
   const key = n.ref.slice(n.type.length + 1)
   const actor =
@@ -234,46 +343,44 @@ export function Catalog({ data, action, open, object, search, change, go, showEv
   const contributions = related.filter((r) => !['event', 'memory', 'trust'].includes(r.type))
   return (
     <>
-      <div className="dwScene">
-        <small>
-          {names[n.type] || n.type} · T{head.through}
-        </small>
-        <h2>{n.title}</h2>
-        {n.summary && n.type !== 'gap' && <p>{n.summary}</p>}
-        {n.type === 'gap' && (
-          <div className="dwContrast">
-            <button onClick={() => showEvent(n.data.source)}>
-              <small>{name(n.data.actor)}以为</small>
-              <strong>{String(n.data.belief)}</strong>查看认知来源 ↗
+      {form}
+      {isEntityKind(n.type) ? (
+        <Dossier node={n} {...{ head, action, open, go, edit, inspect }} />
+      ) : (
+        <div className="dwScene">
+          <small>
+            {names[n.type] || n.type} · T{head.through}
+          </small>
+          <h2>{n.title}</h2>
+          {n.summary && n.type !== 'gap' && <p>{n.summary}</p>}
+          {n.type === 'gap' && (
+            <div className="dwContrast">
+              <button onClick={() => showEvent(n.data.source)}>
+                <small>{name(n.data.actor)}以为</small>
+                <strong>{String(n.data.belief)}</strong>查看认知来源 ↗
+              </button>
+              <button onClick={() => showEvent(n.data.basis)}>
+                <small>世界事实</small>
+                <strong>{String(n.data.truth)}</strong>查看事实依据 ↗
+              </button>
+              <button onClick={() => open('character:' + n.data.actor)}>
+                查看{name(n.data.actor)}的视角 ↗
+              </button>
+            </div>
+          )}
+          {n.type === 'event' && <button onClick={() => showEvent(key)}>在时间线查看</button>}
+          {n.type === 'passage' && text >= 0 && (
+            <button
+              onClick={() => {
+                jump(text)
+                go('manuscript')
+              }}
+            >
+              查看原文
             </button>
-            <button onClick={() => showEvent(n.data.basis)}>
-              <small>世界事实</small>
-              <strong>{String(n.data.truth)}</strong>查看事实依据 ↗
-            </button>
-            <button onClick={() => open('character:' + n.data.actor)}>
-              查看{name(n.data.actor)}的视角 ↗
-            </button>
-          </div>
-        )}
-        {n.type === 'faction' && <button onClick={() => go('network', n.ref)}>势力关系 ↗</button>}
-        {actor && (
-          <div className="line">
-            <button onClick={() => focus(key)}>关系图谱 ↗</button>
-            <button onClick={() => go('people')}>切换人物视角</button>
-          </div>
-        )}
-        {n.type === 'event' && <button onClick={() => showEvent(key)}>在时间线查看</button>}
-        {n.type === 'passage' && text >= 0 && (
-          <button
-            onClick={() => {
-              jump(text)
-              go('manuscript')
-            }}
-          >
-            查看原文
-          </button>
-        )}
-      </div>
+          )}
+        </div>
+      )}
       {actor && (
         <>
           <h3>人物所知</h3>

@@ -1,5 +1,6 @@
-import React, { useState, useRef } from 'react'
+import React, { useState, useRef, useEffect } from 'react'
 import { DraftActions } from './DraftActions.jsx'
+import { Movement } from './Movement.jsx'
 
 const labels = {
   pending: '待审阅',
@@ -15,7 +16,103 @@ function taskState(t, base) {
   return t.status ?? (t.passed ? 'validated' : 'blocked')
 }
 
-export function TaskList({ tasks, base, ask, action, inspect, fail }) {
+function Replay({ report, action, children }) {
+  const [frame, show] = useState(report)
+  const [playing, play] = useState(false)
+  const [loading, load] = useState(false)
+  const sequence = useRef(0)
+  const strip = useRef(null)
+  const steps = report.history ?? []
+  const next = steps.find((h) => h.step > frame.step)
+  const stop = () => {
+    sequence.current++
+    play(false)
+    load(false)
+  }
+  const view = async (step, auto = false) => {
+    const revision = ++sequence.current
+    play(auto && step !== report.step)
+    load(true)
+    const value = step === report.step ? report : await action({ op: 'task', task: report.task, step })
+    if (revision !== sequence.current) return
+    load(false)
+    if (value) show(value)
+    else play(false)
+  }
+  useEffect(() => {
+    const el = strip.current
+    const active = el?.querySelector('[aria-pressed=true]')
+    if (!active) return
+    const x = active.getBoundingClientRect().left - el.getBoundingClientRect().left
+    if (x < 0 || x + active.offsetWidth > el.clientWidth)
+      el.scrollLeft += x - Math.max(0, (el.clientWidth - active.offsetWidth) / 2)
+  }, [frame.step])
+  useEffect(() => {
+    if (!playing || loading || !next) return
+    const timer = setTimeout(() => view(next.step, true), 3200)
+    return () => clearTimeout(timer)
+  }, [playing, loading, next?.step])
+  useEffect(
+    () => () => {
+      sequence.current++
+    },
+    []
+  )
+  return (
+    <>
+      {steps.length > 1 && (
+        <div className="dwFlex dwReplay">
+          <small>
+            已保存步骤 · {steps[0].step}–{report.step}
+            {loading && '　读取中…'}
+          </small>
+          <button
+            aria-pressed={playing}
+            onClick={() => {
+              if (playing) stop()
+              else if (frame.step === report.step) view(steps[0].step, true)
+              else play(true)
+            }}
+          >
+            {playing ? '暂停回放' : '连续回放'}
+          </button>
+        </div>
+      )}
+      <div className="dwTaskPath" aria-label="修订进度" ref={strip}>
+        {steps.map((h) => (
+          <button
+            key={h.step}
+            data-phase={h.state}
+            aria-pressed={frame.step === h.step}
+            onClick={() => view(h.step)}
+          >
+            第 {h.step} 步 · {h.state === 'validated' ? '校验通过' : labels[h.state] || h.state}
+          </button>
+        ))}
+      </div>
+      <Movement
+        key={frame.step}
+        onSelect={playing ? stop : undefined}
+        movement={frame.movement}
+        caption={
+          (frame.step === 1 ? '基线 v' + report.base : '第 ' + (frame.step - 1) + ' 步') +
+          ' → 第 ' +
+          frame.step +
+          ' 步'
+        }
+      />
+      {frame.step === report.step ? (
+        !loading && children
+      ) : (
+        <div className="dwFlex">
+          <small>旧步骤 · 只读</small>
+          <button onClick={() => view(report.step)}>回到最新第 {report.step} 步</button>
+        </div>
+      )}
+    </>
+  )
+}
+export function TaskList({ tasks, base, ask, action, inspect, fail, initial }) {
   const [report, setReport] = useState(null)
   const [filter, choose] = useState('all')
   const request = useRef(0)
@@ -29,6 +126,10 @@ export function TaskList({ tasks, base, ask, action, inspect, fail }) {
     const next = await action({ op: 'task', task: t.task, step: t.step })
     if (request.current === revision) setReport(next)
   }
+  const selected = tasks.find((t) => t.task === initial)
+  useEffect(() => {
+    if (selected) toggle(selected, false)
+  }, [initial, selected?.step, selected?.status, base])
   if (!tasks.length) return <p>暂无任务。在对话里写稿后，可以在这里找回草稿和审阅意见。</p>
   return (
     <div className="dwTasks">
@@ -69,32 +170,27 @@ export function TaskList({ tasks, base, ask, action, inspect, fail }) {
             </button>
             {active && (
               <div className="dwTaskReport">
-                <div className="dwTaskPath" aria-label="修订进度">
-                  {report.history?.map((h) => (
-                    <span key={h.step} data-phase={h.state}>
-                      第 {h.step} 步 · {h.state === 'validated' ? '校验通过' : labels[h.state] || h.state}
-                    </span>
-                  ))}
-                </div>
-                {report.validation.results.length > 0 && (
-                  <details>
-                    <summary>
-                      验收通过 {report.validation.results.filter((v) => v.ok).length} /{' '}
-                      {report.validation.results.length}
-                    </summary>
-                    {report.validation.results.map((v, i) => (
-                      <details key={i}>
-                        <summary>
-                          {v.ok ? '通过' : '未通过'} · {v.check.id ?? v.check.key}{' '}
-                          {v.check.contains ?? String(v.check.equals ?? v.check.state ?? '')}
-                        </summary>
-                        <pre>{JSON.stringify(v, null, 2)}</pre>
-                      </details>
-                    ))}
-                  </details>
-                )}
-                {!!report.validation.stale.length && <p>失效正文 · {report.validation.stale.join('、')}</p>}
-                <DraftActions key={t.task + t.step} {...{ report, ask, action, inspect, fail }} />
+                <Replay key={report.step + report.status} {...{ report, action }}>
+                  {report.validation.results.length > 0 && (
+                    <details>
+                      <summary>
+                        验收通过 {report.validation.results.filter((v) => v.ok).length} /{' '}
+                        {report.validation.results.length}
+                      </summary>
+                      {report.validation.results.map((v, i) => (
+                        <details key={i}>
+                          <summary>
+                            {v.ok ? '通过' : '未通过'} · {v.check.id ?? v.check.key}{' '}
+                            {v.check.contains ?? String(v.check.equals ?? v.check.state ?? '')}
+                          </summary>
+                          <pre>{JSON.stringify(v, null, 2)}</pre>
+                        </details>
+                      ))}
+                    </details>
+                  )}
+                  {!!report.validation.stale.length && <p>失效正文 · {report.validation.stale.join('、')}</p>}
+                  <DraftActions key={t.task + t.step} {...{ report, ask, action, inspect, fail }} />
+                </Replay>
               </div>
             )}
           </section>

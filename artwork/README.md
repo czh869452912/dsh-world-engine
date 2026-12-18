@@ -9,11 +9,14 @@
 | [harbor.blend](harbor.blend) | 港口模型，按相机与灯光、海面、地形、灯塔、房屋、森林、铁路、码头与船只、天线分成九个集合 |
 | [logo.blend](logo.blend) | 方形相机、透明背景、橙色发光材质和两条可独立修改的轮廓曲线 |
 | [logo.svg](../docs/overview/images/logo.svg) | 标识的两组顶点，同时用于封面、市场图标和 Blender 标识 |
+| [west-light.svg](west-light.svg) | 港口样例的原创人物插画《西灯塔》，可修改海湾、人物、通信耳机和缺角铜印等矢量图层 |
 | [harbor.py](harbor.py) · [brand.py](brand.py) | 重新生成上述工程，输出到 `build/`，保留原始工程 |
 | [compose.py](compose.py) | 叠加标题、信号轨迹、刻度和标识，导出 2400 × 800 封面和 256 × 256 图标 |
 | [screenshots.py](screenshots.py) | 读取官方 Web 回归测试生成的图片，为 README 导出五张无元数据的截图 |
 
 ## 修改与重建
+
+人物卡插画可以单独编辑。用 Inkscape 等工具按 1500 × 1200 像素导出 PNG，或在本目录运行 `rsvg-convert --width 1500 -o ../docs/overview/images/west-light.png west-light.svg`。在[实体档案](../docs/overview/dossiers.md#附上设定图声音和视频)中导入 PNG 即可预览，原始 SVG 只用于编辑。
 
 在 `artwork/` 内使用 Python 3.11。以下示例使用 uv。Blender 的 Python 包仅用于重建模型，运行插件不需要这些依赖。
 

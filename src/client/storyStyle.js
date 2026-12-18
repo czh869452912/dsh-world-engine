@@ -30,10 +30,14 @@ export const storyStyle = `
 .dwTasks [data-state=accepted] .dwTaskRow>span{color:#23866b}
 .dwTasks [data-state=stale] .dwTaskRow>span{color:var(--mute)}
 .dwTerminal .dwTaskReport{border-top:1px solid var(--edge);padding:12px 14px}
+.dwTerminal .dwReplay{gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.dwTerminal .dwReplay button{padding:4px 9px;font-size:12px;color:var(--accent)}
+.dwTerminal .dwReplay button:before{content:'▶';font-size:10px;margin-right:6px}
+.dwTerminal .dwReplay button[aria-pressed=true]:before{content:'Ⅱ'}
 .dwTaskPath{display:flex;overflow:auto;gap:16px;white-space:nowrap;padding-bottom:9px}
-.dwTaskPath span{font-size:12px;color:var(--mute);border-top:2px solid var(--edge);padding-top:6px}
-.dwTaskPath span:last-child{border-color:var(--flare);color:var(--ink)}
-.dwTaskPath span[data-phase=rejected],.dwTaskPath span[data-phase=blocked]{border-color:#c88a53}
+.dwTerminal .dwTaskPath button{font-size:12px;color:var(--mute);border-top:2px solid var(--edge);padding-top:6px}
+.dwTerminal .dwTaskPath button[aria-pressed=true]{border-color:var(--flare);color:var(--ink)}
+.dwTerminal .dwTaskPath button:is([data-phase=rejected],[data-phase=blocked]){border-top-color:#c88a53}
 @container(max-width:455px){
  .dwTerminal .dwTotals{grid-template-columns:1.5fr 1fr;gap:10px 0}
  .dwTerminal .dwTotals>button:nth-child(3){border:none}

@@ -35,7 +35,7 @@ export function describeCall(name, raw) {
         return '拟定移除稿'
       if (args.draft) return '修订草稿'
       if (args.changes?.some?.((c) => c?.op === 'chapter.append')) return '续写章节'
-      if (args.changes?.some?.((c) => c?.op === 'entity.put')) return '构建设定'
+      if (args.changes?.some?.((c) => c?.op === 'entity.put' || c?.op === 'entity.patch')) return '构建设定'
   }
   return tools[name]
 }
@@ -44,6 +44,7 @@ export function describeCall(name, raw) {
 // arguments or raw errors in the progress projection or session header.
 function issue(message) {
   const reason = message.content?.find((c) => c.type === 'text')?.text || ''
+  if (/\.profile\b|档案字段/.test(reason)) return '需要核对档案字段'
   if (/仍有引用|仍被故事锚点引用/.test(reason)) return '还有引用需要修正'
   if (/没有登记实体|删除对象不存在/.test(reason)) return '请核对删除对象'
   if (/interruptWhen|duration|Interruption/.test(reason)) return '行动条件需要修正'
@@ -73,6 +74,7 @@ function checkpoint(v, totals) {
   return {
     label: typeof title === 'string' && title ? title.slice(0, 60) : '本轮草稿',
     stage: stateNames[v.status],
+    ...(typeof v.draft === 'string' && /^[a-f0-9-]{36}@[1-9]\d*$/.test(v.draft) && { draft: v.draft }),
     totals,
     mail: Array.isArray(v.changes?.mail)
       ? v.changes.mail
@@ -109,6 +111,7 @@ export function outcome(name, message, result) {
       v.writing?.relinked ? '调整场景 ' + v.writing.relinked + ' 段' : '',
       clock?.totalEvents ? clock.totalEvents + ' 个事件' : '',
       clock?.removed?.total ? '移除 ' + clock.removed.total + ' 项' : '',
+      clock?.totalIncomplete ? clock.totalIncomplete + ' 份档案有待定项' : '',
       v.evolution?.advanced ? '场外推进 ' + v.evolution.advanced + ' 项' : '',
       v.evolution?.threads && v.changes?.to > v.changes?.from
         ? '登记暗线 ' + (v.evolution.progressed ?? 0) + '/' + v.evolution.threads
