@@ -33,6 +33,18 @@
       },
       "versions": [
         {
+          "version": "0.1.0-alpha.5",
+          "publishTimestamp": 1797578300,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czh869452912/dsh-world-engine",
+            "commit": "e8d5305e29605030f0861451cf3daa7b3fa3e0b1"
+          },
+          "engines": {
+            "dsh": ">=0.3.0-rc.1 <=0.3.0-rc.3"
+          }
+        },
+        {
           "version": "0.1.0-alpha.4",
           "publishTimestamp": 1797519644,
           "source": {
