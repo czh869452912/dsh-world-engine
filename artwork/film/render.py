@@ -6,6 +6,7 @@ import importlib
 from pathlib import Path
 
 import bpy
+from PIL import Image
 
 import studio
 from timeline import OUT, PLATES, SETS
@@ -73,7 +74,10 @@ def render():
         current=folder/name
         current.mkdir(exist_ok=True)
         final=current/f'{i:04}.png'
-        if not args.force and final.exists():
+        if not args.force and final.exists() and (not meta or final.with_suffix(".json").exists()):
+            with Image.open(final) as cached:
+                if cached.size != (args.width, args.width * 9 // 16):
+                    raise ValueError(f"Unexpected resolution in {final}. Use --force or a separate --folder.")
             continue
         scene.frame_set(frame)
         scene.render.filepath=str(current/f'{i:04}.partial.png')

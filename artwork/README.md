@@ -1,5 +1,7 @@
 # World Engine 美术工程
 
+**《西灯塔》宣传片**　[观看横版草稿（1080p，65 秒）](film/West-Light-1080p.mp4) · [制作工程](film/) · [换机交接与 4K 重建](../docs/progress/west-light-handoff.md)
+
 ![港口沙盘](../docs/overview/images/harbor.jpg)
 
 直接下载 [harbor.blend](harbor.blend) 或 [logo.blend](logo.blend)，用 Blender 4.5 LTS 打开。场景自带相机、灯光和材质，无需链接外部素材或启用 Python。按 F12 渲染，动画渲染和脚本输出目录为工程旁的 `build/`。

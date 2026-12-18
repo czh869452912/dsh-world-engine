@@ -9,7 +9,7 @@ from mathutils.noise import noise_vector, noise
 import studio as s
 from studio import (ORIGIN, key, lamp, obj, box, ring, drum, mat, grain, mesh,
                     base, lathe, slab, wire, group, look)
-from timeline import OUT, SETS, lerp, out, smooth, mix
+from timeline import HERE, SETS, lerp, out, smooth, mix
 import sky
 
 
@@ -115,11 +115,26 @@ def mountains(rand):
         ridge.visible_shadow=False
 
 
-def rocks(rand):
+def saved_columns():
+    # noise_vector uses per-process offsets. Keep the baked silhouettes stable
+    # across the previz / dawn cut, resumed renders and single-frame retakes.
+    source = HERE / "Blender" / "West Light - coast.blend"
+    with bpy.data.libraries.load(str(source)) as (available, loaded):
+        loaded.meshes = sorted(name for name in available.meshes
+                               if name == "Column" or name.startswith("Column."))
+    shapes = []
+    for data in loaded.meshes:
+        shapes.append([tuple(v.co) for v in data.vertices])
+        bpy.data.meshes.remove(data)
+    return iter(shapes)
+
+
+def rocks(rand, use_saved_shapes=True):
     group("14   /   Basalt • eroded headland")
     palette=[grain(mat("Basalt",color,.66),1.31,.66,.21,(1.4,.98,2.3))
              for color in [(.057,.069,.084),(.084,.081,.076),(.039,.042,.048),(.105,.098,.085)]]
     cover=grain(mat("Moss",(.074,.089,.049),.92),2.31,.57,.173)
+    columns = saved_columns() if use_saved_shapes else None
     def rock(x,y,z,r,h,shape,shade,quality=1,cap=False):
         points=[]
         faces=[]
@@ -141,6 +156,13 @@ def rocks(rand):
                     b1=(k-1)*n+(j+1)%n
                     faces.extend([(b0,b1,b1+n),(b1+n,b0+n,b0)])
         faces.append(tuple(range((len(sections)-1)*n,len(sections)*n)))
+        # Run the generator even for saved shapes to preserve the random stream
+        # used for placement, vegetation and birds.
+        if columns is not None:
+            baked = next(columns, None)
+            if not baked or len(baked) != len(points):
+                raise ValueError("Column topology changed. Regenerate rocks with use_saved_shapes=False.")
+            points = baked
         o=mesh("Column",points,faces,shade,(x,y,z))
         if cap:
             o.data.materials.append(cover)
