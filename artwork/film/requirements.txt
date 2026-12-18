@@ -1,0 +1,5 @@
+-r ../requirements.txt
+skia-python==144.1
+opencv-python-headless==4.11.0.86
+scipy==1.17.1
+pedalboard==0.9.26
