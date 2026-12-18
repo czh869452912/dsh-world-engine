@@ -1,0 +1,76 @@
+import { trustHistory } from '../engine/index.js';
+import { revisionImpact } from './impact.js';
+// Persisted outcomes are JSON. Missing optional fields and undefined compare equal.
+export function changes(before, after) {
+    const old = new Map(before.map((item) => [item.id, item]));
+    const result = [];
+    for (const item of after) {
+        const prior = old.get(item.id);
+        old.delete(item.id);
+        if (JSON.stringify(prior) !== JSON.stringify(item))
+            result.push({ id: item.id, before: prior, after: item });
+    }
+    for (const item of old.values())
+        result.push({ id: item.id, before: item });
+    return result;
+}
+// Compare at each version's time. An old message can arrive without a new event.
+export function trustReports(view) {
+    const byActor = new Map();
+    for (const e of view.events)
+        for (const message of e.messages) {
+            const delivered = e.at + (message.delay ?? 0);
+            if (!message.memory?.trust || delivered > view.through)
+                continue;
+            const list = byActor.get(message.to) ?? [];
+            list.push({ delivered, source: e.id, message });
+            byActor.set(message.to, list);
+        }
+    for (const list of byActor.values())
+        list.sort((a, b) => a.delivered - b.delivered);
+    return byActor;
+}
+function opinions(view) {
+    return [...trustReports(view)].flatMap(([actor, list]) => [...trustHistory(list)].map(([person, { score }]) => ({
+        id: JSON.stringify([actor, person]),
+        actor,
+        person,
+        score
+    })));
+}
+export function compare(before, after) {
+    const events = changes(before.events, after.events);
+    const sceneIndex = (view) => new Map(view.events.map((e) => [e.id, { at: e.at, title: e.fragment?.title ?? e.id }]));
+    const prior = sceneIndex(before), current = sceneIndex(after);
+    const passages = changes(before.project.passages, after.project.passages).map((c) => ({
+        ...c,
+        ...(c.before &&
+            c.after &&
+            c.before.event !== c.after.event && {
+            relink: { before: prior.get(c.before.event), after: current.get(c.after.event) }
+        })
+    }));
+    // A newly scheduled action can be outside the simulated window. It must
+    // never be counted as an outcome, nor should we advance past it implicitly.
+    const planned = changes(before.project.actions, after.project.actions)
+        .flatMap(({ after: action }) => action && action.at > after.through
+        ? [{ id: action.id, at: action.at, title: action.fragment?.title || action.id, actor: action.actor }]
+        : [])
+        .sort((a, b) => a.at - b.at);
+    return {
+        trust: changes(opinions(before), opinions(after)),
+        impact: revisionImpact(before, after, events, passages),
+        from: before.through,
+        to: after.through,
+        planned,
+        events,
+        waiting: changes(before.waiting, after.waiting),
+        passages,
+        fields: [...new Set([...Object.keys(before.project), ...Object.keys(after.project)])].filter((k) => {
+            const key = k;
+            return JSON.stringify(before.project[key]) !== JSON.stringify(after.project[key]);
+        }),
+        promises: after.review.promises,
+        stale: after.review.stale
+    };
+}

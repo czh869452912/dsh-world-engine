@@ -1,0 +1,267 @@
+import { deliveryChanges } from '../project/deliveries.js';
+import { evolution } from '../project/threads.js';
+import { chronology } from '../project/chronology.js';
+import { z } from 'zod';
+import { randomUUID } from 'node:crypto';
+import { id, evaluate } from '../project/schema.js';
+import { writingSummary } from './manuscript.js';
+import { compare } from '../project/changes.js';
+import { assetId } from '../project/model.js';
+import { pendingFields } from '../project/dossier.js';
+import { reviewMap } from '../knowledge/reviewMap.js';
+import { applyBatch, validate } from './operations.js';
+const edit = (db) => z
+    .object({
+    task: id,
+    step: z.number().int().nonnegative(),
+    base: z.number().int().nonnegative(),
+    objective: id.optional(),
+    checks: z.array(db.registry.parser('kind')).min(1).max(20).optional(),
+    operations: z.array(db.registry.parser('op')).min(1).max(50)
+})
+    .strict();
+// Compare definitions, not generated outcomes. Include a distinct step receipt
+// when an agent undoes a mistake that never existed in the accepted baseline.
+function removedReferences(before, after) {
+    function refs(p) {
+        return [
+            ...(p.entities ?? []).map((e) => e.kind + ':' + e.id),
+            ...(p.relations ?? []).map((r) => 'relation:' + r.id),
+            ...Object.keys(p.domains).map((k) => 'domain:' + k),
+            ...p.assets.map((a, i) => 'asset:' + assetId(a, i)),
+            ...p.promises.map((q, i) => 'promise:' + (q.id ?? '@' + i)),
+            ...p.passages.map((t) => 'passage:' + t.id),
+            ...p.actions.map((a) => 'action:' + a.id),
+            ...p.goals.map((g) => 'goal:' + g.id),
+            ...p.rules.map((r) => 'rule:' + r.id),
+            ...(p.storyAnchors ?? []).map((a) => 'anchor:' + a.id)
+        ];
+    }
+    const next = new Set(refs(after));
+    const removed = refs(before).filter((ref) => !next.has(ref));
+    if (removed.length)
+        return { total: removed.length, refs: removed.slice(0, 16) };
+}
+function load(db, book, task, step) {
+    const row = db.task(book, task, step);
+    if (!row)
+        throw Error('找不到本书任务或步骤');
+    const data = JSON.parse(row.payload);
+    return { row, data };
+}
+// Check the original accepted baseline across every revision, including
+// draft edits after rejection. Counterfactual simulations remain unrestricted.
+function protectPast(before, after) {
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    const past = after.events.filter((e) => e.at <= before.through);
+    for (let i = 0; i < Math.max(past.length, before.events.length); i++) {
+        if (!same(past[i], before.events[i]))
+            throw Error('续写影响已有时段 T' +
+                before.through +
+                '（' +
+                [...new Set([before.events[i]?.id, past[i]?.id])].filter(Boolean).join('、') +
+                '）。请将新事件和场景放在此后，改写历史可另建普通草稿');
+    }
+    for (const [i, page] of before.project.passages.entries()) {
+        if (!same(page, after.project.passages[i]))
+            throw Error('续写不能改动原段 ' + page.id + '，改写请另建普通草稿');
+    }
+    const promises = new Map(after.project.promises.map((q, i) => [q.id ?? '@' + i, q]));
+    for (const [i, q] of before.project.promises.entries()) {
+        const id = q.id ?? '@' + i;
+        const next = promises.get(id);
+        if (!next || !same(q.seed, next.seed) || (q.payoff && !same(q.payoff, next.payoff)))
+            throw Error('续写不能删除或改绑原伏笔 ' + id + '，请保留原铺垫和已有回收');
+    }
+}
+export function editTask(db, book, input, automatic = false, session) {
+    const args = edit(db).parse(input);
+    const { task, step, base, operations } = args;
+    const head = db.workingHead(book);
+    if (!head || head.base + 1 !== base)
+        throw Error('基线过期，请读取 world_changes 后在最新版本新建任务');
+    const prior = db.task(book, task);
+    const encoded = JSON.stringify(args);
+    if (prior?.step === step + 1 && JSON.parse(prior.payload).input === encoded)
+        return review(db, book, task);
+    if ((prior?.step ?? 0) !== step)
+        throw Error(automatic ? '草稿步骤已变化。请用 world_read({draft}) 查看 latestDraft。' : '请先读取任务最新 step');
+    const old = prior ? load(db, book, task).data : undefined;
+    if (prior && prior.base !== base)
+        throw Error('任务基线过期，请新建任务');
+    if (old &&
+        (args.checks || (args.objective !== undefined && (!automatic || args.objective !== old.objective))))
+        throw Error('修订不可更换原目标与验收条件。请保留原 draft，仅传 changes。');
+    const objective = old?.objective ?? args.objective, checks = old?.checks ?? args.checks ?? (automatic ? [] : undefined);
+    if (!objective || !checks)
+        throw Error('首步请指定 objective 和 checks');
+    const view = applyBatch(old?.project ?? head.project, operations, randomUUID(), db.registry);
+    const preserveHistory = old?.preserveHistory || operations.some((o) => db.registry.command(o.op).preserveHistory);
+    if (preserveHistory)
+        protectPast(head, view);
+    const test = validate(view, checks, db.registry);
+    db.saveStep(book, task, base, step + 1, JSON.stringify({
+        objective,
+        checks,
+        operations,
+        removed: old && operations.some((o) => o.op === 'remove')
+            ? removedReferences(old.project, view.project)
+            : undefined,
+        project: view.project,
+        preserveHistory,
+        session,
+        passed: test.ok,
+        input: encoded
+    }));
+    return review(db, book, task);
+}
+export function candidate(db, book, task, step) {
+    return evaluate(load(db, book, task, step).data.project, db.registry);
+}
+export function review(db, book, task, step, authorDetails = false) {
+    const { row, data } = load(db, book, task, step);
+    const head = db.workingHead(book);
+    const saved = row.proposal ? db.read(row.proposal) : null;
+    const current = saved ?? evaluate(data.project, db.registry);
+    const validation = validate(current, data.checks, db.registry);
+    const outdated = head.base + 1 !== row.base;
+    const status = saved?.status === 'accepted'
+        ? 'accepted'
+        : outdated
+            ? 'stale'
+            : (saved?.status ?? (validation.ok ? 'validated' : 'blocked'));
+    const original = db.baseline({ book, base: row.base });
+    const diff = compare(original, current);
+    const edited = new Set(data.operations.flatMap((op) => {
+        if (op.op === 'entity.patch')
+            return [op.ref];
+        if (op.op !== 'entity.put')
+            return [];
+        const e = op.item;
+        return [e.kind + ':' + e.id];
+    }));
+    const incomplete = (current.project.entities ?? []).flatMap((e) => {
+        const ref = e.kind + ':' + e.id;
+        const fields = pendingFields(e.kind, e.profile);
+        return edited.has(ref) && fields.length ? [{ ref, fields }] : [];
+    });
+    const time = chronology(current, new Set(diff.passages.map((p) => p.id)), db.previousSubmission(book, row) ?? original.project);
+    const mail = deliveryChanges(original, current);
+    const latestStep = step === undefined ? row.step : db.task(book, task).step;
+    const past = diff.events.filter((e) => (e.before?.at ?? Infinity) <= diff.from || (e.after?.at ?? Infinity) <= diff.from);
+    const activity = evolution(current, diff.events.flatMap((e) => (e.after ? [e.after] : [])), diff.passages.some((p) => !p.before && p.after) && current.through > original.through, original.through);
+    return {
+        task,
+        ...(latestStep > row.step && { latestStep }),
+        objective: data.objective,
+        step: row.step,
+        base: row.base,
+        head: head.base + 1,
+        status,
+        request: row.proposal,
+        feedback: row.proposal ? db.feedback(row.proposal) : undefined,
+        committed: status === 'accepted' ? row.base + 1 : undefined,
+        next: {
+            accepted: '完成，按 committed 核对采纳版本',
+            stale: 'world_changes 后另建任务',
+            pending: '等待作者决定',
+            rejected: '根据反馈继续 world_edit',
+            blocked: '根据证据修订 world_edit',
+            validated: 'world_submit 送审'
+        }[status],
+        validation,
+        ...(activity && { evolution: { ...activity, pause: data.pause } }),
+        writing: writingSummary(original, current, diff.passages),
+        // Keep the author's full passages and graph out of model tool receipts.
+        ...(authorDetails && {
+            passageChanges: diff.passages,
+            movement: row.step === 1
+                ? reviewMap(original, current, diff)
+                : reviewMap(candidate(db, book, task, row.step - 1), current)
+        }),
+        ...(data.preserveHistory && { preserveHistory: true }),
+        ...(past.length && {
+            historyChange: {
+                through: diff.from,
+                count: past.length,
+                events: past.slice(0, 6).map((e) => e.id),
+                hint: '本稿影响既有时段。若只续写，先 advance 到新时刻再追加段落，并核对 event.put 的时刻。若有意补叙，请向作者说明。'
+            }
+        }),
+        changes: {
+            ...(incomplete.length && {
+                incomplete: incomplete.slice(0, 8),
+                totalIncomplete: incomplete.length,
+                hint: '这些基础字段仍为待定。已有依据请用 entity.patch 补齐，没有依据请留待作者确认。'
+            }),
+            removed: removedReferences(original.project, current.project),
+            stepRemoved: data.removed,
+            from: diff.from,
+            to: diff.to,
+            ...(time.groups.length && {
+                paragraphTimes: time.groups.slice(0, 10).map(({ at, from, to }) => ({ at, from, to }))
+            }),
+            ...(time.warnings.length && { earlyQuotes: time.warnings }),
+            ...(time.scenes.length && {
+                scenes: time.scenes
+                    .sort((a, b) => Number(!!b.check) - Number(!!a.check))
+                    .slice(0, 6)
+                    .map(({ detail, ...scene }) => ({
+                    ...scene,
+                    detail: detail.length > 260 ? detail.slice(0, 260) + '…' : detail
+                }))
+            }),
+            ...(mail.length && {
+                mail: mail.slice(0, 6).map(({ at, actor, state }) => ({ at, actor, state })),
+                totalMail: mail.length
+            }),
+            ...(diff.planned.length && {
+                planned: diff.planned.slice(0, 8),
+                totalPlanned: diff.planned.length,
+                lastPlanned: diff.planned.at(-1).at
+            }),
+            fields: diff.fields,
+            events: diff.events
+                .slice(0, 12)
+                .map((e) => ({ id: e.id, status: e.after?.status ?? 'removed', issues: e.after?.issues })),
+            passages: diff.passages.slice(0, 12).map((e) => e.id),
+            totalEvents: diff.events.length
+        }
+    };
+}
+export function submit(db, book, task, step, pause) {
+    const { data, row } = load(db, book, task);
+    if (step !== row.step)
+        throw Error('请提交最新任务步骤');
+    const report = review(db, book, task);
+    if (!row.proposal && report.status === 'validated') {
+        db.submitStep(book, task, step, data.objective, data.project, pause);
+        return review(db, book, task);
+    }
+    return report;
+}
+export function changesSince(db, book, since) {
+    const head = db.head(book);
+    if (!head)
+        throw Error('首稿尚未采纳，暂无可比较的正史版本');
+    if (!Number.isSafeInteger(since) || since < 1 || since > head.base + 1)
+        throw Error('版本范围无效');
+    const to = Math.min(since + 1, head.base + 1);
+    const after = db.baseline({ book, base: to });
+    const before = db.baseline({ book, base: since });
+    const d = compare(before, after);
+    return {
+        from: since,
+        to,
+        head: head.base + 1,
+        more: to < head.base + 1,
+        request: after.request,
+        fields: d.fields,
+        removed: removedReferences(before.project, after.project),
+        events: d.events.slice(0, 20).map((e) => e.id),
+        eventCount: d.events.length,
+        passages: d.passages.slice(0, 20).map((e) => e.id),
+        trust: d.trust.slice(0, 10),
+        promises: d.impact.after.promises.slice(0, 10).map((p) => p.question)
+    };
+}

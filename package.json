@@ -1,0 +1,88 @@
+{
+  "name": "@czh869452912/dsh-world-engine",
+  "version": "0.1.0-alpha.5",
+  "description": "Local world simulation and interactive storytelling for DeepSeek Harness",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/czh869452912/dsh-world-engine.git"
+  },
+  "homepage": "https://github.com/czh869452912/dsh-world-engine#readme",
+  "bugs": "https://github.com/czh869452912/dsh-world-engine/issues",
+  "author": "czh869452912",
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "dsh-bundle",
+    "storytelling",
+    "worldbuilding",
+    "interactive-fiction"
+  ],
+  "icon": "./docs/overview/images/icon.png",
+  "engines": {
+    "dsh": ">=0.3.0-rc.1 <=0.3.0-rc.3"
+  },
+  "type": "module",
+  "main": "./dist/dsh/index.js",
+  "exports": {
+    ".": "./dist/dsh/index.js",
+    "./client": "./dist/client.js",
+    "./typert": "./dist/dsh/contract.js",
+    "./services": "./dist/services/world.js",
+    "./engine": "./dist/engine/index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./docs/overview/images/icon.png",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist/client.js",
+    "dist/dsh",
+    "dist/engine",
+    "dist/services",
+    "dist/plugins",
+    "dist/sample",
+    "dist/atlas.html",
+    "src/engine/media.ts",
+    "cordis.patch.yml",
+    "locale",
+    "README.md",
+    "SECURITY.md",
+    "docs/overview",
+    "docs/reference",
+    "docs/progress/engine-review.md",
+    "docs/progress/handoff.md",
+    "docs/progress/roadmap.md",
+    "docs/progress/studio-design.md",
+    "docs/progress/studio-research.md",
+    "docs/progress/worldline-design.md",
+    "dist/project",
+    "dist/knowledge",
+    "dist/application",
+    "dist/studio.js",
+    "dist/studio.html"
+  ],
+  "dsh": {
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-sidebar-right",
+        "@deepseek-ai/dsh-api-remotes",
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ]
+    },
+    "bundle": {
+      "patch": "cordis.patch.yml"
+    }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "~4.2.0",
+    "@deepseek-ai/dsh-tools": ">=0.3.0-rc.1 <=0.3.0-rc.3",
+    "@deepseek-ai/dsh-typert-protocol": ">=0.3.0-rc.1 <=0.3.0-rc.3"
+  },
+  "dependencies": {
+    "three": "0.186.1",
+    "zod": "3.25.76",
+    "zod4": "npm:zod@^4.6.6"
+  }
+}

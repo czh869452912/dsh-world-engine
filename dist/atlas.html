@@ -1,0 +1,1435 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>潮汐来信 · 世界图谱</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f5f3ed;color:#1b363e;font:14px/1.6 "Microsoft YaHei",sans-serif;--ink:#153943;--paper:#fffef9;--line:#d8ded7}
+main{max-width:1250px;padding:0 32px 40px;margin:auto}
+header,nav,.between,.group{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{height:64px;font-size:13px;letter-spacing:2px}
+small,.kicker{color:#627574;font-size:12px;letter-spacing:1.4px}
+header strong{display:flex;align-items:center;gap:12px}
+.hero{position:relative;background:#123c46;color:#fffcf2;overflow:hidden;border-radius:14px;padding:27px 36px}
+.hero svg{height:100%;position:absolute;right:0;top:0}
+.hero div{position:relative}
+.hero .kicker{color:#debb89;font:12px Georgia;letter-spacing:3px}
+h1,h2,h3,p{margin:0}
+h1,h2,h3,.prose{font-family:"Songti SC","SimSun",serif}
+h1{font-size:36px;letter-spacing:5px;margin:2px 0 6px}
+.hero p{color:#d2e4df;letter-spacing:1px}
+nav{margin:22px 0}
+aside{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;padding:11px 15px;border:1px solid var(--line);background:#e9eee8;border-radius:10px;margin-bottom:16px;font-size:13px}
+aside button{border:1px solid #b8ccc3;background:var(--paper)}
+aside button[aria-pressed=true]{color:white;background:#215855}
+aside span{color:#315e59}
+button{cursor:pointer;background:none;border:0;color:inherit;font:inherit;padding:6px 12px;border-radius:6px}
+button:hover{background:#e6ebe5}
+button:focus-visible{outline:3px solid #d19340}
+.switch{padding:3px;border:1px solid #d7dcd6;border-radius:9px;background:#ebece5;display:flex}
+.switch [aria-pressed=true]{background:var(--paper);box-shadow:0 1px 4px #25342920;font-weight:bold}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 305px;gap:18px}
+section,article{border:1px solid var(--line);border-radius:14px;background:var(--paper);padding:21px 24px;min-width:0}
+h2{font-size:20px;letter-spacing:1px}h3{font-size:17px}
+.scroll{overflow-x:auto;margin:12px -8px 0}
+.board{display:grid;grid-template-columns:64px repeat(4,minmax(116px,1fr));min-width:550px;position:relative;align-items:center}
+.board>div,.board>button{position:relative}
+.tick{color:#677876;padding:6px 0;font-size:13px;margin:0 5px}
+.tick[aria-pressed=true]{background:var(--ink);color:white}
+.cell{height:70px;display:grid;place-content:center;border-right:1px dashed #c8d1cc70}
+.node{font-size:13px;font-weight:bold;border:1px solid var(--tone);color:var(--tone);background:var(--paper);padding:6px 10px;white-space:nowrap}
+.node[aria-pressed=true],.node:hover{background:var(--tone);color:white}
+.node[aria-pressed=true]{box-shadow:0 0 0 3px var(--paper),0 0 0 4px var(--tone)}
+.lane{font-weight:bold;color:var(--tone)}
+.board svg{position:absolute;left:64px;top:33px;width:calc(100% - 64px);height:calc(100% - 33px);overflow:visible}
+.detail{display:flex;flex-direction:column;gap:13px;border-top:3px solid #337568}
+.detail h2{font-size:25px}
+.prose{font-size:17px;line-height:1.95;flex:1}
+footer{border-top:1px solid var(--line);padding-top:12px;display:flex;gap:5px;align-items:center;flex-wrap:wrap}
+.jump{padding:4px 9px;background:#edf2ee;font-size:13px;color:#225f55}
+.network{width:100%;height:181px;display:block}
+.tag{background:#f6ebd7;color:#89541c;font-size:12px;padding:3px 9px;border-radius:20px}
+.clue h3{margin:18px 0 10px}
+.clue p{color:#5c6b69;line-height:1.8;margin:10px 0}
+.hint{font-size:12px;color:#637576;margin-top:8px}
+@media(max-width:1010px){.layout{grid-template-columns:minmax(0,1fr)}.hero svg{opacity:.48}main{padding:0 16px 30px}}
+@media(max-width:600px){.hero svg{opacity:.25}.hero,section,article{padding:18px}h1{font-size:29px}header small{font-size:10px}.group{gap:6px}nav{gap:10px}.hero p{font-size:12px}.network{height:auto}}
+</style></head><body><main>
+<header><strong><svg width="30" height="30" viewBox="0 0 32 32" fill="none" stroke="#215855" stroke-width="2"><circle cx="16" cy="16" r="14"/><path d="M2 17Q8 10 16 17T30 17M4 22Q8 15 16 22T28 22M16 4V13M12 9H20"/></svg>世界图谱</strong><small>DSH WORLD ENGINE　/　01</small></header>
+<div class="hero"><svg viewBox="0 0 550 170" aria-hidden="true">
+<defs><linearGradient id="fog"><stop stop-color="#123c46"/><stop offset="1" stop-color="#68918b"/></linearGradient></defs>
+<path fill="url(#fog)" d="M0 0H550V170H0Z"/>
+<circle cx="363" cy="79" r="57" fill="#e6b675"/>
+<path d="M60 130L163 103 195 119 276 82 392 131 550 58V170H60Z" fill="#315e63"/>
+<path fill="#123c46" d="M0 127Q100 142 186 125T384 127L457 90 550 117V170H0Z"/>
+<path fill="#fff3d2" d="M426 109L433 41H451L460 109Z"/><path fill="#153c48" d="M443 109V41H451L460 109ZM427 42H457V46H427ZM430 26L442 14 455 26Z"/>
+<path stroke="#123c46" stroke-width="3" fill="#fce3a8" d="M434 26H451V41H434Z"/><path fill="#ffedbd" opacity=".27" d="M434 30L126 11 434 38Z"/>
+<path d="M442 14V6M219 47q8 -6 15 3q4 -11 15 -10M269 26q5 -3 10 2q3 -7 10 -6" fill="none" stroke="#143843" stroke-width="2"/>
+<g stroke="#7baba2" opacity=".75"><path d="M136 141h120m19 0h140m25 0h80M226 150h34m10 0h79m23 0h91M87 160h101m71 0h113m54 0h145"/></g>
+<path stroke="#f3cd93" d="M313 136h60m-44 9h45m-56 10h34m-4 9h27"/>
+</svg><div><span class="kicker">THE TIDE LETTERS</span><h1>潮汐来信</h1><p>一枚铜印，一封未寄出的信。今夜，港口要落索吗？</p></div></div>
+<div id="app"></div></main><script>"use strict";
+(() => {
+  // src/engine/model.ts
+  function tick(n) {
+    if (!Number.isSafeInteger(n) || n < 0) throw Error("Invalid tick " + n);
+    return n;
+  }
+  function disclose(f) {
+    const { title, detail, track, relation } = f;
+    return {
+      title,
+      detail,
+      track,
+      ...relation ? { relation: [...relation] } : {}
+    };
+  }
+
+  // src/engine/occupation.ts
+  function validateWorkload(a, world) {
+    if (a.duration !== void 0) {
+      if (!a.actor || a.hold || a.reaction || a.policy || !tick(a.duration))
+        throw Error("Invalid duration " + a.id);
+      tick(a.at + a.duration);
+    }
+    if (a.hold) {
+      const end = world.actions.find((b) => b.id === a.hold.release);
+      if (!a.actor || !end || end.actor !== a.actor || !end.after?.includes(a.id) || end.at !== a.hold.until || end.at <= a.at || a.until !== a.at)
+        throw Error("Invalid reservation " + a.id);
+    }
+    if (a.interruptWhen && (!a.duration || !Object.keys(a.interruptWhen).length))
+      throw Error("Interruption requires a duration and conditions");
+    for (const k of Object.keys(a.produce ?? {}))
+      if (Object.hasOwn(a.consume ?? {}, k)) throw Error("Overlapping input and output " + k);
+    for (const [key, n] of [...Object.entries(a.consume ?? {}), ...Object.entries(a.produce ?? {})]) {
+      const domain = world.domains[key];
+      if (!a.actor && Object.hasOwn(a.consume ?? {}, key) || !Number.isSafeInteger(n) || n <= 0 || !Object.hasOwn(world.domains, key) || !domain.length || domain.some((v) => typeof v !== "number" || !Number.isSafeInteger(v) || v < 0) || Object.hasOwn(a.sets ?? {}, key))
+        throw Error(
+          (Object.hasOwn(a.consume ?? {}, key) ? "Invalid consumption " : "Invalid production ") + key
+        );
+    }
+  }
+  function charge(a, reality, world, issues, sources) {
+    const entries = [];
+    for (const [key, amount] of [...Object.entries(a.consume ?? {}), ...Object.entries(a.produce ?? {})]) {
+      const fact = reality.get(key);
+      if (!fact) {
+        issues.push({ kind: "unknown", key, expected: amount });
+        continue;
+      }
+      sources.push(fact.source);
+      const left = Number(fact.value) + (Object.hasOwn(a.produce ?? {}, key) ? amount : -amount);
+      if (left < 0 || !world.domains[key].includes(left)) {
+        issues.push({ kind: "mismatch", key, expected: amount, actual: fact.value, source: fact.source });
+      } else entries.push([key, left]);
+    }
+    return {
+      debit: Object.fromEntries(entries.filter(([key]) => Object.hasOwn(a.consume ?? {}, key))),
+      credit: Object.fromEntries(entries.filter(([key]) => Object.hasOwn(a.produce ?? {}, key)))
+    };
+  }
+  function occupations(events, at) {
+    const stopped = new Map(
+      events.filter((e) => e.at <= at && e.issues.some((i) => i.kind === "interrupted")).map((e) => [e.id, e.at])
+    );
+    return events.flatMap((e) => {
+      if (!e.occupation || e.at > at || e.occupation.until < at) return [];
+      const end = stopped.get(e.occupation.release);
+      if (end === void 0) return [e];
+      return end < at ? [] : [{ ...e, occupation: { ...e.occupation, until: end } }];
+    });
+  }
+  function interruption(when, reality) {
+    if (!when) return [];
+    const matches2 = [];
+    for (const [key, value] of Object.entries(when)) {
+      const fact = reality.get(key);
+      if (!fact || fact.value !== value) return [];
+      matches2.push({ kind: "interrupted", key, actual: value, source: fact.source });
+    }
+    return matches2;
+  }
+  function settle(run, at, active, reality) {
+    const results = [];
+    if (!run.pending) return results;
+    const conditions = new Map(active.map((e) => [e.occupation.release, e.occupation.interruptWhen]));
+    run.pending = run.pending.filter((done) => {
+      const issues = interruption(conditions.get(done.id), reality);
+      if (issues.length) {
+        const failed = {
+          ...done,
+          at,
+          status: "failed",
+          issues,
+          sets: {},
+          messages: [],
+          causes: [.../* @__PURE__ */ new Set([...done.causes, ...issues.map((i) => i.source)])]
+        };
+        if (failed.decision?.pursuit) failed.decision.pursuit.completed = false;
+        delete failed.produced;
+        delete failed.fragment;
+        results.push(failed);
+      } else if (done.at === at) results.push(done);
+      else return true;
+      return false;
+    });
+    if (!run.pending.length) delete run.pending;
+    return results;
+  }
+  function startWork(run, a, event, debit) {
+    if (event.status !== "success") return event;
+    if (a.consume) {
+      event.spent = { ...a.consume };
+      if (a.id.startsWith("@plan/")) event.messages.unshift({ to: a.actor, via: "\u9886\u7528", believes: debit });
+    }
+    if (!a.duration) {
+      if (a.consume) event.sets = { ...event.sets, ...debit };
+      if (a.hold)
+        event.occupation = {
+          ...a.hold,
+          resources: [.../* @__PURE__ */ new Set([...a.uses ?? [], ...Object.keys(a.sets ?? {})])]
+        };
+      return event;
+    }
+    const at = tick(event.at + a.duration);
+    const id = "@start/" + event.id;
+    const resources = [.../* @__PURE__ */ new Set([...a.uses ?? [], ...Object.keys(event.sets)])];
+    const messages = a.consume && a.id.startsWith("@plan/") ? event.messages.splice(0, 1) : [];
+    const done = { ...event, at, causes: [id] };
+    delete done.spent;
+    (run.pending ??= []).push(done);
+    const title = a.fragment?.title ?? a.decision?.rule ?? a.id;
+    return {
+      id,
+      ...event.routine && { routine: event.routine },
+      at: event.at,
+      actor: a.actor,
+      status: "success",
+      ...a.choice && { choice: a.choice },
+      occupation: {
+        until: at,
+        release: event.id,
+        resources,
+        ...a.interruptWhen && { interruptWhen: a.interruptWhen }
+      },
+      ...a.consume && { spent: { ...a.consume } },
+      sets: debit,
+      messages,
+      issues: [],
+      causes: event.causes,
+      informedBy: event.informedBy,
+      fragment: {
+        track: a.fragment?.track ?? "\u884C\u52A8",
+        title: "\u5F00\u59CB" + title,
+        detail: a.actor + " \xB7 \u9884\u8BA1 T" + at + " \u5B8C\u6210"
+      }
+    };
+  }
+
+  // src/engine/history.ts
+  function history(log, revision = log.events.length) {
+    tick(revision);
+    if (revision > log.events.length) throw Error("Unknown revision");
+    if (revision && revision < log.events.length && log.events[revision].at === log.events[revision - 1].at)
+      throw Error("Partial tick");
+    const intervals = [];
+    const active = /* @__PURE__ */ new Map();
+    const seen2 = /* @__PURE__ */ new Map();
+    let last = -1;
+    for (let i = 0; i < revision; i++) {
+      const e = log.events[i];
+      if (seen2.has(e.id) || tick(e.at) < last || e.at > log.through) throw Error("Invalid log order");
+      for (const parent of [...e.causes, ...e.informedBy]) {
+        if ((seen2.get(parent) ?? Infinity) >= e.at) throw Error("Invalid predecessor " + parent);
+      }
+      last = e.at;
+      seen2.set(e.id, e.at);
+      for (const [key, value] of Object.entries(e.sets)) {
+        const prior = active.get(key);
+        if (prior?.from === e.at) throw Error("Conflicting writes " + key);
+        if (prior) prior.to = e.at;
+        const interval = { key, value, from: e.at, to: null, source: e.id, revision: i + 1 };
+        active.set(key, interval);
+        intervals.push(interval);
+      }
+    }
+    const boundary = /* @__PURE__ */ new Map();
+    for (let i = 0; i < revision; i++) boundary.set(log.events[i].at, i + 1);
+    for (const record of intervals) record.revision = boundary.get(record.from);
+    return intervals;
+  }
+  function snapshot(log, at = log.through, revision = log.events.length) {
+    if (tick(at) > log.through) throw Error("Outside simulated time");
+    return new Map(
+      history(log, revision).filter((i) => i.from <= at && (i.to === null || at < i.to)).map(({ key, value, source }) => [key, { key, value, source }])
+    );
+  }
+  function received(events, actor, at) {
+    return events.flatMap(
+      (e) => e.messages.flatMap((m) => {
+        const delivered = e.at + (m.delay ?? 0);
+        return m.to === actor && delivered <= at ? [{ delivered, source: e.id, message: m }] : [];
+      })
+    ).sort((a, b) => a.delivered - b.delivered);
+  }
+  function beliefs(events, actor, at) {
+    return reportBeliefs(received(events, actor, at));
+  }
+  function reportBeliefs(reports) {
+    const current = /* @__PURE__ */ new Map();
+    const times = /* @__PURE__ */ new Map();
+    for (const { delivered, source, message } of reports) {
+      for (const [key, value] of Object.entries(message.believes ?? {})) {
+        if (times.get(key) === delivered && current.get(key)?.value !== value) current.delete(key);
+        else current.set(key, { key, value, source });
+        times.set(key, delivered);
+      }
+    }
+    return current;
+  }
+  function trustHistory(reports) {
+    const result = /* @__PURE__ */ new Map();
+    let time = -1;
+    const deltas = /* @__PURE__ */ new Map();
+    function commit() {
+      for (const [person, delta] of deltas) {
+        const state = result.get(person);
+        state.score = Math.min(100, Math.max(-100, state.score + delta));
+      }
+      deltas.clear();
+    }
+    for (const { message, delivered, source } of reports) {
+      const trust = message.memory?.trust;
+      if (!trust) continue;
+      if (delivered !== time) {
+        commit();
+        time = delivered;
+      }
+      const entry = result.get(trust.person) ?? { score: 0, sources: [] };
+      entry.sources.push(source);
+      result.set(trust.person, entry);
+      deltas.set(trust.person, (deltas.get(trust.person) ?? 0) + trust.delta);
+    }
+    commit();
+    return result;
+  }
+
+  // src/engine/agency.ts
+  function assess(action, events, at) {
+    const { target, notice, gains, fears, veto, trust } = action.policy;
+    const actor = action.actor;
+    const reports = received(events, actor, at);
+    const known = beliefs(events, actor, at);
+    const sources = /* @__PURE__ */ new Set();
+    const checks = [];
+    const sum = (weights) => Object.values(weights).reduce((a, b) => a + b, 0);
+    const score = (action.priority ?? 0) + sum(gains) - sum(fears);
+    const commitment = action.policy.commitment;
+    const prior = commitment ? events.filter((e) => e.at <= at && e.actor === actor && e.goal === action.id && e.decision?.pursuit) : [];
+    const last = prior.at(-1);
+    const progress = last?.decision?.pursuit;
+    let stage = progress?.stage ?? 1;
+    if (progress?.completed && last?.status === "success") stage++;
+    const milestones = commitment?.milestones ?? [];
+    const holds = (facts) => Object.entries(facts).every(([k, v]) => known.get(k)?.value === v);
+    while (stage <= milestones.length && holds(milestones[stage - 1])) {
+      for (const key of Object.keys(milestones[stage - 1])) sources.add(known.get(key).source);
+      stage++;
+    }
+    const withdrawal = commitment?.withdrawVia && reports.find(
+      (r) => r.delivered >= action.at && r.delivered <= action.until && r.message.via === commitment.withdrawVia
+    );
+    function result(state) {
+      return {
+        state,
+        score,
+        checks,
+        ...commitment && {
+          pursuit: {
+            thread: commitment.thread,
+            stage: Math.min(stage, milestones.length + 1),
+            total: milestones.length + 1,
+            target: milestones[stage - 1] ?? target,
+            previous: last?.id,
+            expected: progress?.stage === stage ? last?.status === "success" ? last.decision?.steps[1] : last?.decision?.rule : void 0
+          }
+        },
+        assessment: { gains, fears, score, sources: [...sources] }
+      };
+    }
+    if (at < action.at) return result("early");
+    if (stage > milestones.length + 1) return result("satisfied");
+    if (withdrawal) {
+      sources.add(withdrawal.source);
+      return result("withdrawn");
+    }
+    if (at > action.until) return result("expired");
+    if (veto) return result("veto");
+    if (notice) {
+      if (!reports.some((r) => r.source === notice)) return result("unreceived");
+      sources.add(notice);
+    }
+    if (!last)
+      for (const [key, value] of Object.entries(action.expects ?? {})) {
+        const info = known.get(key);
+        if (!info || info.value !== value) return result("unaware");
+        sources.add(info.source);
+      }
+    if (target && holds(target)) return result("satisfied");
+    if (trust) {
+      const evidence = trustHistory(reports).get(trust.person) ?? { score: 0, sources: [] };
+      checks.push({ ...trust, ...evidence });
+      if (evidence.score < trust.min) return result("distrust");
+    }
+    return result(score > 0 ? "active" : "averse");
+  }
+  function drives(world, events, at) {
+    const goals = [];
+    const reasons = /* @__PURE__ */ new Map();
+    for (const a of world.actions) {
+      if (!a.policy?.target || a.at > at || a.until < at) continue;
+      const result = assess(a, events, at);
+      if (result.state !== "active") continue;
+      goals.push({
+        id: a.id,
+        actor: a.actor,
+        at: a.at,
+        until: a.until,
+        priority: result.score,
+        target: result.pursuit?.target ?? a.policy.target
+      });
+      reasons.set(a.id, result);
+    }
+    return { goals, reasons };
+  }
+
+  // src/engine/reactions.ts
+  function checkReaction(a, byId) {
+    const r = a.reaction;
+    if (!r) return;
+    if (!a.actor || !r.key || !r.via || a.until === void 0 || a.messages || a.sets || a.onFailure)
+      throw Error("Invalid reaction " + a.id);
+    if (r.kind === "forward") {
+      tick(r.delay);
+      if (!r.channel || !r.to.length || r.to.some((to) => !to || to === a.actor) || new Set(r.to).size !== r.to.length || r.trust && (!r.trust.person || !Number.isInteger(r.trust.min) || Math.abs(r.trust.min) > 100))
+        throw Error("Invalid recipients or trust " + a.id);
+    } else {
+      const ref = byId.get(r.source)?.reaction;
+      if (ref?.kind !== "forward" || !ref.to.includes(a.actor) || ref.key !== r.key || r.via === ref.channel || ![r.reward, r.penalty].every((n) => Number.isInteger(n) && n > 0 && n <= 100))
+        throw Error("Invalid verification " + a.id);
+    }
+  }
+  function react(a, events, at) {
+    const r = a.reaction, actor = a.actor;
+    const reports = received(events, actor, at);
+    const wait = (key) => ({
+      messages: [],
+      sources: [],
+      issue: { kind: "belief", key }
+    });
+    const current = beliefs(events, actor, at).get(r.key);
+    if (!current) return wait(r.key);
+    const keyed = reports.filter((t) => Object.hasOwn(t.message.believes ?? {}, r.key));
+    const evidence = keyed.find(
+      (t) => t.delivered === keyed.at(-1)?.delivered && t.message.via === r.via && t.message.believes[r.key] === current.value
+    );
+    if (!evidence) return wait(r.via);
+    if (r.kind === "forward") {
+      const sources = [evidence.source];
+      if (r.trust) {
+        const trust = trustHistory(reports).get(r.trust.person);
+        if ((trust?.score ?? 0) < r.trust.min) return wait("trust/" + r.trust.person);
+        sources.push(...trust?.sources ?? []);
+      }
+      return {
+        sources,
+        messages: r.to.map((to) => ({
+          to,
+          via: r.channel,
+          delay: r.delay,
+          believes: { [r.key]: current.value }
+        }))
+      };
+    }
+    const prior = reports.find((t) => t.source === r.source && Object.hasOwn(t.message.believes ?? {}, r.key));
+    const person = events.find((e) => e.id === r.source)?.actor;
+    if (!prior || !person || prior.delivered >= evidence.delivered) return wait(r.source);
+    const agrees = prior.message.believes[r.key] === current.value;
+    const memory = {
+      note: r.key + (agrees ? "\u4E0E\u5148\u524D\u4F20\u8A00\u543B\u5408" : "\u4E0E\u5148\u524D\u4F20\u8A00\u77DB\u76FE"),
+      trust: { person, delta: agrees ? r.reward : -r.penalty }
+    };
+    return { sources: [r.source, evidence.source], messages: [{ to: actor, via: "\u6838\u5BF9\u6D88\u606F", memory }] };
+  }
+
+  // src/engine/planner.ts
+  var matches = (facts, needs) => Object.entries(needs).every(([k, v]) => Object.hasOwn(facts, k) && facts[k] === v);
+  var signature = (state) => JSON.stringify(Object.entries(state).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
+  function plan(world, events, goal, at) {
+    const checks = /* @__PURE__ */ new Map();
+    let previousStage;
+    let completed;
+    let withdrawal;
+    let activation;
+    const result = (state, steps = []) => ({
+      goal: goal.id,
+      state,
+      steps,
+      ...previousStage && { previous: previousStage },
+      ...completed && { completed },
+      ...checks.size && { trust: [...checks.values()] },
+      ...withdrawal && { withdrawal },
+      ...activation && { activation }
+    });
+    if (goal.motive) {
+      const { id, stage } = goal.motive;
+      const finish = (key) => events.find(
+        (e) => e.goal === key && e.actor === goal.actor && e.status === "success" && e.at < at && e.decision?.milestone
+      )?.id;
+      if (stage > 1) {
+        const prior = world.goals?.find((g) => g.motive?.id === id && g.motive.stage === stage - 1);
+        previousStage = prior && finish(prior.id);
+        if (!previousStage) return result(at > goal.until ? "expired" : "locked");
+      }
+      completed = finish(goal.id);
+      if (completed) return result("satisfied");
+    }
+    if (goal.paused) return result("paused");
+    if (at < goal.at) return result("waiting");
+    const previous = events.filter((e) => e.at < at && e.at <= goal.until);
+    const cutoff = Math.min(at, goal.until);
+    const reports = received(previous, goal.actor, cutoff);
+    const trigger = goal.trigger;
+    if (trigger) {
+      const receipt = reports.find(
+        ({ message }) => message.via === trigger.via && matches(message.believes ?? {}, trigger.believes ?? {})
+      );
+      if (!receipt) return result(at > goal.until ? "expired" : "dormant");
+      activation = { source: receipt.source, delivered: receipt.delivered };
+    }
+    const cancel = goal.withdraw;
+    if (cancel) {
+      const since = Math.max(goal.at, activation?.delivered ?? 0);
+      const notice = reports.find(
+        ({ delivered, message }) => delivered >= since && message.via === cancel.via && matches(message.believes ?? {}, cancel.believes ?? {})
+      );
+      if (notice) {
+        withdrawal = { source: notice.source, delivered: notice.delivered };
+        return result("withdrawn");
+      }
+    }
+    const memory = beliefs(previous, goal.actor, cutoff);
+    const initial = Object.fromEntries([...memory].map(([k, v]) => [k, v.value]));
+    if (!goal.motive && matches(initial, goal.target)) return result("satisfied");
+    if (at > goal.until) return result("expired");
+    const opinions = trustHistory(reports);
+    function allowed(gate, rule) {
+      if (!gate) return true;
+      const { score, sources } = opinions.get(gate.person) ?? { score: 0, sources: [] };
+      checks.set(rule ?? "", { ...gate, score, sources, ...rule && { rule } });
+      return score >= gate.min;
+    }
+    if (!allowed(goal.trust)) return result("suspended");
+    if (goal.motive && matches(initial, goal.target)) return result("ready");
+    const rules = (world.rules ?? []).filter((r) => r.actor === goal.actor).sort((a, b) => a.id < b.id ? -1 : 1);
+    const failed = new Set(
+      events.filter(
+        (e) => e.actor === goal.actor && e.status === "failed" && e.at < at && e.issues.some((issue) => issue.kind !== "busy") && e.decision?.beliefs === signature(initial)
+      ).map((e) => e.decision?.rule)
+    );
+    const queue = [{ state: initial, elapsed: 0, cost: 0, steps: [] }];
+    const seen2 = /* @__PURE__ */ new Map();
+    let count = 0;
+    while (queue.length) {
+      if (++count > 256) return result("limited");
+      queue.sort((a, b) => a.cost - b.cost || a.steps.length - b.steps.length);
+      const { state, elapsed, cost, steps } = queue.shift();
+      if (matches(state, goal.target)) return result("planned", steps);
+      const key = signature(state);
+      if ((seen2.get(key) ?? Infinity) <= elapsed || at + elapsed > goal.until) continue;
+      seen2.set(key, elapsed);
+      for (const r of rules) {
+        if (!matches(state, r.needs) || !steps.length && failed.has(r.id)) continue;
+        if (r.interruptWhen && matches(state, r.interruptWhen)) continue;
+        if (!allowed(r.trust, r.id)) continue;
+        const finish = elapsed + (r.duration ?? 0);
+        if (at + finish > goal.until) continue;
+        const next = { ...state, ...r.sets };
+        let enough = true;
+        for (const [key2, amount] of [...Object.entries(r.consume ?? {}), ...Object.entries(r.produce ?? {})]) {
+          const stock = state[key2];
+          const balance = Number(stock) + (Object.hasOwn(r.produce ?? {}, key2) ? amount : -amount);
+          if (typeof stock !== "number" || balance < 0 || !world.domains[key2].includes(balance)) {
+            enough = false;
+            break;
+          }
+          next[key2] = balance;
+        }
+        if (!enough) continue;
+        queue.push({ state: next, elapsed: finish + 1, cost: cost + (r.cost ?? 1), steps: [...steps, r.id] });
+        if (queue.length > 1024) return result("limited");
+      }
+    }
+    return result("waiting");
+  }
+  function intents(world, events, at) {
+    const chosen = /* @__PURE__ */ new Map();
+    const dynamic = drives(world, events, at);
+    const goals = [...world.goals ?? [], ...dynamic.goals].sort(
+      (a, b) => (b.priority ?? 0) - (a.priority ?? 0) || a.until - b.until || (a.id < b.id ? -1 : 1)
+    );
+    for (const goal of goals) {
+      const actor = goal.actor;
+      if (chosen.has(actor)) continue;
+      const proposal = plan(world, events, goal, at);
+      if (proposal.state === "ready") {
+        chosen.set(actor, {
+          id: "@plan/" + JSON.stringify([at, actor, goal.id, null]),
+          at,
+          actor,
+          goal: goal.id,
+          priority: goal.priority,
+          expects: goal.target,
+          decision: {
+            milestone: true,
+            rule: "\u786E\u8BA4\u76EE\u6807",
+            steps: [],
+            beliefs: signature(goal.target),
+            previous: proposal.previous,
+            trust: proposal.trust,
+            activation: proposal.activation
+          },
+          fragment: { track: goal.motive.thread, title: actor + "\u786E\u8BA4\u76EE\u6807\u5DF2\u8FBE\u6210", detail: goal.id }
+        });
+        continue;
+      }
+      if (proposal.state !== "planned") continue;
+      const motivation = dynamic.reasons.get(goal.id);
+      const pursuit = motivation?.pursuit;
+      const r = world.rules.find((rule) => rule.id === proposal.steps[0]);
+      const state = Object.fromEntries([...beliefs(events, actor, at)].map(([k, v]) => [k, v.value]));
+      chosen.set(actor, {
+        id: "@plan/" + JSON.stringify([at, actor, goal.id, r.id]),
+        at,
+        actor,
+        goal: goal.id,
+        priority: goal.priority,
+        expects: r.needs,
+        needs: r.needs,
+        sets: r.sets,
+        uses: r.uses,
+        ...r.duration && { duration: r.duration },
+        ...r.consume && { consume: r.consume },
+        ...r.produce && { produce: r.produce },
+        ...r.interruptWhen && { interruptWhen: r.interruptWhen },
+        fragment: r.fragment ?? (pursuit ? { track: pursuit.thread, title: r.id, detail: goal.id } : goal.motive ? { track: goal.motive.thread, title: r.id, detail: goal.id } : void 0),
+        decision: {
+          ...pursuit && {
+            previous: pursuit.previous,
+            pursuit: {
+              thread: pursuit.thread,
+              stage: pursuit.stage,
+              total: pursuit.total,
+              completed: proposal.steps.length === 1,
+              ...pursuit.expected && pursuit.expected !== r.id && { changedFrom: pursuit.expected }
+            }
+          },
+          ...goal.motive && proposal.steps.length === 1 && { milestone: true },
+          ...proposal.previous && { previous: proposal.previous },
+          ...motivation ? { assessment: motivation.assessment, trust: [...motivation.checks, ...proposal.trust ?? []] } : proposal.trust && { trust: proposal.trust },
+          ...proposal.activation && { activation: proposal.activation },
+          rule: r.id,
+          steps: proposal.steps,
+          beliefs: signature(state)
+        },
+        onFailure: r.onFailure,
+        messages: [
+          { to: actor, via: "\u884C\u52A8\u7ED3\u679C", believes: r.sets, ...r.fragment ? { fragment: r.fragment } : {} },
+          ...r.messages ?? []
+        ]
+      });
+    }
+    return [...chosen.values()];
+  }
+
+  // src/engine/advance.ts
+  function check(world) {
+    if (!world.world || !world.branch) throw Error("Missing world or branch");
+    const byId = new Map(world.actions.map((a) => [a.id, a]));
+    if (byId.size !== world.actions.length) throw Error("Duplicate action identity");
+    function values(facts) {
+      for (const [key, v] of Object.entries(facts ?? {})) {
+        if (!key || !Object.hasOwn(world.domains, key) || !world.domains[key].includes(v) || !["boolean", "number", "string"].includes(typeof v) || typeof v === "number" && !Number.isFinite(v))
+          throw Error(
+            "Invalid value for " + key + " \xB7 " + (Object.hasOwn(world.domains, key) ? "\u5141\u8BB8\u503C " + JSON.stringify(world.domains[key].slice(0, 8)).slice(0, 150) : "\u5C5E\u6027\u5C1A\u672A\u5B9A\u4E49")
+          );
+      }
+    }
+    for (const list of [world.goals ?? [], world.rules ?? []]) {
+      if (new Set(list.map((x) => x.id)).size !== list.length || list.some((x) => !x.id || !x.actor))
+        throw Error("Invalid planner identity");
+    }
+    const motives = /* @__PURE__ */ new Map();
+    for (const g of world.goals ?? []) {
+      if (g.motive) {
+        const { id, stage, thread } = g.motive;
+        const steps = motives.get(id) ?? /* @__PURE__ */ new Map();
+        if (!id || !thread || !Number.isSafeInteger(stage) || stage < 1 || steps.has(stage) || steps.size && ![...steps.values()].includes(g.actor))
+          throw Error("Invalid motive " + id);
+        steps.set(stage, g.actor);
+        motives.set(id, steps);
+      }
+      if (tick(g.at) > tick(g.until) || !Object.keys(g.target).length || !Number.isSafeInteger(g.priority ?? 0))
+        throw Error("Invalid goal " + g.id);
+      if (g.withdraw) {
+        if (!g.withdraw.via.trim()) throw Error("Invalid withdrawal " + g.id);
+        values(g.withdraw.believes);
+      }
+      values(g.target);
+      if (g.trigger) {
+        if (!g.trigger.via.trim()) throw Error("Invalid trigger " + g.id);
+        values(g.trigger.believes);
+      }
+    }
+    for (const [id, steps] of motives)
+      if (Math.max(...steps.keys()) !== steps.size) throw Error("Missing motive stage " + id);
+    for (const { trust } of [...world.goals ?? [], ...world.rules ?? []])
+      if (trust && (!trust.person.trim() || !Number.isInteger(trust.min) || Math.abs(trust.min) > 100))
+        throw Error("Invalid trust requirement");
+    for (const r of world.rules ?? [])
+      if (!(tick(r.cost ?? 1) > 0) || !Object.keys(r.sets).length && !Object.keys(r.produce ?? {}).length)
+        throw Error("Invalid rule " + r.id);
+    for (const a of [...world.actions, ...(world.rules ?? []).map((r) => ({ ...r, at: 0 }))]) {
+      if (a.routine || a.id.startsWith("@cycle/")) throw Error("Reserved routine identity");
+      if (a.repeat && (!tick(a.repeat.every) || a.repeat.end !== void 0 && tick(a.repeat.end) < a.at || a.until !== void 0 || a.after || a.choice || a.reaction || a.policy || a.hold || a.decision))
+        throw Error("Invalid recurrence " + a.id);
+      if (a.response) {
+        const { source, delivered, via, reason } = a.response;
+        if (!a.actor || a.repeat || source === a.id || !source.trim() || !via.trim() || !reason.trim())
+          throw Error("Invalid response " + a.id);
+        tick(delivered);
+        if (a.response.index !== void 0) tick(a.response.index);
+      }
+      validateWorkload(a, world);
+      values(a.interruptWhen);
+      if (a.policy) {
+        const { target, gains, fears, trust, notice } = a.policy;
+        if (!a.actor || a.until === void 0 || a.reaction || a.decision || [...Object.values(gains), ...Object.values(fears)].some((n) => !Number.isSafeInteger(n) || n < 0) || target && (!Object.keys(target).length || a.sets || a.messages || a.after || a.choice || world.goals?.some((g) => g.id === a.id)) || trust && (!trust.person || !Number.isInteger(trust.min) || Math.abs(trust.min) > 100) || notice && !byId.has(notice))
+          throw Error("Invalid policy " + a.id);
+        values(target);
+        const c = a.policy.commitment;
+        if (c) {
+          if (!target || !c.thread.trim() || c.milestones.length > 12 || c.withdrawVia !== void 0 && !c.withdrawVia.trim())
+            throw Error("Invalid commitment " + a.id);
+          for (const milestone of c.milestones) {
+            if (!Object.keys(milestone).length) throw Error("Empty milestone " + a.id);
+            values(milestone);
+          }
+        }
+      }
+      checkReaction(a, byId);
+      if (a.reaction && !Object.hasOwn(world.domains, a.reaction.key))
+        throw Error("Invalid reaction key " + a.reaction.key);
+      if (a.id.startsWith("@plan/") || a.id.startsWith("@start/")) throw Error("Reserved identity");
+      if (!a.id || tick(a.at) > tick(a.until ?? Number.MAX_SAFE_INTEGER) || !Number.isSafeInteger(a.priority ?? 0))
+        throw Error("Invalid option " + a.id);
+      if (a.expects && !a.actor) throw Error("Beliefs need an actor");
+      values(a.expects);
+      values(a.needs);
+      for (const result of [a, a.onFailure]) {
+        values(result?.sets);
+        for (const m of result?.messages ?? []) {
+          if (!m.to || !m.via) throw Error("Invalid message");
+          if (m.memory) {
+            const { note, trust, attitude } = m.memory;
+            if (attitude && (!attitude.person.trim() || !Object.keys(attitude.aspects).length || Object.entries(attitude.aspects).some(
+              ([key, v]) => !key.trim() || !["boolean", "string", "number"].includes(typeof v) || typeof v === "number" && !Number.isFinite(v)
+            )))
+              throw Error("Invalid attitude");
+            if (!note.trim() || trust && (!trust.person.trim() || !Number.isInteger(trust.delta) || Math.abs(trust.delta) > 100))
+              throw Error("Invalid memory");
+          }
+          tick(m.delay ?? 0);
+          values(m.believes);
+        }
+      }
+    }
+    const visited = /* @__PURE__ */ new Set();
+    const path = [];
+    function visit(id) {
+      if (visited.has(id)) return;
+      const a = byId.get(id);
+      if (!a) throw Error("Unknown prerequisite " + id);
+      if (path.includes(id))
+        throw Error("Dependency cycle: " + [...path.slice(path.indexOf(id)), id].join(" -> "));
+      path.push(id);
+      for (const parent of a.after ?? []) {
+        if (byId.get(parent)?.repeat) throw Error("Prerequisite must name a single action");
+        visit(parent);
+      }
+      path.pop();
+      visited.add(id);
+    }
+    for (const a of world.actions) visit(a.id);
+  }
+  function compare(a, b) {
+    return Number(Boolean(a.actor)) - Number(Boolean(b.actor)) || (b.priority ?? 0) - (a.priority ?? 0) || (a.until ?? Infinity) - (b.until ?? Infinity) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  }
+  function inspect(required, state, subjective = false) {
+    const issues = [];
+    const sources = /* @__PURE__ */ new Set();
+    for (const [key, expected] of Object.entries(required ?? {})) {
+      const current = state.get(key);
+      if (current) sources.add(current.source);
+      if (current?.value !== expected) {
+        issues.push({
+          kind: subjective ? "belief" : current ? "mismatch" : "unknown",
+          key,
+          expected,
+          ...current && { actual: current.value, source: current.source }
+        });
+      }
+    }
+    return { issues, sources: [...sources] };
+  }
+  function group(a) {
+    return JSON.stringify([a.actor, a.choice]);
+  }
+  function resolve(world, run, at, previous, taken, reality, due, active) {
+    const waiting = [];
+    const attempts = settle(run, at, active, reality);
+    const actors = new Map(active.map((e) => [e.actor, e]));
+    const occupied = new Map(active.flatMap((e) => e.occupation.resources.map((key) => [key, e])));
+    const working = /* @__PURE__ */ new Map();
+    const reserved = /* @__PURE__ */ new Map();
+    const options = intents(world, run.events, at);
+    const acted = /* @__PURE__ */ new Set();
+    for (const a of due) {
+      if (a.policy?.notice) {
+        const predecessor = previous.get(a.policy.notice);
+        if (predecessor?.status !== "success" || !predecessor.messages.some((m) => m.to === a.actor)) continue;
+      }
+      if (!a.policy || at > a.until) {
+        options.push(a);
+        continue;
+      }
+      if (a.choice && taken.has(group(a))) continue;
+      const evaluation = assess(a, run.events, at);
+      if (evaluation.state !== "active") {
+        waiting.push({ id: a.id, until: a.until, issues: [{ kind: "belief", key: evaluation.state }] });
+        continue;
+      }
+      options.push({
+        ...a,
+        priority: evaluation.score,
+        decision: {
+          rule: a.fragment?.title ?? a.id,
+          steps: [],
+          beliefs: "",
+          assessment: evaluation.assessment,
+          trust: evaluation.checks
+        }
+      });
+    }
+    for (const a of options.sort(compare)) {
+      if (a.at > at || previous.has(a.id) || a.choice && taken.has(group(a))) continue;
+      const reasons = inspect(
+        a.expects,
+        a.actor && a.expects ? beliefs(run.events, a.actor, at) : /* @__PURE__ */ new Map(),
+        true
+      );
+      const pending = (a.after ?? []).filter((id) => previous.get(id)?.status !== "success").map((key) => ({ kind: "prerequisite", key }));
+      pending.push(...reasons.issues);
+      if (a.response) {
+        const { source, via, delivered, index } = a.response;
+        const origin = previous.get(source);
+        const matching = origin?.messages.filter(
+          (m, i) => (index === void 0 || i === index) && m.to === a.actor && m.via === via && origin.at + (m.delay ?? 0) === delivered
+        );
+        if (delivered > at || !matching?.length)
+          pending.push({ kind: "belief", key: "\u672A\u6536\u5230\u5F15\u7528\u7684\u6D88\u606F", source });
+        else if (matching.length > 1)
+          pending.push({ kind: "belief", key: "\u591A\u6761\u6D88\u606F\u5339\u914D\uFF0C\u8BF7\u6307\u5B9A index", source });
+        else reasons.sources.push(source);
+      }
+      const expired = a.until !== void 0 && at > a.until;
+      const reaction = a.reaction && !expired && !pending.length ? react(a, run.events, at) : void 0;
+      if (reaction?.issue) pending.push(reaction.issue);
+      if (pending.length && !expired && !a.routine) {
+        waiting.push({ id: a.id, issues: pending, ...a.until !== void 0 && { until: a.until } });
+        continue;
+      }
+      if (a.decision && a.actor && acted.has(a.actor)) continue;
+      const owner = a.actor && actors.get(a.actor);
+      if (!expired && owner && owner.occupation.release !== a.id && !a.routine) {
+        if (!a.id.startsWith("@plan/"))
+          waiting.push({
+            id: a.id,
+            until: a.until,
+            issues: [{ kind: "busy", key: a.actor, source: owner.id }]
+          });
+        continue;
+      }
+      const checked = inspect(a.needs, reality);
+      if (a.routine) {
+        checked.issues.push(...pending);
+        if (owner) checked.issues.push({ kind: "busy", key: a.actor, source: owner.id });
+      }
+      const blocked = interruption(a.interruptWhen, reality);
+      checked.issues.push(...blocked.map((issue) => ({ ...issue, kind: "mismatch" })));
+      checked.sources.push(...blocked.map((issue) => issue.source));
+      const { debit, credit } = charge(a, reality, world, checked.issues, checked.sources);
+      if (!expired && !a.routine && checked.issues.some((i) => i.kind === "unknown")) {
+        waiting.push({ id: a.id, issues: checked.issues, ...a.until !== void 0 && { until: a.until } });
+        continue;
+      }
+      const issues = expired ? [...pending, { kind: "deadline", key: a.id }] : checked.issues;
+      if (!expired && !issues.length) {
+        if (a.actor && (a.duration || a.hold) && working.has(a.actor))
+          issues.push({ kind: "busy", key: a.actor, source: working.get(a.actor) });
+        for (const key of /* @__PURE__ */ new Set([
+          ...a.uses ?? [],
+          ...Object.keys(a.sets ?? {}),
+          ...Object.keys(debit),
+          ...Object.keys(credit)
+        ])) {
+          const holder = occupied.get(key);
+          if (holder && holder.occupation.release !== a.id) {
+            issues.push({ kind: "busy", key, source: holder.id });
+            continue;
+          }
+          const other = reserved.get(key);
+          if (!other) continue;
+          if (!a.actor && Object.hasOwn(a.sets ?? {}, key))
+            throw Error("Conflicting facts " + key + ": " + other + ", " + a.id);
+          issues.push({ kind: "busy", key, source: other });
+        }
+      }
+      if (a.decision && a.actor) acted.add(a.actor);
+      const status = expired ? "expired" : issues.length ? "failed" : "success";
+      if (status !== "success" && a.decision?.pursuit) a.decision.pursuit.completed = false;
+      const effect = expired ? void 0 : issues.length ? a.onFailure : a;
+      if (status === "success" && a.actor) working.set(a.actor, a.duration ? "@start/" + a.id : a.id);
+      for (const key of [
+        ...Object.keys(effect?.sets ?? {}),
+        ...status === "success" ? [...Object.keys(debit), ...Object.keys(credit)] : []
+      ]) {
+        if (reserved.has(key) || occupied.has(key) && occupied.get(key).occupation.release !== a.id)
+          throw Error("Conflicting effects " + key);
+        reserved.set(key, status === "success" && a.duration ? "@start/" + a.id : a.id);
+      }
+      if (status === "success")
+        for (const key of a.uses ?? []) reserved.set(key, a.duration ? "@start/" + a.id : a.id);
+      if (!expired && a.choice) taken.add(group(a));
+      const causes = expired ? [] : [.../* @__PURE__ */ new Set([...a.after ?? [], ...checked.sources])];
+      const reports = expired ? pending.flatMap((i) => i.source ? [i.source] : []) : reasons.sources;
+      if (status === "success" && reaction) reports.push(...reaction.sources);
+      if (a.decision?.assessment) reports.push(...a.decision.assessment.sources);
+      if (a.decision?.previous) reports.push(a.decision.previous);
+      if (a.decision?.activation && !reports.includes(a.decision.activation.source))
+        reports.push(a.decision.activation.source);
+      const outcome = structuredClone({
+        id: a.id,
+        at,
+        status,
+        ...a.decision && { decision: a.decision },
+        ...a.routine && { routine: a.routine },
+        ...a.response && { response: a.response },
+        causes,
+        informedBy: [.../* @__PURE__ */ new Set([...reports, ...(a.decision?.trust ?? []).flatMap((t) => t.sources)])],
+        issues,
+        sets: effect?.sets ?? {},
+        messages: status === "success" && reaction ? reaction.messages : effect?.messages ?? [],
+        ...a.actor && { actor: a.actor },
+        ...a.goal && { goal: a.goal },
+        ...a.choice && { choice: a.choice },
+        ...status === "success" && a.fragment && { fragment: a.fragment }
+      });
+      if (status === "success" && a.produce) {
+        outcome.produced = { ...a.produce };
+        outcome.sets = { ...outcome.sets, ...credit };
+        if (a.id.startsWith("@plan/")) outcome.messages.push({ to: a.actor, via: "\u5165\u5E93", believes: credit });
+      }
+      const event = startWork(run, a, outcome, debit);
+      attempts.push(event);
+      if (event.occupation) actors.set(a.actor, event);
+    }
+    run.events.push(...attempts);
+    const candidates = new Map([...due, ...options].map((a) => [a.id, a]));
+    run.waiting = waiting.filter((w) => {
+      const option = candidates.get(w.id);
+      return !option.choice || !taken.has(group(option));
+    });
+    run.through = at;
+    for (const event of attempts) {
+      previous.set(event.id, event);
+      for (const [key, value] of Object.entries(event.sets)) reality.set(key, { key, value, source: event.id });
+    }
+  }
+  function advance(world, horizon, options = {}) {
+    const rounds = advanceRounds(world, horizon, options);
+    let step = rounds.next();
+    while (!step.done) step = rounds.next();
+    return step.value;
+  }
+  function* advanceRounds(world, horizon, options = {}) {
+    check(world);
+    tick(horizon);
+    let remaining = tick(options.budget ?? Number.MAX_SAFE_INTEGER);
+    const input = JSON.stringify(world);
+    const run = options.from ? structuredClone(options.from) : { world: world.world, branch: world.branch, input, through: -1, events: [], waiting: [], paused: false };
+    if (run.input !== input || run.through > horizon) throw Error("Stale simulation cursor");
+    const previous = new Map(run.events.map((e) => [e.id, e]));
+    const taken = new Set(run.events.filter((e) => e.choice && e.status !== "expired").map(group));
+    const reality = run.through < 0 ? /* @__PURE__ */ new Map() : snapshot(run);
+    const scheduled = world.actions.filter((a) => !a.repeat && !a.policy?.target && !previous.has(a.id) && !previous.has("@start/" + a.id)).sort((a, b) => b.at - a.at);
+    let due = [];
+    let active = occupations(run.events, run.through + 1);
+    const wake2 = /* @__PURE__ */ new Set();
+    const schedule = (n) => {
+      if (n > run.through && n <= horizon) wake2.add(n);
+    };
+    for (const a of [...world.actions, ...world.goals ?? []]) {
+      schedule(a.at);
+      if (a.until !== void 0) schedule(a.until + 1);
+    }
+    const cycles = /* @__PURE__ */ new Map();
+    function enqueue(template, after) {
+      const { every, end } = template.repeat;
+      const next = template.at + Math.max(0, Math.floor((after - template.at) / every) + 1) * every;
+      if (next > horizon || next > (end ?? Infinity)) return;
+      if (!cycles.has(next)) cycles.set(next, []);
+      cycles.get(next).push(template);
+      schedule(next);
+    }
+    for (const a of world.actions) if (a.repeat) enqueue(a, run.through);
+    function effects(e) {
+      schedule(e.at + 1);
+      if (e.occupation) schedule(e.occupation.until);
+      for (const m of e.messages) schedule(e.at + (m.delay ?? 0));
+    }
+    for (const e of run.events) effects(e);
+    while (wake2.size) {
+      const next = Math.min(...wake2);
+      if (remaining-- === 0) {
+        run.through = next - 1;
+        run.paused = true;
+        return run;
+      }
+      yield { next, run };
+      wake2.delete(next);
+      const start = run.events.length;
+      while (scheduled.length && scheduled.at(-1).at <= next) due.push(scheduled.pop());
+      for (const template of cycles.get(next) ?? []) {
+        due.push({ ...template, at: next, id: "@cycle/" + next + "/" + template.id, routine: template.id });
+        enqueue(template, next);
+      }
+      cycles.delete(next);
+      active = active.filter((e) => e.occupation.until >= next);
+      resolve(world, run, next, previous, taken, reality, due, active);
+      const finished = /* @__PURE__ */ new Set();
+      for (let i = start; i < run.events.length; i++) {
+        const e = run.events[i];
+        if (e.occupation) active.push(e);
+        if (e.issues.some((issue) => issue.kind === "interrupted")) finished.add(e.id);
+      }
+      if (finished.size) active = active.filter((e) => !finished.has(e.occupation.release));
+      due = due.filter(
+        (a) => !previous.has(a.id) && !previous.has("@start/" + a.id) && (!a.choice || !taken.has(group(a)))
+      );
+      if (options.stopAtEvent && run.events.length > start) {
+        run.paused = next < horizon;
+        return run;
+      }
+      for (const e of run.events.slice(start)) effects(e);
+    }
+    run.through = horizon;
+    run.paused = false;
+    return run;
+  }
+
+  // src/engine/work.ts
+  function readWork(work, log, cut = work.passages.length) {
+    return inspectWork(work, log, cut).review;
+  }
+  function inspectWork(work, log, cut = work.passages.length) {
+    if (work.world !== log.world || work.branch !== log.branch) throw Error("Wrong world edition");
+    if (tick(cut) > work.passages.length) throw Error("Invalid cut");
+    const successful = new Set(log.events.filter((e) => e.status === "success").map((e) => e.id));
+    const published = work.passages.slice(0, cut);
+    const positions = new Map(work.passages.map((p, i) => [p.id, i + 1]));
+    if (positions.size !== work.passages.length) throw Error("Duplicate passage");
+    const stale = published.filter((p) => !successful.has(p.event)).map((p) => p.id);
+    const valid = published.filter((p) => successful.has(p.event));
+    function check2(a) {
+      const pos = positions.get(a.passage);
+      if (pos === void 0) return -1;
+      if (pos > cut) return 0;
+      const p = published[pos - 1];
+      return successful.has(p.event) && p.version === a.version && a.quote.trim() && p.text.includes(a.quote) ? pos : -1;
+    }
+    const checks = [];
+    const promises = work.promises.flatMap((p, index) => {
+      const seed = check2(p.seed);
+      if (!seed) return [];
+      const evidence = p.evidence.map((a) => a ? check2(a) : 0);
+      const payoff = p.payoff ? check2(p.payoff) : 0;
+      checks.push({ index, seed, evidence, payoff });
+      const anchors = [p.seed, ...p.evidence, ...p.payoff ? [p.payoff] : []].flatMap(
+        (a) => a && check2(a) > 0 ? [published[check2(a) - 1].event] : []
+      );
+      const broken = seed < 0 || evidence.some((i) => i < 0) || payoff < 0 || payoff > 0 && (payoff < p.earliest || payoff <= seed || evidence.some((i) => i === 0 || i > payoff));
+      const state = broken ? "\u5F85\u590D\u6838" : payoff ? "\u5DF2\u56DE\u6536" : evidence.every((i) => i > 0) && cut >= p.earliest ? "\u53EF\u56DE\u6536" : cut >= p.due ? "\u5F85\u8DDF\u8FDB" : "\u5DF2\u57CB\u8BBE";
+      return [{ title: p.question, state, anchors, overdue: cut >= p.due && state !== "\u5DF2\u56DE\u6536" }];
+    });
+    return {
+      checks,
+      review: { work: work.id, cut, stale, disclosed: [...new Set(valid.flatMap((p) => p.reveals))], promises }
+    };
+  }
+
+  // src/sample/harbor.ts
+  var days = ["\u6F6E\u9000", "\u591C\u6C5B", "\u8FFD\u8239", "\u56DE\u58F0"];
+  var hero = "\u6C88\u6F84";
+  var courier = "\u9646\u4E03";
+  var seal = {
+    track: "\u5BFB\u7236",
+    title: "\u62FE\u5230\u94DC\u5370",
+    detail: "\u6C88\u6F84\u4ECE\u77F3\u7F1D\u91CC\u6478\u51FA\u4E00\u679A\u94DC\u5370\u3002\u53F3\u4E0B\u89D2\u7F3A\u4E86\u4E00\u5C0F\u5757\uFF0C\u90A3\u662F\u7236\u4EB2\u968F\u8EAB\u5E26\u7684\u4E1C\u897F\u3002",
+    relation: [hero, "\u6C88\u821F", "\u7236\u5973"]
+  };
+  var order = {
+    track: "\u6E2F\u52A1",
+    title: "\u98CE\u66B4\u5C06\u81F3",
+    detail: "\u6E2F\u52A1\u957F\u7F57\u5C9A\u6258\u6C88\u6F84\u70B9\u4EAE\u897F\u706F\u5854\uFF0C\u5165\u591C\u524D\u8981\u51B3\u5B9A\u662F\u5426\u5C01\u6E2F\u3002",
+    relation: ["\u7F57\u5C9A", hero, "\u59D4\u6258"]
+  };
+  var light = {
+    track: "\u5BFB\u7236",
+    title: "\u706F\u5854\u590D\u660E",
+    detail: "\u6C88\u6F84\u70B9\u7740\u706F\u82AF\u3002\u6D77\u9762\u6D6E\u51FA\u4E00\u6761\u5C0F\u8247\uFF0C\u8239\u5C3E\u6302\u7740\u7236\u4EB2\u5E38\u7528\u7684\u84DD\u5E03\u3002"
+  };
+  var letter = {
+    track: "\u5BFB\u7236",
+    title: "\u53D1\u73B0\u4FE1\u5C01",
+    detail: "\u508D\u665A\u6362\u6CB9\u65F6\uFF0C\u4E00\u5C01\u4FE1\u4ECE\u7BB1\u76D6\u5939\u5C42\u6ED1\u4E86\u4E0B\u6765\u3002\u706B\u6F06\u7684\u53F3\u4E0B\u89D2\u6070\u597D\u7A7A\u4E86\u4E00\u5757\u3002"
+  };
+  var match = {
+    track: "\u5BFB\u7236",
+    title: "\u5370\u75D5\u543B\u5408",
+    detail: "\u6C88\u6F84\u628A\u94DC\u5370\u8D34\u5728\u706B\u6F06\u4E0A\u3002\u7F3A\u53E3\u4E25\u4E1D\u5408\u7F1D\u3002\u4FE1\u7EB8\u4E0A\u6709\u7236\u4EB2\u7684\u7B14\u8FF9\uFF0C\u843D\u6B3E\u662F\u4E09\u5929\u524D\u3002"
+  };
+  var wake = { track: "\u5BFB\u7236", title: "\u53EA\u5269\u5C3E\u6D6A", detail: "\u6C88\u6F84\u8DD1\u5230\u5824\u5CB8\u5C3D\u5934\u3002\u6D77\u4E0A\u53EA\u5269\u4E00\u9053\u6CDB\u767D\u7684\u5C3E\u6D6A\u3002" };
+  var ask = {
+    track: "\u5BFB\u7236",
+    title: "\u8FFD\u95EE\u53BB\u5411",
+    detail: "\u7F57\u5C9A\u9012\u6765\u51FA\u6E2F\u7C3F\u3002\u6C88\u6F84\u7528\u6307\u7532\u5212\u8FC7\u6700\u540E\u4E00\u4E2A\u540D\u5B57\uFF0C\u9646\u4E03\u3002",
+    relation: [hero, courier, "\u8FFD\u67E5"]
+  };
+  var seen = (fragment) => ({ to: hero, via: "\u4EB2\u5386", fragment: { ...fragment } });
+  function harbor(closed2, options = {}) {
+    const access = closed2 ? "\u5C01\u6E2F" : "\u5F00\u653E";
+    const port = {
+      track: "\u6E2F\u52A1",
+      title: closed2 ? "\u843D\u7D22\u5C01\u6E2F" : "\u4FDD\u7559\u822A\u9053",
+      detail: closed2 ? "\u7F57\u5C9A\u547D\u4EBA\u7EDE\u8D77\u94C1\u7D22\uFF0C\u6E2F\u5185\u7684\u8239\u53EA\u4E00\u5F8B\u9760\u5CB8\u3002" : "\u7F57\u5C9A\u7ED9\u6700\u540E\u4E00\u6279\u8239\u7559\u51FA\u4E86\u822A\u9053\u3002"
+    };
+    return {
+      world: "\u6F6E\u6C50\u6765\u4FE1",
+      branch: [
+        access,
+        options.returned ? "\u8FD8\u8239" : "\u7559\u8239",
+        options.informed === false ? "\u672A\u77E5" : "\u5DF2\u77E5",
+        options.away ? "\u79BB\u5F00" : "\u7559\u5B88"
+      ].join("/"),
+      domains: {
+        \u822A\u9053: ["\u5C01\u6E2F", "\u5F00\u653E"],
+        \u5FEB\u8247: ["\u8239\u4E3B", courier],
+        \u4FE1\u4EF6: [courier, "\u5916\u6D77", "\u706F\u5854", hero],
+        \u6C88\u6F84\u4F4D\u7F6E: ["\u706F\u5854", "\u9547\u4E0A"],
+        \u94DC\u5370: [hero]
+      },
+      actions: [
+        {
+          id: "initial",
+          at: 0,
+          sets: { \u5FEB\u8247: "\u8239\u4E3B", \u822A\u9053: "\u5F00\u653E" },
+          messages: [{ to: courier, via: "\u6628\u65E5\u901A\u544A", believes: { \u822A\u9053: "\u5F00\u653E" } }]
+        },
+        { id: "seal", at: 1, actor: hero, sets: { \u94DC\u5370: hero }, fragment: seal, messages: [seen(seal)] },
+        { id: "order", at: 1, fragment: order, messages: [seen(order)] },
+        {
+          id: "parcel",
+          at: 1,
+          sets: { \u4FE1\u4EF6: courier },
+          fragment: {
+            track: "\u5BC6\u4FE1",
+            title: "\u6258\u4ED8\u5BC6\u4FE1",
+            detail: "\u6C88\u821F\u8EB2\u5728\u76D0\u4ED3\u91CC\uFF0C\u628A\u4FE1\u4EA4\u7ED9\u9646\u4E03\uFF0C\u5631\u5490\u4ED6\u8D76\u5728\u6DA8\u6F6E\u524D\u9001\u53BB\u5916\u6D77\u3002",
+            relation: ["\u6C88\u821F", courier, "\u6258\u4FE1"]
+          }
+        },
+        {
+          id: "light",
+          at: 3,
+          after: ["order"],
+          actor: hero,
+          sets: { \u6C88\u6F84\u4F4D\u7F6E: "\u706F\u5854" },
+          fragment: light,
+          messages: [seen(light)]
+        },
+        {
+          id: "port",
+          at: 3,
+          after: ["order"],
+          sets: { \u822A\u9053: access },
+          fragment: port,
+          messages: [
+            seen(port),
+            {
+              to: courier,
+              via: "\u6E2F\u52A1\u901A\u544A",
+              delay: options.informed === false ? 4 : 1,
+              believes: { \u822A\u9053: access }
+            }
+          ]
+        },
+        {
+          id: "boat",
+          at: 3,
+          after: ["parcel"],
+          actor: courier,
+          needs: { \u5FEB\u8247: "\u8239\u4E3B" },
+          sets: { \u5FEB\u8247: courier },
+          fragment: { track: "\u5BC6\u4FE1", title: "\u501F\u5230\u5FEB\u8247", detail: "\u9646\u4E03\u501F\u5230\u4E00\u8258\u5FEB\u8247\uFF0C\u628A\u4FE1\u585E\u8FDB\u8896\u53E3\uFF0C\u89E3\u5F00\u7F06\u7EF3\u3002" }
+        },
+        ...options.returned ? [{ id: "return", at: 4, actor: courier, needs: { \u5FEB\u8247: courier }, sets: { \u5FEB\u8247: "\u8239\u4E3B" } }] : [],
+        ...options.away ? [{ id: "leave", at: 4, actor: hero, sets: { \u6C88\u6F84\u4F4D\u7F6E: "\u9547\u4E0A" } }] : [],
+        {
+          id: "sail",
+          at: 5,
+          actor: courier,
+          goal: "\u51FA\u6E2F\u9012\u4FE1",
+          choice: "\u9001\u4FE1",
+          priority: 1,
+          expects: { \u822A\u9053: "\u5F00\u653E" },
+          needs: { \u5FEB\u8247: courier, \u822A\u9053: "\u5F00\u653E", \u4FE1\u4EF6: courier },
+          uses: ["\u5FEB\u8247"],
+          sets: { \u4FE1\u4EF6: "\u5916\u6D77" },
+          fragment: { track: "\u5BC6\u4FE1", title: "\u5FEB\u8247\u51FA\u6D77", detail: "\u822A\u9053\u5C1A\u901A\uFF0C\u9646\u4E03\u628A\u4FE1\u5E26\u51FA\u4E86\u6E2F\u53E3\u3002" },
+          onFailure: {
+            messages: [
+              {
+                to: courier,
+                via: "\u4EB2\u5386",
+                fragment: { track: "\u5BC6\u4FE1", title: "\u672A\u80FD\u51FA\u6D77", detail: "\u9646\u4E03\u6CA1\u80FD\u5982\u671F\u51FA\u6E2F\u3002" }
+              }
+            ]
+          }
+        },
+        {
+          id: "hide",
+          at: 5,
+          actor: courier,
+          goal: "\u6682\u65F6\u4FDD\u5168\u4FE1\u4EF6",
+          choice: "\u9001\u4FE1",
+          expects: { \u822A\u9053: "\u5C01\u6E2F" },
+          needs: { \u4FE1\u4EF6: courier },
+          sets: { \u4FE1\u4EF6: "\u706F\u5854" },
+          fragment: { track: "\u5BC6\u4FE1", title: "\u8F6C\u85CF\u706F\u5854", detail: "\u9646\u4E03\u6539\u8D70\u65F1\u8DEF\uFF0C\u628A\u4FE1\u85CF\u8FDB\u706F\u5854\u7684\u6CB9\u7BB1\u3002" }
+        },
+        {
+          id: "letter",
+          at: 6,
+          actor: hero,
+          needs: { \u6C88\u6F84\u4F4D\u7F6E: "\u706F\u5854", \u4FE1\u4EF6: "\u706F\u5854" },
+          sets: { \u4FE1\u4EF6: hero },
+          messages: [{ ...seen(letter), believes: { \u4FE1\u4EF6: hero } }],
+          fragment: letter
+        },
+        {
+          id: "wake",
+          at: 6,
+          after: ["sail"],
+          actor: hero,
+          needs: { \u6C88\u6F84\u4F4D\u7F6E: "\u706F\u5854" },
+          fragment: wake,
+          messages: [seen(wake)]
+        },
+        {
+          id: "match",
+          at: 7,
+          actor: hero,
+          expects: { \u4FE1\u4EF6: hero },
+          needs: { \u94DC\u5370: hero, \u4FE1\u4EF6: hero },
+          fragment: match,
+          messages: [seen(match)]
+        },
+        {
+          id: "offshore",
+          at: 7,
+          after: ["sail"],
+          fragment: { track: "\u5BC6\u4FE1", title: "\u5916\u6D77\u4EA4\u63A5", detail: "\u9646\u4E03\u628A\u5BC6\u4FE1\u4EA4\u7ED9\u63A5\u5E94\u4EBA\u3002" }
+        },
+        { id: "ask", at: 7, after: ["wake"], actor: hero, fragment: ask, messages: [seen(ask)] }
+      ]
+    };
+  }
+  function edition(scenario, found) {
+    const page = (event, text) => ({ id: event, event, version: "1", text, reveals: [event] });
+    const anchor = (passage, quote) => ({ passage, quote, version: "1" });
+    return {
+      id: "\u5BFB\u7236",
+      world: scenario.world,
+      branch: scenario.branch,
+      passages: [
+        page("seal", seal.detail),
+        page("light", light.detail),
+        ...found ? [page("letter", letter.detail), page("match", match.detail)] : [page("wake", wake.detail), page("ask", ask.detail)]
+      ],
+      promises: [
+        {
+          question: "\u7F3A\u89D2\u7684\u94DC\u5370",
+          seed: anchor("seal", "\u53F3\u4E0B\u89D2\u7F3A\u4E86\u4E00\u5C0F\u5757"),
+          earliest: 3,
+          due: 4,
+          evidence: found ? [anchor("letter", "\u706B\u6F06\u7684\u53F3\u4E0B\u89D2")] : [null],
+          ...found && { payoff: anchor("match", "\u7F3A\u53E3\u4E25\u4E1D\u5408\u7F1D") }
+        }
+      ]
+    };
+  }
+  function preview(day2, closed2, author2, options = {}) {
+    if (!Number.isInteger(day2) || day2 < 1 || day2 > 4) throw Error("Invalid day");
+    const scenario = harbor(closed2, options);
+    const run = advance(scenario, day2 * 2);
+    const reports = received(run.events, hero, run.through);
+    const fragments = new Map(reports.map((r) => [r.source, r.message.fragment]));
+    const events = run.events.flatMap((e) => {
+      const f = author2 ? e.fragment : fragments.get(e.id);
+      if (!f) return [];
+      return [
+        {
+          id: e.id,
+          at: Math.ceil(e.at / 2),
+          ...disclose(f),
+          causes: e.causes.filter(
+            (id) => author2 ? run.events.some((p) => p.id === id && p.fragment) : fragments.get(id)
+          ),
+          informedBy: author2 ? e.informedBy.filter((id) => run.events.some((p) => p.id === id && p.fragment)) : []
+        }
+      ];
+    });
+    const found = events.some((e) => e.id === "letter");
+    const work = edition(scenario, found);
+    const clues = readWork(work, run, day2).promises;
+    const sail = run.events.find((e) => e.id === "sail");
+    const reasons = sail?.issues.map((i) => i.key + "\u9700\u8981\u300C" + i.expected + "\u300D\uFF0C\u5B9E\u9645\u4E3A\u300C" + i.actual + "\u300D");
+    const result = !author2 || day2 < 3 ? void 0 : sail?.status === "failed" ? "\u9646\u4E03\u5C1D\u8BD5\u51FA\u6D77\u5931\u8D25\u3002" + reasons?.join("\u3002") + "\u3002" : sail?.status === "success" ? "\u9646\u4E03\u5E26\u4FE1\u79BB\u6E2F\u3002" : "\u9646\u4E03\u5F97\u77E5\u5C01\u6E2F\uFF0C\u6539\u85CF\u5BC6\u4FE1\u3002";
+    return {
+      day: day2,
+      events,
+      clues,
+      ...result && { result: result + (options.away ? "\u6C88\u6F84\u5DF2\u7ECF\u79BB\u5F00\u706F\u5854\u3002" : "") }
+    };
+  }
+
+  // src/atlas/view.ts
+  var app = document.querySelector("#app");
+  var day = 3;
+  var author = true;
+  var closed = true;
+  var selected = "letter";
+  var returned = false;
+  var away = false;
+  var informed = true;
+  var toggle = (name, active, labels) => '<div class="switch">' + labels.map((label, i) => `<button data-${name}="${i}" aria-pressed="${active === !i}">${label}</button>`).join("") + "</div>";
+  function draw() {
+    const { events, clues, result } = preview(day, closed, author, { returned, away, informed });
+    const tracks = ["\u5BFB\u7236", "\u6E2F\u52A1", "\u5BC6\u4FE1"].filter((track) => events.some((e) => e.track === track));
+    const colors = ["#23685d", "#356490", "#9a5c2a"];
+    const byId = (id) => events.find((e) => e.id === id);
+    const active = byId(selected) ?? events.filter((e) => e.track === "\u5BFB\u7236").at(-1);
+    selected = active.id;
+    const jump = (id) => `<button class="jump" data-event="${id}">${byId(id).title} \u2197</button>`;
+    const paths = events.flatMap((e) => [.../* @__PURE__ */ new Set([...e.causes, ...e.informedBy])].map((id) => {
+      const a = byId(id);
+      const x = (a.at - 0.5) * 150, y = tracks.indexOf(a.track) * 70 + 35;
+      const u = (e.at - 0.5) * 150, v = tracks.indexOf(e.track) * 70 + 35;
+      const bend = x === u ? 96 : (u - x) * 0.54;
+      const hot = [e.id, id].includes(active.id);
+      return `<path d="M${x} ${y} C${x + bend} ${y} ${x === u ? u + bend : u - bend} ${v} ${u} ${v}" stroke="${hot ? "#aa692b" : "#afc5bf"}" stroke-width="${hot ? 2 : 1.4}" ${y !== v ? 'stroke-dasharray="5 4"' : ""}/>`;
+    })).join("");
+    const rows = tracks.map((track, i) => `<div class="lane" style="--tone:${colors[i]}">${track}</div>` + days.map((_, j) => {
+      const e = events.find((e2) => e2.track === track && e2.at === j + 1);
+      return `<div class="cell" style="--tone:${colors[i]}">${e ? `<button class="node" data-event="${e.id}" aria-pressed="${active === e}">${e.title}</button>` : "<small>\xB7</small>"}</div>`;
+    }).join("")).join("");
+    const links = events.flatMap((e) => e.relation ? [e.relation] : []);
+    const positions = { \u6C88\u6F84: [215, 52], \u6C88\u821F: [425, 52], \u7F57\u5C9A: [57, 134], \u9646\u4E03: [583, 134] };
+    const edges = links.map(([a, b, label]) => {
+      const [x, y] = positions[a], [u, v] = positions[b];
+      const mx = (x + u) / 2, my = (y + v) / 2;
+      return `<path d="M${x} ${y}L${u} ${v}" stroke="#8ca7a3" stroke-width="2"/>
+      <rect x="${mx - 24}" y="${my - 13}" width="48" height="26" rx="12" fill="#edf2ee"/>
+      <text x="${mx}" y="${my + 5}" fill="#36645b">${label}</text>`;
+    }).join("");
+    const nodes = [...new Set(links.flatMap(([a, b]) => [a, b]))].map((person) => {
+      const [x, y] = positions[person];
+      return `<circle cx="${x}" cy="${y}" r="32" fill="${person === "\u6C88\u6F84" ? "#205952" : "#f3eddf"}" stroke="#c5b99f"/>
+      <text x="${x}" y="${y + 5}" fill="${person === "\u6C88\u6F84" ? "white" : "#163f46"}" font-size="16">${person}</text>`;
+    }).join("");
+    const clue = clues[0];
+    app.innerHTML = `<nav>
+    <div class="group"><small>\u6545\u4E8B\u5206\u652F</small>${toggle("closed", closed, ["\u5C01\u6E2F", "\u653E\u884C"])}</div>
+    <div class="group"><small>\u53EF\u89C1\u8303\u56F4</small>${toggle("author", author, ["\u4F5C\u8005\u5168\u77E5", "\u6C88\u6F84\u6240\u77E5"])}</div>
+    <div class="group"><button data-day="${day - 1}" ${day === 1 ? "disabled" : ""}>\u2190</button>\u7B2C ${day} \u5929 \xB7 ${days[day - 1]}<button data-day="${day + 1}" ${day === 4 ? "disabled" : ""}>\u2192</button></div>
+  </nav>
+  ${author ? `<aside>
+    <div class="group"><strong>\u6761\u4EF6\u8BD5\u6F14</strong>
+      <button data-change="return" aria-pressed="${returned}">\u5F52\u8FD8\u5FEB\u8247</button>
+      <button data-change="late" aria-pressed="${!informed}">\u901A\u544A\u5EF6\u8FDF</button>
+      <button data-change="leave" aria-pressed="${away}">\u6C88\u6F84\u79BB\u5854</button>
+    </div>
+    <span>${result ?? "\u7B2C\u4E09\u5929\u8D77\u53EF\u67E5\u770B\u884C\u52A8\u540E\u679C\u3002"}</span>
+  </aside>` : ""}
+  <div class="layout">
+    <section><div class="between"><h2>\u4E16\u754C\u7EBF</h2><small>${tracks.length} \u6761\u6545\u4E8B\u7EBF\u3000\xB7\u3000${events.length} \u4E2A\u4E8B\u4EF6</small></div>
+      <div class="scroll"><div class="board">
+        <svg viewBox="0 0 600 ${tracks.length * 70}" preserveAspectRatio="none" fill="none">${paths}</svg>
+        <div></div>${days.map((label, i) => `<button data-day="${i + 1}" class="tick" aria-pressed="${day === i + 1}">0${i + 1}\u3000${label}</button>`).join("")}${rows}
+      </div></div>
+      <p class="hint">\u9009\u62E9\u65E5\u671F\u56DE\u653E\u6545\u4E8B\uFF0C\u70B9\u51FB\u4E8B\u4EF6\u67E5\u770B\u524D\u56E0\u3002\u865A\u7EBF\u8868\u793A\u8DE8\u7EBF\u5F71\u54CD\u3002</p>
+    </section>
+    <article class="detail" aria-live="polite"><small>\u7B2C ${active.at} \u5929\u3000/\u3000${active.track}</small>
+      <h2>${active.title}</h2><p class="prose">${active.detail}</p>
+      <footer><small>\u524D\u56E0</small>${active.causes.map(jump).join("") || "\u6682\u65E0\u53EF\u89C1\u524D\u56E0"}
+      ${active.informedBy.length ? "<small>\u83B7\u77E5</small>" + active.informedBy.map(jump).join("") : ""}</footer>
+    </article>
+    <section><div class="between"><h2>\u4EBA\u7269\u5173\u7CFB</h2><small>${author ? "\u4F5C\u8005\u5168\u77E5" : "\u6C88\u6F84\u6240\u77E5"}\u3000\xB7\u3000\u7B2C ${day} \u5929</small></div>
+      <svg class="network" viewBox="0 0 640 180" text-anchor="middle">${edges}${nodes}</svg></section>
+    <article class="clue"><div class="between"><h2>\u4F0F\u7B14\u8FFD\u8E2A</h2><span class="tag">${clue.state}</span></div>
+      <h3>${clue.title}</h3><p>${clue.state === "\u5DF2\u56DE\u6536" ? "\u94DC\u5370\u4E0E\u706B\u6F06\u5B8C\u6210\u4E86\u547C\u5E94\u3002\u4E0B\u4E00\u6B65\u53EF\u4EE5\u8FFD\u95EE\u7236\u4EB2\u4E3A\u4F55\u85CF\u8EAB\u3002" : clue.state === "\u53EF\u56DE\u6536" ? "\u94DC\u5370\u548C\u706B\u6F06\u5DF2\u7ECF\u540C\u65F6\u51FA\u73B0\u3002\u4E0B\u4E00\u573A\u53EF\u4EE5\u8BA9\u6C88\u6F84\u6BD4\u5BF9\u7F3A\u53E3\u3002" : clue.state === "\u5F85\u8DDF\u8FDB" ? "\u5DF2\u5230\u9884\u5B9A\u56DE\u6536\u7A97\u53E3\uFF0C\u8BC1\u636E\u4E0D\u8DB3\u3002\u8003\u8651\u5B89\u6392\u65B0\u7684\u7EBF\u7D22\uFF0C\u6216\u5EF6\u540E\u63ED\u6653\u3002" : "\u94DC\u5370\u5DF2\u7ECF\u51FA\u73B0\uFF0C\u6682\u65F6\u4FDD\u7559\u5B83\u7684\u6765\u5386\u3002"}</p>
+      <footer>${clue.anchors.map(jump).join("")}</footer>
+    </article>
+  </div><p class="hint">\u79BB\u7EBF\u63A8\u6F14\u6837\u4F8B\u3000/\u3000\u5207\u6362\u5206\u652F\u4EC5\u6539\u53D8\u9884\u89C8\uFF0C\u4E0D\u5199\u5165\u4E66\u7A3F\u3002</p>`;
+  }
+  app.addEventListener("click", (e) => {
+    const button = e.target.closest("button");
+    if (!button) return;
+    const { event, day: date, closed: gate, author: scope } = button.dataset;
+    const scroll = app.querySelector(".scroll").scrollLeft;
+    if (date) day = Number(date);
+    if (gate) closed = gate === "0";
+    if (scope) author = scope === "0";
+    if (button.dataset.change === "return") returned = !returned;
+    if (button.dataset.change === "late") informed = !informed;
+    if (button.dataset.change === "leave") away = !away;
+    selected = event ?? "";
+    draw();
+    app.querySelector(".scroll").scrollLeft = scroll;
+    const key = Object.keys(button.dataset)[0];
+    const value = button.dataset[key];
+    app.querySelector(`[data-${key}="${value}"]:not(:disabled)`)?.focus({ preventScroll: true });
+  });
+  draw();
+})();
+</script></body></html>
