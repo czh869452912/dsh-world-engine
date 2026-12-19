@@ -53,6 +53,14 @@ def font(kind, size, weight):
     return f
 
 
+@lru_cache(maxsize=2048)
+def check_glyphs(kind, weight, text):
+    """Fail at typesetting instead of printing empty boxes on a long render."""
+    missing = [ch for ch in text if not face(kind,weight).unicharToGlyph(ord(ch))]
+    if missing:
+        raise ValueError(f"Missing glyphs in {kind} ({weight}): {missing!r}")
+
+
 def color(c, alpha=1):
     return (round(clamp(alpha)*255)<<24) | int(c, 16)
 
@@ -167,6 +175,7 @@ class Canvas:
             self.c.drawRect(rect(-r,-r,r*2,r*2),p)
 
     def word(self,txt,x,y,size,c=IVORY,a=1,weight=500,kind="sans",align="left",tracking=0):
+        check_glyphs(kind,weight,txt)
         f=font(kind,size,weight)
         w=f.measureText(txt)+max(0,len(txt)-1)*tracking
         if align=="center": x-=w*.5

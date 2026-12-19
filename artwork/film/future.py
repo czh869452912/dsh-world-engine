@@ -28,9 +28,9 @@ def wave():
     return np.load(OUT/'Audio'/'West Light.npy')
 
 
-def scope(v,x,y,w,h,i):
-    sound=wave()
-    pos=int((1170+i)*8)
+def scope(v,x,y,w,h,i,sound=None,start=1170):
+    sound=wave() if sound is None else sound
+    pos=int((start+i)*8)
     for k in range(214):
         p=x+w*(k/214)
         amplitude=np.mean(sound[pos-511+k*5:pos-505+k*5])
@@ -61,7 +61,7 @@ def thumb(name,i):
     return plate(name,i,464)
 
 
-def screen(v,i):
+def screen(v,i,sound=None,start=1170,pictures=None):
     # Continuous perspective transform. At frame 120 the pane is the entire camera.
     u=out(i,-11,29)
     push=smooth(i,86,120)
@@ -104,12 +104,12 @@ def screen(v,i):
         v.code(f'00:00:{i//24:02d}:{i%24:02d}',62,995,47,IVORY,alpha,tracking=1.7)
         v.box(-2,-1,1924,1082,IVORY,.56*alpha,1.5)
         if i<111:
-            pictures=[('optic',48),('island',91),('seal',67),('boat',56),
+            pictures=pictures or [('optic',48),('island',91),('seal',67),('boat',56),
                       ('profile',61),('letter',55),('previz',36),('dawn',67)]
             with v.group(clip=(0,1102,1920,294)):
                 for j,(name,frame) in enumerate(pictures):
                     v.image(thumb(name,frame),j*292-i*3.9,1107,282,156,alpha*.95)
-                scope(v,0,1333,1920,108*alpha,i)
+                scope(v,0,1333,1920,108*alpha,i,sound,start)
                 v.line(935,1106,935,1400,ORANGE,alpha,6)
                 v.poly([(913,1102),(957,1102),(935,1131)],ORANGE,alpha)
 

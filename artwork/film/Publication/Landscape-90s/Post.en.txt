@@ -1,0 +1,18 @@
+﻿West Light | What if the order came one minute earlier?
+
+Shen Cheng lights the beacon for her missing father. Down at the docks, a courier sets sail with his letter. At the very same moment, Luo Lan orders the port closed.
+
+DSH World Engine is a community plugin for writing fiction in DeepSeek Harness. Stay with Shen while AI plays out the events she can’t see. Decide who learns what, when to let the reader in and which version of the story to keep.
+
+Then imagine writing a second novel from the courier’s perspective, playing his route through the port or filming the homecoming a father promised his daughter.
+
+00:00 One line from the author
+00:15 A letter from her father
+00:27 Three threads, one moment
+00:43 One minute earlier
+00:54 A mark in the wax
+01:06 Two novels in one world
+01:18 A promise on film
+
+This concept film uses a fictional example and scripted model responses. The shared assets, game and film sequences illustrate our plans. For current features and installation, visit
+https://github.com/czh869452912/dsh-world-engine

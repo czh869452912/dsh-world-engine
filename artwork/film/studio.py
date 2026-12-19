@@ -284,10 +284,17 @@ def project(frame):
 
 def save(path):
     portable_layout(bpy)
-    # Blender also records the source path separately on each packed image.
+    # Blender serializes both fixed-size path fields, including bytes after
+    # the terminator. Clear the old build directory before setting each link.
     for image in bpy.data.images:
+        if not image.packed_files:
+            continue
+        link = image.filepath_raw
+        image.filepath_raw = '/' * 1023
+        image.filepath_raw = link
         for packed in image.packed_files:
-            packed.filepath = image.filepath_raw
+            packed.filepath = '/' * 1023
+            packed.filepath = link
     for sc in bpy.data.screens:
         for a in sc.areas:
             if a.type == "VIEW_3D":

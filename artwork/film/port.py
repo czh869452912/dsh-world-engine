@@ -152,7 +152,7 @@ def transport():
     lamp("Cabin pool", (.16,0,.207), (.17,0,.12), .085,.035, WARM,'POINT',boat)
     return cars, boat
 
-def build():
+def build(*, game=False, volume=False):
     scene = s.start("Port", ART/"harbor.blend")
     parts = {c.name[:2]: list(c.objects) for c in bpy.data.collections}
     # Replace only the original still-life lantern, five cars and two ferries.
@@ -197,12 +197,24 @@ def build():
     studio = parts["01"][1:]
     edge = lamp("Dawn strip", (1.3,6.5,4.55), (1.,-3.,.4), 550,(10.,1.8),(1.,.46,.12))
     kick = lamp("Cold strip",(-6.,-6.,2.9),(-2.,-2.,0),140,(5.,1.25),(.54,.8,1.))
+    if game:
+        from voyage import board
+        play = board()
+    if volume:
+        from volume import binding
+        opening = binding(parts)
     def animate(shot, f, p, i):
         t = sat(p)
         start = (shot=="optic")
+        join=smooth(i,72,88) if shot=="volume" else 0
+        lens_time=i/119 if shot=="volume" else p
         dim = .038 if start else mix(.11,.81,out(p,0,.64)) if shot=='island' else .72
+        if shot=='volume':
+            dim=mix(.805,.038,join)
         if shot=='stay':
             dim=.27
+        if shot=='play':
+            dim=.24+.28*smooth(p,.05,.6)
         if shot=='leave':
             dim=.95
         key(bg.inputs[1],"default_value",.28*dim,f)
@@ -213,13 +225,20 @@ def build():
         key(kick.data,"energy",152*dim,f)
         power=envelope(p,(0,.001),(.25,.025),(.5,.05),(.7,.26),(.88,.48),(1,3.8)) if start else (
             1.1+1.4*(1-out(p,0,.18)) if shot=='island' else 1)
+        if shot=='volume':
+            power=mix(power,envelope(lens_time,(0,.001),(.25,.025),(.5,.05),(.7,.26),(.88,.48),(1,3.8)),join)
         for l,m in zip(lights,[21.,6.5,3.25]):
             key(s.base(l).inputs["Emission Strength"], 'default_value', m*power, f)
         for o,m in zip(strips, [2.8, 5.1, 1.8, 4.2*power]):
             key(o.data,'energy',m,f)
-        yaw = mix(-.29, .115, t) if start else .115 + .71*sin(t*4.8)
+        # Both cameras arrive at the moving Fresnel with the same lens axis.
+        optic_yaw = mix(-.29, .115, sat(lens_time))
+        yaw = optic_yaw if start else .115 + .71*sin(t*4.8)
+        if shot=='volume':
+            target_yaw=mix(.115,optic_yaw,smooth(i,52,78))
+            yaw=mix(.64,target_yaw,smooth(i,42,80))
         key(body,"rotation_euler",(0,0,yaw),f)
-        key(rotor,"rotation_euler",(0,0,-.69*p - smooth(p,.42,.82)*.54),f)
+        key(rotor,"rotation_euler",(0,0,-.69*lens_time - smooth(lens_time,.42,.82)*.54),f)
         # Lateral tracking as the mail train crosses the causeway.
         tx = {'island':mix(-4.75, .34, p), 'rail':mix(.36,3.13,p)}.get(shot,mix(-1.2,1.97,p))
         for j,c in enumerate(cars):
@@ -227,7 +246,10 @@ def build():
             y=rail(x)
             key(c,"location",(x,y,.003),f)
             key(c,"rotation_euler",(0,0,atan2(rail(x+.002)-rail(x-.002),.004)),f)
-        if shot in ('leave','stay'):
+        if shot=='play':
+            pos=(-3.086,-4.064,.008)
+            a=-.198
+        elif shot in ('leave','stay'):
             tmove = (p*.55+smooth(p)*.45) if shot=='leave' else 0
             a = -.135 - .18*sin(tmove*pi)
             pos = (-3.06+2.22*tmove,-4.04-.68*tmove,.006)
@@ -241,7 +263,7 @@ def build():
         key(ship,'rotation_euler',(.008*sin(p*14),.014*sin(p*17),a),f)
         for o in ship.children:
             if o.name.startswith('Wake'):
-                key(o,"hide_render",shot=='stay',f)
+                key(o,"hide_render",shot in ('stay','play'),f)
                 amount=.17+.83*smooth(t,0,.54) if shot=="leave" else 1
                 key(o,"scale",(amount,amount,1.),f)
                 key(o,"location",(-.31*(1-amount),0,0),f)
@@ -249,6 +271,12 @@ def build():
         tracking = {"optic":center, "beacon":B, "bow": (pos[0],pos[1],.28),
                     "train":(tx,rail(tx),.55), "dock":(-3.09,-3.7675,.26)}
         tracking.update({f"mast{k}":r for k,r in enumerate(radios)})
+        if shot=='play':
+            tracking.update(play(f,p,i))
+            return tracking
+        if shot=='volume':
+            tracking.update(opening(f,p,i,center))
+            return tracking
         if start:
             u=.5*t+.5*smooth(t)
             eye=lerp((.855,-.544,3.96),(.548,-1.27,3.844),u)
@@ -281,4 +309,4 @@ def build():
             look(f,eye,target, 52 + 17*smooth(p,.64,1.)*(shot=='stay'),
                  (pos[0],pos[1],.14),3.35, .03-.055*u)
         return tracking
-    s.bake(SETS["harbor"],animate)
+    s.bake(SETS['voyage' if game else 'volume' if volume else 'harbor'],animate)

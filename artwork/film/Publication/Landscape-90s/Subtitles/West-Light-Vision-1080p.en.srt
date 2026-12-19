@@ -1,0 +1,97 @@
+﻿1
+00:00:00,000 --> 00:00:02,750
+A fiction plugin for DeepSeek Harness.
+
+2
+00:00:02,875 --> 00:00:04,958
+I write. AI plays out the subplots.
+
+3
+00:00:05,125 --> 00:00:09,791
+“Shen Cheng lights the beacon.
+What’s happening outside the tower?”
+
+4
+00:00:10,208 --> 00:00:14,791
+She waits for her missing father.
+
+5
+00:00:15,208 --> 00:00:18,666
+Her father left her a letter.
+A courier named Lu Qi has it.
+
+6
+00:00:18,916 --> 00:00:22,333
+At six, Lu Qi sails off with the letter.
+
+7
+00:00:22,666 --> 00:00:24,791
+Luo Lan orders the port closed.
+
+8
+00:00:24,916 --> 00:00:27,333
+The order arrives a minute too late.
+
+9
+00:00:27,708 --> 00:00:32,125
+Three threads unfold at exactly six.
+
+10
+00:00:32,708 --> 00:00:37,083
+I see the boat has left. Shen doesn’t.
+
+11
+00:00:37,583 --> 00:00:40,625
+She hears about it seven minutes later.
+
+12
+00:00:40,750 --> 00:00:43,458
+Readers see the letter in Chapter Two.
+
+13
+00:00:43,791 --> 00:00:46,208
+What if it arrived a minute sooner?
+
+14
+00:00:46,375 --> 00:00:50,583
+In B, Lu Qi hides the letter in the tower.
+
+15
+00:00:50,750 --> 00:00:53,708
+I pick B. Shen finds it in Chapter Two.
+
+16
+00:00:56,291 --> 00:00:58,708
+The chip matches her father’s seal.
+
+17
+00:00:59,500 --> 00:01:02,375
+“When the light comes on, I’ll come home.”
+
+18
+00:01:02,750 --> 00:01:06,083
+Imagine keeping every detail,
+right down to the sound.
+
+19
+00:01:06,458 --> 00:01:10,375
+One world, two novels.
+West Light and Night Passage.
+
+20
+00:01:10,750 --> 00:01:15,791
+In a game, you play Lu Qi.
+The port is closed. Where do you go?
+
+21
+00:01:16,416 --> 00:01:21,000
+Turn his promise into a storyboard,
+a score, a film of his return.
+
+22
+00:01:22,000 --> 00:01:25,750
+Write one line. A whole world moves.
+
+23
+00:01:26,958 --> 00:01:29,958
+DSH World Engine · Explore it on GitHub.

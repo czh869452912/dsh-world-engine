@@ -57,11 +57,12 @@ def process(name,img):
     base=cv2.addWeighted(img,chroma,mono,1.-chroma,0.)
     if name=='mark':
         return base
-    tiny=cv2.resize(base,(512,288),interpolation=cv2.INTER_AREA)
+    tiny=cv2.resize(base,(512,288) if w>=h else (288,512),interpolation=cv2.INTER_AREA)
     highlights=cv2.subtract(tiny,(184,187,193,0))
     glow=cv2.GaussianBlur(highlights,(0,0),5.05)
     halo=cv2.GaussianBlur(highlights,(0,0),18.4)
-    strength={'letter':.08,'seal':.1,'profile':.11,'dawn':.43,'previz':.43,'optic':.46}.get(name,.29)
+    strength={'letter':.08,'seal':.1,'profile':.11,'dawn':.43,'previz':.43,'optic':.46,
+              'volume':.46}.get(name,.29)
     bloom=cv2.addWeighted(glow,strength*.83,halo,strength,0)
     bloom=cv2.resize(bloom,(w,h))
     return cv2.add(base,bloom)

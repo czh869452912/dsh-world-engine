@@ -5,7 +5,7 @@ import random
 import numpy as np
 import skia as sk
 
-from timeline import sat,out,smooth,mix,lerp,OUT,IMAGES
+from timeline import sat,out,smooth,mix,lerp,OUT,IMAGES,PICK
 from graphics import (Canvas,rect,paint,color,polar,curve,font,INK,WHITE,GOLD,MINT,
                       DARK,ORANGE,IVORY,BG,FOG)
 from finish import (film,plate,metadata,glints,label,bracket,texture,caption,cross,
@@ -272,7 +272,7 @@ def arrow(v,x,y,scale=1):
         v.poly(path,INK,1,2.25)
 
 
-def choices(v,i):
+def choices(v,i,vision=False):
     p=smooth(i,116,140)
     a=1-smooth(i,104,122)
     xcut=960-960*p
@@ -293,7 +293,10 @@ def choices(v,i):
         v.word(channel,x,169,94,col,a*reveal,690,'num')
         v.line(x+85,101,x+85,171,col,a*reveal*.55,1.6)
         v.word(stamp,x+115,162,62,col,a*reveal,650,'num','left',2)
-        v.word('世界线试演',offset+864,151,30,IVORY,.93*a*reveal,510,align="right",tracking=3)
+        if vision:
+            v.word('封港令送达',x+323,156,38,col,a*reveal,610,tracking=2)
+        else:
+            v.word('世界线试演',offset+864,151,30,IVORY,.93*a*reveal,510,align="right",tracking=3)
         caption(v,title,x,861,68,i-7-offset/174,col,750,alpha=a)
         caption(v,body,x+3,951,45,i-14-offset/140,IVORY,530,alpha=a)
     if i<140:
@@ -305,23 +308,27 @@ def choices(v,i):
     hover=smooth(i,83,96)
 
     btn=out(i,62,78)*a
-    scale=1-.044*math_bump(i,107,3)
+    scale=1-.044*math_bump(i,PICK,3)
     if btn>0:
         with v.group(1687,900,0,scale):
             v.box(-117,-57,234,114,ORANGE,btn*(.82+.18*hover),r=5)
             v.box(-117,-57,234,114,WHITE,btn*hover,2.5,5)
-            v.word('已采纳' if i>=107 else '采纳',0,16,43,INK,btn,770,align='center')
+            v.word('已采纳' if i>=PICK else '采纳',0,16,43,INK,btn,770,align='center')
         if i>=70:
             k=smooth(i,70,100)
             arrow(v,1478+252*k,1101-187*k,1.16)
-        if i>=107:
-            v.dot(1728,914,out(i,107,125)*144,IVORY,1-smooth(i,107,124),2.3)
-    if i>=107:
-        u=out(i,107,123)
+        if i>=PICK:
+            v.dot(1728,914,out(i,PICK,125)*144,IVORY,1-smooth(i,PICK,124),2.3)
+    if i>=PICK:
+        u=out(i,PICK,123)
         bracket(v,xcut+24,24,1920-xcut-48,1032,68,ORANGE,u*(1-p),5.)
     # Push from split-screen to the adopted branch.
     wipe(v,0,0,1192,1080,'left',.83*p)
-    label(v,'05  /  CANON',121,393,i-128,ORANGE)
+    if vision:
+        from titles import heading
+        heading(v,118,394,'05','世界线试演',i-126,ORANGE)
+    else:
+        label(v,'05  /  CANON',121,393,i-128,ORANGE)
     caption(v,'正史，由你决定。',108,548,94,i-129,IVORY,790,delay=.72,duration=9)
     if i>132:
         b=out(i,132,148)

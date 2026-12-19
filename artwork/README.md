@@ -1,6 +1,22 @@
 # World Engine 美术工程
 
-**《西灯塔》宣传片**　[观看横版草稿（1080p，65 秒）](film/West-Light-1080p.mp4) · [制作工程](film/) · [换机交接与 4K 重建](../docs/progress/west-light-handoff.md)
+**《西灯塔》产品愿景片**　[横版 MP4 · 90 秒 · 42.6 MB](https://raw.githubusercontent.com/czh869452912/dsh-world-engine/main/artwork/film/West-Light-Vision-1080p.mp4) · [竖版 MP4 · 20 秒 · 7.4 MB](https://raw.githubusercontent.com/czh869452912/dsh-world-engine/main/artwork/film/West-Light-Vertical.mp4) · [分镜](film/vision-review.jpg) · [制作交接](../docs/progress/west-light-handoff.md)
+
+[![一座港城从摊开的书中升起。世界引擎，DeepSeek Harness 小说创作插件。你写主角，AI 推演每条暗线。](film/vision-cover.jpg)](film/West-Light-Vision-1080p.mp4)
+
+沈澄点亮塔灯。同一分钟，陆七带信离开码头，罗岚下令封港。把命令送达的时间提前一分钟，第二章会怎么写？
+
+影片从一句写作指令出发，展示暗线、人物所知、读者何时得知和作者如何选择正史。审阅画面取自运行虚构样例的 DSH Web。后段将同一枚铜印带入另一本书、游戏和影像，标注为愿景或概念演示。当前插件能力见[项目首页](../README.md)。
+
+[竖版海报](film/vertical-cover.jpg) · [竖版分镜](film/vertical-review.jpg) · [原始横版草稿（65 秒）](film/West-Light-1080p.mp4) · [Blender 场景](film/Blender/) · [配乐与拟音来源](film/Instruments/README.md)
+
+对比同一场回拨的[配乐与拟音](film/mix-comparison.png)。需要试听分轨、调整乐器或给影片换音轨，见[混音时间线与导出](../docs/progress/west-light-handoff.md#修改音乐与拟音)。
+
+[横版配文和外挂字幕](film/Publication/Landscape-90s/) · [竖版配文和外挂字幕](film/Publication/Portrait-20s/) · [声音与演出说明](film/Publication/Credits.txt)
+
+克隆仓库后可以直接打开[横版](film/West-Light-Vision-1080p.mp4)和[竖版](film/West-Light-Vertical.mp4)。两个文件均为 1080p、24 帧、H.264 和 AAC，使用普通 Git 存储。制作 4K 投稿文件及两种比例的封面，见[发布版导出](../docs/progress/west-light-handoff.md#发布版导出)。
+
+## 港口沙盘与标识
 
 ![港口沙盘](../docs/overview/images/harbor.jpg)
 
@@ -39,4 +55,4 @@ uv run --no-project python compose.py
 
 预览 `build/preview.png` 和 `build/screenshots/` 后再选取成品替换 [docs/overview/images](../docs/overview/images/)。[screenshots.json](../screenshots.json) 决定社区市场的图集顺序，第一张用于展示关系沙盘。修改文件名时同步更新清单和 README，运行 `npm run verify` 检查路径。
 
-新生成的 Blender 工程如需保留，核对后再替换本目录的同名文件。源码和发行页中的美术工程遵循项目 [MIT 许可证](../LICENSE)。
+新生成的 Blender 工程如需保留，核对后再替换本目录的同名文件。原创美术与源码遵循项目 [MIT 许可证](../LICENSE)。影片使用的第三方采样、许可和加工记录见[音色清单](film/Instruments/README.md)。

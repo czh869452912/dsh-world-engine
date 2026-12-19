@@ -1,71 +1,49 @@
-<p align="center">
-  <img src="docs/overview/images/harbor.jpg" width="100%" alt="DSH World Engine · 世界模拟与叙事引擎。海港、灯塔与分岔的通信线路">
-</p>
-
 <h1 align="center">DSH World Engine</h1>
 
-<p align="center"><strong>当主角走进灯塔，港口的其他人还在做什么？</strong></p>
+<p align="center">为 <a href="https://github.com/deepseek-ai/deepseek-harness">DeepSeek Harness</a> 开发的社区小说创作插件。你写主角，AI 推演场外的人物与事件，由你决定哪些变化写进正史。</p>
+
 <p align="center">
+  <a href="#快速开始"><strong>快速开始</strong></a>　·　
   <a href="https://github.com/czh869452912/dsh-world-engine/releases/tag/v0.1.0-alpha.5">下载 Alpha 5</a>　·　
-  <a href="#快速开始">快速开始</a>　·　
+  <a href="https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.5/dsh-world-engine-atlas-0.1.0-alpha.5.html">试用离线图谱</a>　·　
   <a href="docs/overview/workbench.md">工作台导览</a>　·　
   <a href="docs/overview/native.md">创作指南</a>　·　
-  <a href="docs/overview/guide.md">开发文档</a>　·　
-  <a href="https://github.com/czh869452912/dsh-world-engine/tree/main/artwork">Blender 工程</a>　·　
-  <a href="LICENSE">MIT</a>
+  <a href="docs/overview/guide.md">开发文档</a>
 </p>
 
-这是一个为 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 开发的社区插件。把人物、势力和故事线放进同一个世界，在对话里写作，在沙盘上追踪变化。你决定哪些改动成为正史。
+<p align="center">
+  <a href="https://raw.githubusercontent.com/czh869452912/dsh-world-engine/main/artwork/film/West-Light-Vision-1080p.mp4"><img src="docs/overview/images/west-light-film.jpg" width="100%" alt="世界引擎产品愿景片《西灯塔》。书页上升起一座港城，塔灯照亮三条故事线。打开 90 秒横版 MP4"></a>
+</p>
 
-**同一封信，三种时间。** 信使已经离岸，守塔人还不知道船已开走，读者要到下一章才看见那封信。引擎分别记录事件发生、消息送达与正文披露的时刻。改动其中一环，就能回看谁在什么时候知道了什么。
+<p align="center">
+  <strong>《西灯塔》</strong>　<a href="https://raw.githubusercontent.com/czh869452912/dsh-world-engine/main/artwork/film/West-Light-Vision-1080p.mp4">90 秒横版 · 42.6 MB</a>　·　
+  <a href="https://raw.githubusercontent.com/czh869452912/dsh-world-engine/main/artwork/film/West-Light-Vertical.mp4">20 秒竖版 · 7.4 MB</a>　·　
+  <a href="https://github.com/czh869452912/dsh-world-engine/blob/main/artwork/film/vision-review.jpg">看分镜</a>　·　
+  <a href="https://github.com/czh869452912/dsh-world-engine/tree/main/artwork">字幕与 Blender 工程</a>
+</p>
 
-## 从全局到一个人
+**如果封港令早到一分钟，第二章要怎么改？** 傍晚六点，沈澄点亮塔灯。与此同时，陆七带着她父亲的信离开码头，罗岚下令封港。命令晚到一分钟，信随船出海。如果船被拦下，信就藏在灯塔里。
 
-第一章动笔之前，先把人物放上沙盘。Agent 每次保存草稿，跟随中的图谱都会更新。点选一个势力收起无关的连线，再点一对人物，查看他们从同门到决裂的经过。
+**同一封信，三种时间。** 在船已离港的故事线里，沈澄七分钟后才听说船开了。直到第二章，读者才看见信的内容。引擎分别记录事件发生、人物得知和正文披露的时刻，作者可以回看每个人当时知道什么。
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/overview/images/network-night.png">
-  <img alt="关系沙盘，46 个人物与势力分区，右侧列出 69 对关系和提及" src="docs/overview/images/network-day.png" width="100%">
-</picture>
-
-[浅色档案](docs/overview/images/network-day.png) · [深色观测](docs/overview/images/network-night.png) · [关系与暗线指南](docs/overview/relationships.md)
-
-实线表示已记录的关系。虚线表示文本中的提及，点开可核对原句。分区只提示关联，人物是否属于某个组织由你确认。
-
-**纠正误建人物**　可以直接说「删除误建的周临，保留周宁和正文，核对相关引用后送审。」Agent 会预览受影响的记录，移除档案及直接关系。涉及行动、消息或任职时，先核对再修正。[清理旧稿和关系](docs/overview/relationships.md#纠正误建人物和关系) · [工具调用示例](docs/reference/agent.md#删除和纠错)
-
-**关系与暗线**　[固定一个时刻看关系变化](docs/overview/images/network-compare.png) · [跟随草稿，检查暗线和未关联事件](docs/overview/images/thread-ledger.png)。在审阅中可以对照修订前后的关系图。
-
-**Alpha 5 · [实体档案与图形审阅](docs/overview/dossiers.md)**　从「概览 → 实体档案」按类型建档，补全旧书的基础字段，关联设定图、音频和视频。Agent 保存草稿后可查看关系网变化与同期剧情，点连线追到场景，采纳前可对照原档。[剧情演进示例](docs/overview/images/dossier-story-night.png)
-
-| [人物档案与设定图](docs/overview/images/dossier-art-night.png) | [关系与档案变化](docs/overview/images/dossier-review-night.png) |
-| --- | --- |
-| ![人物卡与可扩展字段](docs/overview/images/dossier-art-night.png) | ![审阅关系网与档案对照](docs/overview/images/dossier-review-night.png) |
-
-## 顺着一条消息追到原文
-
-在「世界 → 探索 → 图谱」旋转星图，沿着线索找到事件、人物与地点。切到人物视角，检查当时已经收到的消息。选中一个节点，点「指定给 Agent」，就能回到对话继续写这一场戏。
-
-![港口样例的三维星图，右侧展示选中事件的前因、影响和原文入口](docs/overview/images/atlas.png)
-
-## 让一个选择走向两种结局
-
-| 回到过去 | 试演未来 |
-| --- | --- |
-| [![版本谱系、故事时刻和多条世界线](docs/overview/images/worldlines.png)](docs/overview/images/worldlines.png) | [![同一场邀约走向试探和直说两条路径](docs/overview/images/forecast.png)](docs/overview/images/forecast.png) |
-| 选中一个旧版本，回看那一刻的关系。要补写一段同期暗线，可以关联到已有场景，再审阅后续影响。 | 给同一场邀约设计「试探」和「直说」两条路径。先看各自能抵达哪些故事锚点，再决定要保留哪条世界线。 |
-
-[世界线、分岔与交汇](docs/reference/worldlines.md) · [角色行动与消息传播](docs/reference/society.md) · [伏笔和审阅](docs/overview/native.md)
+> 影片用虚构样例演示写作和审阅。让同一个世界延伸到多本小说、游戏与影像，是我们的[产品愿景](docs/overview/experience.md)。已实现的能力见[版本进度](docs/progress/roadmap.md)。
 
 ## 快速开始
 
+想先体验故事分岔，可以[下载离线图谱「潮汐来信」](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.5/dsh-world-engine-atlas-0.1.0-alpha.5.html)，用浏览器打开。使用源码时也可以在完成 `npm ci` 后运行 `npm run studio`，访问[本地工作台](http://127.0.0.1:4317)。
+
 **v0.1.0-alpha.5** 面向单人在本机试用。已在官方 TypeScript 版 DSH Web **0.3.0-rc.1、rc.2、rc.3** 上验证。首次体验建议从样例开始，升级前请停止写入并备份书库。已有书稿可按需补齐档案。
 
-> **从 Alpha 1 升级**　为避免与社区同名包冲突，安装标识已改为 `@czh869452912/dsh-world-engine`。先停止写入并备份书库。仅当确认旧版 `dsh-world-engine` 来自本仓库的 Alpha 1 时，才从该配置卸载旧版，然后刷新索引并安装新版。不要同时启用本项目的新旧版本。书库路径与格式保持不变。使用 `npm run dsh` 的本地开发环境会在下次启动时迁移本目录的链接。
+<details>
+<summary>从 Alpha 1 升级</summary>
+
+为避免与社区同名包冲突，安装标识已改为 `@czh869452912/dsh-world-engine`。先停止写入并备份书库。仅当确认旧版 `dsh-world-engine` 来自本仓库的 Alpha 1 时，才从该配置卸载旧版，然后刷新索引并安装新版。不要同时启用本项目的新旧版本。书库路径与格式保持不变。使用 `npm run dsh` 的本地开发环境会在下次启动时迁移本目录的链接。
+
+</details>
 
 ### 已有 DSH
 
-[插件安装包](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.5/dsh-world-engine-0.1.0-alpha.5.tgz) · [离线图谱](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.5/dsh-world-engine-atlas-0.1.0-alpha.5.html) · [Blender 与宣传素材](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.5/dsh-world-engine-artwork-0.1.0-alpha.5.zip) · [校验值](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.5/SHA256SUMS)
+[插件安装包](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.5/dsh-world-engine-0.1.0-alpha.5.tgz) · [离线图谱](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.5/dsh-world-engine-atlas-0.1.0-alpha.5.html) · [Alpha 5 美术包](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.5/dsh-world-engine-artwork-0.1.0-alpha.5.zip) · [校验值](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.5/SHA256SUMS)
 
 在「插件 → 实验性插件」启用「自定义插件索引」，进入「发现 → 添加索引源」，粘贴下方地址。添加后关闭「索引源」弹窗，找到「世界引擎」，核对版本和仓库后确认安装。安装完成后点「立即启用」。
 
@@ -102,7 +80,43 @@ npm run dsh
 
 打开「世界动态 → 概览」查看本轮进展。在审阅卡上对照差异，采纳、退回或留下修改意见。**只有采纳才会写入正史。** 世界时间由推演操作驱动，闲置时保持不变。
 
-**想跳过安装？** [下载离线图谱「潮汐来信」](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.5/dsh-world-engine-atlas-0.1.0-alpha.5.html)，用浏览器打开就能试验故事选择。使用源码时也可以在完成 `npm ci` 后运行 `npm run studio`，访问 [本地工作台](http://127.0.0.1:4317)。
+## 从全局到一个人
+
+动笔前，把人物和势力放上沙盘。开启跟随模式后，Agent 每次保存草稿，图谱都会更新。点选一个势力收起无关的连线，再点一对人物，查看他们从同门到决裂的经过。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/overview/images/network-night.png">
+  <img alt="关系沙盘，46 个人物与势力分区，右侧列出 69 对关系和提及" src="docs/overview/images/network-day.png" width="100%">
+</picture>
+
+[浅色档案](docs/overview/images/network-day.png) · [深色观测](docs/overview/images/network-night.png) · [关系与暗线指南](docs/overview/relationships.md)
+
+实线表示已记录的关系。虚线表示文本中的提及，点开可核对原句。分区只提示关联，人物是否属于某个组织由你确认。
+
+- **纠正误建人物**　可以直接说「删除误建的周临，保留周宁和正文，核对相关引用后送审。」Agent 会预览受影响的记录，移除档案及直接关系。涉及行动、消息或任职时，先核对再修正。[清理旧稿和关系](docs/overview/relationships.md#纠正误建人物和关系) · [工具调用示例](docs/reference/agent.md#删除和纠错)
+
+- **关系与暗线**　[固定一个时刻看关系变化](docs/overview/images/network-compare.png) · [跟随草稿，检查暗线和未关联事件](docs/overview/images/thread-ledger.png)。在审阅中可以对照修订前后的关系图。
+
+- **[实体档案与图形审阅](docs/overview/dossiers.md)**　从「概览 → 实体档案」按类型建档，补全旧书的基础字段，关联设定图、音频和视频。Agent 保存草稿后可查看关系网变化与同期剧情，点连线追到场景，采纳前可对照原档。[剧情演进示例](docs/overview/images/dossier-story-night.png)
+
+| [人物档案与设定图](docs/overview/images/dossier-art-night.png) | [关系与档案变化](docs/overview/images/dossier-review-night.png) |
+| --- | --- |
+| ![人物卡与可扩展字段](docs/overview/images/dossier-art-night.png) | ![审阅关系网与档案对照](docs/overview/images/dossier-review-night.png) |
+
+## 顺着一条消息追到原文
+
+在「世界 → 探索 → 图谱」旋转星图，沿着线索找到事件、人物与地点。切到人物视角，检查当时已经收到的消息。选中一个节点，点「指定给 Agent」，就能回到对话继续写这一场戏。
+
+![港口样例的三维星图，右侧展示选中事件的前因、影响和原文入口](docs/overview/images/atlas.png)
+
+## 让一个选择走向两种结局
+
+| 回到过去 | 试演未来 |
+| --- | --- |
+| [![版本谱系、故事时刻和多条世界线](docs/overview/images/worldlines.png)](docs/overview/images/worldlines.png) | [![同一场邀约走向试探和直说两条路径](docs/overview/images/forecast.png)](docs/overview/images/forecast.png) |
+| 选中一个旧版本，回看那一刻的关系。要补写一段同期暗线，可以关联到已有场景，再审阅后续影响。 | 给同一场邀约设计「试探」和「直说」两条路径。先看各自能抵达哪些故事锚点，再决定要保留哪条世界线。 |
+
+[世界线、分岔与交汇](docs/reference/worldlines.md) · [角色行动与消息传播](docs/reference/society.md) · [伏笔和审阅](docs/overview/native.md)
 
 ## 数据、边界与开发
 

@@ -11,7 +11,7 @@ from scipy.signal import butter, sosfilt
 from scipy.io import wavfile
 from pedalboard import Reverb, Compressor, Limiter, HighpassFilter, Pedalboard
 
-from timeline import OUT, BEAT, FPS, LENGTH
+from timeline import OUT, BEAT, FPS, LENGTH, FFMPEG
 
 SR=48000
 B=BEAT/FPS
@@ -489,7 +489,7 @@ class Arrangement:
 
 def master(top):
     path=AUDIO/f'{top} - Bus.wav'
-    base=['ffmpeg','-hide_banner','-y','-i',str(path)]
+    base=[FFMPEG,'-hide_banner','-y','-i',str(path)]
     measure='loudnorm=I=-14:TP=-1.55:LRA=10'
     r=subprocess.run(base+['-af',measure+':print_format=json','-f','null','-'],
                      stderr=subprocess.PIPE,check=True)

@@ -1,0 +1,8 @@
+﻿One minute changes the story | West Light
+
+A beacon lights up. A courier sails. An order goes out to close the port. What happens to the letter if the order arrives one minute earlier?
+
+DSH World Engine is a community plugin for writing fiction in DeepSeek Harness. You write the main character. AI plays out the hidden threads. You decide which story to keep.
+
+This short film shows our vision, including game and film concepts. See current features here
+https://github.com/czh869452912/dsh-world-engine

@@ -1,0 +1,18 @@
+﻿《西灯塔》 / West Light
+DSH World Engine  ·  czh869452912/dsh-world-engine
+https://github.com/czh869452912/dsh-world-engine
+
+《潮汐回路》 / Tidal Relay
+Original score and sound design for West Light. 96 BPM.
+配乐含 VSCO 2 Community Edition 采样。作品使用的翻页与纸张拟音取自公有领域录音 Old book。其余电子音色与动作声由工程合成。
+
+VSCO 2 Community Edition  ·  CC0 1.0
+Versilian Studios / Sam Gossner, with thanks to Ivy Audio / Simon Dalzell.
+https://versilian-studios.com/vsco-community/
+https://github.com/sgossner/VSCO-2-CE/tree/440300901dfe9275fd84e0b7763af1f8443ae62e
+
+Old book  ·  Cori Samuel  ·  Public domain
+https://commons.wikimedia.org/wiki/File:Old_book.ogg
+
+DSH Web workbench shown with a fictional project and scripted local model responses. Actions and outcomes staged for the film. Books, game and film concepts show the intended creative workflow.
+For a complete production breakdown see docs/progress/west-light-handoff.md in the production package.

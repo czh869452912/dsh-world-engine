@@ -2,3 +2,4 @@
 artwork/film/*.mp4 binary
 artwork/film/Audio/*.wav binary
 artwork/film/Audio/*.npy binary
+artwork/film/Instruments/*.flac binary
