@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { attachments, localUri } from '../project/media.ts'
 import { profileFor, templates, pendingFields } from '../project/dossier.ts'
-import { isMembership } from './clusters.js'
+import { isMembership, kindOf } from './clusters.js'
 import { network } from '../knowledge/network.ts'
 import { frame } from './network.js'
 import { DossierArt } from './DossierArt.jsx'
@@ -123,43 +123,133 @@ export function DossierFace({ head, item, action, registered = true, status, chi
 
 function Contacts({ head, node, open, go }) {
   const map = useMemo(() => frame(network(head, false), head.through, false), [head])
-  const entries = [...map.edges.values()]
-    .filter((e) => e.from === node.ref || e.to === node.ref)
-    .sort((a, b) => Number(b.current.some(isMembership)) - Number(a.current.some(isMembership)))
+  return (
+    <ContactList
+      key={node.ref}
+      map={map}
+      root={node.ref}
+      open={open}
+      jump={(edge) => go('network', node.ref, { canon: true, edge })}
+    />
+  )
+}
+
+const previewKeys = {
+  object: ['用途', '使用限制', '限制', '状态', '代价'],
+  location: ['方位', '进入条件'],
+  lore: ['范围', '内容', '例外'],
+  thread: ['核心问题', '阶段'],
+  character: ['身份', '目标'],
+  faction: ['性质', '目标']
+}
+export function ContactList({ map, root, open, jump }) {
+  const [type, choose] = useState('')
+  const [query, search] = useState('')
+  const [count, show] = useState(6)
+  const entries = useMemo(
+    () =>
+      [...map.edges.values()]
+        .filter((e) => !e.hint && (e.from === root || e.to === root))
+        .sort((a, b) => Number(b.current.some(isMembership)) - Number(a.current.some(isMembership)))
+        .map((e) => {
+          const item = map.nodes.get(e.from === root ? e.to : e.from)
+          const kind = kindOf(item.ref)
+          const traits = previewKeys[kind].flatMap((key) => {
+            const value = item.profile?.[key]
+            return value == null || value === '待定' ? [] : [key + ' · ' + display(value)]
+          })
+          const relationship = e.current
+            .map(
+              (r) =>
+                (isMembership(r)
+                  ? r.from === root
+                    ? '隶属 · '
+                    : '下属 · '
+                  : r.from === root
+                    ? '→ '
+                    : '← ') + r.label
+            )
+            .join(' / ')
+          return { key: e.key, kind, item, traits, relationship }
+        }),
+    [map, root]
+  )
   if (!entries.length) return null
+  const many = entries.length > 6
+  const totals = new Map()
+  for (const { kind } of entries) totals.set(kind, (totals.get(kind) ?? 0) + 1)
+  const needle = many ? query.trim().toLowerCase() : ''
+  const active = many && totals.has(type) ? type : ''
+  const filtered = entries.filter(
+    ({ kind, item, traits, relationship }) =>
+      (!active || kind === active) &&
+      (!needle ||
+        [item.name, item.ref, ...(item.aliases ?? []), relationship, ...traits].some((s) =>
+          s.toLowerCase().includes(needle)
+        ))
+  )
   return (
     <div className="dwContactList">
       <h3>
         当前联系　<small>{entries.length}</small>
       </h3>
-      {entries.slice(0, 6).map((e) => {
-        const other = node.ref === e.from ? e.to : e.from
-        return (
-          <div className="dwContact" key={e.key}>
-            <button onClick={() => open(other)}>
-              <strong>{map.nodes.get(other).name}</strong>
-              <small>{other}</small>
-            </button>
-            <button onClick={() => go('network', node.ref, { canon: true, edge: e.key })}>
-              {e.current
-                .map(
-                  (r) =>
-                    (isMembership(r)
-                      ? r.from === node.ref
-                        ? '隶属 · '
-                        : '下属 · '
-                      : r.from === node.ref
-                        ? '→ '
-                        : '← ') + r.label
-                )
-                .join(' / ')}{' '}
-              ↗
-            </button>
+      {many && (
+        <>
+          <div className="dwFileFilters" role="group" aria-label="联系类型">
+            {[['', entries.length], ...totals].map(([kind, n]) => (
+              <button
+                key={kind}
+                aria-pressed={active === kind}
+                onClick={() => {
+                  choose(kind)
+                  show(6)
+                }}
+              >
+                {kind ? templates[kind].title : '全部'} {n}
+              </button>
+            ))}
           </div>
-        )
-      })}
-      {entries.length > 6 && (
-        <button onClick={() => go('network', node.ref, { canon: true })}>查看其余联系 ↗</button>
+          <div className="dwContactSearch">
+            <input
+              type="search"
+              aria-label="搜索当前联系"
+              placeholder="名称、关系、用途或限制"
+              value={query}
+              onChange={(e) => {
+                search(e.target.value)
+                show(6)
+              }}
+            />
+            <small role="status">{filtered.length} 项</small>
+          </div>
+        </>
+      )}
+      {filtered.slice(0, count).map(({ key, item, traits, relationship }) => (
+        <div className="dwContact" key={key}>
+          <button onClick={() => open(item.ref)}>
+            <strong>{item.name}</strong>
+            <small>{item.ref}</small>
+          </button>
+          <button onClick={() => jump(key)}>{relationship} ↗</button>
+          {!!traits.length && (
+            <div className="dwContactTraits">
+              {traits.map((t) => (
+                <span key={t} title={t}>
+                  {t}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      ))}
+      {many && (
+        <div className="dwContactFoot">
+          {count < filtered.length && (
+            <button onClick={() => show(count + 12)}>再看 {Math.min(12, filtered.length - count)} 项</button>
+          )}
+          {count > 6 && <button onClick={() => show(6)}>收起列表</button>}
+          <button onClick={() => jump()}>在图中查看 ↗</button>
+        </div>
       )}
     </div>
   )

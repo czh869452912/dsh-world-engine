@@ -8,7 +8,7 @@ import { neighborhoods, overviewIndex, kindOf, isMembership } from './clusters.j
 import { NetworkOverview } from './NetworkOverview.jsx'
 import { CompoundField, FrameZoom } from './CompoundField.jsx'
 import { symbols, tones } from './networkMarks.js'
-import { DossierFace } from './Dossier.jsx'
+import { DossierFace, ContactList } from './Dossier.jsx'
 import { templates } from '../project/dossier.ts'
 import { ModeSwitch, useAppearance } from './Observatory.jsx'
 const faction = (ref) => ref.startsWith('faction:')
@@ -648,6 +648,17 @@ export function Network({
             head={{ project: { assets: [] }, through: at }}
             item={{ ...projected, kind: kindOf(preview), id: preview.slice(preview.indexOf(':') + 1) }}
             status={(caption || '关系快照') + ' · 只读'}
+          />
+          <ContactList
+            key={preview}
+            map={now}
+            root={preview}
+            open={showCard}
+            jump={(value) => {
+              showCard(null)
+              select(preview)
+              if (value) inspectLink(value)
+            }}
           />
         </NetworkDesk>
       )}
