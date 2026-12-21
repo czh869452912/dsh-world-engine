@@ -11,6 +11,38 @@ export const networkStyle = `
 .dwNetCaption b{color:var(--ink);font-size:14px}
 .dwNetCaption b:before{content:'';display:inline-block;width:4px;height:12px;background:var(--flare);margin-right:6px}
 .dwNetPlot,.dwNetInspect{min-width:0}
+.dwTerminal .dwNetwork .dwIndependent{font-size:13px;container-type:inline-size;border-block:1px solid var(--edge);background:var(--ground)}
+.dwe.dwTerminal .dwNetwork button.dwFreeTitle{display:flex;align-items:center;justify-content:space-between;gap:3px 12px;flex-wrap:wrap;
+  width:100%;border:0;border-radius:0;text-align:left;padding:7px 12px;background:var(--wash);color:var(--ink)}
+.dwFreeTitle b{color:var(--mark)}
+.dwFreeTitle[aria-expanded=true] b,.dwFreeTitle:hover b{color:var(--accent)}
+.dwFreeTitle span,.dwFreeGuide,.dwFreePage,.dwFreeEntry small{color:var(--mute);font-size:12px}
+.dwFreeTools,.dwFreePage,.dwFreeEntry>div:first-child,.dwFreeEvidence>div{display:flex;align-items:center;gap:6px;padding:5px 12px}
+.dwFreeTools,.dwFreePage{flex-wrap:wrap}
+.dwFreeTools{padding-top:9px}
+.dwFreeTools>div{display:flex;gap:3px}
+.dwTerminal .dwNetwork .dwFreeTools input{flex:1 1 128px;width:0;min-width:min(110px,100%);max-width:100%;padding:4px 8px;font-size:13px;min-height:29px}
+.dwFreeGuide{padding:0 12px 8px}
+.dwFreePage>span:first-child{margin-right:auto}
+.dwFreeEntry,.dwFreePage{border-top:1px solid var(--edge)}
+.dwFreeEntry>div:first-child>span{font-size:12px;width:68px;flex:none}
+.dwe.dwTerminal .dwNetwork button.dwFreeCard{flex:1;min-width:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;text-align:left;
+  font-weight:600;border-color:transparent;background:transparent;padding:3px 0}
+.dwe.dwTerminal .dwNetwork button.dwFreeCard:hover{text-decoration:underline}
+.dwFreeEvidence{padding:3px 2px;background:var(--tint);border-left:3px solid var(--accent)}
+.dwFreeEvidence>div{justify-content:space-between;overflow-wrap:anywhere;font-size:12px;color:var(--mute)}
+.dwFreeEvidence span{display:block;color:var(--ink);font-size:13px}
+.dwFreeEvidence b{color:var(--mark)}
+.dwFreeEvidence button{flex:none}
+.dwFreeEvidence>button{margin:4px 12px}
+@container(max-width:425px){
+  .dwe.dwTerminal .dwIndependent :is(button,select){padding:3px 6px;font-size:12px}
+  .dwFreeTitle span{margin-left:auto}
+  .dwFreeTools>div{width:100%}
+  .dwFreeTools>div button{flex:auto}
+  .dwFreeEntry>div:first-child>span{width:61px}
+  .dwFreeEvidence>div{align-items:flex-start;flex-direction:column}
+}
 @container(min-width:800px){
   .dwNetGrid{display:grid;grid-template-columns:minmax(0,1fr) clamp(245px,29%,360px);align-items:stretch}
   .dwNetInspect{border-left:1px solid var(--edge);display:flex;flex-direction:column;contain:size;min-height:230px;overflow:auto;overscroll-behavior:contain}

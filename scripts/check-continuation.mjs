@@ -38,7 +38,7 @@ function fixture(p) {
       kind,
       id: kind + i,
       name: title + (i + 1),
-      summary: '沈宁记录的一份档案。'
+      summary: i === 21 ? '待定。' : '沈宁记录的一份档案。'
     }))
   )
   const relations = []
@@ -231,6 +231,13 @@ export async function checkContinuation(page, file) {
       'both columns fit at phone width'
     )
     await frames.screenshot({ path: 'dist/dsh-frames-narrow.png' })
+    const shelf = frames.getByRole('region', { name: '独立档案' })
+    await button('独立档案 58', frames).click()
+    await button('查看线索 · 罗盘2', shelf).click()
+    await shelf.getByText('沈宁记录的一份档案', { exact: true }).waitFor()
+    assert.ok(await shelf.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), 'narrow archive width')
+    await shelf.screenshot({ path: 'dist/dsh-independent-narrow.png' })
+    await button('独立档案 58', frames).click()
     await frames.getByLabel('适配关系图').click()
     assert.ok(await diagram.evaluate(fits), 'narrow full diagram')
     await page.setViewportSize(original)
@@ -245,12 +252,12 @@ export async function checkContinuation(page, file) {
       ['people', 17],
       ['groups', 16],
       ['settings', 3],
-      ['hints', 61]
+      ['hints', 60]
     ]) {
       await layer.selectOption(value)
       assert.equal(await diagram.locator('.dwFrameWire').count(), count, value)
     }
-    assert.equal(await diagram.locator('.dwWireStroke[stroke-dasharray]').count(), 61)
+    assert.equal(await diagram.locator('.dwWireStroke[stroke-dasharray]').count(), 60)
     await button('虚线提及', frames).click()
     assert.equal(await layer.inputValue(), 'all')
     await button('显示无连线实体 58', frames).click()
@@ -279,8 +286,39 @@ export async function checkContinuation(page, file) {
     await button('全部人物 17', desk).click()
     await desk.screenshot({ path: 'dist/dsh-cross.png' })
     await button('连线图', desk).click()
-    await button('隐藏无连线实体 58', desk).click()
     assert.equal(await desk.locator('.dwNetNode').count(), 35)
+    await button('独立档案 58', desk).click()
+    await shelf.getByText(/有线索 57.*暂无新线索 1/).waitFor()
+    await button('下一页', shelf).click()
+    await shelf.getByText('2 / 10').waitFor()
+    await button('暂无新线索', shelf).click()
+    assert.equal(await shelf.locator('.dwFreeEntry').count(), 1)
+    assert.equal(await shelf.getByText('建立联系').count(), 0)
+    await button('打开独立档案 · 航海法22', shelf).click()
+    await previewCard.getByRole('heading', { name: '航海法22' }).waitFor()
+    await previewCard.press('Escape')
+    await button('有线索', shelf).click()
+    await shelf.getByLabel('独立档案类型').selectOption('location')
+    await shelf.getByLabel('搜索独立档案').fill('河道2')
+    assert.equal(await shelf.locator('.dwFreeEntry').count(), 1)
+    await button('查看线索 · 河道2', shelf).click()
+    await desk.evaluate((el) => {
+      el.scrollTop = 0
+    })
+    await desk.screenshot({ path: 'dist/dsh-independent.png' })
+    await button('核对联系 · 河道2 与 沈宁', shelf).click()
+    await desk
+      .locator('.dwNetDetail')
+      .getByText(/沈宁记录的一份档案/)
+      .waitFor()
+    assert.equal(await desk.getByLabel('聚焦实体').inputValue(), 'location:location1')
+    assert.equal(await desk.locator('.dwNetNode').count(), 2)
+    await button('返回全局', desk).click()
+    assert.equal(await button('虚线提及', desk).getAttribute('aria-pressed'), 'false')
+    assert.equal(await desk.locator('.dwNetNode').count(), 35)
+    assert.equal(await shelf.getByLabel('搜索独立档案').inputValue(), '河道2')
+    await button('重置筛选', shelf).click()
+    await button('独立档案 58', desk).click()
     await button('显示无连线实体 58', desk).click()
     assert.equal(await desk.locator('.dwNetNode').count(), 93)
     await button('分层总览', desk).click()

@@ -1,4 +1,4 @@
-export { frame, pairKey } from '../knowledge/frame.ts'
+export { frame, pairKey, connectionIndex } from '../knowledge/frame.ts'
 // A correction is inserted after the chosen action, including within a single tick.
 export function relationAt(map, events, from, to, event) {
   const index = event ? events.findIndex((e) => e.id === event) : -1

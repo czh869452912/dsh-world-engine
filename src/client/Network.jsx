@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useProjection } from './useProjection.js'
 import { RelationForm, StagedRelations, stageRelation } from './RelationForm.jsx'
-import { arrange, frame, networkDiff, pairKey } from './network.js'
+import { arrange, frame, networkDiff, connectionIndex } from './network.js'
+import { Independent } from './Independent.jsx'
 import { neighborhoods, groupLayout, connection, overviewIndex, kindOf, isMembership } from './clusters.js'
 import { NetworkOverview } from './NetworkOverview.jsx'
 import { CompoundField, FrameZoom } from './CompoundField.jsx'
@@ -295,12 +296,14 @@ export function Network({
     [playing, play] = useState(false)
   const [pinned, pin] = useState(memory?.pinned ?? null)
   const [mode, switchMode] = useState(memory?.display)
-  const [connected, setConnected] = useState(memory?.connected ?? false)
+  const [connected, setConnected] = useState(memory?.connected)
   const [hideLoose, setHideLoose] = useState(memory?.hideLoose ?? true)
   const [strict, setStrict] = useState(memory?.strict ?? false)
   const [beside, setBeside] = useState(memory?.beside)
   const [preview, showCard] = useState(null)
   const inspect = useRef(null)
+  const createForm = useRef(null)
+  const [clue, revealClue] = useState('')
   const compareFrom = (value) => {
     if (memory) memory.pinned = value
     pin(value)
@@ -324,7 +327,12 @@ export function Network({
   const at = Math.min(time ?? map.through, map.through)
   const index = map.times.findLastIndex((t) => t <= at)
   const prior = map.times[index - 1]
-  const mentions = hints ?? !map.records.some((r) => r.at <= at && r.layer !== '提及' && !r.ended)
+  const localClue = !!clue && clue === focus && map.nodes.some((n) => n.ref === focus && n.at <= at)
+  const mentions =
+    localClue ||
+    (hints ??
+      (map.nodes.filter((n) => n.at <= at).length <= 15 &&
+        !map.records.some((r) => r.at <= at && r.layer !== '提及' && !r.ended)))
   const now = useMemo(() => frame(map, at, mentions), [map, at, mentions])
   const before = useMemo(
     () =>
@@ -347,6 +355,7 @@ export function Network({
   }
   const select = (ref) => {
     setFocus(ref)
+    revealClue('')
     pick('')
     filter('all')
     scale(0)
@@ -400,28 +409,48 @@ export function Network({
   const current = edges.find((e) => e.key === edge) ?? lost
   const priorEdge = before?.edges.get(edge)
   const linked = useMemo(() => {
-    if (center || !edges.length || activeLayer === 'changes') return nodes
+    if (
+      center ||
+      activeLayer === 'changes' ||
+      (!edges.length && (nodes.length <= 15 || !['all', 'settings'].includes(activeLayer)))
+    )
+      return nodes
     const ends = new Set(edges.flatMap((e) => [e.from, e.to]))
     return nodes.filter((n) => ends.has(n.ref))
   }, [nodes, edges, center, activeLayer])
   const overview = useMemo(() => (center ? null : overviewIndex(nodes, edges)), [center, nodes, edges])
   const canCompare =
     !!overview?.factions.length && !!overview.people.length && ['all', 'members'].includes(activeLayer)
-  const auto =
-    all.length > 15 || now.edges.size > 20 ? (overview?.factions.length ? 'factions' : 'types') : 'graph'
+  const dense = all.length > 15 || now.edges.size > 20
+  const auto = dense ? (overview?.factions.length ? 'factions' : 'types') : 'graph'
   const display = center || !nodes.length ? 'graph' : mode === 'matrix' && !canCompare ? auto : (mode ?? auto)
   const graph = display === 'graph'
   const compound = display === 'factions' || display === 'types'
   const sidebar = beside ?? (!!current || activeLayer === 'changes' || !!pinned)
-  const hide = compound ? hideLoose : connected
+  const hide = compound ? hideLoose : (connected ?? dense)
   const visible = hide ? linked : nodes
   const regions = useMemo(
-    () => (!graph || center ? null : neighborhoods(visible, edges)),
+    () => (!graph || center || !visible.length ? null : neighborhoods(visible, edges)),
     [graph, center, visible, edges]
   )
   const inspectLink = (key) => {
     pick(key)
     requestAnimationFrame(() => inspect.current?.scrollIntoView({ block: 'nearest' }))
+  }
+  const inspectClue = (ref, key) => {
+    select(ref)
+    revealClue(ref)
+    inspectLink(key)
+  }
+  const createLink = (ref) => {
+    select(ref)
+    requestAnimationFrame(() => {
+      const form = createForm.current
+      if (!form) return
+      form.open = true
+      form.scrollIntoView({ block: 'nearest' })
+      form.querySelector('select[aria-label="关系终点"]')?.focus()
+    })
   }
   const projected = now.nodes.get(preview)
   const selected = now.nodes.get(center)
@@ -437,19 +466,17 @@ export function Network({
     return () => clearTimeout(handle)
   }, [playing, index, map])
   const actual = edges.filter((e) => !e.hint).length
-  const { suggested, hidden } = useMemo(() => {
-    const hidden = new Map()
-    if (mentions) return { suggested: 0, hidden }
-    const pairs = new Set()
-    for (const r of map.records) {
-      if (r.at > at || r.layer !== '提及' || (center && r.from !== center && r.to !== center)) continue
-      const key = pairKey(r.from, r.to)
-      if (now.pairs.has(key) || pairs.has(key)) continue
-      pairs.add(key)
-      for (const ref of [r.from, r.to]) hidden.set(ref, (hidden.get(ref) ?? 0) + 1)
-    }
-    return { suggested: pairs.size, hidden }
-  }, [now, mentions, at, center, map])
+  const contacts = useMemo(
+    () => connectionIndex(mentions ? now : frame(map, at, true)),
+    [map, at, mentions, now]
+  )
+  const suggested = mentions ? 0 : center ? (contacts.hints.get(center)?.length ?? 0) : contacts.suggested
+  const hidden = useMemo(
+    () => new Map([...contacts.hints].map(([ref, pairs]) => [ref, pairs.length])),
+    [contacts]
+  )
+  const independent =
+    activeLayer === 'settings' ? contacts.independent.filter((n) => settings(n.ref)) : contacts.independent
   return (
     <div className="dwNetwork">
       <div className="dwNetHead">
@@ -529,7 +556,9 @@ export function Network({
           title={suggested ? '另有 ' + suggested + ' 对名称提及待核实' : '切换未确认的文本提及'}
           onClick={() => {
             if (layer === 'hints') filter('all')
-            toggle(!mentions)
+            if (!localClue || hints) toggle(!mentions)
+            revealClue('')
+            if (current?.hint) pick('')
           }}
         >
           虚线提及
@@ -625,6 +654,16 @@ export function Network({
       </div>
       <div className="dwNetGrid" data-compound={compound} data-side={sidebar}>
         <div className="dwNetPlot">
+          {!center && (graph || compound) && ['all', 'settings'].includes(activeLayer) && (
+            <Independent
+              {...{ name, card, memory }}
+              items={independent}
+              hints={contacts.hints}
+              empty={!visible.length}
+              inspect={inspectClue}
+              create={propose && head.project.entities?.length > 1 ? createLink : null}
+            />
+          )}
           {!compound && (
             <div className="dwNetLegend">
               {graph &&
@@ -649,7 +688,9 @@ export function Network({
               {center && <button onClick={() => select('')}>返回全局</button>}
             </div>
           )}
-          {compound ? (
+          {!visible.length && nodes.length ? (
+            <p>此范围暂无连线。可查阅独立档案，或显示全部无连线实体。</p>
+          ) : compound ? (
             <CompoundField
               nodes={visible}
               actual={actual}
@@ -663,7 +704,7 @@ export function Network({
               layer={activeLayer}
               matrix={display === 'matrix'}
               {...{ memory, card, select, edge, delta }}
-              hidden={activeLayer === 'all' ? hidden : null}
+              hidden={activeLayer === 'all' && !mentions ? hidden : null}
               reveal={(ref) => {
                 select(ref)
                 toggle(true)
@@ -809,7 +850,11 @@ export function Network({
                 </div>
               )}
               {propose && (
-                <RelationForm key={head.request + center} {...{ center, name, head, map, propose }} />
+                <RelationForm
+                  key={head.request + center}
+                  formRef={createForm}
+                  {...{ center, name, head, map, propose }}
+                />
               )}
               <div className="dwNetRows">
                 {[...edges]

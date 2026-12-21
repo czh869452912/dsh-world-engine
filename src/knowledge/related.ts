@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { entityRef, kinds, templates, type EntityKind } from '../project/dossier.js'
 import type { View } from './graph.js'
-import { frame, type ActiveRow } from './frame.js'
+import { connectionIndex, frame, type ActiveRow } from './frame.js'
 import { network } from './network.js'
 
 export const relatedLimit = 12288
@@ -88,7 +88,8 @@ export function readRelated(view: View, args: unknown, stamp: { base: number; dr
   const at = f.at ?? view.through
   if (at > view.through) throw Error('超出当前推演时刻')
   const include = !!(f.unlinked || f.mentions)
-  const { nodes, edges } = frame(network(view, include), at, include)
+  const current = frame(network(view, include), at, include)
+  const { nodes, edges } = current
   const focus = new Set(f.related)
   for (const ref of focus)
     if (!nodes.has(ref)) throw Error('当前时刻没有对象 ' + ref + '，用 world_query 搜索完整引用。')
@@ -109,34 +110,23 @@ export function readRelated(view: View, args: unknown, stamp: { base: number; dr
     )
   }
   const rows: { entities: string[]; row?: ActiveRow }[] = []
-  const linked = new Set<string>(),
-    mentions = new Map<string, number>()
-  for (const edge of edges.values()) {
-    const refs = [edge.from, edge.to]
-    if (f.unlinked) {
-      for (const ref of refs) {
-        if (edge.hint) mentions.set(ref, (mentions.get(ref) ?? 0) + 1)
-        else linked.add(ref)
+  const index = f.unlinked ? connectionIndex(current) : null
+  if (index) {
+    for (const n of index.independent) if (matches(n)) rows.push({ entities: [n.ref] })
+  } else
+    for (const edge of edges.values()) {
+      const refs = [edge.from, edge.to]
+      if (edge.hint !== !!f.mentions || !refs.some((ref) => focus.has(ref))) continue
+      for (const row of edge.current) {
+        if (f.labels && !f.labels.includes(row.label)) continue
+        const neighbors = []
+        if (focus.has(row.from) && f.direction !== 'in') neighbors.push(row.to)
+        if (focus.has(row.to) && f.direction !== 'out') neighbors.push(row.from)
+        const entities = neighbors.filter((ref) => matches(nodes.get(ref)!, row))
+        if (entities.length) rows.push({ entities, row })
       }
-      continue
     }
-    if (edge.hint !== !!f.mentions || !refs.some((ref) => focus.has(ref))) continue
-    for (const row of edge.current) {
-      if (f.labels && !f.labels.includes(row.label)) continue
-      const neighbors = []
-      if (focus.has(row.from) && f.direction !== 'in') neighbors.push(row.to)
-      if (focus.has(row.to) && f.direction !== 'out') neighbors.push(row.from)
-      const entities = neighbors.filter((ref) => matches(nodes.get(ref)!, row))
-      if (entities.length) rows.push({ entities, row })
-    }
-  }
-  if (f.unlinked) {
-    for (const e of view.project.entities ?? []) {
-      const ref = e.kind + ':' + e.id
-      if (!linked.has(ref) && matches(nodes.get(ref)!)) rows.push({ entities: [ref] })
-    }
-    rows.sort((a, b) => (mentions.get(b.entities[0]) ?? 0) - (mentions.get(a.entities[0]) ?? 0))
-  } else rows.sort((a, b) => b.row!.at - a.row!.at)
+  if (!index) rows.sort((a, b) => b.row!.at - a.row!.at)
   const positions = new Map<string, string>()
   for (const e of view.events) {
     if (e.at > at) break
@@ -154,7 +144,7 @@ export function readRelated(view: View, args: unknown, stamp: { base: number; dr
     focus: [...focus].map((ref) => ({ ref, name: nodes.get(ref)!.name, position: positions.get(ref) })),
     total: rows.length,
     ...(f.mentions && { warning: '文字提及仅供核对，方向和关系均未确认。' }),
-    ...(f.unlinked && { withMentions: rows.filter((x) => mentions.has(x.entities[0])).length })
+    ...(index && { withMentions: rows.filter((x) => index.hints.has(x.entities[0])).length })
   }
   const entities = new Map<string, ReturnType<typeof card>>()
   const relations: ReturnType<typeof evidence>[] = []
@@ -165,7 +155,7 @@ export function readRelated(view: View, args: unknown, stamp: { base: number; dr
       .filter((ref) => !entities.has(ref))
       .map((ref) => ({
         ...card(nodes.get(ref)!, f.fields),
-        ...(f.unlinked && { mentions: mentions.get(ref) ?? 0 })
+        ...(index && { mentions: index.hints.get(ref)?.length ?? 0 })
       }))
     const record = row && evidence(row)
     used += extras.reduce((sum, n) => sum + size(n) + 1, 0) + (record ? size(record) + 1 : 0)
@@ -225,20 +215,12 @@ export function relationPreviews(view: View, focus: string[]) {
 // deliberately isolated entry does not block drafting or require a reply.
 export function unlinkedClues(view: View, edited: Set<string>) {
   if (!edited.size) return
-  const { edges } = frame(network(view), view.through, true)
-  const pending = new Map<string, number>()
-  const linked = new Set<string>()
-  for (const edge of edges.values())
-    for (const ref of [edge.from, edge.to]) {
-      if (!edited.has(ref)) continue
-      if (!edge.hint) linked.add(ref)
-      else pending.set(ref, (pending.get(ref) ?? 0) + 1)
-    }
-  const candidates = [...pending].filter(([ref]) => !linked.has(ref)).sort((a, b) => b[1] - a[1])
+  const { independent, hints } = connectionIndex(frame(network(view), view.through, true))
+  const candidates = independent.filter(({ ref }) => edited.has(ref) && hints.has(ref))
   if (!candidates.length) return
   return {
     total: candidates.length,
-    refs: candidates.slice(0, 5).map(([ref]) => ref),
+    refs: candidates.slice(0, 5).map(({ ref }) => ref),
     hint: '本步有未关联档案被文字提及。必要时用 world_read({draft,related:refs,mentions:true}) 核对。只在依据明确时补关系，可保留独立设定。'
   }
 }

@@ -7,6 +7,7 @@ type Party = {
   ref: string
   name: string
   at: number
+  registered?: boolean
   summary?: string
   profile?: Profile
   aliases?: string[]
@@ -54,7 +55,7 @@ export function network(view: View, includeMentions = true) {
   for (const e of entities) {
     const ref = e.kind + ':' + e.id
     ensure(ref, 0, e.name, e.summary)
-    Object.assign(nodes.get(ref)!, { profile: orderedProfile(e.profile), aliases: e.aliases })
+    Object.assign(nodes.get(ref)!, { registered: true, profile: orderedProfile(e.profile), aliases: e.aliases })
     if (!includeMentions) continue
     const parts = e.name.match(/^(.+?)[（(]([^）)]+)[）)]$/)
     for (const alias of [e.name, e.id, ...(e.aliases ?? []), ...(parts?.slice(1) ?? [])]) {

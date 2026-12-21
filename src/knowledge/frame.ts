@@ -64,3 +64,26 @@ export function frame(map: Network, at: number, mentions = true) {
   }
   return { nodes, edges, pairs }
 }
+
+// Use a frame with mentions enabled. One pair has at most one open
+// suggestion, regardless of how many times the names appeared together.
+export function connectionIndex({ nodes, edges }: ReturnType<typeof frame>) {
+  const linked = new Set<string>()
+  const hints = new Map<string, FramePair[]>()
+  let suggested = 0
+  for (const edge of edges.values()) {
+    if (edge.hint) suggested++
+    for (const ref of [edge.from, edge.to]) {
+      if (!edge.hint) linked.add(ref)
+      else {
+        const list = hints.get(ref) ?? []
+        list.push(edge)
+        hints.set(ref, list)
+      }
+    }
+  }
+  const independent = [...nodes.values()]
+    .filter((n) => n.registered && !linked.has(n.ref))
+    .sort((a, b) => (hints.get(b.ref)?.length ?? 0) - (hints.get(a.ref)?.length ?? 0))
+  return { independent, hints, suggested }
+}

@@ -35,13 +35,14 @@ export function StagedRelations({ propose, name, head }) {
   )
 }
 
-export function RelationForm({ edge, center, name, head, map, propose }) {
+export function RelationForm({ edge, center, name, head, map, propose, formRef }) {
   const project = head.project
   const parties = (project.entities ?? []).map((e) => ({
     value: e.kind + ':' + e.id,
     label: templates[e.kind].title + ' · ' + e.name + (e.id !== e.name ? ' / ' + e.id : '')
   }))
-  const source = edge?.current.find((r) => r.layer === '关系') ?? edge?.current[0]
+  const manual = edge?.current.find((r) => r.layer === '关系')
+  const source = manual ?? edge?.current[0]
   const selected = source?.from || center || ''
   const [first, start] = useState(selected)
   const [second, end] = useState(source?.to ?? '')
@@ -93,8 +94,13 @@ export function RelationForm({ edge, center, name, head, map, propose }) {
     ...(ended && { ended: true })
   })
   return (
-    <details className="dwRelationForm">
-      <summary>{edge?.hint ? '把提及整理成关系' : edge ? '变更或解除关系' : '＋ 建立关系'}</summary>
+    <details className="dwRelationForm" ref={formRef}>
+      <summary>
+        {edge?.hint ? '把提及整理成关系' : manual ? '变更或解除关系' : edge ? '另建关系' : '＋ 建立关系'}
+      </summary>
+      {edge && !manual && !edge.hint && (
+        <small>当前联系来自{source.layer}记录。这里可以补充关系，修改原联系请调整来源。</small>
+      )}
       <div className="dwRelationEnds">
         {pick(from, start, to, '关系起点')}
         <button
