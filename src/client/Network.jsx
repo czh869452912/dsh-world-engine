@@ -3,7 +3,8 @@ import { useProjection } from './useProjection.js'
 import { RelationForm, StagedRelations, stageRelation } from './RelationForm.jsx'
 import { arrange, frame, networkDiff, connectionIndex } from './network.js'
 import { Independent } from './Independent.jsx'
-import { neighborhoods, groupLayout, connection, overviewIndex, kindOf, isMembership } from './clusters.js'
+import { neighborhoods, groupLayout, overviewIndex, kindOf, isMembership } from './clusters.js'
+import { wireRoutes } from './freeRoutes.js'
 import { NetworkOverview } from './NetworkOverview.jsx'
 import { CompoundField, FrameZoom } from './CompoundField.jsx'
 import { symbols, tones, short, activate } from './networkMarks.js'
@@ -44,11 +45,7 @@ function Field({ nodes, edges, center, delta, select, card, pick, edge, zoom, me
     [nodes, edges, center, compact, groups]
   )
   const [hover, highlight] = useState('')
-  const routes = useMemo(
-    () =>
-      new Map(edges.map((e) => [e.key, connection(field, field.nodes.get(e.from), field.nodes.get(e.to))])),
-    [field, edges]
-  )
+  const routes = useMemo(() => wireRoutes(field, edges), [field, edges])
   const light = nodes.some((n) => n.ref === hover) ? hover : ''
   const link = edges.find((e) => e.key === edge)
   const neighbors = new Set(
@@ -428,7 +425,7 @@ export function Network({
   const compound = display === 'factions' || display === 'types'
   const sidebar = beside ?? (!!current || activeLayer === 'changes' || !!pinned)
   const hide = compound ? hideLoose : (connected ?? dense)
-  const visible = hide ? linked : nodes
+  const visible = (graph || compound) && hide ? linked : nodes
   const regions = useMemo(
     () => (!graph || center || !visible.length ? null : neighborhoods(visible, edges)),
     [graph, center, visible, edges]
@@ -606,7 +603,7 @@ export function Network({
                 势力分区
               </button>
             )}
-            {compound ? (
+            {!visible.length ? null : compound ? (
               <FrameZoom {...{ zoom, scale }} />
             ) : (
               <>

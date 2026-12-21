@@ -1,3 +1,4 @@
+import { solveLayout, layoutSize } from './freeLayout.js'
 export { frame, pairKey, connectionIndex } from '../knowledge/frame.ts'
 // A correction is inserted after the chosen action, including within a single tick.
 export function relationAt(map, events, from, to, event) {
@@ -174,6 +175,27 @@ function untangle(points, links) {
 export function arrange(items, edges, center, previous, compact = false) {
   const count = items.length
   if (center && count > 7) return star(items, center, compact)
+  // Bound the all-pairs search. Use the inexpensive placement below for
+  // tiny diagrams, edgeless rosters and unusually large overviews.
+  if (!center && count >= 8 && count <= 112 && edges.length && edges.length <= 360) {
+    const { w, h } = layoutSize(count, compact)
+    if (previous?.size === count && items.every((n) => previous.has(n.ref))) {
+      const points = items.map((n) => ({ ...n, x: previous.get(n.ref).x * w, y: previous.get(n.ref).y * h }))
+      if (
+        points.every(
+          (p, i) =>
+            p.x >= 54 &&
+            p.x <= w - 54 &&
+            p.y >= 22 &&
+            p.y <= h - 22 &&
+            points.slice(i + 1).every((q) => Math.abs(q.x - p.x) >= 105 || Math.abs(q.y - p.y) >= 44)
+        )
+      )
+        return { w, h, nodes: new Map(points.map((p) => [p.ref, p])) }
+    }
+    const result = solveLayout(items, edges, compact)
+    if (result) return result
+  }
   const cols = Math.ceil(Math.sqrt(count * (compact ? 0.72 : 1.6)))
   const w = Math.max(compact ? 312 : 580, cols * 120)
   const h = Math.max(count <= 5 ? 248 : 352, Math.ceil(count / (w / 120)) * 99)
