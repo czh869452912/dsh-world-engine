@@ -3,12 +3,15 @@ import { responseProblems } from '../project/responses.js'
 import { evaluate, type Project } from '../project/schema.js'
 import { defaults } from '../plugins/index.js'
 import { entityBlockers } from '../project/removal.js'
+import { verifyRelationBatches } from '../project/relationBatch.js'
 import type { Command, Check } from '../services/registry.js'
 export type { Command, Check }
 export const command = defaults.parser('op')
 export const check = defaults.parser('kind')
 export function applyBatch(source: Project, ops: Command[], version: string, registry = defaults) {
-  return evaluate(editProject(source, ops, version, registry), registry)
+  const view = evaluate(editProject(source, ops, version, registry), registry)
+  verifyRelationBatches(view, ops)
+  return view
 }
 export function editProject(source: Project, ops: Command[], version: string, registry = defaults) {
   const p = structuredClone(source)

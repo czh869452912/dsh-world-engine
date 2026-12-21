@@ -243,3 +243,53 @@ test('when a registered character is in transit the previous location is absent 
   const next = await read({ draft, at: 3, related: [hero], kind: 'location' })
   assert.equal(next.relations[0].to, south)
 })
+
+test('a batch creates, changes and ends 20 independent links atomically while retaining history and drafts', async (t) => {
+  const p = kit()
+  p.relations = []
+  const { read, invoke, db, book } = bind(t, p)
+  const to = p.entities.filter((e) => e.id.startsWith('item')).map((e) => 'object:' + e.id)
+  const pack = { op: 'relation.batch', id: 'bag', from: hero, to, label: '携带' }
+  const saved = await invoke('world_edit', { changes: [pack] })
+  const readPack = (draft, at = 1) => read({ ...(draft && { draft }), at, related: [hero], kind: 'object' })
+  const full = await readPack(saved.draft)
+  assert.equal(full.total, 20)
+  assert.equal(full.relations.at(-1).id, 'bag#20')
+  assert.equal((await readPack(undefined)).total, 0)
+  const save = (...changes) => invoke('world_edit', { draft: saved.draft, changes })
+  await assert.rejects(save(pack), /编号已用/)
+  await assert.rejects(save({ ...pack, id: 'double', to: [lamp, lamp] }), /目标不可重复/)
+  await assert.rejects(save({ ...pack, id: 'bad', to: [lamp, to[0]] }), /与当时的关系不符/)
+  await assert.rejects(save({ ...pack, id: 'bad', to: [...to, 'object:unknown'] }), /已有实体/)
+  await assert.rejects(
+    save({ ...pack, id: 'bad', event: 'offload', ended: true, label: '收存' }),
+    /当时的关系不符/
+  )
+  assert.equal(db.tasks(book)[0].step, 1)
+  const changed = await save(
+    { ...pack, id: 'store', to: to.slice(0, 10), label: '收存', event: 'offload', replaces: '携带' },
+    { ...pack, id: 'hand', to: to.slice(10), event: 'offload', ended: true }
+  )
+  assert.equal((await readPack(changed.draft, 0)).total, 20)
+  const now = await readPack(changed.draft)
+  assert.equal(now.total, 10)
+  assert.ok(now.relations.every((r) => r.label === '收存' && r.event === 'offload'))
+  assert.equal((await readPack(saved.draft)).total, 20)
+  assert.equal((await read({ draft: changed.draft, removal: to[0] })).relations, 2)
+})
+test('failed and future events cannot silently establish grouped relations', async (t) => {
+  const p = base()
+  p.domains = { 许可: [true, false] }
+  p.actions = [
+    { id: 'failed', actor: 'lin', at: 1, needs: { 许可: true } },
+    { id: 'later', actor: 'lin', at: 2 }
+  ]
+  p.horizon = 1
+  const { db, invoke, book } = bind(t, p)
+  for (const event of ['failed', 'later']) {
+    const change = { op: 'relation.batch', from: hero, to: [lamp], label: '获赠', event, id: 'test' }
+    await assert.rejects(invoke('world_edit', { changes: [change] }), /批量关系未生效/)
+    await assert.rejects(invoke('world_simulate', { until: 1, assumptions: [change] }), /批量关系未生效/)
+  }
+  assert.equal(db.tasks(book).length, 0)
+})

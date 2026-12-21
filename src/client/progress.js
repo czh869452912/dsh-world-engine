@@ -37,6 +37,7 @@ export function describeCall(name, raw) {
         return '拟定移除稿'
       if (args.draft) return '修订草稿'
       if (args.changes?.some?.((c) => c?.op === 'chapter.append')) return '续写场景'
+      if (args.changes?.some?.((c) => c?.op === 'relation.batch')) return '批量维护关系'
       if (args.changes?.some?.((c) => c?.op === 'entity.put' || c?.op === 'entity.patch')) return '构建设定'
   }
   return tools[name]

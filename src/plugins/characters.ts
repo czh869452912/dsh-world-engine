@@ -5,6 +5,7 @@ import { operation, condition, type Domain } from '../services/registry.js'
 import { plan, received } from '../engine/index.js'
 import { put, byId, removeById } from './shared.js'
 import { entityBlockers, entityRef, removeEntity } from '../project/removal.js'
+import { relationBatch, applyRelations } from '../project/relationBatch.js'
 const fields = schema.shape
 const time = z.number().int().nonnegative().max(1000000)
 
@@ -106,6 +107,11 @@ export const characters: Domain = {
     rule: (p, id) => removeById(p.rules, id)
   },
   commands: {
+    'relation.batch': operation(
+      relationBatch,
+      'relation.batch(id,from,to:[完整引用],label,membership?,event?,replaces?,ended?) 一次给同一起点登记 1–40 条同名联系。编号为批次id#1、#2 等。改写须用新批次、成功事件和 replaces 原关系名，解除用新批次、成功事件、原 label 和 ended:true。整批核对，任何冲突都不保存。',
+      applyRelations
+    ),
     'relation.put': operation(
       z.object({ op: z.literal('relation.put'), item: relation }).strict(),
       'relation.put(item:{id,from:"character:人物ID",to:"faction:势力ID",label:"成员",membership:true,event?,ended?}) 两端可为任意已建档实体。仅人物或下属势力明确隶属势力才标 membership:true，可分别登记多个归属。初始关系省略 event。变化用新 id 绑定成功事件，同方向最新状态生效，剧情中解除加 ended:true。纠正误录用 {op:"remove",type:"relation",id:"记录ID"}，可能恢复前一条关系。',

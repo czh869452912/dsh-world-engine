@@ -646,6 +646,7 @@ export function registerCompact(
         profileGuide +
         '已有档案局部修改 {op:"entity.patch",ref:"character:lin",profile:{身份:"船长"}}，不套 item。' +
         '六类档案间的明确关系用 {op:"relation.put",item:{id:"r1",from:"character:lin",to:"faction:社",label:"社长",membership:true}}。仅隶属势力时标 membership，可多重归属。变化用新 id 加 event。' +
+        '多条同类联系可用 {op:"relation.batch",id:"pack",from:"character:lin",to:["object:a","object:b"],label:"携带"}，最多 40 项。批量改写加 replaces 原名称，解除用原 label 加 ended:true，均需新批次 id 和成功 event。可执行条件另用事实、needs、sets。' +
         '续写例 changes:[{op:"chapter.append",id:"c2",scene:"重逢",at:9,actor:"lin",detail:"本场变化",paragraphs:["首段","次段"]}]。省略 chapter 接续末章，另起新章才填。可连写多场，各用新 id，at 从正史之后递增。段号 c2-1、c2-2。' +
         '同刻暗线放在该场之后 {op:"thread.step",id:"s1",thread:"线索ID",origin:"scene-c2",actor:"乙",title:"转移",detail:"场外进展"}。补叙过去请另建稿并核对 historyChange。' +
         '改原段用 {op:"passage.write",id,text}，情节有变用 {op:"scene.describe",event:"scene-c2",detail:"新摘要"}。event.put 仅安排事件，实际推进到 T3 需 {op:"advance",to:3}，以 changes.to 为准。' +
@@ -748,9 +749,13 @@ export function registerCompact(
                       : operations.some((o) => o.op === 'thread.step') && !writes.length
                         ? '暗线推进'
                         : operations.every((op) =>
-                              ['entity.put', 'entity.patch', 'relation.put', 'faction.put'].includes(
-                                String(op.op)
-                              )
+                              [
+                                'entity.put',
+                                'entity.patch',
+                                'relation.put',
+                                'relation.batch',
+                                'faction.put'
+                              ].includes(String(op.op))
                             )
                           ? '世界设定'
                           : '创作草稿'),
