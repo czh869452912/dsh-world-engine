@@ -4,7 +4,7 @@
 
 | 入口 | 常见参数 | 返回 |
 | --- | --- | --- |
-| `world_read` | 空参数、`selected`、`actor`、`passage`、`refs`、`removal`、`since`、`draft` 或 `capabilities` | 当前场景与最近五个任务、选段、角色投影、对象、删除影响、版本增量、审核状态或能力说明 |
+| `world_read` | 空参数、`selected`、`actor`、`passage`、`refs`、`related`、`unlinked`、`removal`、`removals`、`since`、`draft` 或 `capabilities` | 当前场景与最近五个任务、选段、角色投影、对象、当前联系、独立档案、删除影响、版本增量、审核状态或能力说明 |
 | `world_query` | `query`、`type`、`state`、`from`、`to`、`depth`、`at`、`draft` | 每页最多 20 条，过大的 `limit` 按 20 返回。用 `offset=nextOffset` 继续 |
 | `world_simulate` | `until`、可选 `assumptions` 与 `draft` | 下一次变化，或将假设与原方案推演至同一时刻并比较 |
 | `world_edit` | `changes`，可选 `base`、`draft`，首次可带 `objective`、`checks`，新会话起稿可带 `title` | 草稿引用、验收证据及变化摘要 |
@@ -66,6 +66,39 @@
 
 真实任职、关系、事件和消息须另用对应操作记录。素材用 `asset.put` 登记作者提供的引用，例如 `"links":[{"kind":"character","id":"lin"}]`，六类实体都可关联。旧链接 `person` 指向人物。精确解除一个版本的链接可用 `{"op":"asset.unlink","id":"portrait@2","ref":"character:lin"}`。本地文件由作者在[档案界面](../overview/dossiers.md)导入，不在工具参数中传文件内容或编造本地素材地址。
 
+### 按场景查当前联系
+
+写剧情、改设定和试演时，先看 `world_read()` 的 `connections`。它在预算内为最多四个近期对象列出各类邻居数和至多两个样例，不能据此判断清单是否完整。查名称、别名和历史路径用 `world_query`。已知引用时，`world_read` 可以从 1–8 个对象一次读取当前联系。以下例子假定人物、物品、地点与规则都已建档。
+
+```js
+// 同场人物和地点各自有哪些已确认联系
+world_read({related:["character:lin","location:port"]})
+
+// 一次查背包和每件物品的限制。继续沿物品查与它直接相连的规则和地点
+world_read({
+  related:["character:lin"], direction:"out", kind:"object",
+  labels:["携带","装备","持有"], fields:["用途","使用限制","内容","例外"],
+  followKinds:["lore","location"]
+})
+
+// 核对旧时刻，或查询草稿里的试演结果
+world_read({related:["object:lamp"],at:2})
+world_simulate({draft,until:8,assumptions,related:["character:lin"],kind:"object"})
+```
+
+- `direction` 取 `in`、`out` 或默认的 `both`。`kind` 筛选邻居的类型，`labels` 精确匹配关系名。若旧稿的称呼不统一，先省略 `labels`。`query` 在邻居的 ID、名称、别名、摘要、档案值和关系名中查找。可带 `base`、`draft`，用 `at` 查该版本内的生效时刻。档案属性来自所选版本。
+- `entities` 是本页去重的相邻档案。`fields` 最多八个档案字段，省略时返回简介和常用字段。传空数组只保留基础标识。过长的文字字段约在 88 字符处截短并记录在 `shortened` 中，按需用 `world_read({refs:[...]})` 查原档。
+- `relations` 按当前有向状态返回来源、时间和可追溯的编号。相同两端可有多种来源，图上只画一条线。直接查询的 `total` 数关系记录，不能当成物品件数。按 `entities[].ref` 区分道具。人物的 `focus[].position` 和物品的 `focus[].holder` 取推演事实，包括「在途」等无法画线的状态。
+- `followKinds` 再沿全部命中的邻居展开一次。筛选条件只作用于第一层，第二层保留真实方向和 `hop:2`、`via`，不会虚构起点到规则的关系。`directTotal` 和 `followTotal` 分别统计两层记录。先列第一层，再列第二层。20 条携带记录加 20 条约束通常能装进一页，共用规则的档案只出现一次。
+- 每页默认 32 条，展开第二层时默认 40 条。`limit` 可取 1–40，另有 12,288 个 UTF-16 代码单元的 JSON 上限。按 `nextOffset` 传下一页的 `offset`，直到它为 `null`。翻页时保持版本、时刻和筛选条件一致。
+- 试演结果放在 `projection`，标记 `hypothetical:true`，不和 `paths` 共用。这里的作者视角不能代替角色认知。写人物的判断和行动前，可用 `world_read({actor:"lin",draft,at:2})` 单独核对他实际获知的消息。
+
+### 找出缺少联系的档案
+
+`world_read({unlinked:true,kind:"location"})` 返回当前没有实线的已登记地点。`withMentions` 数有待核实线索的档案，单个对象的 `mentions` 数未确认的邻居。用 `world_read({related:["location:port"],mentions:true})` 单独核对提及的 `source`、`excerpt` 和可能存在的 `passage`，后者可用 `world_read({passage})` 查原段。方向和含义须看原文，不能把同句出现当作归属、持有、位置或角色记忆。
+
+保存后 `changes.unlinked` 可能提示本次涉及的未关联档案，最多附五个引用。核对时带同一 `draft`。无须给每份设定强加关系，此提示不会阻塞送审。
+
 ### 正式关系
 
 每条变更都需要 `op`。新增档案用 `entity.put` 加 `item`。已有档案的局部修改用 `entity.patch` 加 `ref` 和改动字段。关系单独用 `relation.put` 加 `item`，两端可以是任意已登记的实体。例如在同一人物身上分别记录两项隶属和一件物品。
@@ -80,6 +113,20 @@
 
 只有人物或下属势力指向上级势力时才能标 `membership:true`。这只表示图谱上的归属。需要有生效期限的模拟任职时，使用相应的势力成员记录。不要把提及、敌对和交易标为隶属。
 
+同一来源、同一关系、同一生效依据的多条记录，可在 `world_edit` 的 `changes` 中使用 `relation.batch`。以下三个步骤依次为登记、改写和解除。例中 `board` 与 `return` 是已成功发生且按时间先后排列的行动。
+
+```json
+[
+  {"op":"relation.batch","id":"kit","from":"character:lin","to":["object:lamp","object:rope"],"label":"携带"},
+  {"op":"relation.batch","id":"use","from":"character:lin","to":["object:lamp","object:rope"],"label":"装备","replaces":"携带","event":"board"},
+  {"op":"relation.batch","id":"unload","from":"character:lin","to":["object:lamp","object:rope"],"label":"装备","ended":true,"event":"return"}
+]
+```
+
+一次可传 1–40 个不同目标。批次 ID 至多 180 字符，生成 `kit#1`、`kit#2` 等可单独纠正的记录。改写和解除都用新 ID、成功事件及匹配当时状态的旧关系名。任一目标无效、编号冲突或旧关系不符时，整步都不会生效。`ended:true` 保留历史，误录则可单独删除对应的关系 ID。
+
+需要引擎真正执行行程和资源转手时，用地理、库存或行动效果维护模拟状态。使用档案 ID 对应实际的 `位置/人物ID` 和 `持有/物品ID`，位置值是地点 ID，持有人是人物 ID 或 `faction:势力ID`。两端都登记后可自动连线。生效结果包括失败时实际施加的效果。计划、未实施的转交、传闻均不会移动物品。若手录的「持有」「位于」与模拟状态不符，`verify` 提供要核对的事实、值、时刻和事件。模拟时按实际状态判断，独立保留手录记录供作者处理。其他自由文本标签不会自动作等义推断。
+
 ### 世界观与模拟规则
 
 自然规律、传统和禁忌可用 `{"op":"entity.put","item":{"kind":"lore","id":"逆潮","name":"逆潮","profile":{"范围":"潮汐港","内容":"每夜海水倒流七分钟。"}}}` 记录。在资料库选「世界观」或用 `world_query({"type":"lore"})` 查阅。人物只会从自身收到的消息中获得知识。未解线索可以先用 `thread` 记录，写入正文、有准确引文后再建立伏笔。
@@ -87,6 +134,8 @@
 需要由引擎推演的状态先用 `domain.set` 列出所有允许值，再用事件的 `sets` 初始化。人物为了目标可以采用的行动用 `rule.put`。例如耗时两刻的行动受到灯灭打断，可写 `"duration":2,"interruptWhen":{"灯亮":false}`，前提是已经定义布尔属性「灯亮」。
 
 ### 删除和纠错
+
+批量核对用 `world_read({removals:["object:lamp","object:rope"]})`，支持 1–40 个不同的完整引用。每个目标分别列出依赖数和关系数，两端都在清单里的关系只计入总数一次。历史记录、未生效的安排和依赖位置或持有事实的条件也需要检查。每页 16 条来源，用 `nextOffset` 翻页。预览不会执行删除。确认属于误录后，每份档案用一条 `remove`，可和引用修正放进同一步草稿。
 
 1. 用 `world_query({"type":"character","query":"周临"})` 查完整引用。精确别名、名称和 ID 优先于文本提及。同名时核对简介和关联对象，不能凭排序猜测。纠正草稿时，查询、预览和编辑都带同一个 `draft`。
 2. 用 `world_read({"removal":"character:extra"})` 查看删除影响。仅作者可读，可带 `base`、`draft`、`offset`。按 `nextOffset` 翻页。`registered` 表示有独立档案，`relations` 是随档案移除的正式关系数，`blockers` 是必须修正的引用处数。没有独立档案时，只处理生成节点的来源。
