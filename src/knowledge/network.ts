@@ -38,6 +38,7 @@ export function network(view: View, includeMentions = true) {
   const { project: p, through, events } = view
   const nodes = new Map<string, Party>()
   const records: RecordEdge[] = []
+  const assignments: { fact: string; value: string | number | boolean; event: string; at: number }[] = []
   const person = (actor: string) => 'character:' + actor
   const ensure = (ref: string, at: number, name = ref.slice(ref.indexOf(':') + 1), summary?: string) => {
     if (at > through) return
@@ -155,6 +156,9 @@ export function network(view: View, includeMentions = true) {
     for (const [fact, value] of Object.entries(e.sets)) {
       const position = fact.startsWith('位置/')
       if (!position && !fact.startsWith('持有/')) continue
+      // Preserve the actual state even when it has no drawable endpoint
+      // (in transit, lost, or the other party has no registered dossier).
+      assignments.push({ fact, value, event, at })
       const id = fact.slice(3)
       const prior = current.get(fact)
       const layer = position ? '位置' : '持有'
@@ -247,5 +251,5 @@ export function network(view: View, includeMentions = true) {
   const times = [...new Set([0, through, ...events.map((e) => e.at), ...records.map((e) => e.at)])].sort(
     (a, b) => a - b
   )
-  return { nodes: [...nodes.values()], records, times, through }
+  return { nodes: [...nodes.values()], records, assignments, times, through }
 }

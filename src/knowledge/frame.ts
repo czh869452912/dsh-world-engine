@@ -1,7 +1,13 @@
 import type { network } from './network.js'
 
 type Network = ReturnType<typeof network>
-export type ActiveRow = Network['records'][number] & { base?: number; sum?: number; score?: number }
+type Assignment = Network['assignments'][number]
+export type ActiveRow = Network['records'][number] & {
+  base?: number
+  sum?: number
+  score?: number
+  verify?: Assignment
+}
 export type FramePair = {
   key: string
   from: string
@@ -14,12 +20,30 @@ export type FramePair = {
 }
 
 export const pairKey = (a: string, b: string) => JSON.stringify(a < b ? [a, b] : [b, a])
+const channelKey = (row: ActiveRow) => JSON.stringify([row.from, row.layer, row.aspect])
+
+// An authored link doesn't move a simulation resource. Flag the exact
+// conventions only. "制作", "携带" and other labels have independent meanings.
+function mismatch(row: ActiveRow, state: Map<string, Assignment>) {
+  if (row.layer !== '关系') return
+  const { from, to, label } = row
+  if (label === '持有' && to.startsWith('object:') && /^(character|faction):/.test(from)) {
+    const held = state.get('持有/' + to.slice(7))
+    if (held && held.value !== from.replace(/^character:/, '')) return held
+  }
+  if (label === '位于' && from.startsWith('character:') && to.startsWith('location:')) {
+    const site = state.get('位置/' + from.slice(10))
+    if (site && site.value !== to.slice(9)) return site
+  }
+}
 
 // Shared by the author tools and the interactive diagram. This module has no
 // runtime dependencies on the engine, registry, UI or storage.
 // Collapse a pair to a single visual edge. Each direction and attitude keeps its own state.
 export function frame(map: Network, at: number, mentions = true) {
   const nodes = new Map(map.nodes.filter((n) => n.at <= at).map((n) => [n.ref, n]))
+  const state = new Map<string, Assignment>()
+  for (const entry of map.assignments ?? []) if (entry.at <= at) state.set(entry.fact, entry)
   const pairs = new Map<string, FramePair>()
   for (const r of map.records) {
     if (r.at > at) break
@@ -36,7 +60,7 @@ export function frame(map: Network, at: number, mentions = true) {
       signature: ''
     }
     pairs.set(key, pair)
-    const channel = JSON.stringify([r.from, r.layer, r.aspect])
+    const channel = channelKey(r)
     const last = pair.states.get(channel)
     let row: ActiveRow = r
     if (r.layer === '信任') {
@@ -56,13 +80,23 @@ export function frame(map: Network, at: number, mentions = true) {
     if (!active.length && pair.history.some((r) => r.layer !== '提及')) continue
     pair.hint = !active.length
     pair.current = active.length ? active : [pair.history.at(-1)!]
+    for (const [index, row] of pair.current.entries()) {
+      const verify = mismatch(row, state)
+      if (!verify) continue
+      const marked = { ...row, verify }
+      pair.history[pair.history.lastIndexOf(row)] = marked
+      pair.states.set(channelKey(row), marked)
+      pair.current[index] = marked
+    }
     // A repeated mention or a renamed scene changes evidence, not the relationship.
     pair.signature = JSON.stringify(
-      pair.current.map((r) => JSON.stringify([r.from, r.to, r.layer, r.aspect, r.label, r.membership])).sort()
+      pair.current
+        .map((r) => JSON.stringify([r.from, r.to, r.layer, r.aspect, r.label, r.membership, r.verify?.value]))
+        .sort()
     )
     edges.set(pair.key, pair)
   }
-  return { nodes, edges, pairs }
+  return { nodes, edges, pairs, state }
 }
 
 // Use a frame with mentions enabled. One pair has at most one open

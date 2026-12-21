@@ -228,6 +228,61 @@ test('a read-only simulation returns effective hypothetical holdings and a faile
   assert.equal(db.tasks(book).length, 0)
   await assert.rejects(invoke('world_simulate', { until: 1, related: [hero], paths: [] }), /分开试演/)
 })
+test('a manual holding that conflicts with a transfer remains auditable with the current owner and evidence', async (t) => {
+  const p = base()
+  const key = '持有/lamp'
+  p.relations = [{ id: 'old', from: hero, to: lamp, label: '持有' }]
+  p.domains = { [key]: ['lin', guild, 'lost'] }
+  p.actions = [
+    { id: 'start', at: 0, sets: { [key]: 'lin' } },
+    { id: 'move', at: 1, sets: { [key]: guild } },
+    { id: 'drop', at: 2, sets: { [key]: 'lost' } }
+  ]
+  p.horizon = 2
+  const { read } = bind(t, p)
+  const original = await read({ related: [lamp], at: 0 })
+  assert.equal(original.focus[0].holder, 'lin')
+  assert.equal(original.warning, undefined)
+  assert.equal(original.entities.length, 1)
+  const transfer = await read({ related: [lamp], at: 1 })
+  assert.equal(transfer.focus[0].holder, guild)
+  assert.equal(transfer.mismatches, 1)
+  assert.match(transfer.warning, /verify/)
+  assert.deepEqual(transfer.relations.find((r) => r.id === 'old').verify, {
+    fact: key,
+    value: guild,
+    at: 1,
+    event: 'move'
+  })
+  assert.equal(transfer.relations.find((r) => r.layer === '持有').verify, undefined)
+  const pack = await read({ related: [hero], kind: 'object', direction: 'out', labels: ['持有'] })
+  assert.equal(pack.relations[0].verify.value, 'lost')
+  assert.equal((await read({ related: [lamp] })).focus[0].holder, 'lost')
+  assert.equal((await read({ related: [lamp], at: 0 })).warning, undefined)
+})
+test('a recorded location is flagged during travel without changing an earlier snapshot or other labels', async (t) => {
+  const p = base()
+  p.relations = [
+    { id: 'site', from: hero, to: north, label: '位于' },
+    { id: 'work', from: hero, to: south, label: '工作' }
+  ]
+  const { read, invoke } = bind(t, p)
+  const { draft } = await invoke('world_edit', {
+    changes: [
+      { op: 'position.put', actor: 'lin', location: 'n' },
+      { op: 'journey.put', item: { id: 'leg', actor: 'lin', from: 'n', to: 's', depart: 1, duration: 2 } },
+      { op: 'advance', to: 3 }
+    ]
+  })
+  const opts = { related: [hero], draft, kind: 'location' }
+  const check = async (at) => (await read({ ...opts, at })).relations.filter((r) => r.verify)
+  assert.deepEqual(await check(0), [])
+  const moving = await check(2)
+  assert.equal(moving.length, 1)
+  assert.equal(moving[0].verify.value, '在途')
+  assert.equal((await check(3))[0].verify.value, 's')
+  assert.equal((await read({ related: [hero] })).mismatches, undefined)
+})
 test('when a registered character is in transit the previous location is absent from current contacts', async (t) => {
   const { read, invoke } = bind(t, base())
   const { draft } = await invoke('world_edit', {

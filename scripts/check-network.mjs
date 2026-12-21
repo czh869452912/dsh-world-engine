@@ -552,6 +552,22 @@ export async function checkNetwork(page, file) {
     assert.equal(corrected.events.find((e) => e.id === 'legacy-3').at, 2)
     assert.equal(corrected.events.find((e) => e.id === 'legacy-4').at, 4)
     assert.equal(corrected.events.find((e) => e.id === 'legacy-4').fragment.track, '密信')
+    // Keep authored claims visible but distinguish the simulated owner.
+    dispatch(db, { session, action: { op: 'decide', book, request: corrected.request, approve: false } })
+    await panel.locator('.dwBack').click()
+    const inventory = edit('库存核对', [
+      entity('雾灯', 'object'),
+      { op: 'relation.put', item: { id: 'kept', from: 'character:许川', to: 'object:雾灯', label: '持有' } },
+      { op: 'stock.put', item: { id: '雾灯', owner: 'faction:照影会' } }
+    ])
+    await panel.getByText('关系', { exact: true }).click()
+    await net.getByText(/草稿 · 第 1 步/).waitFor()
+    await net.getByLabel('聚焦实体').selectOption('object:雾灯')
+    await net.getByLabel('查看档案 · 雾灯', { exact: true }).click()
+    await snapshot.locator('.dwContact').getByText(/持有 · 待核对/).click()
+    await net.locator('.dwNetDetail').getByText(/持有\/雾灯 = faction:照影会/).waitFor()
+    assert.equal(db.head(book).base, 3)
+    assert.equal(inventory.step, 1)
   } finally {
     db.close()
   }

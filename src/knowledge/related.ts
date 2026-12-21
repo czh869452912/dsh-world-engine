@@ -72,6 +72,7 @@ function evidence(row: ActiveRow, via?: string) {
     event,
     fact,
     membership,
+    ...(row.verify && { verify: row.verify }),
     ...(via && { hop: 2, via }),
     ...(layer === '提及' && {
       source: row.source,
@@ -159,21 +160,18 @@ export function readRelated(view: View, args: unknown, stamp: { base: number; dr
     extra.sort((a, b) => b.row!.at - a.row!.at)
     for (const r of extra) rows.push(r)
   }
-  const positions = new Map<string, string>()
-  for (const e of view.events) {
-    if (e.at > at) break
-    for (const [key, val] of Object.entries(e.sets))
-      if (key.startsWith('位置/')) {
-        const ref = 'character:' + key.slice(3)
-        if (focus.has(ref)) positions.set(ref, String(val))
-      }
-  }
+  const mismatches = rows.filter((r) => r.row?.verify).length
   const info = {
     ...stamp,
     at,
     scope: 'author',
     mode: f.unlinked ? 'unlinked' : f.mentions ? 'mentions' : 'current',
-    focus: [...focus].map((ref) => ({ ref, name: nodes.get(ref)!.name, position: positions.get(ref) })),
+    focus: [...focus].map((ref) => ({
+      ref,
+      name: nodes.get(ref)!.name,
+      ...(ref.startsWith('character:') && { position: current.state.get('位置/' + ref.slice(10))?.value }),
+      ...(ref.startsWith('object:') && { holder: current.state.get('持有/' + ref.slice(7))?.value })
+    })),
     total: rows.length,
     ...(f.followKinds && {
       directTotal,
@@ -181,6 +179,10 @@ export function readRelated(view: View, args: unknown, stamp: { base: number; dr
       note: 'hop 2 为相邻档案的联系，via 是中间对象。不可据此认定起点与终点有直接关系。'
     }),
     ...(f.mentions && { warning: '文字提及仅供核对，方向和关系均未确认。' }),
+    ...(mismatches && {
+      mismatches,
+      warning: '标有 verify 的手录关系与推演结果不符。行动以 verify 中的实际状态为准，请核对后再改设定。'
+    }),
     ...(index && { withMentions: rows.filter((x) => index.hints.has(x.entities[0])).length })
   }
   const entities = new Map<string, ReturnType<typeof card>>()
@@ -243,7 +245,8 @@ export function relationPreviews(view: View, focus: string[]) {
         direction: row.from === ref ? 'out' : 'in',
         label: clip(row.label, 28),
         at: row.at,
-        layer: row.layer
+        layer: row.layer,
+        ...(row.verify && { verify: row.verify })
       }))
     return [{ ref, counts, sample }]
   })

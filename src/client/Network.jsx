@@ -582,6 +582,11 @@ export function Network({
                     {isMembership(r) && '隶属 · '}
                     {r.label}
                   </b>
+                  {r.verify && (
+                    <div className="dwNetDelta">
+                      手录关系待核对。T{r.verify.at} 推演结果为 {r.verify.fact} = {String(r.verify.value)}
+                    </div>
+                  )}
                   <div>
                     {r.source}
                     {r.event && showEvent && !lost && (
@@ -625,7 +630,8 @@ export function Network({
                             name(r.to) +
                             '　' +
                             (isMembership(r) ? '隶属 · ' : '') +
-                            r.label
+                            r.label +
+                            (r.verify ? ' · 待核对' : '')
                         )
                         .join(' ／ ')}
                       　›

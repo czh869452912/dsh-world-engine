@@ -167,7 +167,9 @@ export function ContactList({ map, root, open, jump }) {
                     : '下属 · '
                   : r.from === root
                     ? '→ '
-                    : '← ') + r.label
+                    : '← ') +
+                r.label +
+                (r.verify ? ' · 待核对' : '')
             )
             .join(' / ')
           return { key: e.key, kind, item, traits, relationship }
