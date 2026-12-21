@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { compoundLayout } from '../src/client/compound.js'
+import { compoundRoutes, routeLabels } from '../src/client/compoundRoutes.js'
 import { frame } from '../src/client/network.js'
 
 const build = (refs, rows) => {
@@ -137,5 +138,84 @@ test('balanced grids preserve the frame order across snapshots and keep compact 
       const frozen = [...layout.order].reverse()
       assert.deepEqual(compoundLayout(...data, { byType, compact, previous: frozen }).order, frozen)
       assert.deepEqual(compoundLayout(...data, { byType, compact }), layout)
+    }
+})
+
+function verifyWires(layout, edges) {
+  const wires = compoundRoutes(layout, edges)
+  assert.equal(wires.length, edges.length)
+  assert.deepEqual(new Set(wires.map((w) => w.edge.key)), new Set(edges.map((e) => e.key)))
+  for (const w of wires) {
+    assert.ok(w.d.startsWith('M') && !w.d.includes('NaN'))
+    for (const [n, [x, y]] of [
+      [w.a, w.points[0]],
+      [w.b, w.points.at(-1)]
+    ]) {
+      assert.ok(x === n.x || x === n.x + n.w)
+      assert.ok(y > n.y && y < n.y + n.h)
+    }
+    w.points.slice(1).forEach(([x, y], i) => {
+      const [px, py] = w.points[i]
+      assert.ok(x === px || y === py)
+      assert.ok(x >= 0 && y >= 0 && x <= layout.w && y <= layout.h)
+      for (const n of layout.nodes.values()) {
+        assert.ok(
+          Math.min(px, x) >= n.x + n.w ||
+            Math.max(px, x) <= n.x ||
+            Math.min(py, y) >= n.y + n.h ||
+            Math.max(py, y) <= n.y,
+          'a run crosses ' + n.ref
+        )
+      }
+    })
+  }
+  const labels = routeLabels(layout, wires)
+  assert.ok(labels.size > 0)
+  const rects = layout.boxes.map((b) => ({ x0: b.x, x1: b.x + b.w, y0: b.y, y1: b.y + b.h }))
+  for (const { rect: r } of labels.values()) {
+    assert.ok(rects.every((b) => r.x0 > b.x1 || r.x1 < b.x0 || r.y1 < b.y0 || r.y0 > b.y1))
+    rects.push(r)
+  }
+  return wires
+}
+
+test('routing keeps mixed links, both directions and internal links on the same diagram', () => {
+  const data = build(
+    small[0].map((n) => n.ref),
+    [
+      [q, p, '伙伴'],
+      [p, q, '暗中调查'],
+      [a, b, '合作'],
+      [p, a, '议员', '任职'],
+      [q, a, '议员', '任职'],
+      [p, b, '观察员', '任职'],
+      [q, x, '持有'],
+      [x, y, '提及', '提及']
+    ]
+  )
+  const wires = verifyWires(compoundLayout(...data), data[1])
+  assert.equal(wires.filter((w) => w.internal).length, 2)
+  assert.equal(wires.filter((w) => w.kind === 'member').length, 3)
+  const people = wires.find((w) => w.kind === 'people')
+  assert.ok(people.back && people.forward && !people.internal)
+  assert.ok(wires.some((w) => w.kind === 'hint' && !w.back && !w.forward))
+  assert.ok(wires.some((w) => w.kind === 'groups'))
+  assert.ok(wires.some((w) => w.kind === 'other'))
+  const reversed = { ...data[1][0], current: [data[1][0].current[1]] }
+  const [route] = compoundRoutes(compoundLayout(...data), [reversed])
+  assert.ok(route.back && !route.forward)
+})
+
+test('orthogonal runs and their labels avoid unrelated badges in dense, nested and narrow diagrams', () => {
+  for (const data of [small, crowded()])
+    for (const opts of [
+      {},
+      { compact: true },
+      { strict: true },
+      { byType: true },
+      { byType: true, compact: true }
+    ]) {
+      const l = compoundLayout(...data, opts)
+      verifyWires(l, data[1])
     }
 })
