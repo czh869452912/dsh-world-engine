@@ -1,6 +1,6 @@
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { templates } from '../project/dossier.ts'
-import { compoundLayout } from './compound.js'
+import { compoundLayout, frameViewport, minFrameScale } from './compound.js'
 import { compoundRoutes, routeLabels } from './compoundRoutes.js'
 import { symbols, tones, short, activate } from './networkMarks.js'
 
@@ -266,28 +266,22 @@ export function CompoundField({
 }) {
   const port = useRef(null),
     drag = useRef(null)
-  const [size, setSize] = useState('normal'),
+  const [size, setSize] = useState(() => frameViewport(980)),
     [hover, highlight] = useState('')
-  const compact = size === 'compact',
-    slim = size === 'slim',
-    wide = size === 'wide'
   const cache = useRef(memory?.frames ?? new Map())
   const [accent, emphasize] = useState(memory?.frameAccent ?? '')
   const [probe, trace] = useState('')
   const style = byType ? 'types' : strict ? 'strict' : 'factions'
-  const key = style + '-' + size
+  const key = style + (size.slim ? '-slim' : size.wide ? '-wide' : '-') + size.maxColumns
   useLayoutEffect(() => {
-    const el = port.current.closest('.dwNetwork')
-    const resize = () =>
-      setSize(
-        el.clientWidth < 470
-          ? 'slim'
-          : el.clientWidth < 635
-            ? 'compact'
-            : el.clientWidth >= 1190
-              ? 'wide'
-              : 'normal'
+    const el = port.current
+    const resize = () => {
+      if (!el.clientWidth) return
+      const next = frameViewport(el.clientWidth)
+      setSize((old) =>
+        old.maxColumns === next.maxColumns && old.slim === next.slim && old.wide === next.wide ? old : next
       )
+    }
     resize()
     const watcher = new ResizeObserver(resize)
     watcher.observe(el)
@@ -298,12 +292,10 @@ export function CompoundField({
       compoundLayout(nodes, edges, {
         byType,
         strict,
-        compact,
-        slim,
-        wide,
+        ...size,
         previous: cache.current.get(key)?.order
       }),
-    [nodes, edges, byType, strict, compact, slim, wide, key]
+    [nodes, edges, byType, strict, size, key]
   )
   const wires = useMemo(() => compoundRoutes(layout, edges), [layout, edges])
   const labels = useMemo(() => routeLabels(layout, wires), [layout, wires])
@@ -427,7 +419,7 @@ export function CompoundField({
               width: zoom
                 ? w * zoom + 'px'
                 : 'clamp(' +
-                  w * 0.78 +
+                  w * minFrameScale +
                   'px,min(100%,calc((var(--frame-height) - 3px) * ' +
                   w / h +
                   ')), ' +

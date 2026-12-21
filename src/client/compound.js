@@ -4,6 +4,17 @@ import { isMembership, kindOf } from './clusters.js'
 // never a new edge or an implicit fact about a member of an organization.
 const HEADER = 36
 const STEP = 36
+export const minFrameScale = 0.78
+const metrics = (slim) => ({ width: slim ? 144 : 192, gap: slim ? 42 : 68 })
+
+// Resolve the number of columns against the actual plotting area. The
+// inspector, scrollbars and a resized DSH side panel all consume space.
+export function frameViewport(px) {
+  const slim = px < 470
+  const { width, gap } = metrics(slim)
+  const maxColumns = Math.max(1, Math.floor((px / minFrameScale - gap) / (width + gap)))
+  return { maxColumns, slim, compact: maxColumns <= 2, wide: px >= 1190 }
+}
 const maxDepth = 2
 const order = (a, b) => a.order - b.order
 const frameOf = (entry) => ({
@@ -124,7 +135,7 @@ function measure(group, owner, root = group) {
 
 // Minimize the distance between linked frames while keeping rows compact.
 // Work on the small, weighted graph of frames rather than the raw graph.
-function grid(groups, owners, edges, { compact, wide, gap, pitch }, stable) {
+function grid(groups, owners, edges, { compact, wide, gap, pitch, maxColumns }, stable) {
   const weights = new Map(groups.map((g) => [g, new Map()]))
   for (const e of edges) {
     const a = owners.get(e.from),
@@ -147,7 +158,7 @@ function grid(groups, owners, edges, { compact, wide, gap, pitch }, stable) {
   }
   let columns = 1,
     best = slots(1)
-  for (let i = 2; i <= Math.min(n, compact ? 2 : Math.ceil(Math.sqrt(n) * 2)); i++) {
+  for (let i = 2; i <= Math.min(n, maxColumns, compact ? 2 : Math.ceil(Math.sqrt(n) * 2)); i++) {
     const s = slots(i)
     if (s < best) {
       columns = i
@@ -198,15 +209,28 @@ function grid(groups, owners, edges, { compact, wide, gap, pitch }, stable) {
 export function compoundLayout(
   nodes,
   edges,
-  { byType = false, strict = false, compact = false, wide = false, slim = false, previous } = {}
+  {
+    byType = false,
+    strict = false,
+    compact = false,
+    wide = false,
+    slim = false,
+    maxColumns = Infinity,
+    previous
+  } = {}
 ) {
   const { root, roles } = partition(nodes, edges, byType, strict)
   const owners = new Map()
   for (const group of root) measure(group, owners)
-  const width = slim ? 144 : 192,
-    gap = slim ? 42 : 68,
-    pitch = width + gap
-  const columns = grid(root, owners, edges, { compact: compact || slim, wide, gap, pitch }, previous)
+  const { width, gap } = metrics(slim)
+  const pitch = width + gap
+  const columns = grid(
+    root,
+    owners,
+    edges,
+    { compact: compact || slim, wide, gap, pitch, maxColumns },
+    previous
+  )
   const boxes = [],
     positions = new Map(),
     rows = []

@@ -210,6 +210,14 @@ export async function checkContinuation(page, file) {
     assert.ok(await diagram.evaluate(fits))
     await frames.getByLabel('恢复自动缩放').click()
     const original = page.viewportSize()
+    await page.setViewportSize({ width: 750, height: 900 })
+    await page.waitForFunction(
+      () => document.querySelector('dialog.dwNetDesk .dwCompound svg')?.viewBox.baseVal.width === 848
+    )
+    assert.ok(
+      await diagram.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+      'intermediate width should fit three columns'
+    )
     await page.setViewportSize({ width: 390, height: 844 })
     await page.waitForFunction(
       () => document.querySelector('dialog.dwNetDesk .dwCompound svg')?.viewBox.baseVal.width < 600

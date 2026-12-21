@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { compoundLayout } from '../src/client/compound.js'
+import { compoundLayout, frameViewport, minFrameScale } from '../src/client/compound.js'
 import { compoundRoutes, routeLabels } from '../src/client/compoundRoutes.js'
 import { frame } from '../src/client/network.js'
 
@@ -139,6 +139,18 @@ test('balanced grids preserve the frame order across snapshots and keep compact 
       assert.deepEqual(compoundLayout(...data, { byType, compact, previous: frozen }).order, frozen)
       assert.deepEqual(compoundLayout(...data, { byType, compact }), layout)
     }
+})
+
+test('automatic columns fit the actual panel, including intermediate widths and the side inspector', () => {
+  const data = crowded()
+  for (const width of [
+    239, 286, 323, 333, 460, 469, 470, 540, 635, 660, 664, 790, 815, 960, 1084, 1190, 1269, 1370, 1520
+  ]) {
+    const size = frameViewport(width)
+    const l = compoundLayout(...data, size)
+    assert.ok(l.w * minFrameScale <= width, 'chart spills out of ' + width)
+    if (width === 664) assert.equal(l.columns, 3)
+  }
 })
 
 function verifyWires(layout, edges) {
