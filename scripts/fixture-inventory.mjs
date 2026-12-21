@@ -49,7 +49,8 @@ export function inventoryFixture(read, base) {
       }
     ],
     ['world_read', { draft: read(1).draft, removals: gear }],
-    ['world_read', { ...lookup }]
+    ['world_read', { ...lookup }],
+    ['world_read', { draft: read(1).draft, refs: ['character:p1'] }]
   ]
   const ok =
     read(0).total === 15 &&
@@ -66,6 +67,7 @@ export function inventoryFixture(read, base) {
     read(4).projection?.hypothetical &&
     read(5).relations === 42 &&
     read(5).nextOffset === 16 &&
-    read(6).total === 0
+    read(6).total === 0 &&
+    read(7).connections?.[0]?.counts?.object === 20
   return { steps, ok }
 }

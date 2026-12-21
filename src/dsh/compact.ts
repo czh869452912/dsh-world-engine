@@ -14,7 +14,7 @@ import { applyBatch } from '../application/operations.js'
 import { candidate, review, editTask, submit, changesSince } from '../application/tasks.js'
 import type { Library } from '../project/store.js'
 import { query, readNodes } from '../knowledge/query.js'
-import { readRelated } from '../knowledge/related.js'
+import { contextContacts, readRelated } from '../knowledge/related.js'
 import { beliefs, forecast, mind, observe } from '../engine/index.js'
 import { profileGuide } from '../project/dossier.js'
 import { continuationTitle } from '../project/chapters.js'
@@ -372,11 +372,13 @@ export function registerCompact(
           const s = source(resolve(exec), draft, base)
           const page = s.view.project.passages.find((p) => p.id === passage)
           if (!page) throw Error('草稿里找不到该段，用 world_read({draft}) 核对 changes.passages 中的段落 id')
+          const scene = s.view.events.find((e) => e.id === page.event && e.status === 'success')
           return JSON.stringify({
             base: s.base,
             draft,
             passage: page,
-            horizon: s.view.events.find((e) => e.id === page.event && e.status === 'success')?.at,
+            horizon: scene?.at,
+            ...(scene?.actor && contextContacts(db.registry, s.view, ['character:' + scene.actor], scene.at)),
             stale: s.view.review.stale.includes(passage)
           })
         }
@@ -444,6 +446,14 @@ export function registerCompact(
           return JSON.stringify({
             base: s.base,
             results,
+            ...(!fields &&
+              !offset &&
+              contextContacts(
+                db.registry,
+                s.view,
+                results.filter((r) => !r.missing).map((r) => r.ref),
+                at
+              )),
             ...(results.some((r) => r.missing) && {
               hint: '引用格式为 类型:id。可用 world_query 传 query 搜索名称，复制返回的 ref。'
             })

@@ -200,6 +200,58 @@ test('recent scene context contains a bounded count index while evidence request
   assert.equal((await invoke('world_submit', { draft: save.draft })).status, 'pending')
   assert.equal((await read({ related: [lamp], mentions: true })).total, 0)
 })
+test('direct dossier and passage reads carry small time-bound previews only on the author path', async (t) => {
+  const p = kit()
+  p.relations.pop()
+  p.actions = []
+  p.horizon = 0
+  const { read, invoke, db, book } = bind(t, p)
+  const findHero = (payload) => payload.connections.find((c) => c.ref === hero)
+  assert.equal(findHero(await read()).counts.object, 20, 'setup can use recently authored links')
+  const all = await read({ refs: [hero, hero, 'object:item0', 'object:item1'] })
+  assert.equal(all.connections.length, 3)
+  assert.equal(findHero(all).counts.object, 20)
+  assert.equal(findHero(all).sample.length, 1)
+  assert.ok(JSON.stringify(all.connections).length <= 640)
+  assert.equal((await read({ refs: [hero], fields: ['profile'] })).connections, undefined)
+  assert.equal((await read({ refs: [hero], offset: 1 })).connections, undefined)
+  const scene = (id, at) => ({
+    op: 'chapter.append',
+    id,
+    at,
+    actor: 'lin',
+    paragraphs: [at === 1 ? '船离岸了。' : '他把工具交给水手。']
+  })
+  const { draft } = await invoke('world_edit', {
+    changes: [
+      scene('dawn', 1),
+      scene('late', 2),
+      {
+        op: 'relation.put',
+        item: {
+          from: hero,
+          to: 'object:item0',
+          label: '携带',
+          ended: true,
+          event: 'scene-late',
+          id: 'give'
+        }
+      }
+    ]
+  })
+  assert.equal(findHero(await read({ draft, passage: 'dawn-1' })).counts.object, 20)
+  assert.equal(findHero(await read({ draft, passage: 'late-1' })).counts.object, 19)
+  assert.equal(findHero(await read({ draft, refs: [hero], at: 1 })).counts.object, 20)
+  assert.equal(findHero(await read({ draft, refs: [hero] })).counts.object, 19)
+  const result = await invoke('world_submit', { draft, pause: '本次只核对船上物品交接。' })
+  assert.equal(result.status, 'pending', JSON.stringify(result))
+  db.decide(result.request, true)
+  assert.equal(db.head(book).through, 2)
+  assert.equal(findHero(await read({ passage: 'dawn-1' })).counts.object, 20)
+  assert.equal(findHero(await read({ passage: 'late-1' })).counts.object, 19)
+  const actor = await read({ passage: 'dawn-1', actor: 'lin' })
+  assert.doesNotMatch(JSON.stringify(actor), /connections|携带|object:item/)
+})
 test('a read-only simulation returns effective hypothetical holdings and a failed handoff cannot move stock', async (t) => {
   const p = base()
   const key = '持有/lamp'

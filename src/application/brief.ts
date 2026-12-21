@@ -290,18 +290,20 @@ export function authorBrief(db: Library, head: NonNullable<ReturnType<Library['h
       5,
       700
     )
-    add(
-      'connections',
-      relationPreviews(
-        head,
-        entries
-          .filter((e) => e.rank)
-          .slice(0, 6)
-          .map((e) => e.kind + ':' + e.id)
-      ),
-      4,
-      1050
-    )
+    const nearby = entries
+      .filter((e) => e.rank)
+      .slice(0, 6)
+      .map((e) => e.kind + ':' + e.id)
+    if (!nearby.length) {
+      // During setup there may be no prose or scene actors yet.
+      const relations = p.relations ?? []
+      for (let i = relations.length - 1; i >= 0 && nearby.length < 6; i--) {
+        const r = relations[i]
+        if (r.event || r.ended) continue
+        for (const ref of [r.from, r.to]) if (!nearby.includes(ref) && nearby.length < 6) nearby.push(ref)
+      }
+    }
+    add('connections', relationPreviews(head, nearby), 4, 1050)
     add(
       'profileFields',
       kinds.flatMap((kind) => {

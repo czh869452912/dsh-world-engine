@@ -1,4 +1,5 @@
 import { describeSelection } from '../knowledge/selection.js'
+import { contextContacts } from '../knowledge/related.js'
 import { mind, observe, inspectWork } from '../engine/index.js'
 import type { Library } from '../project/store.js'
 export function readScene(
@@ -57,6 +58,9 @@ export function readScene(
       : undefined,
     base: head.base + 1,
     passages: p.passages.slice(Math.max(0, cut - 4), cut),
+    ...(!selected &&
+      scene?.actor &&
+      contextContacts(db.registry, head, ['character:' + scene.actor], horizon)),
     promises: review.promises.map((q, i) => {
       const index = checks[i].index,
         entry = p.promises[index]

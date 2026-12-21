@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { entityRef, kinds, templates, type EntityKind } from '../project/dossier.js'
 import type { View } from './graph.js'
+import type { Registry } from '../services/registry.js'
 import { connectionIndex, frame, type ActiveRow } from './frame.js'
 import { network } from './network.js'
 
@@ -213,9 +214,9 @@ export function readRelated(view: View, args: unknown, stamp: { base: number; dr
 
 // A small index into the most recent scene. Counts are distinct neighbors;
 // samples are deliberately incomplete and never include text suggestions.
-export function relationPreviews(view: View, focus: string[]) {
+export function relationPreviews(view: View, focus: string[], at = view.through) {
   if (!focus.length) return []
-  const { edges } = frame(network(view, false), view.through, false)
+  const { edges } = frame(network(view, false), at, false)
   const selected = new Set(focus)
   const byRef = new Map(focus.map((ref) => [ref, [] as { ref: string; row: ActiveRow }[]]))
   for (const edge of edges.values()) {
@@ -252,6 +253,35 @@ export function relationPreviews(view: View, focus: string[]) {
   })
 }
 
+// Most author reads go directly to a passage or full dossiers. Keep these
+// entry points useful even when the author has skipped the general brief.
+// Reserve room for counts before adding any sample, and never clip an ID.
+export function contextContacts(registry: Registry, view: View, focus: string[], at = view.through) {
+  const refs = focus.filter((ref) => entityRef.test(ref))
+  if (!refs.length || !registry.forView(view, at).some((d) => d.id === 'characters')) return {}
+  const contacts = relationPreviews(view, refs, at)
+  if (!contacts.length) return {}
+  const connections: typeof contacts = []
+  let budget = 640 - size([])
+  for (const { ref, counts } of contacts) {
+    const summary = { ref, counts, sample: [] }
+    const length = size(summary) + 1
+    if (length > budget) continue
+    connections.push(summary)
+    budget -= length
+  }
+  const samples = new Map(contacts.map((r) => [r.ref, r.sample]))
+  for (const row of connections) {
+    const first = samples.get(row.ref)![0]
+    const length = size(first)
+    if (length > budget) continue
+    row.sample.push(first)
+    budget -= length
+  }
+  const omitted = contacts.length - connections.length
+  return { connections, ...(omitted && { omittedConnections: omitted }) }
+}
+
 // Offer a review route only for changed dossiers or new scene evidence. A
 // deliberately isolated entry does not block drafting or require a reply.
 export function unlinkedClues(view: View, edited: Set<string>, scenes: Set<string>, passages: Set<string>) {
@@ -269,6 +299,6 @@ export function unlinkedClues(view: View, edited: Set<string>, scenes: Set<strin
   return {
     total: candidates.length,
     refs: candidates.slice(0, 5).map(({ ref }) => ref),
-    hint: '本步有未关联档案被文字提及。必要时用 world_read({draft,related:refs,mentions:true}) 核对。只在依据明确时补关系，可保留独立设定。'
+    hint: '可用 world_read({draft,related:refs,mentions:true}) 核对线索，也可保留独立设定。'
   }
 }
