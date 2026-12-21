@@ -94,7 +94,9 @@ export function Network({
   const all = [...now.nodes.values()]
   const center = now.nodes.has(focus) ? focus : ''
   const card = (ref) => {
-    if (open) return open(ref)
+    // The editable dossier has the latest contacts, even during replay.
+    // Earlier frames must retain their own evidence and time.
+    if (open && at === map.through) return open(ref)
     play(false)
     showCard(ref)
   }
@@ -647,6 +649,7 @@ export function Network({
           <DossierFace
             head={{ project: { assets: [] }, through: at }}
             item={{ ...projected, kind: kindOf(preview), id: preview.slice(preview.indexOf(':') + 1) }}
+            registered={!!projected.registered}
             status={(caption || '关系快照') + ' · 只读'}
           />
           <ContactList
