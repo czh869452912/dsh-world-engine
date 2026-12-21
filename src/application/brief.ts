@@ -1,5 +1,6 @@
 import type { Library } from '../project/store.js'
 import type { View } from '../knowledge/graph.js'
+import { relationPreviews } from '../knowledge/related.js'
 import { lastChapter } from '../project/chapters.js'
 import { threads } from '../project/threads.js'
 import { bookFields, kinds, unknownField, templates } from '../project/dossier.js'
@@ -266,7 +267,7 @@ export function authorBrief(db: Library, head: NonNullable<ReturnType<Library['h
       .join('\n')
     const entries = (p.entities ?? [])
       .map((e) => ({
-        rank: (mentioned.has(e.id) ? 2 : 0) + (tail.includes(e.name) ? 1 : 0),
+        rank: (e.kind === 'character' && mentioned.has(e.id) ? 2 : 0) + (tail.includes(e.name) ? 1 : 0),
         id: e.id,
         kind: e.kind,
         name: e.name,
@@ -288,6 +289,18 @@ export function authorBrief(db: Library, head: NonNullable<ReturnType<Library['h
       goals.map((g) => ({ id: g.id, actor: g.actor, until: g.until, target: g.target })),
       5,
       700
+    )
+    add(
+      'connections',
+      relationPreviews(
+        head,
+        entries
+          .filter((e) => e.rank)
+          .slice(0, 6)
+          .map((e) => e.kind + ':' + e.id)
+      ),
+      4,
+      1050
     )
     add(
       'profileFields',

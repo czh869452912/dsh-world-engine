@@ -24,12 +24,11 @@ export const characters: Domain = {
   ],
   panels: [{ id: 'people', title: '人物', order: 50 }],
   context: ({ view }) => [
-    ...(view.project.entities?.some((e) => e.kind === 'character' || e.kind === 'faction') &&
-    !view.project.relations?.length
+    ...((view.project.entities?.length ?? 0) > 1
       ? [
           {
             priority: 92,
-            text: '设定阶段不推进时间。六类档案间明确的关系请同时用 relation.put 记录，避免仅写在简介中。严禁把提及当成已确认关系。'
+            text: '场景或改档依赖现状时用 world_read({related:[完整引用]}) 一次查多方和物品限制，修订加 draft。明确联系用 relation.put，提及只供核对。人物所知另查 actor。'
           }
         ]
       : []),

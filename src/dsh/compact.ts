@@ -491,22 +491,32 @@ export function registerCompact(
     defineTool({
       name: 'world_simulate',
       description:
+        '可传 related:[完整引用] 一次查看试演截至 until 时的关系与相关档案，可加 kind、fields、offset。只作为假设，不与 paths 混用。' +
         '只读试演。until 为绝对时刻，默认只找下一次变化。传 assumptions:[] 一次看截至 until 的时间线，不要在试演中用 advance。传 assumptions 操作数组可试演自由行动 event.put（含主观 expects、客观 needs）等假设，与原方案对照。支持草稿。signals 是本次变化涉及的收信人、消息依据和最近行动。多世界线传 paths:[{id,anchors:[锚点ID],changes:[操作]}] 及 shared:[共同锚点ID]。2 至 4 条路径从同一版本独立试演，变化须在分岔后。锚点只验证，不生成行动。blockers 标出受阻的行动与依据。expects 取决于行动时已送达的消息，needs 取决于客观状态。',
       parameters: {
         base: num,
         draft: str,
         until: { ...num, required: true },
         assumptions: objects,
+        related: strings,
+        kind: str,
+        fields: strings,
+        offset: num,
         paths: objects,
         shared: strings
       },
       output,
-      async execute({ base, draft, until, assumptions, paths, shared }, exec) {
+      async execute({ base, draft, until, assumptions, paths, shared, related, kind, fields, offset }, exec) {
         const book = resolve(exec),
           s = source(book, draft, base),
           v = s.view
         z.number().int().min(v.through).max(1000000).parse(until)
+        if (!related && (kind !== undefined || fields !== undefined || offset !== undefined))
+          throw Error('请用 related 指定试演后要核对的对象。')
+        if (related && !db.registry.forView(v).some((d) => d.id === 'characters'))
+          throw Error('尚未启用档案与关系领域。')
         if (paths !== undefined) {
+          if (related) throw Error('paths 与 related 请分开试演')
           if (assumptions !== undefined) throw Error('paths 与 assumptions 请分开试演')
           const request = current(book, s.base).request
           const session = exec.agent?.session.id
@@ -538,7 +548,7 @@ export function registerCompact(
           return json
         }
         if (shared !== undefined) throw Error('shared 需要 paths')
-        if (!assumptions) {
+        if (!assumptions && !related) {
           const result = forecast(scenario(v.project, db.registry), v.through, until)
           const events = [...v.events, ...result.events]
           const arrivals = result.deliveries.slice(0, 8).map(({ source, to, at, via }) => {
@@ -565,7 +575,10 @@ export function registerCompact(
             })
           })
         }
-        const ops = z.array(db.registry.parser('op')).max(50).parse(assumptions)
+        const ops = z
+          .array(db.registry.parser('op'))
+          .max(50)
+          .parse(assumptions ?? [])
         if (ops.some((o) => o.op === 'advance')) throw Error('请用 until 设置试演范围')
         const test = (list: typeof ops) =>
           applyBatch({ ...v.project, horizon: until }, list, 'simulation', db.registry)
@@ -578,6 +591,12 @@ export function registerCompact(
         return JSON.stringify({
           base: s.base,
           until,
+          ...(related && {
+            projection: {
+              ...readRelated(alternate, { related, kind, fields, offset }, { base: s.base, draft }),
+              hypothetical: true
+            }
+          }),
           timeline: future.slice(0, 20).map((e) => ({
             id: e.id,
             at: e.at,

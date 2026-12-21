@@ -180,3 +180,65 @@ export function readRelated(view: View, args: unknown, stamp: { base: number; dr
     throw Error('单条超出关联摘要预算，请减少 related 或用 fields:[] 只看引用。')
   return result
 }
+
+// A small index into the most recent scene. Counts are distinct neighbors;
+// samples are deliberately incomplete and never include text suggestions.
+export function relationPreviews(view: View, focus: string[]) {
+  if (!focus.length) return []
+  const { edges } = frame(network(view, false), view.through, false)
+  const selected = new Set(focus)
+  const byRef = new Map(focus.map((ref) => [ref, [] as { ref: string; row: ActiveRow }[]]))
+  for (const edge of edges.values()) {
+    const row = edge.current.reduce((best, r) =>
+      (r.fact && !best.fact) || (!!r.fact === !!best.fact && r.at > best.at) ? r : best
+    )
+    byRef.get(edge.from)?.push({ ref: edge.to, row })
+    byRef.get(edge.to)?.push({ ref: edge.from, row })
+  }
+  return [...byRef].flatMap(([ref, contacts]) => {
+    if (!contacts.length) return []
+    const counts: Partial<Record<EntityKind, number>> = {}
+    for (const other of contacts) {
+      const kind = kindOf(other.ref)
+      counts[kind] = (counts[kind] ?? 0) + 1
+    }
+    const sample = contacts
+      .sort(
+        (a, b) =>
+          Number(!!b.row.fact) - Number(!!a.row.fact) ||
+          Number(selected.has(b.ref)) - Number(selected.has(a.ref)) ||
+          b.row.at - a.row.at
+      )
+      .slice(0, 2)
+      .map(({ ref: other, row }) => ({
+        ref: other,
+        direction: row.from === ref ? 'out' : 'in',
+        label: clip(row.label, 28),
+        at: row.at,
+        layer: row.layer
+      }))
+    return [{ ref, counts, sample }]
+  })
+}
+
+// Offer a review route only for changed dossiers with real evidence. A
+// deliberately isolated entry does not block drafting or require a reply.
+export function unlinkedClues(view: View, edited: Set<string>) {
+  if (!edited.size) return
+  const { edges } = frame(network(view), view.through, true)
+  const pending = new Map<string, number>()
+  const linked = new Set<string>()
+  for (const edge of edges.values())
+    for (const ref of [edge.from, edge.to]) {
+      if (!edited.has(ref)) continue
+      if (!edge.hint) linked.add(ref)
+      else pending.set(ref, (pending.get(ref) ?? 0) + 1)
+    }
+  const candidates = [...pending].filter(([ref]) => !linked.has(ref)).sort((a, b) => b[1] - a[1])
+  if (!candidates.length) return
+  return {
+    total: candidates.length,
+    refs: candidates.slice(0, 5).map(([ref]) => ref),
+    hint: '本步有未关联档案被文字提及。必要时用 world_read({draft,related:refs,mentions:true}) 核对。只在依据明确时补关系，可保留独立设定。'
+  }
+}

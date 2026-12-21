@@ -177,3 +177,69 @@ test('bounded entity pages keep whole references with no missing or repeated rel
   assert.equal(seen.length, 115)
   assert.equal(new Set(seen).size, 115)
 })
+
+test('recent scene context contains a bounded count index while evidence requests do not block drafts', async (t) => {
+  const { read, invoke } = bind(t, kit())
+  const brief = await read()
+  const near = brief.connections.find((r) => r.ref === hero)
+  assert.equal(near.counts.object, 19)
+  assert.equal(near.sample.length, 2)
+  assert.ok(near.sample.every((r) => r.ref !== 'object:item0' && r.label === '携带'))
+  const save = await invoke('world_edit', {
+    changes: [
+      { op: 'entity.patch', ref: lamp, summary: '这盏灯从北岸运来。' },
+      { op: 'entity.put', item: entity('lore:weather', '雾期') }
+    ]
+  })
+  assert.equal(save.status, 'validated')
+  assert.equal(save.changes.unlinked.total, 1)
+  assert.deepEqual(save.changes.unlinked.refs, [lamp])
+  const evidence = await read({ draft: save.draft, related: [lamp], mentions: true })
+  assert.equal(evidence.relations[0].to, north)
+  assert.equal((await read({ draft: save.draft, related: [lamp] })).total, 0)
+  assert.equal((await invoke('world_submit', { draft: save.draft })).status, 'pending')
+  assert.equal((await read({ related: [lamp], mentions: true })).total, 0)
+})
+test('a read-only simulation returns effective hypothetical holdings and a failed handoff cannot move stock', async (t) => {
+  const p = base()
+  const key = '持有/lamp'
+  p.domains = { [key]: ['lin', guild], 许可: [true, false] }
+  p.actions = [{ id: 'start', at: 0, sets: { [key]: 'lin', 许可: false } }]
+  const { db, book, invoke, read } = bind(t, p)
+  const original = db.head(book).request
+  const projection = async (allow) =>
+    invoke('world_simulate', {
+      until: 1,
+      related: [hero, guild],
+      kind: 'object',
+      assumptions: [
+        { op: 'event.put', item: { id: 'transfer', at: 1, needs: { 许可: allow }, sets: { [key]: guild } } }
+      ]
+    })
+  const failure = await projection(true),
+    success = await projection(false)
+  assert.equal(failure.projection.relations[0].from, hero)
+  assert.equal(success.projection.relations[0].from, guild)
+  assert.equal(success.projection.relations[0].event, 'transfer')
+  assert.equal(success.projection.hypothetical, true)
+  assert.equal(success.projection.at, 1)
+  assert.equal((await read({ related: [hero] })).relations[0].from, hero)
+  assert.equal(db.head(book).request, original)
+  assert.equal(db.tasks(book).length, 0)
+  await assert.rejects(invoke('world_simulate', { until: 1, related: [hero], paths: [] }), /分开试演/)
+})
+test('when a registered character is in transit the previous location is absent from current contacts', async (t) => {
+  const { read, invoke } = bind(t, base())
+  const { draft } = await invoke('world_edit', {
+    changes: [
+      { op: 'position.put', actor: 'lin', location: 'n' },
+      { op: 'journey.put', item: { id: 'leg', actor: 'lin', from: 'n', to: 's', depart: 1, duration: 2 } },
+      { op: 'advance', to: 3 }
+    ]
+  })
+  const now = await read({ draft, at: 2, related: [hero], kind: 'location' })
+  assert.equal(now.focus[0].position, '在途')
+  assert.equal(now.total, 0)
+  const next = await read({ draft, at: 3, related: [hero], kind: 'location' })
+  assert.equal(next.relations[0].to, south)
+})
