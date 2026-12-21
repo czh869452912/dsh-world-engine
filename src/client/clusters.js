@@ -1,6 +1,16 @@
 export const kindOf = (ref) => ref.slice(0, ref.indexOf(':'))
 export const isMembership = (row) =>
   row?.layer === '任职' || (row?.layer === '关系' && row.membership === true)
+export function relationKind(edge) {
+  if (edge.hint) return 'hint'
+  if (edge.current.some(isMembership)) return 'member'
+  const a = kindOf(edge.from),
+    b = kindOf(edge.to)
+  if (a === b && a === 'character') return 'people'
+  if (a === b && a === 'faction') return 'groups'
+  if ((a === 'faction' && b === 'character') || (a === 'character' && b === 'faction')) return 'contact'
+  return 'other'
+}
 const rank = (a, b) => b.confirmed - a.confirmed || b.links.length - a.links.length || a.order - b.order
 
 // One index entry per entity. Each faction gets a pointer to a shared character,

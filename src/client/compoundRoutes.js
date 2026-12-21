@@ -1,4 +1,4 @@
-import { isMembership } from './clusters.js'
+import { relationKind } from './clusters.js'
 
 const mid = (n) => n.y + n.h / 2
 const span = (a, b) => [Math.min(a, b), Math.max(a, b)]
@@ -89,14 +89,6 @@ function laneFor(a, b, track) {
   return best.runs
 }
 
-function relationKind(edge, a, b) {
-  if (edge.hint) return 'hint'
-  if (edge.current.some(isMembership)) return 'member'
-  if (a.kind === b.kind && a.kind === 'character') return 'people'
-  if (a.kind === b.kind && a.kind === 'faction') return 'groups'
-  return 'other'
-}
-
 export function compoundRoutes(field, edges) {
   const track = tracks(field),
     sockets = new Map()
@@ -115,7 +107,7 @@ export function compoundRoutes(field, edges) {
       b = field.nodes.get(edge.to)
     if (!a || !b) continue
     const parent = a.role?.key === edge.key ? b : b.role?.key === edge.key ? a : null
-    const kind = relationKind(edge, a, b)
+    const kind = relationKind(edge)
     const distance = Math.abs(a.x - b.x) + Math.abs(mid(a) - mid(b))
     wires.push({ edge, a, b, kind, parent, distance })
   }

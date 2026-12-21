@@ -126,6 +126,11 @@ export const networkStyle = `
 .dwe.dwTerminal .dwNetwork .dwNetMatrix td>button:is(:hover,[aria-pressed=true]){background:var(--accent);color:var(--card)}
 .dwNetInspect .dwNetDetail{scroll-margin-block:110px 20px}
 .dwNetField[data-zoom=true]{cursor:grab}
+.dwFreeStage{position:relative;min-width:0}
+.dwFreeStage .dwFrameTip span{overflow-wrap:anywhere}
+.dwFreeStage .dwNetField svg{height:auto}
+.dwFreeStage .dwFreeWire{cursor:pointer}
+.dwFreeStage .dwFreeWire:is(:focus-visible,:hover){opacity:1}
 .dwNetGrid .dwNetField[data-star=true]{display:block}
 .dwNetField[data-zoom=true]:active{cursor:grabbing}
 .dwNetField{--field-limit:62vh;overflow:auto;max-height:var(--field-limit);overscroll-behavior:contain;user-select:none;background:radial-gradient(var(--mesh) .8px,transparent 1px) 0 0/18px 18px,radial-gradient(ellipse at center,var(--plot-center),var(--plot-edge))}

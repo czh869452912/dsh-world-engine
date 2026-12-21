@@ -1,13 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useProjection } from './useProjection.js'
 import { RelationForm, StagedRelations, stageRelation } from './RelationForm.jsx'
-import { arrange, frame, networkDiff, connectionIndex } from './network.js'
+import { frame, networkDiff, connectionIndex } from './network.js'
 import { Independent } from './Independent.jsx'
-import { neighborhoods, groupLayout, overviewIndex, kindOf, isMembership } from './clusters.js'
-import { wireRoutes } from './freeRoutes.js'
+import { Field } from './FreeField.jsx'
+import { neighborhoods, overviewIndex, kindOf, isMembership } from './clusters.js'
 import { NetworkOverview } from './NetworkOverview.jsx'
 import { CompoundField, FrameZoom } from './CompoundField.jsx'
-import { symbols, tones, short, activate } from './networkMarks.js'
+import { symbols, tones } from './networkMarks.js'
 import { DossierFace } from './Dossier.jsx'
 import { templates } from '../project/dossier.ts'
 import { ModeSwitch, useAppearance } from './Observatory.jsx'
@@ -15,258 +15,6 @@ const faction = (ref) => ref.startsWith('faction:')
 const person = (ref) => ref.startsWith('character:')
 const settings = (ref) => !person(ref) && !faction(ref)
 
-function Field({ nodes, edges, center, delta, select, card, pick, edge, zoom, memory, groups }) {
-  const layout = useRef(memory?.layout),
-    port = useRef(null),
-    pan = useRef(memory?.pan)
-  const drag = useRef()
-  const [compact, narrow] = useState(memory?.layout?.compact ?? false)
-  React.useLayoutEffect(() => {
-    const el = port.current
-    const size = () => narrow(el.clientWidth < 480)
-    size()
-    const watcher = new ResizeObserver(size)
-    watcher.observe(el)
-    return () => watcher.disconnect()
-  }, [])
-  const field = useMemo(
-    () =>
-      groups
-        ? groupLayout(groups, compact)
-        : arrange(
-            nodes,
-            edges,
-            center,
-            layout.current?.center === center && !layout.current.grouped && layout.current.compact === compact
-              ? layout.current.positions
-              : null,
-            compact
-          ),
-    [nodes, edges, center, compact, groups]
-  )
-  const [hover, highlight] = useState('')
-  const routes = useMemo(() => wireRoutes(field, edges), [field, edges])
-  const light = nodes.some((n) => n.ref === hover) ? hover : ''
-  const link = edges.find((e) => e.key === edge)
-  const neighbors = new Set(
-    edges.filter((e) => light && (e.from === light || e.to === light)).flatMap((e) => [e.from, e.to])
-  )
-  const { w, h } = field
-  useEffect(() => {
-    layout.current = {
-      center,
-      compact,
-      grouped: !!groups,
-      positions: new Map([...field.nodes].map(([k, p]) => [k, { x: p.x / w, y: p.y / h }]))
-    }
-    if (memory) memory.layout = layout.current
-  }, [field, memory])
-  React.useLayoutEffect(() => {
-    const el = port.current
-    const { x, y } = zoom && pan.current?.center === center ? pan.current : { x: 0.5, y: 0.5 }
-    el.scrollLeft = x * el.scrollWidth - el.clientWidth / 2
-    el.scrollTop = y * el.scrollHeight - el.clientHeight / 2
-    if (!zoom) {
-      pan.current = null
-      if (memory) memory.pan = null
-    }
-  }, [zoom, center, w, h])
-  return (
-    <div
-      className="dwNetField"
-      ref={port}
-      onScroll={({ currentTarget: el }) => {
-        if (!zoom) return
-        pan.current = {
-          center,
-          x: (el.scrollLeft + el.clientWidth / 2) / el.scrollWidth,
-          y: (el.scrollTop + el.clientHeight / 2) / el.scrollHeight
-        }
-        if (memory) memory.pan = pan.current
-      }}
-      data-zoom={!!zoom}
-      data-star={!!field.center}
-      onPointerDown={(e) => {
-        if (e.button || e.pointerType === 'touch' || e.target.closest('[role=button]')) return
-        const p = e.currentTarget
-        p.setPointerCapture(e.pointerId)
-        drag.current = [p.scrollLeft + e.clientX, p.scrollTop + e.clientY]
-      }}
-      onLostPointerCapture={() => {
-        drag.current = null
-      }}
-      onPointerMove={(e) => {
-        if (drag.current) {
-          e.currentTarget.scrollLeft = drag.current[0] - e.clientX
-          e.currentTarget.scrollTop = drag.current[1] - e.clientY
-        }
-      }}
-    >
-      <svg
-        aria-label="实体关系图"
-        viewBox={'0 0 ' + w + ' ' + h}
-        style={{
-          width: field.center
-            ? 'min(' + (zoom || 1) * 100 + '%, ' + w * (zoom || 1) + 'px)'
-            : 'min(' + (zoom || 1) * 100 + '%, calc(var(--field-limit) * ' + (w / h) * (zoom || 1) + '))'
-        }}
-      >
-        {field.frames?.map(({ hub, left, top, width, height, small }, i) => (
-          <g
-            aria-hidden="true"
-            key={hub}
-            transform={'translate(' + (left + 5) + ' ' + (top + 5) + ')'}
-            pointerEvents="none"
-          >
-            <rect width={width - 10} height={height - 10} stroke="var(--edge)" fill="var(--wash)" />
-            <path
-              d={'M0 12V0H12M' + (width - 22) + ' ' + (height - 10) + 'h12v-12'}
-              fill="none"
-              stroke="var(--org)"
-              strokeWidth={2}
-            />
-            {!small && (
-              <text
-                x={(width - 10) / 2}
-                y="20"
-                textAnchor="middle"
-                fill="var(--org)"
-                fontSize="11"
-                fontFamily="var(--mono)"
-              >
-                SECTOR / {String(i + 1).padStart(2, '0')}
-              </text>
-            )}
-          </g>
-        ))}
-        {edges.map((e) => {
-          const a = field.nodes.get(e.from),
-            b = field.nodes.get(e.to)
-          const hot = delta.changed.has(e.key)
-          const selected = edge === e.key
-          const title = a.name + ' · ' + e.current.map((r) => r.label).join(' / ') + ' · ' + b.name
-          const color = selected
-            ? 'var(--ink)'
-            : hot
-              ? 'var(--accent)'
-              : e.hint
-                ? 'var(--rule)'
-                : 'var(--mark)'
-          const linked = light && (light === a.ref || light === b.ref)
-          const cross = groups && (!a.cluster || a.cluster !== b.cluster)
-          const { path, x, y } = routes.get(e.key)
-          return (
-            <g
-              key={e.key}
-              {...activate(() => pick(e.key))}
-              aria-label={title}
-              aria-pressed={selected}
-              opacity={
-                selected || linked
-                  ? 1
-                  : light
-                    ? 0.1
-                    : link
-                      ? 0.18
-                      : cross
-                        ? 0.2
-                        : e.hint && edges.length > 15
-                          ? 0.58
-                          : 1
-              }
-            >
-              <title>{title}</title>
-              <path d={path} fill="none" stroke="transparent" strokeWidth="14" />
-              <path
-                key={e.signature}
-                className={hot ? 'dwNewLink' : ''}
-                pathLength="1"
-                d={path}
-                fill="none"
-                stroke={color}
-                strokeWidth={selected || linked ? 3 : e.hint ? 1.65 : hot ? 2.6 : 2}
-                strokeDasharray={e.hint ? '.025 .024' : undefined}
-              />
-              {!(field.center && compact) &&
-                (selected ||
-                  (linked && !e.hint && light !== center) ||
-                  (!light && !link && !e.hint && (field.center || edges.length <= 6))) && (
-                  <text
-                    textAnchor="middle"
-                    x={x}
-                    y={y + 4}
-                    fill={color}
-                    fontSize="12"
-                    stroke="var(--plot)"
-                    strokeWidth="5"
-                    paintOrder="stroke"
-                  >
-                    {short(e.current[0].label, 7)}
-                  </text>
-                )}
-            </g>
-          )
-        })}
-        {[...field.nodes.values()].map((n) => {
-          const org = faction(n.ref),
-            active = center === n.ref,
-            hot = delta.added.has(n.ref) || delta.touched.has(n.ref)
-          const kind = kindOf(n.ref)
-          const tone = 'var(--' + tones[kind] + ')'
-          const color = active ? 'var(--ink)' : hot ? 'var(--accent)' : tone
-          return (
-            <g
-              key={n.ref}
-              {...activate((e) => (active || e.shiftKey ? card(n.ref) : select(n.ref)))}
-              aria-label={(active ? '查看档案 · ' : '聚焦') + n.name}
-              aria-pressed={active}
-              onMouseEnter={() => highlight(n.ref)}
-              onMouseLeave={() => highlight('')}
-              onFocus={() => highlight(n.ref)}
-              onBlur={() => highlight('')}
-              opacity={
-                light
-                  ? light !== n.ref && !neighbors.has(n.ref)
-                    ? 0.36
-                    : 1
-                  : link && ![link.from, link.to].includes(n.ref)
-                    ? 0.42
-                    : 1
-              }
-              style={{ transform: 'translate(' + n.x + 'px,' + n.y + 'px)' }}
-              className="dwNetNode"
-            >
-              <title>
-                {n.name} · {active ? '查看档案' : '点击聚焦，按住 Shift 点击直接查看档案'}
-              </title>
-              <rect
-                x="-48"
-                y="-16"
-                width="96"
-                height="32"
-                rx={org ? 1 : 9}
-                fill={
-                  active || (link && [link.from, link.to].includes(n.ref))
-                    ? 'var(--focus-fill)'
-                    : 'var(--card)'
-                }
-                stroke={color}
-                strokeWidth={active || hot ? 2 : 1}
-              />
-              <text x="-36" y="4" fill={tone} textAnchor="middle" fontSize="12">
-                {active ? '↗' : symbols[kind]}
-              </text>
-              {hot && <circle className="dwPulseNode" r="5" cx="42" cy="-13" fill="var(--accent)" />}
-              <text x="6" y="4.5" textAnchor="middle" fontSize="12.5" fontWeight="600" fill="var(--ink)">
-                {short(n.name.split(/[（(]/)[0])}
-              </text>
-            </g>
-          )
-        })}
-      </svg>
-    </div>
-  )
-}
 export function Network({
   map,
   baseline,
@@ -422,6 +170,7 @@ export function Network({
   const auto = dense ? (overview?.factions.length ? 'factions' : 'types') : 'graph'
   const display = center || !nodes.length ? 'graph' : mode === 'matrix' && !canCompare ? auto : (mode ?? auto)
   const graph = display === 'graph'
+  const free = graph && dense && !center
   const compound = display === 'factions' || display === 'types'
   const sidebar = beside ?? (!!current || activeLayer === 'changes' || !!pinned)
   const hide = compound ? hideLoose : (connected ?? dense)
@@ -603,8 +352,8 @@ export function Network({
                 势力分区
               </button>
             )}
-            {!visible.length ? null : compound ? (
-              <FrameZoom {...{ zoom, scale }} />
+            {!visible.length ? null : compound || free ? (
+              <FrameZoom {...{ zoom, scale, free }} />
             ) : (
               <>
                 <button
@@ -672,8 +421,10 @@ export function Network({
                       </span>
                     )
                 )}
-              {display !== 'matrix' && <span>实线 {actual} 对</span>}
-              {display !== 'matrix' && mentions && <span>虚线 {edges.length - actual} 对 · 待核实</span>}
+              {display !== 'matrix' && !free && <span>实线 {actual} 对</span>}
+              {display !== 'matrix' && mentions && !free && (
+                <span>虚线 {edges.length - actual} 对 · 待核实</span>
+              )}
               {display === 'matrix' && (
                 <span>
                   人物与势力 · {overview.people.reduce((n, p) => n + p.groups.size, 0)} 对已确认联系
@@ -711,6 +462,7 @@ export function Network({
           ) : nodes.length ? (
             <Field
               nodes={visible}
+              dense={free}
               {...{ edges, center, delta, select, card, pick, edge, zoom, memory }}
               groups={grouped && regions}
             />

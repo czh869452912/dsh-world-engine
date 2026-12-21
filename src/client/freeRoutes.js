@@ -244,3 +244,44 @@ export function wireRoutes(field, edges) {
     })
   return routes
 }
+
+// Labels are optional. A name must fit without hiding its endpoints,
+// another node, or another caption. Keep the complete text in the legend.
+export function wireLabels(field, wires, emphasis = false) {
+  const boxes = [...field.nodes.values()]
+  const result = new Map()
+  const list = wires
+    .filter((w) => !w.edge.hint || emphasis)
+    .map((w) => {
+      const points = w.route.points ?? []
+      const candidates = []
+      for (let i = 1; i < points.length; i++) {
+        const a = points[i - 1],
+          b = points[i]
+        candidates.push({ a, b, length: dist(a, b) })
+      }
+      candidates.sort((a, b) => b.length - a.length)
+      return { w, candidates, length: candidates[0]?.length ?? 0 }
+    })
+    .sort((a, b) => b.length - a.length)
+  const max = emphasis || field.center ? 20 : 8
+  for (const { w, candidates } of list) {
+    const half = Math.min(7, Array.from(w.edge.current[0].label).length) * 6 + 5
+    const offer = (x, y) => {
+      if (x < half || x > field.w - half || y < 12 || y > field.h - 12) return false
+      if (boxes.some((n) => Math.abs(x - n.x) < half + 50 && Math.abs(y - n.y) < 28)) return false
+      for (const r of result.values())
+        if (Math.abs(x - r.x) < half + r.half + 3 && Math.abs(y - r.y) < 23) return false
+      result.set(w.edge.key, { x, y, half })
+      return true
+    }
+    if (!candidates.length) offer(w.route.x, w.route.y)
+    for (const { a, b } of candidates) {
+      if (!emphasis && dist(a, b) < half * 2 + 10) continue
+      if ([0.5, 0.34, 0.66, 0.2, 0.8].some((t) => offer(a.x * (1 - t) + b.x * t, a.y * (1 - t) + b.y * t)))
+        break
+    }
+    if (result.size >= max) break
+  }
+  return result
+}

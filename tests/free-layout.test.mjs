@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { arrange } from '../src/client/network.js'
-import { wireRoutes } from '../src/client/freeRoutes.js'
+import { wireRoutes, wireLabels } from '../src/client/freeRoutes.js'
 import { measure } from '../scripts/diagram-metrics.mjs'
 
 function sampleGraph(n = 35, type = 'loop') {
@@ -97,6 +97,18 @@ test('bounded free layout preserves every wire, clears badges, and limits crossi
         }
       }
       const stats = measure(field, edges, routes)
+      const wires = edges.map((edge) => ({ edge, route: routes.get(edge.key) }))
+      for (const emphasis of [false, true]) {
+        const labels = [...wireLabels(field, wires, emphasis).values()]
+        assert.ok(labels.length > 0)
+        assert.ok(labels.length <= (emphasis ? 20 : 8))
+        for (const [i, a] of labels.entries()) {
+          for (const b of field.nodes.values())
+            assert.ok(Math.abs(a.x - b.x) >= a.half + 48 || Math.abs(a.y - b.y) >= 26)
+          for (const b of labels.slice(i + 1))
+            assert.ok(Math.abs(a.x - b.x) >= a.half + b.half || Math.abs(a.y - b.y) >= 20)
+        }
+      }
       assert.equal(stats.overlap, 0)
       assert.equal(stats.pierced, 0, type + ' ' + compact)
       assert.ok(stats.crossings <= max, type + ' ' + compact + ' crossings ' + stats.crossings)

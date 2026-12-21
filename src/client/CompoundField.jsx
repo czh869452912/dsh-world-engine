@@ -4,22 +4,7 @@ import { compoundLayout, frameViewport, minFrameScale } from './compound.js'
 import { compoundRoutes, routeLabels } from './compoundRoutes.js'
 import { symbols, tones, short, activate } from './networkMarks.js'
 
-const kinds = {
-  people: ['人物间', 'mark'],
-  groups: ['势力间', 'org'],
-  other: ['其他联系', 'rose'],
-  member: ['明确隶属', 'gold'],
-  hint: ['待核实', 'mute']
-}
-const ink = (tone) => 'var(--' + tone + ')'
-const toneOf = (kind) => ink(kinds[kind][1])
-const titleOf = (w) =>
-  w.edge.current
-    .map((r) => {
-      const [a, b] = r.from === w.a.ref ? [w.a, w.b] : [w.b, w.a]
-      return a.name + (w.edge.hint ? ' · ' : ' → ') + b.name + ' · ' + r.label
-    })
-    .join(' ／ ')
+import { WireKey, ink, kinds, titleOf, toneOf } from './WireKey.jsx'
 
 // The endpoint runs are horizontal. Keep arrowheads independent of SVG ids,
 // as a review dialog and the underlying graph can be open at the same time.
@@ -206,9 +191,10 @@ function Badge({ n, hot, dim, active, select, card, pick, highlight, edge }) {
   )
 }
 
-export function FrameZoom({ zoom, scale }) {
+export function FrameZoom({ zoom, scale, free = false }) {
+  const drawing = (el) => el.closest('.dwNetwork').querySelector(free ? '.dwNetField svg' : '.dwCompound svg')
   const step = (e, factor) => {
-    const svg = e.currentTarget.closest('.dwNetwork').querySelector('.dwCompound svg')
+    const svg = drawing(e.currentTarget)
     const ratio = svg.getBoundingClientRect().width / svg.viewBox.baseVal.width
     scale(Math.max(0.12, Math.min(6, ratio * factor)))
   }
@@ -219,9 +205,9 @@ export function FrameZoom({ zoom, scale }) {
       </button>
       <button
         aria-label="适配关系图"
-        title="显示完整框图"
+        title={free ? '显示完整连线图' : '显示完整框图'}
         onClick={({ currentTarget }) => {
-          const svg = currentTarget.closest('.dwNetwork').querySelector('.dwCompound svg')
+          const svg = drawing(currentTarget)
           const el = svg.parentElement,
             view = svg.viewBox.baseVal
           scale(
@@ -354,38 +340,19 @@ export function CompoundField({
       : ''
   return (
     <>
-      <div className="dwFrameKey">
-        <b>
-          图中 {nodes.length} 个对象　实线 {actual} 对
-        </b>
-        {Object.entries(kinds).map(([kind, [name, tone]]) => {
-          const count = wires.filter((w) => w.kind === kind).length
-          return (
-            count > 0 && (
-              <button
-                key={kind}
-                style={{ color: ink(tone) }}
-                data-kind={kind}
-                aria-label={'高亮' + name + ' ' + count + ' 对'}
-                aria-pressed={marked && accent === kind}
-                title={'在原图高亮' + name + '，再点一次还原'}
-                onClick={() => {
-                  const value = marked && accent === kind ? '' : kind
-                  if (memory) memory.frameAccent = value
-                  emphasize(value)
-                  if (edge) pick('')
-                }}
-              >
-                {name} {count}
-              </button>
-            )
-          )
-        })}
-        <small>
-          {byType ? '按类型分组' : strict ? '仅明确隶属放入势力框' : '按联系就近排布 · 金色表示隶属'}
-          {'　'}点图例高亮 · 点线看沿革 · ↗ 档案
-        </small>
-      </div>
+      <WireKey
+        count={nodes.length}
+        selected={marked ? accent : ''}
+        {...{ actual, wires }}
+        mark={(value) => {
+          if (memory) memory.frameAccent = value
+          emphasize(value)
+          if (edge) pick('')
+        }}
+      >
+        {byType ? '按类型分组' : strict ? '仅明确隶属放入势力框' : '按联系就近排布 · 金色表示隶属'}
+        {'　'}点图例高亮 · 点线看沿革 · ↗ 档案
+      </WireKey>
       <div className="dwFrameStage">
         <div
           ref={port}
