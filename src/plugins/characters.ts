@@ -29,7 +29,7 @@ export const characters: Domain = {
       ? [
           {
             priority: 92,
-            text: '场景或改档依赖现状时用 world_read({related:[完整引用]}) 一次查多方和物品限制，修订加 draft。明确联系用 relation.put，提及只供核对。人物所知另查 actor。'
+            text: '场景或改档依赖现状时用 world_read({related:[完整引用]}) 一次查多方和物品限制，修订加 draft。明确联系用 relation.put，多条同类联系用 relation.batch。提及只供核对。人物所知另查 actor。'
           }
         ]
       : []),

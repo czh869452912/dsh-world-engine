@@ -6,18 +6,20 @@ import { network } from './network.js'
 
 export const relatedLimit = 12288
 const ref = z.string().max(210).regex(entityRef)
+const entityKind = z.enum(kinds as [EntityKind, ...EntityKind[]])
 const input = z
   .object({
     related: z.array(ref).min(1).max(8).optional(),
     unlinked: z.boolean().optional(),
     mentions: z.boolean().optional(),
-    kind: z.enum(kinds as [EntityKind, ...EntityKind[]]).optional(),
+    kind: entityKind.optional(),
+    followKinds: z.array(entityKind).min(1).max(kinds.length).optional(),
     labels: z.array(z.string().trim().min(1).max(200)).min(1).max(12).optional(),
     fields: z.array(z.string().trim().min(1).max(40)).max(8).optional(),
     direction: z.enum(['in', 'out', 'both']).optional(),
     at: z.number().int().nonnegative().optional(),
     offset: z.number().int().nonnegative().default(0),
-    limit: z.number().int().positive().max(40).default(32),
+    limit: z.number().int().positive().max(40).optional(),
     query: z.string().max(200).optional()
   })
   .strict()
@@ -58,7 +60,7 @@ function card(n: Party, fields?: string[]) {
   }
 }
 
-function evidence(row: ActiveRow) {
+function evidence(row: ActiveRow, via?: string) {
   const { from, to, layer, label, at, id, event, fact, membership } = row
   return {
     from,
@@ -70,17 +72,21 @@ function evidence(row: ActiveRow) {
     event,
     fact,
     membership,
+    ...(via && { hop: 2, via }),
     ...(layer === '提及' && { source: row.source, excerpt: row.detail && clip(row.detail, 160) })
   }
 }
 
 // The general graph intentionally preserves historical paths. The author
 // needs a different question answered here: what is effective *now*?
-// Only project one hop. A second hop can be requested with a batch of refs.
+// An optional second pass inspects the full first-hop set before paging.
+// Emit real directed records, never an inferred edge from the root.
 export function readRelated(view: View, args: unknown, stamp: { base: number; draft?: string }) {
   const f = input.parse(args)
   if (!!f.related === !!f.unlinked)
     throw Error('传 related 以及 1–8 个完整引用，或单独用 unlinked:true 盘点。')
+  if (f.followKinds && (f.mentions || f.unlinked))
+    throw Error('followKinds 只沿已确认的关系展开，请与提及和独立档案分开查询。')
   if (f.unlinked && (f.direction || f.labels || f.mentions))
     throw Error('盘点未关联档案请省略 direction、labels 和 mentions。')
   if (f.mentions && (f.labels || f.direction))
@@ -109,11 +115,12 @@ export function readRelated(view: View, args: unknown, stamp: { base: number; dr
       ].some((s) => s != null && String(s).toLowerCase().includes(q))
     )
   }
-  const rows: { entities: string[]; row?: ActiveRow }[] = []
+  type Entry = { entities: string[]; row?: ActiveRow; via?: string }
+  const rows: Entry[] = []
   const index = f.unlinked ? connectionIndex(current) : null
   if (index) {
     for (const n of index.independent) if (matches(n)) rows.push({ entities: [n.ref] })
-  } else
+  } else {
     for (const edge of edges.values()) {
       const refs = [edge.from, edge.to]
       if (edge.hint !== !!f.mentions || !refs.some((ref) => focus.has(ref))) continue
@@ -126,7 +133,28 @@ export function readRelated(view: View, args: unknown, stamp: { base: number; dr
         if (entities.length) rows.push({ entities, row })
       }
     }
-  if (!index) rows.sort((a, b) => b.row!.at - a.row!.at)
+    rows.sort((a, b) => b.row!.at - a.row!.at)
+  }
+  const directTotal = rows.length
+  if (f.followKinds && directTotal) {
+    const requested = new Set(f.followKinds)
+    const nearby = new Set(rows.flatMap((r) => r.entities))
+    const extra: Entry[] = []
+    for (const edge of edges.values()) {
+      if (edge.hint || focus.has(edge.from) || focus.has(edge.to)) continue
+      const { from, to } = edge
+      const via =
+        nearby.has(from) && requested.has(kindOf(to))
+          ? from
+          : nearby.has(to) && requested.has(kindOf(from))
+            ? to
+            : undefined
+      if (!via) continue
+      for (const row of edge.current) extra.push({ via, row, entities: [from, to] })
+    }
+    extra.sort((a, b) => b.row!.at - a.row!.at)
+    for (const r of extra) rows.push(r)
+  }
   const positions = new Map<string, string>()
   for (const e of view.events) {
     if (e.at > at) break
@@ -143,6 +171,11 @@ export function readRelated(view: View, args: unknown, stamp: { base: number; dr
     mode: f.unlinked ? 'unlinked' : f.mentions ? 'mentions' : 'current',
     focus: [...focus].map((ref) => ({ ref, name: nodes.get(ref)!.name, position: positions.get(ref) })),
     total: rows.length,
+    ...(f.followKinds && {
+      directTotal,
+      followTotal: rows.length - directTotal,
+      note: 'hop 2 为相邻档案的联系，via 是中间对象。不可据此认定起点与终点有直接关系。'
+    }),
     ...(f.mentions && { warning: '文字提及仅供核对，方向和关系均未确认。' }),
     ...(index && { withMentions: rows.filter((x) => index.hints.has(x.entities[0])).length })
   }
@@ -150,14 +183,15 @@ export function readRelated(view: View, args: unknown, stamp: { base: number; dr
   const relations: ReturnType<typeof evidence>[] = []
   let next = f.offset
   let used = size({ ...info, entities: [], relations: [], nextOffset: null }) + 32
-  for (const { entities: refs, row } of rows.slice(f.offset, f.offset + f.limit)) {
+  const limit = f.limit ?? (f.followKinds ? 40 : 32)
+  for (const { entities: refs, row, via } of rows.slice(f.offset, f.offset + limit)) {
     const extras = refs
       .filter((ref) => !entities.has(ref))
       .map((ref) => ({
         ...card(nodes.get(ref)!, f.fields),
         ...(index && { mentions: index.hints.get(ref)?.length ?? 0 })
       }))
-    const record = row && evidence(row)
+    const record = row && evidence(row, via)
     used += extras.reduce((sum, n) => sum + size(n) + 1, 0) + (record ? size(record) + 1 : 0)
     if (used > relatedLimit) break
     for (const n of extras) entities.set(n.ref, n)

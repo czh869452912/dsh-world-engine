@@ -331,3 +331,98 @@ test('a single author preview covers a group of deletions and counts shared and 
   for (const list of [[], ['lin'], Array(41).fill(hero)])
     await assert.rejects(read({ removals: list }), /完整实体引用/)
 })
+
+test('20 carried items and a shared rule fit one request, without inferring possession of a rule', async (t) => {
+  const p = kit()
+  const law = 'lore:tide'
+  p.entities.push({
+    ...entity(law, '潮汐律'),
+    profile: { 范围: '随身器具', 内容: '潮高三尺才可使用', 例外: '雨天' }
+  })
+  for (let i = 0; i < 20; i++) {
+    const ref = 'object:item' + i
+    p.relations.push({
+      id: 'rule' + i,
+      from: i % 2 ? ref : law,
+      to: i % 2 ? law : ref,
+      label: i % 2 ? '遵守' : '约束'
+    })
+  }
+  p.relations.push({ id: 'distant', from: law, to: south, label: '覆盖' })
+  const { read, invoke, db, book } = bind(t, p)
+  const gear = {
+    related: [hero],
+    kind: 'object',
+    direction: 'out',
+    labels: ['携带'],
+    followKinds: ['lore', 'location'],
+    fields: ['用途', '使用限制', '内容', '例外']
+  }
+  const all = await read({ ...gear, at: 0 })
+  assert.equal(all.directTotal, 20)
+  assert.equal(all.followTotal, 20)
+  assert.equal(all.total, 40)
+  assert.equal(all.nextOffset, null)
+  assert.equal(all.entities.length, 21)
+  assert.deepEqual(all.entities.at(-1).profile, { 内容: '潮高三尺才可使用', 例外: '雨天' })
+  assert.ok(
+    all.relations
+      .slice(20)
+      .every((r) => r.hop === 2 && r.via.startsWith('object:') && ![r.from, r.to].includes(hero))
+  )
+  assert.equal(all.relations[20].from, law)
+  assert.equal(all.relations[21].to, law)
+  assert.ok(!JSON.stringify(all).includes(south))
+  assert.ok(JSON.stringify(all).length <= relatedLimit)
+  const subset = await read({ ...gear, query: '涨潮', at: 0 })
+  assert.equal(subset.total, 2)
+  assert.equal(subset.relations[1].via, 'object:item19')
+  const now = await read(gear)
+  assert.equal(now.total, 38)
+  assert.ok(!now.entities.some((e) => e.ref === 'object:item0'))
+  const trial = await invoke('world_simulate', { ...gear, until: 2, assumptions: [] })
+  assert.equal(trial.projection.total, 38)
+  assert.equal(trial.projection.hypothetical, true)
+  assert.equal(db.tasks(book).length, 0)
+  await assert.rejects(read({ ...gear, mentions: true }), /已确认/)
+  await assert.rejects(read({ unlinked: true, followKinds: ['object'] }), /已确认/)
+  await assert.rejects(read({ ...gear, actor: 'lin' }), /仅供作者/)
+})
+test('follow pages cover connections among neighbors once and ignore failed, ended, hinted and third-hop contacts', async (t) => {
+  const p = kit(4)
+  const a = 'object:item1',
+    b = 'object:item2',
+    c = 'object:item3'
+  p.entities.find((e) => e.id === 'item1').summary = '南岸出品。'
+  p.relations.push(
+    { id: 'together', from: a, to: b, label: '配套' },
+    { id: 'gone', from: a, to: south, label: '产地' },
+    { id: 'gone-end', from: a, to: south, label: '产地', event: 'offload', ended: true },
+    { id: 'track', from: north, to: c, label: '收藏' },
+    { id: 'late', from: c, to: guild, label: '来源', event: 'failed' },
+    { id: 'third', from: north, to: guild, label: '管理' }
+  )
+  p.domains = { 许可: [true, false] }
+  p.actions.push({ id: 'failed', actor: 'lin', at: 1, needs: { 许可: true } })
+  const { read } = bind(t, p)
+  const params = {
+    related: [hero],
+    kind: 'object',
+    followKinds: ['location', 'object', 'faction', 'character'],
+    limit: 1,
+    fields: []
+  }
+  const ids = []
+  let offset = 0
+  do {
+    const result = await read({ ...params, offset })
+    assert.equal(result.directTotal, 3)
+    assert.equal(result.followTotal, 2)
+    const row = result.relations[0]
+    if (row.hop === 2)
+      assert.deepEqual(new Set(result.entities.map((e) => e.ref)), new Set([row.from, row.to]))
+    ids.push(row.id)
+    offset = result.nextOffset
+  } while (offset != null)
+  assert.deepEqual(ids, ['r1', 'r2', 'r3', 'together', 'track'])
+})

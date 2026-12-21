@@ -211,7 +211,7 @@ export function registerCompact(
       name: 'world_read',
       description:
         '按需读取世界和草稿。' +
-        '写场景或改设定可一次传 related:["character:lin","location:港"] 查这些对象当前生效的关系和相邻档案。查背包用 related:["character:lin"],kind:"object",direction:"out",labels:["携带","装备","持有"]，可选 fields:["用途","使用限制"]。仅作者可见。加 mentions:true 单查待核实提及，或传 unlinked:true 盘点无正式关系的档案。可加 draft、at、base、query、limit(1–40)、offset。按 nextOffset 翻页。' +
+        '写场景或改设定可一次传 related:["character:lin","location:港"] 查这些对象当前生效的关系和相邻档案。查背包用 related:["character:lin"],kind:"object",direction:"out",labels:["携带","装备","持有"]，可选 fields:["用途","使用限制"]。加 followKinds:["lore","location"] 可从命中的全部物品再查一层规则和地点，hop 2 保留原方向。仅作者可见。加 mentions:true 单查待核实提及，或传 unlinked:true 盘点无正式关系的档案。可加 draft、at、base、query、limit(1–40)、offset。按 nextOffset 翻页。' +
         '空参一次读当前章节末段、已确认事实 facts、人物已知 people、在途消息 scheduled、近期伏笔与草稿。omitted 表示省略，按需查证。传 threads:true 分页读作者暗线和场外记录，可加 draft、query、offset，按 nextOffset 翻页。传 lines:true 查看同源世界线和各版 request。传 request,at,cut（已读段数）,mode（reader、author 或 character，后者必带 actor）回看；加 query 筛选。单传 query 或 draft 加 query 时按作者视角搜索。传 request 和 compareTo 比较两个版本。可单选 selected 选段或星图对象（单独传 true）、passage 指定段、actor 仅人物所知（可加 draft 和 at 核对草稿或旧时刻）、refs 对象、draft 稿件摘要和审核决定（加 passage 读草稿原段）、since 版本变化、capabilities 领域名数组（空数组列出领域，active 表示当前作品正在使用，可按名称读取其他领域）。删误建实体前传 removal:"character:人物ID" 或 removals:[完整引用]（至多40份）核对影响和来源，可带 draft 和 offset。',
       parameters: {
         removal: str,
@@ -229,6 +229,7 @@ export function registerCompact(
         base: num,
         refs: strings,
         related: strings,
+        followKinds: strings,
         unlinked: { type: 'boolean' },
         mentions: { type: 'boolean' },
         kind: str,
@@ -247,8 +248,8 @@ export function registerCompact(
         const { actor, passage, selected, base, refs, fields, offset, at, draft, since, capabilities } = args
         const fresh = unbound(exec.agent?.session.id)
         if (
-          ['related', 'unlinked', 'mentions', 'kind', 'labels', 'direction', 'limit'].some((k) =>
-            Object.hasOwn(args, k)
+          ['related', 'unlinked', 'mentions', 'kind', 'labels', 'direction', 'limit', 'followKinds'].some(
+            (k) => Object.hasOwn(args, k)
           )
         ) {
           if (fresh) throw Error('请先选择或建立世界。')
@@ -257,6 +258,7 @@ export function registerCompact(
               (k) =>
                 ![
                   'related',
+                  'followKinds',
                   'unlinked',
                   'mentions',
                   'kind',
@@ -496,7 +498,7 @@ export function registerCompact(
     defineTool({
       name: 'world_simulate',
       description:
-        '可传 related:[完整引用] 一次查看试演截至 until 时的关系与相关档案，可加 kind、fields、offset。只作为假设，不与 paths 混用。' +
+        '可传 related:[完整引用] 一次查看试演截至 until 时的关系与相关档案，可同 world_read 加 kind、labels、direction、fields、followKinds、query、limit、offset。只作为假设，不与 paths 混用。' +
         '只读试演。until 为绝对时刻，默认只找下一次变化。传 assumptions:[] 一次看截至 until 的时间线，不要在试演中用 advance。传 assumptions 操作数组可试演自由行动 event.put（含主观 expects、客观 needs）等假设，与原方案对照。支持草稿。signals 是本次变化涉及的收信人、消息依据和最近行动。多世界线传 paths:[{id,anchors:[锚点ID],changes:[操作]}] 及 shared:[共同锚点ID]。2 至 4 条路径从同一版本独立试演，变化须在分岔后。锚点只验证，不生成行动。blockers 标出受阻的行动与依据。expects 取决于行动时已送达的消息，needs 取决于客观状态。',
       parameters: {
         base: num,
@@ -504,6 +506,11 @@ export function registerCompact(
         until: { ...num, required: true },
         assumptions: objects,
         related: strings,
+        followKinds: strings,
+        direction: str,
+        labels: strings,
+        limit: num,
+        query: str,
         kind: str,
         fields: strings,
         offset: num,
@@ -511,13 +518,12 @@ export function registerCompact(
         shared: strings
       },
       output,
-      async execute({ base, draft, until, assumptions, paths, shared, related, kind, fields, offset }, exec) {
+      async execute({ base, draft, until, assumptions, paths, shared, related, ...options }, exec) {
         const book = resolve(exec),
           s = source(book, draft, base),
           v = s.view
         z.number().int().min(v.through).max(1000000).parse(until)
-        if (!related && (kind !== undefined || fields !== undefined || offset !== undefined))
-          throw Error('请用 related 指定试演后要核对的对象。')
+        if (!related && Object.keys(options).length) throw Error('请用 related 指定试演后要核对的对象。')
         if (related && !db.registry.forView(v).some((d) => d.id === 'characters'))
           throw Error('尚未启用档案与关系领域。')
         if (paths !== undefined) {
@@ -598,7 +604,7 @@ export function registerCompact(
           until,
           ...(related && {
             projection: {
-              ...readRelated(alternate, { related, kind, fields, offset }, { base: s.base, draft }),
+              ...readRelated(alternate, { related, ...options }, { base: s.base, draft }),
               hypothetical: true
             }
           }),
