@@ -14,15 +14,25 @@ export function actionLinks(a: Omit<Action, 'at'>, source: string, link: EntityL
   for (const resource of a.uses ?? []) link('object', resource, source, 'uses')
   // Both the author atlas and observed locations infer participants from
   // position facts, including reports authored without position.put.
-  function positions(facts: Action['sets'], field: string) {
+  function stateLinks(facts: Action['sets'], field: string) {
     for (const [key, value] of Object.entries(facts ?? {})) {
-      if (!key.startsWith('位置/') || typeof value !== 'string') continue
-      person(key.slice(3), field + '.' + key)
-      link('location', value, source, field + '.' + key)
+      const path = field + '.' + key
+      if (key.startsWith('位置/')) {
+        person(key.slice(3), path)
+        if (typeof value === 'string' && value !== '在途') link('location', value, source, path)
+      } else if (key.startsWith('持有/')) {
+        link('object', key.slice(3), source, path)
+        if (typeof value === 'string') {
+          if (value.startsWith('faction:')) link('faction', value.slice(8), source, path)
+          else person(value, path)
+        }
+      }
     }
   }
-  positions(a.sets, 'sets')
-  positions(a.onFailure?.sets, 'onFailure.sets')
+  stateLinks(a.sets, 'sets')
+  stateLinks(a.onFailure?.sets, 'onFailure.sets')
+  stateLinks(a.needs, 'needs')
+  stateLinks(a.expects, 'expects')
   function fragment(f: Action['fragment'], path: string) {
     if (!f) return
     link('thread', f.track, source, path + '.track')
@@ -36,7 +46,7 @@ export function actionLinks(a: Omit<Action, 'at'>, source: string, link: EntityL
     items?.forEach((m, i) => {
       const path = prefix + 'messages[' + i + '].'
       person(m.to, path + 'to')
-      positions(m.believes, path + 'believes')
+      stateLinks(m.believes, path + 'believes')
       person(m.memory?.trust?.person, path + 'memory.trust.person')
       person(m.memory?.attitude?.person, path + 'memory.attitude.person')
       fragment(m.fragment, path + 'fragment')

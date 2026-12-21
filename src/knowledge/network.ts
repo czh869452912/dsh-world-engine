@@ -1,6 +1,7 @@
 import type { View } from './graph.js'
 import { memberships } from '../plugins/society.js'
 import { affiliation, orderedProfile, type Profile } from '../project/dossier.js'
+import { threadNames } from '../project/threads.js'
 
 type Party = {
   ref: string
@@ -17,7 +18,8 @@ type RecordEdge = {
   at: number
   label: string
   source: string
-  layer: '关系' | '任职' | '提及' | '信任' | '态度'
+  layer: '关系' | '任职' | '提及' | '信任' | '态度' | '位置' | '持有' | '参与'
+  fact?: string
   ended?: boolean
   membership?: boolean
   event?: string
@@ -125,12 +127,49 @@ export function network(view: View, includeMentions = true) {
       attached.get(r.event)!.push(r)
     }
   }
+  const registered = new Set(entities.map((e) => e.kind + ':' + e.id))
+  const tracks = threadNames(p)
+  const current = new Map<string, Pick<RecordEdge, 'from' | 'to' | 'label' | 'layer'>>()
   for (const e of events) {
     const at = e.at,
       event = e.id,
       source = e.fragment?.title ?? event
+    if (at > through) continue
     if (e.actor) ensure(person(e.actor), at)
+    // Use committed outcome sets, including actual failure effects. Neither
+    // scheduled actions nor an actor's beliefs change the current holder.
+    for (const [fact, value] of Object.entries(e.sets)) {
+      const position = fact.startsWith('位置/')
+      if (!position && !fact.startsWith('持有/')) continue
+      const id = fact.slice(3)
+      const prior = current.get(fact)
+      const layer = position ? '位置' : '持有'
+      const owner = typeof value === 'string' ? value : ''
+      const from = position ? person(id) : owner.startsWith('faction:') ? owner : person(owner)
+      const to = position ? 'location:' + owner : 'object:' + id
+      if (prior && prior.from === from && prior.to === to) continue
+      if (prior) {
+        add({ ...prior, fact, event, source, at, ended: true })
+        current.delete(fact)
+      }
+      if (!owner || (position && owner === '在途') || !registered.has(from) || !registered.has(to)) continue
+      const row = { from, to, layer, label: position ? '位于' : '持有' } as const
+      current.set(fact, row)
+      add({ ...row, fact, event, source, at })
+    }
     if (e.status !== 'success') continue
+    const thread = tracks.resolve(e.fragment?.track)
+    if (thread && e.actor && registered.has(person(e.actor))) {
+      add({
+        from: person(e.actor),
+        to: 'thread:' + thread,
+        layer: '参与',
+        label: '参与过',
+        at,
+        event,
+        source
+      })
+    }
     const r = e.fragment?.relation
     if (r)
       add({
