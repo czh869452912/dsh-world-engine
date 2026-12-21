@@ -190,6 +190,10 @@ export async function checkContinuation(page, file) {
       await frames.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
       'narrow screen should only scroll inside the diagram'
     )
+    assert.ok(
+      await diagram.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+      'both columns fit at phone width'
+    )
     await frames.screenshot({ path: 'dist/dsh-frames-narrow.png' })
     await frames.getByLabel('适配关系图').click()
     assert.ok(await diagram.evaluate(fits), 'narrow full diagram')

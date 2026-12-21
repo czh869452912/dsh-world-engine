@@ -211,6 +211,9 @@ test('orthogonal runs and their labels avoid unrelated badges in dense, nested a
     for (const opts of [
       {},
       { compact: true },
+      { slim: true },
+      { slim: true, byType: true },
+      { wide: true },
       { strict: true },
       { byType: true },
       { byType: true, compact: true }

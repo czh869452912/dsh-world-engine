@@ -2,11 +2,8 @@ import { isMembership, kindOf } from './clusters.js'
 
 // Every entity has a single position. A containing frame is a layout choice,
 // never a new edge or an implicit fact about a member of an organization.
-const WIDTH = 192
-const GAP = 68
 const HEADER = 36
 const STEP = 36
-const PITCH = WIDTH + GAP
 const maxDepth = 2
 const order = (a, b) => a.order - b.order
 const frameOf = (entry) => ({
@@ -127,7 +124,7 @@ function measure(group, owner, root = group) {
 
 // Minimize the distance between linked frames while keeping rows compact.
 // Work on the small, weighted graph of frames rather than the raw graph.
-function grid(groups, owners, edges, compact, wide, stable) {
+function grid(groups, owners, edges, { compact, wide, gap, pitch }, stable) {
   const weights = new Map(groups.map((g) => [g, new Map()]))
   for (const e of edges) {
     const a = owners.get(e.from),
@@ -140,11 +137,11 @@ function grid(groups, owners, edges, compact, wide, stable) {
   groups.sort((a, b) => b.height - a.height || order(a, b))
   const n = groups.length
   const slots = (columns) => {
-    let height = GAP
+    let height = gap
     for (let i = 0; i < n; i += columns) {
-      height += Math.max(...groups.slice(i, i + columns).map((g) => g.height)) + GAP
+      height += Math.max(...groups.slice(i, i + columns).map((g) => g.height)) + gap
     }
-    const width = columns * PITCH + GAP
+    const width = columns * pitch + gap
     const aspect = compact ? 0.82 : wide ? 2.45 : 1.8
     return Math.max(width, height * aspect) + Math.min(width, height * aspect) * 0.24
   }
@@ -172,11 +169,11 @@ function grid(groups, owners, edges, compact, wide, stable) {
           g.col = j
           g.cy = top + height / 2
         })
-        top += height + GAP
+        top += height + gap
       }
       let result = top * columns * 1.5
       for (const [a, b, weight] of links) {
-        result += weight * (Math.abs(a.col - b.col) * PITCH + Math.abs(a.cy - b.cy))
+        result += weight * (Math.abs(a.col - b.col) * pitch + Math.abs(a.cy - b.cy))
       }
       return result
     }
@@ -201,17 +198,20 @@ function grid(groups, owners, edges, compact, wide, stable) {
 export function compoundLayout(
   nodes,
   edges,
-  { byType = false, strict = false, compact = false, wide = false, previous } = {}
+  { byType = false, strict = false, compact = false, wide = false, slim = false, previous } = {}
 ) {
   const { root, roles } = partition(nodes, edges, byType, strict)
   const owners = new Map()
   for (const group of root) measure(group, owners)
-  const columns = grid(root, owners, edges, compact, wide, previous)
+  const width = slim ? 144 : 192,
+    gap = slim ? 42 : 68,
+    pitch = width + gap
+  const columns = grid(root, owners, edges, { compact: compact || slim, wide, gap, pitch }, previous)
   const boxes = [],
     positions = new Map(),
     rows = []
   const place = (group, x, y, depth, col, row) => {
-    const w = WIDTH - 18 * depth
+    const w = width - 18 * depth
     const id = group.hub?.ref
     const box = {
       key: group.key,
@@ -264,14 +264,14 @@ export function compoundLayout(
       top += child.height + 6
     }
   }
-  let y = GAP
+  let y = gap
   for (let i = 0; i < root.length; i += columns) {
     const row = root.slice(i, i + columns)
     const height = Math.max(...row.map((g) => g.height))
     const number = rows.length
     rows.push({ top: y, bottom: y + height })
-    row.forEach((g, col) => place(g, GAP + col * PITCH, y + (height - g.height) / 2, 0, col, number))
-    y += height + GAP
+    row.forEach((g, col) => place(g, gap + col * pitch, y + (height - g.height) / 2, 0, col, number))
+    y += height + gap
   }
   return {
     nodes: positions,
@@ -279,9 +279,9 @@ export function compoundLayout(
     rows,
     columns,
     order: root.map((g) => g.key),
-    w: columns * PITCH + GAP,
+    w: columns * pitch + gap,
     h: y,
-    gap: GAP,
-    pitch: PITCH
+    gap,
+    pitch
   }
 }

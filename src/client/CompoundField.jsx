@@ -98,11 +98,25 @@ function Badge({ n, hot, dim, active, select, card, pick, highlight, edge }) {
   const middle = h / 2
   const linkColor = role?.member ? toneOf('member') : toneOf('other')
   const end = w - 22
+  const mini = w < 127
+  const multiple = n.affiliations > 1
   const tagWidth = role
-    ? Math.min(w < 150 ? 43 : 57, 14 + Number(role.member) * 11 + Array.from(role.label).length * 11)
+    ? mini
+      ? role.member && !multiple
+        ? 19
+        : 30
+      : Math.min(w < 150 ? 43 : 57, 14 + Number(role.member) * 11 + Array.from(role.label).length * 11)
     : 0
   const nameEnd = end - tagWidth
-  const multiple = n.affiliations > 1
+  const nameStart = nameEnd < 72 ? 6 : 21
+  const count = multiple && !(mini && role)
+  const roleText = !role
+    ? ''
+    : mini
+      ? role.member
+        ? '◆' + (multiple ? n.affiliations : '')
+        : '关联'
+      : (role.member ? '◆' : '') + short(role.label, Math.floor((tagWidth - 6) / 11) - Number(role.member))
   const title =
     name +
     (role ? ' · ' + (role.member ? '隶属 · ' : '联系 · ') + role.label : '') +
@@ -131,19 +145,24 @@ function Badge({ n, hot, dim, active, select, card, pick, highlight, edge }) {
       <g {...activate((e) => (e.shiftKey ? card(ref) : select(ref)))} aria-label={'聚焦' + name}>
         <title>{title} · 聚焦，Shift 点击查看档案</title>
         <rect width={nameEnd} height={h} fill="transparent" rx={4} />
-        <text x={11} y={middle + 4} textAnchor="middle" fill={color} fontSize={12}>
-          {symbols[kind]}
-        </text>
+        {nameStart > 10 && (
+          <text x={11} y={middle + 4} textAnchor="middle" fill={color} fontSize={12}>
+            {symbols[kind]}
+          </text>
+        )}
         <text
-          x={21}
+          x={nameStart}
           y={middle + 4.5}
           fontWeight={header ? 700 : 550}
           fontSize={header ? 14 : 13}
           fill={header ? color : 'var(--ink)'}
         >
-          {short(name, Math.max(2, Math.floor((nameEnd - 22 - (multiple ? 19 : 0)) / (header ? 14 : 13))))}
+          {short(
+            name,
+            Math.max(1, Math.floor((nameEnd - nameStart - 1 - (count ? 19 : 0)) / (header ? 14 : 13)))
+          )}
         </text>
-        {multiple && (
+        {count && (
           <text x={nameEnd - 4} y={middle + 4} textAnchor="end" fontSize={11} fill={toneOf('member')}>
             ×{n.affiliations}
           </text>
@@ -168,8 +187,7 @@ function Badge({ n, hot, dim, active, select, card, pick, highlight, edge }) {
             fillOpacity={role.key === edge ? 0.24 : 0.09}
           />
           <text x={end - tagWidth / 2} y={middle + 4} textAnchor="middle" fill={linkColor} fontSize={11}>
-            {role.member ? '◆' : ''}
-            {short(role.label, Math.floor((tagWidth - 6) / 11) - Number(role.member))}
+            {roleText}
           </text>
         </g>
       )}
@@ -247,6 +265,7 @@ export function CompoundField({
   const [size, setSize] = useState('normal'),
     [hover, highlight] = useState('')
   const compact = size === 'compact',
+    slim = size === 'slim',
     wide = size === 'wide'
   const cache = useRef(memory?.frames ?? new Map())
   const style = byType ? 'types' : strict ? 'strict' : 'factions'
@@ -254,7 +273,15 @@ export function CompoundField({
   useLayoutEffect(() => {
     const el = port.current.closest('.dwNetwork')
     const resize = () =>
-      setSize(el.clientWidth < 635 ? 'compact' : el.clientWidth >= 1190 ? 'wide' : 'normal')
+      setSize(
+        el.clientWidth < 470
+          ? 'slim'
+          : el.clientWidth < 635
+            ? 'compact'
+            : el.clientWidth >= 1190
+              ? 'wide'
+              : 'normal'
+      )
     resize()
     const watcher = new ResizeObserver(resize)
     watcher.observe(el)
@@ -266,10 +293,11 @@ export function CompoundField({
         byType,
         strict,
         compact,
+        slim,
         wide,
         previous: cache.current.get(key)?.order
       }),
-    [nodes, edges, byType, strict, compact, wide, key]
+    [nodes, edges, byType, strict, compact, slim, wide, key]
   )
   const wires = useMemo(() => compoundRoutes(layout, edges), [layout, edges])
   const labels = useMemo(() => routeLabels(layout, wires), [layout, wires])
