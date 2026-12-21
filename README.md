@@ -84,11 +84,13 @@ npm run dsh
 
 在「世界创作」输入框旁点「通用」，可切换到「设定优先」「故事推进」或「自动推进」。例如切到自动推进后说「续写」，Agent 会尝试把约三场连贯的正文合成一稿供你审阅。说「只聊走向」仍可直接讨论。详见[对话中的创作倾向](docs/overview/native.md#对话中的创作倾向)。
 
-关系图谱包括人物、势力、地点、物品、故事线和世界观。实体较多时，先从「分层总览」看每个势力关联了谁，再用「势力交叉表」查多重归属。切到「连线图」点节点聚焦，再点一次进入档案。开启跟随模式后，Agent 每次保存草稿，图谱都会更新。
+关系图谱包括人物、势力、地点、物品、故事线和世界观。大图默认用「势力框图」把相关实体排在一起，保留框内、框间的关系线。点图例中的「人物间」或「势力间」可原地高亮，再点一次恢复。点线看沿革，点名字聚焦，点 ↗ 打开档案。
+
+想追踪物品和规则，切到「类型框图」。也可切换「连线图」「分层总览」「势力交叉表」，分别查看自由布局、查找档案和核对多重归属。开启跟随模式后，Agent 每次保存草稿，图谱都会更新。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/overview/images/network-night.png">
-  <img alt="关系沙盘，46 个人物与势力分区，右侧列出 69 对关系和提及" src="docs/overview/images/network-day.png" width="100%">
+  <img alt="势力框图，分局嵌入上级势力框，35 个对象之间保留 74 对联系" src="docs/overview/images/network-day.png" width="100%">
 </picture>
 
 [浅色档案](docs/overview/images/network-day.png) · [深色观测](docs/overview/images/network-night.png) · [关系与暗线指南](docs/overview/relationships.md)
