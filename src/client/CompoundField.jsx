@@ -382,8 +382,8 @@ export function CompoundField({
           )
         })}
         <small>
-          {byType ? '按类型分组' : strict ? '仅明确隶属放入势力框' : '按联系就近排布 · ◆ 明确隶属'}
-          　点图例高亮 · 点线看沿革 · ↗ 档案
+          {byType ? '按类型分组' : strict ? '仅明确隶属放入势力框' : '按联系就近排布 · 金色表示隶属'}
+          {'　'}点图例高亮 · 点线看沿革 · ↗ 档案
         </small>
       </div>
       <div className="dwFrameStage">

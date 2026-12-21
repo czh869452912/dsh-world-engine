@@ -240,6 +240,23 @@ export async function checkContinuation(page, file) {
     assert.equal(await frames.locator('.dwFrameWire').count(), 74)
     assert.equal(await frames.locator('.dwFrameRole').count(), 0)
     await frames.screenshot({ path: 'dist/dsh-types.png' })
+    const layer = frames.getByLabel('关系图层')
+    for (const [value, count] of [
+      ['people', 17],
+      ['groups', 16],
+      ['settings', 3],
+      ['hints', 61]
+    ]) {
+      await layer.selectOption(value)
+      assert.equal(await diagram.locator('.dwFrameWire').count(), count, value)
+    }
+    assert.equal(await diagram.locator('.dwWireStroke[stroke-dasharray]').count(), 61)
+    await button('虚线提及', frames).click()
+    assert.equal(await layer.inputValue(), 'all')
+    await button('显示无连线实体 58', frames).click()
+    assert.equal(await diagram.locator('.dwFrameBadge').count(), 93)
+    await button('隐藏无连线实体 58', frames).click()
+    assert.equal(await diagram.locator('.dwFrameBadge').count(), 35)
     await button('势力框图', frames).click()
     await button('仅按隶属分组', frames).click()
     await frames.locator('.dwCompound[data-layout=strict]').waitFor()
