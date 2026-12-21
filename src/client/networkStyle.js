@@ -114,12 +114,18 @@ export const networkStyle = `
 .dwNetGrid[data-compound=true][data-side=false] .dwNetInspect{contain:none;min-height:0;display:block;border-left:0}
 .dwNetGrid[data-compound=true][data-side=false] .dwNetRows{max-height:230px;overflow:auto}
 .dwFrameZoom{display:flex;gap:4px;flex-wrap:wrap;align-items:center;margin-left:auto}
-.dwFrameKey{display:flex;align-items:center;flex-wrap:wrap;gap:5px 14px;padding:6px 12px;font-size:12px;border-top:1px solid var(--edge)}
+.dwFrameKey{display:flex;align-items:center;flex-wrap:wrap;gap:2px 5px;padding:5px 12px;font-size:12px;border-top:1px solid var(--edge)}
 .dwFrameKey b{color:var(--mute);font-weight:500}
-.dwFrameKey span{display:flex;align-items:center;gap:5px;font-weight:600}
-.dwFrameKey span:before{content:'';width:16px;border-bottom:2px solid currentColor}
-.dwFrameKey span[data-kind=hint]:before{border-bottom-style:dashed}
+.dwe.dwTerminal .dwNetwork .dwFrameKey button{display:flex;align-items:center;gap:5px;font-weight:600;font-size:12px;
+  border:1px solid transparent;padding:2px 5px;min-height:24px;border-radius:5px}
+.dwe.dwTerminal .dwNetwork .dwFrameKey button:is(:hover,[aria-pressed=true]){border-color:currentColor;background:color-mix(in srgb,currentColor 9%,var(--card))}
+.dwFrameKey button:before{content:'';width:16px;border-bottom:2px solid currentColor}
+.dwFrameKey button[data-kind=hint]:before{border-bottom-style:dashed}
 .dwFrameKey small{margin-left:auto;color:var(--mute);font:12px/1.55 system-ui}
+.dwFrameStage{position:relative;min-width:0}
+.dwFrameTip{position:absolute;bottom:6px;inset-inline:10px;pointer-events:none;text-align:center}
+.dwFrameTip span{display:inline-block;max-width:min(100%,780px);padding:5px 12px;background:var(--card);color:var(--ink);
+  border:1px solid var(--edge);border-radius:6px;box-shadow:0 2px 12px #12233623;font-size:13px;overflow-wrap:anywhere}
 .dwCompound{--frame-height:clamp(320px,62vh,760px);min-width:0;max-height:var(--frame-height);overflow:auto;overscroll-behavior:contain;cursor:grab;
   background:radial-gradient(var(--mesh) .7px,transparent 1px) 0 0/16px 16px,var(--plot);border-top:1px solid var(--edge);user-select:none}
 .dwNetDesk .dwCompound{--frame-height:clamp(290px,calc(94vh - 256px),74vh)}
