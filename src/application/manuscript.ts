@@ -1,6 +1,7 @@
 import type { compare } from '../project/changes.js'
 import type { View } from '../knowledge/graph.js'
 import { inspectWork } from '../engine/index.js'
+import { countScenes, lastChapter } from '../project/chapters.js'
 
 type Pages = ReturnType<typeof compare>['passages']
 const excerpt = (s: string, n: number) => s.slice(0, n).replace(/[\uD800-\uDBFF]$/, '')
@@ -67,8 +68,13 @@ export function writingSummary(before: View, after: View, changes: Pages) {
   const edited = changes.flatMap((c) => (c.after && c.after.text !== c.before?.text ? [c.after] : []))
   const last = edited.at(-1)
   const chapters = [...new Set(changed.flatMap((p) => (p.chapter ? [p.chapter] : [])))]
+  const added = changes.filter((c) => !c.before).length
   return {
-    added: changes.filter((c) => !c.before).length,
+    added,
+    ...(added && after.through > before.through && {
+      scenes: countScenes(after, before.through),
+      currentChapter: lastChapter(after.project.passages)
+    }),
     revised: changes.filter((c) => c.before && c.after && c.before.text !== c.after.text).length,
     relinked: changes.filter((c) => c.relink).length,
     removed: changes.filter((c) => !c.after).length,

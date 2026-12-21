@@ -40,7 +40,7 @@ export async function checkNetwork(page, file) {
     await panel.getByText('关系图谱', { exact: true }).click()
     const net = panel.locator('.dwNetwork')
     await net.getByText(/草稿 · 第 1 步/).waitFor()
-    assert.equal(await net.locator('.dwNetNode').count(), 3)
+    assert.equal(await net.locator('.dwNetNode').count(), 5)
     const next = edit(
       '开篇',
       [
@@ -53,7 +53,7 @@ export async function checkNetwork(page, file) {
       setting.step
     )
     await net.getByText(/草稿 · 第 2 步/).waitFor()
-    assert.equal(await net.locator('.dwNetNode').count(), 4)
+    assert.equal(await net.locator('.dwNetNode').count(), 6)
     const mistaken = edit(
       '开篇',
       [
@@ -76,7 +76,7 @@ export async function checkNetwork(page, file) {
       mistaken.step
     )
     await net.getByText(/草稿 · 第 4 步/).waitFor()
-    assert.equal(await net.locator('.dwNetNode').count(), 4)
+    assert.equal(await net.locator('.dwNetNode').count(), 6)
     assert.equal(await net.getByLabel('聚焦错录者', { exact: true }).count(), 0)
     assert.equal(await net.getByText(/误录关系/).count(), 0)
     await net.getByLabel('聚焦许川', { exact: true }).click()
@@ -126,11 +126,11 @@ export async function checkNetwork(page, file) {
     // The relationship snapshot is fetched separately from the timeline.
     await desk.locator('.dwNetNode').nth(3).waitFor()
     assert.equal(await desk.locator('.dwMapPort .dwPoint[data-current]').count(), 0)
-    assert.equal(await desk.locator('.dwNetNode').count(), 4)
+    assert.equal(await desk.locator('.dwNetNode').count(), 6)
     await desk.getByText('固定对照').click()
     await desk.getByLabel('起点版本').selectOption({ index: 1 })
-    await desk.getByText(/尚无人物或势力/).waitFor()
-    await desk.getByText('减少 4 个对象').waitFor()
+    await desk.getByText(/尚无实体/).waitFor()
+    await desk.getByText('减少 6 个对象').waitFor()
     await desk
       .locator('.dwNetRows')
       .getByText(/已移除.*同门/)
@@ -235,7 +235,7 @@ export async function checkNetwork(page, file) {
     assert.ok((await bounds()).width < fit.width)
     await net.getByLabel('适配关系图').click()
     await net.getByLabel('聚焦许川', { exact: true }).click()
-    const actor = net.getByLabel('聚焦人物或势力')
+    const actor = net.getByLabel('聚焦实体')
     await net.getByText('资料 ↗', { exact: true }).click()
     await back()
     assert.equal(await actor.inputValue(), 'character:许川')
@@ -266,7 +266,7 @@ export async function checkNetwork(page, file) {
     await net.getByLabel('关系上一刻').click()
     await net.getByText('世界线回看 ↗').click()
     assert.equal(await desk.getByLabel('回看时刻').inputValue(), '0')
-    assert.equal(await desk.getByLabel('聚焦人物或势力').inputValue(), 'character:许川')
+    assert.equal(await desk.getByLabel('聚焦实体').inputValue(), 'character:许川')
     await desk.getByText('关闭', { exact: true }).click()
     await net.getByLabel('关系下一刻').click()
     await net.getByText('返回全局').click()
@@ -417,7 +417,10 @@ export async function checkNetwork(page, file) {
     await net.getByText('虚线提及', { exact: true }).click()
     await net.getByText('展开沙盘').click()
     await table.waitFor()
-    assert.equal(await table.locator('.dwNetNode').count(), 46)
+    await table.locator('.dwNetBranches').waitFor()
+    await table.screenshot({ path: 'dist/dsh-overview.png' })
+    await table.getByText('连线图', { exact: true }).click()
+    assert.equal(await table.locator('.dwNetNode').count(), 48)
     assert.equal(await table.locator('.dwNetRows button').count(), 69)
     await table.screenshot({ path: 'dist/dsh-network-wide.png' })
     await table.getByLabel('切换至深色观测').click()
@@ -445,7 +448,7 @@ export async function checkNetwork(page, file) {
     await net.getByLabel('聚焦北岸01站', { exact: true }).waitFor()
     await net.getByText('展开沙盘').click()
     await table.getByText('势力分区').waitFor()
-    assert.equal(await table.locator('.dwNetNode').count(), 46)
+    assert.equal(await table.locator('.dwNetNode').count(), 48)
     assert.equal(await table.locator('.dwNetField g[aria-hidden="true"]').count(), 10)
     await table.screenshot({ path: 'dist/dsh-network-sectors.png' })
     await table.getByText('势力分区').click()

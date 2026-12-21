@@ -28,7 +28,10 @@ function states(v: View) {
   for (const r of map.records) {
     const { from, to, at, layer, event, source, ended, id, conflict } = r
     const key = JSON.stringify([from, to, layer, r.aspect])
-    const label = layer === '信任' ? '信任 ' + scores.get(from.slice(10))!.get(to.slice(10))!.score : r.label
+    const label =
+      layer === '信任'
+        ? '信任 ' + scores.get(from.slice(10))!.get(to.slice(10))!.score
+        : (r.membership ? '隶属 · ' : '') + r.label
     edges.set(key, { from, to, at, layer, label, event, source, ended, id, conflict, detail: clip(r.detail) })
   }
   for (const e of v.project.entities ?? []) names.set(e.kind + ':' + e.id, e.name)

@@ -32,7 +32,7 @@ export function useMedia(asset, request, action) {
       if (url) URL.revokeObjectURL(url)
     }
   }, [key, request, asset?.kind])
-  return result?.request === request && result?.key === key ? result : {}
+  return result && result.request === request && result.key === key ? result : {}
 }
 
 function Player({ asset, request, action }) {

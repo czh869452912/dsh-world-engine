@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { attachments, localUri } from '../project/media.ts'
 import { profileFor, templates, pendingFields } from '../project/dossier.ts'
+import { isMembership } from './clusters.js'
 import { network } from '../knowledge/network.ts'
 import { frame } from './network.js'
 import { DossierArt } from './DossierArt.jsx'
@@ -35,6 +36,7 @@ function Tile({ head, node, item, open, action }) {
         kind={node.type}
         id={node.ref.slice(node.type.length + 1)}
         name={node.title}
+        gender={info.性别}
         image={url}
         label={image?.name}
         compact
@@ -79,7 +81,7 @@ export function DossierFace({ head, item, action, registered = true, status, chi
   return (
     <article className="dwFile" data-kind={kind} aria-label={name + ' · ' + spec.title + '档案'}>
       <div className="dwFileHero">
-        <DossierArt kind={kind} id={id} name={name} image={url} label={image?.name} />
+        <DossierArt kind={kind} id={id} name={name} gender={fields.性别} image={url} label={image?.name} />
         <div className="dwFileInfo">
           <div className="dwFileTag">
             <strong>{spec.title}档案</strong>
@@ -121,7 +123,9 @@ export function DossierFace({ head, item, action, registered = true, status, chi
 
 function Contacts({ head, node, open, go }) {
   const map = useMemo(() => frame(network(head, false), head.through, false), [head])
-  const entries = [...map.edges.values()].filter((e) => e.from === node.ref || e.to === node.ref)
+  const entries = [...map.edges.values()]
+    .filter((e) => e.from === node.ref || e.to === node.ref)
+    .sort((a, b) => Number(b.current.some(isMembership)) - Number(a.current.some(isMembership)))
   if (!entries.length) return null
   return (
     <div className="dwContactList">
@@ -137,7 +141,19 @@ function Contacts({ head, node, open, go }) {
               <small>{other}</small>
             </button>
             <button onClick={() => go('network', node.ref, { canon: true, edge: e.key })}>
-              {e.current.map((r) => (r.from === node.ref ? '→ ' : '← ') + r.label).join(' / ')} ↗
+              {e.current
+                .map(
+                  (r) =>
+                    (isMembership(r)
+                      ? r.from === node.ref
+                        ? '隶属 · '
+                        : '下属 · '
+                      : r.from === node.ref
+                        ? '→ '
+                        : '← ') + r.label
+                )
+                .join(' / ')}{' '}
+              ↗
             </button>
           </div>
         )
@@ -159,7 +175,7 @@ export function Dossier({ head, node, action, open, go, edit, inspect }) {
     id: ref.slice(type.length + 1),
     summary: node.summary
   }
-  const party = type === 'character' || type === 'faction'
+  const party = registered || type === 'character' || type === 'faction'
   return (
     <>
       <DossierFace {...{ head, item, registered, action }}>

@@ -1,9 +1,10 @@
 import { readScene } from './scene.js'
+import { modeGuide } from '../project/preferences.js'
 import { registerCompact } from './compact.js'
 import { authorContext } from '../services/context.js'
 import { registerAgent } from './agent.js'
 import { WorldRemote } from './remote.js'
-import { binding, database, newStory } from './binding.js'
+import { binding, database } from './binding.js'
 import type { Context } from '@deepseek-ai/cordis'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { preview } from '../sample/harbor.js'
@@ -53,7 +54,10 @@ export async function apply(
                 const book = db.bound(session.id)
                 const head = book ? db.workingHead(book) : null
                 if (!book || !head)
-                  return config.legacyTools ? '请通过「选择世界」创建或选择作品。' : newStory
+                  return config.legacyTools
+                    ? '请通过「选择世界」创建或选择作品。'
+                    : modeGuide(db.writingMode(session.id)) +
+                        '\n本会话未绑定作品。新故事可直接 world_edit({title,changes})，续写已有作品请先选择世界。'
                 return authorContext(db, head, session.id).text
               }
             }),

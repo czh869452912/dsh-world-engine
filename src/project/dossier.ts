@@ -15,6 +15,13 @@ export const templates = {
 } as const
 
 export type EntityKind = keyof typeof templates
+export const entityRef = /^(character|location|object|faction|thread|lore):.+$/s
+// Old books may explicitly name an affiliation without the membership flag.
+// A recorded choice takes precedence. Never infer a role from profile prose.
+export const affiliation = (r: { from: string; to: string; label: string; membership?: boolean }) =>
+  r.to.startsWith('faction:') &&
+  /^(character|faction):/.test(r.from) &&
+  (r.membership ?? /^(成员|隶属|所属|隶属于|下属)$/.test(r.label))
 export type Profile = Record<string, string | number | boolean>
 export const kinds = Object.keys(templates) as EntityKind[]
 export const isEntityKind = (kind: string): kind is EntityKind => Object.hasOwn(templates, kind)
@@ -81,4 +88,4 @@ export const profileGuide =
   '实体用 entity.put 的 item {kind,id,name,profile,aliases?,summary?}。profile 逐项填基础字段，' +
   kinds.map((k) => k + ' 用' + templates[k].core.join('、')).join('，') +
   '。未知填“待定”，非适用填“不适用”，勿按姓名猜性别。扩展字段直接加在 profile 内，优先沿用同书同类字段名和类型，见 world_read() 的 profileFields。' +
-  '例 {kind:"character",id:"lin",name:"林岚",profile:{性别:"女",身份:"领航员",呼号:"南风"}}。'
+  '例 {op:"entity.put",item:{kind:"character",id:"lin",name:"林岚",profile:{性别:"女",身份:"领航员",呼号:"南风"}}}。'

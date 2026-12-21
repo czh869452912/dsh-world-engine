@@ -1,5 +1,7 @@
 import React, { useState } from 'react'
 import { relationAt } from './network.js'
+import { isMembership } from './clusters.js'
+import { affiliation, templates } from '../project/dossier.ts'
 
 export function stageRelation(items, item) {
   if (!item) return items
@@ -17,6 +19,7 @@ export function StagedRelations({ propose, name, head }) {
         <div key={r.id}>
           <span>
             {name(r.from)} → {name(r.to)}　{r.ended ? '解除 ' : ''}
+            {r.membership && '隶属 · '}
             {r.label}
             <small>{r.event ? events.get(r.event) : '初始设定'}</small>
           </span>
@@ -34,19 +37,17 @@ export function StagedRelations({ propose, name, head }) {
 
 export function RelationForm({ edge, center, name, head, map, propose }) {
   const project = head.project
-  const parties = (project.entities ?? [])
-    .filter((e) => e.kind === 'character' || e.kind === 'faction')
-    .map((e) => ({
-      value: e.kind + ':' + e.id,
-      label:
-        (e.kind === 'character' ? '人物' : '势力') + ' · ' + e.name + (e.id !== e.name ? ' / ' + e.id : '')
-    }))
+  const parties = (project.entities ?? []).map((e) => ({
+    value: e.kind + ':' + e.id,
+    label: templates[e.kind].title + ' · ' + e.name + (e.id !== e.name ? ' / ' + e.id : '')
+  }))
   const source = edge?.current.find((r) => r.layer === '关系') ?? edge?.current[0]
   const selected = source?.from || center || ''
   const [first, start] = useState(selected)
   const [second, end] = useState(source?.to ?? '')
   const [label, write] = useState('')
   const [ending, finish] = useState(false)
+  const [affiliated, mark] = useState()
   const actions = new Set(project.actions.map((a) => a.id))
   const events = head.events.filter((e) => e.status === 'success' && actions.has(e.id))
   const [event, bind] = useState(events.some((e) => e.id === source?.event) ? source.event : '')
@@ -57,10 +58,19 @@ export function RelationForm({ edge, center, name, head, map, propose }) {
   const prior = from && to && relationAt(map, events, from, to, event)
   const last = from && to && relationAt(map, events, from, to, events.at(-1)?.id)
   const ended = !!prior && ending
-  const description = ended ? prior.label : label.trim()
-  const valid = from && to && description && !propose.busy && (ended || prior?.label !== description)
+  const canJoin = /^(character|faction):/.test(from) && to.startsWith('faction:')
+  const description = ended ? prior.label : label.trim() || prior?.label
+  const inferred = affiliation({ from, to, label: description ?? '' })
+  const membership = canJoin && (ended ? isMembership(prior) : (affiliated ?? prior?.membership ?? inferred))
+  const valid =
+    from &&
+    to &&
+    description &&
+    !propose.busy &&
+    (ended || prior?.label !== description || isMembership(prior) !== membership)
   const change = (fn) => (value) => {
     finish(false)
+    mark(undefined)
     fn(value)
   }
   const pick = (value, set, other, caption) => (
@@ -78,6 +88,7 @@ export function RelationForm({ edge, center, name, head, map, propose }) {
     from,
     to,
     label: description,
+    ...((membership || inferred) && { membership }),
     ...(event && { event }),
     ...(ended && { ended: true })
   })
@@ -112,12 +123,18 @@ export function RelationForm({ edge, center, name, head, map, propose }) {
           解除「{prior.label}」
         </label>
       )}
+      {canJoin && !ended && (
+        <label>
+          <input type="checkbox" checked={membership} onChange={(e) => mark(e.target.checked)} />
+          标为隶属 · 起点是终点的成员或下属
+        </label>
+      )}
       {!ended && (
         <input
           aria-label="关系说明"
           value={label}
           maxLength={200}
-          placeholder="例如 隶属、师徒、竞争"
+          placeholder={prior?.label || '例如 导师、持有、受约束'}
           onChange={(e) => write(e.target.value)}
         />
       )}
@@ -132,6 +149,7 @@ export function RelationForm({ edge, center, name, head, map, propose }) {
         onClick={() => {
           propose.add(entry())
           write('')
+          mark(undefined)
           finish(false)
         }}
       >

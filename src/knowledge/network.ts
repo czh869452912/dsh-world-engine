@@ -1,6 +1,6 @@
 import type { View } from './graph.js'
 import { memberships } from '../plugins/society.js'
-import { orderedProfile, type Profile } from '../project/dossier.js'
+import { affiliation, orderedProfile, type Profile } from '../project/dossier.js'
 
 type Party = {
   ref: string
@@ -19,6 +19,7 @@ type RecordEdge = {
   source: string
   layer: '关系' | '任职' | '提及' | '信任' | '态度'
   ended?: boolean
+  membership?: boolean
   event?: string
   detail?: string
   delta?: number
@@ -44,12 +45,11 @@ export function network(view: View, includeMentions = true) {
     if (row.at > through || row.from === row.to) return
     ensure(row.from, row.at)
     ensure(row.to, row.at)
-    records.push(row)
+    records.push(row.layer === '关系' && affiliation(row) ? { ...row, membership: true } : row)
   }
   const names = new Map<string, string | null>()
   const entities = p.entities ?? []
   for (const e of entities) {
-    if (e.kind !== 'character' && e.kind !== 'faction') continue
     const ref = e.kind + ':' + e.id
     ensure(ref, 0, e.name, e.summary)
     Object.assign(nodes.get(ref)!, { profile: orderedProfile(e.profile), aliases: e.aliases })
@@ -100,9 +100,11 @@ export function network(view: View, includeMentions = true) {
     }
   }
   for (const e of entities) {
-    if (!includeMentions || !e.summary) continue
+    if (!includeMentions) break
     const ref = e.kind + ':' + e.id
-    if (nodes.has(ref) || e.kind === 'lore') mention(e.summary, e.name, 0, nodes.has(ref) ? ref : undefined)
+    if (e.summary) mention(e.summary, e.name, 0, ref)
+    for (const [key, value] of Object.entries(e.profile ?? {}))
+      if (typeof value === 'string') mention(value, e.name + ' · ' + key, 0, ref)
   }
   for (const f of memberships(p)) {
     const to = 'faction:' + f.id

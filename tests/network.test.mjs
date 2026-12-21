@@ -5,7 +5,7 @@ import { network } from '../dist/knowledge/network.js'
 import { frame, networkDiff, arrange, relationAt } from '../src/client/network.js'
 import { applyBatch, command } from '../dist/application/operations.js'
 import { graph } from '../dist/knowledge/graph.js'
-import { connection } from '../src/client/clusters.js'
+import { connection, isMembership, overviewIndex } from '../src/client/clusters.js'
 
 const people = [
   { id: 'a', kind: 'character', name: '周宁', summary: '许川是老师，照影会曾邀她加入。' },
@@ -15,6 +15,111 @@ const people = [
 const from = 'character:a',
   to = 'character:b'
 const initial = { ...blank('初版'), entities: people }
+test('shared affiliations, other contacts and unconfirmed references remain separate across all six kinds', () => {
+  const v = evaluate({
+    ...initial,
+    horizon: 2,
+    actions: [{ id: 'exit', at: 2 }],
+    entities: [
+      ...people,
+      { id: 'g', kind: 'faction', name: '航务局' },
+      { id: 'h', kind: 'faction', name: '邮政局' },
+      {
+        id: 'compass',
+        kind: 'object',
+        name: '罗盘',
+        profile: { 类别: '工具', 用途: '引导航务局的船进入南港' }
+      },
+      { id: 'port', kind: 'location', name: '南港' },
+      { id: 'law', kind: 'lore', name: '潮汐法', summary: '罗盘不得外借。' },
+      { id: 'find', kind: 'thread', name: '寻船' }
+    ],
+    relations: [
+      { id: 'f', from, to: 'faction:f', label: '轮值', membership: true },
+      { id: 'g', from, to: 'faction:g', label: '成员' },
+      { id: 'h', from, to: 'faction:h', label: '敌对' },
+      { id: 'exit', from, to: 'faction:f', label: '轮值', ended: true, event: 'exit' },
+      { id: 'a', from, to: 'object:compass', label: '持有' },
+      { id: 'b', from: 'thread:find', to: 'lore:law', label: '涉及' },
+      { id: 'c', from: 'faction:g', to: 'faction:f', label: '分支', membership: true }
+    ]
+  })
+  const map = network(v)
+  const at = (time) => {
+    const snap = frame(map, time)
+    return overviewIndex([...snap.nodes.values()], [...snap.edges.values()])
+  }
+  const { list, shared } = at(1)
+  assert.equal(list.length, 9)
+  assert.equal(shared.length, 1)
+  assert.equal(shared[0].groups.size, 3)
+  assert.ok(shared[0].groups.get('faction:f').affiliation)
+  assert.ok(shared[0].groups.get('faction:g').affiliation)
+  assert.equal(shared[0].groups.get('faction:h').affiliation, undefined)
+  assert.equal(at(2).shared[0].groups.size, 2)
+  assert.equal(at(1).multiple.length, 1)
+  assert.equal(at(2).multiple.length, 0)
+  assert.equal(
+    isMembership({ layer: '关系', from, to: 'faction:f', label: '成员', membership: false }),
+    false
+  )
+  assert.equal(isMembership({ layer: '提及', from, to: 'faction:f', label: '隶属' }), false)
+  const obj = list.find((n) => n.kind === 'object')
+  assert.equal(obj.groups.size, 0)
+  assert.equal(obj.links.filter((r) => r.edge.hint).length, 3)
+  assert.equal(obj.links[0].other, shared[0])
+  assert.throws(
+    () =>
+      evaluate({
+        ...v.project,
+        relations: [{ id: 'bad', from, to: obj.ref, label: 'test', membership: true }]
+      }),
+    /隶属关系/
+  )
+})
+
+test('the free layout limits crossings, and scrubbing relations does not shuffle the same roster', () => {
+  const people = Array.from({ length: 32 }, (_, i) => ({ ref: 'character:' + i }))
+  const edges = people.flatMap(({ ref: from }, i) =>
+    [1, 2, ...(i % 2 ? [7] : [])].map((n) => ({ from, to: people[(i + n) % people.length].ref }))
+  )
+  const side = (a, b, c) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
+  for (const narrow of [false, true]) {
+    const layout = arrange(people, edges, '', null, narrow)
+    const { nodes, w, h } = layout
+    const lines = edges.map((e) => [nodes.get(e.from), nodes.get(e.to)])
+    let crossings = 0
+    lines.forEach(([a, b], i) => {
+      for (const [c, d] of lines.slice(i + 1))
+        if (side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0) crossings++
+    })
+    assert.ok(crossings < 140, 'too many chord crossings: ' + crossings)
+    const anchors = new Map([...nodes].map(([ref, p]) => [ref, { x: p.x / w, y: p.y / h }]))
+    const next = arrange(people, edges.slice(4), '', anchors, narrow)
+    for (const [ref, p] of next.nodes)
+      assert.ok(Math.hypot(p.x - nodes.get(ref).x, p.y - nodes.get(ref).y) < 1e-6)
+  }
+})
+
+test('dense free and focused layouts reserve label rectangles even after zoom and updates', () => {
+  const items = Array.from({ length: 93 }, (_, i) => ({ ref: (i < 15 ? 'faction:' : 'character:') + i }))
+  const edges = Array.from({ length: 292 }, (_, i) => ({
+    from: items[i % 17].ref,
+    to: items[17 + (i % 76)].ref,
+    hint: i >= 78
+  }))
+  for (const compact of [true, false])
+    for (const center of ['', items[0].ref]) {
+      const anchors = new Map(items.map((n) => [n.ref, { x: 0.5, y: 0.5 }]))
+      const field = arrange(items, edges, center, anchors, compact)
+      const all = [...field.nodes.values()]
+      for (const [i, a] of all.entries()) {
+        assert.ok(a.x >= 48 && a.x <= field.w - 48 && a.y >= 16 && a.y <= field.h - 16)
+        for (const b of all.slice(i + 1)) assert.ok(Math.abs(a.x - b.x) >= 96 || Math.abs(a.y - b.y) >= 32)
+      }
+      if (center) assert.equal(field.nodes.get(center).y, field.h / 2)
+    }
+})
 test('setting network is independent of manuscript, separates ambiguous mentions from explicit facts', () => {
   const old = network(evaluate(initial))
   assert.equal(old.nodes.length, 3)

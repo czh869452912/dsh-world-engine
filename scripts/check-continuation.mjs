@@ -1,0 +1,240 @@
+import assert from 'node:assert/strict'
+import { Library } from '../dist/project/store.js'
+import { applyBatch } from '../dist/application/operations.js'
+
+// Dense fixture with shared contacts, subgroups, settings and a short second
+// chapter. Never load a real manuscript or contact a remote model in this test.
+function fixture(p) {
+  const people = Array.from({ length: 17 }, (_, i) => ({
+    kind: 'character',
+    id: 'p' + i,
+    name: ['陈', '李', '沈', '吴', '林'][i % 5] + ['宁', '溪', '舟', '遥'][Math.floor(i / 5)],
+    profile: { 性别: ['女', '男', '待定'][i % 3], 身份: '船员' }
+  }))
+  const groups = [
+    '白塔',
+    '海事局',
+    '北岸学院',
+    '铜钟社',
+    '西风会',
+    '巡灯司',
+    '码头书店',
+    '潮汐会',
+    '行旅司',
+    '滨海日报',
+    '观测站',
+    '南岸报',
+    '青禾社',
+    '造船厂',
+    '潮神庙'
+  ].map((name, i) => ({ kind: 'faction', id: 'f' + i, name }))
+  const extra = [
+    ['object', '罗盘', 16],
+    ['location', '河道', 14],
+    ['lore', '航海法', 22],
+    ['thread', '航线', 9]
+  ].flatMap(([kind, title, count]) =>
+    Array.from({ length: count }, (_, i) => ({
+      kind,
+      id: kind + i,
+      name: title + (i + 1),
+      summary: '沈宁记录的一份档案。'
+    }))
+  )
+  const relations = []
+  const add = (from, to, label, membership) =>
+    relations.push({ id: 'r' + relations.length, from, to, label, membership })
+  people.forEach((_, i) => {
+    add('character:p' + i, 'faction:f' + (i % 15), '轮值', true)
+    if (i < 14) add('character:p' + i, 'faction:f' + ((i + 1) % 15), '联络')
+    if (i < 7) add('character:p' + i, 'faction:f' + ((i + 2) % 15), '成员', true)
+    add('character:p' + i, 'character:p' + ((i + 1) % people.length), '同船')
+  })
+  groups.forEach((_, i) => add('faction:f' + i, 'faction:f' + ((i + 1) % 15), '合作'))
+  add('faction:f5', 'faction:f0', '下辖分局', true)
+  add('character:p0', 'object:object0', '持有')
+  add('object:object0', 'lore:lore0', '适用')
+  add('lore:lore0', 'location:location0', '管辖')
+  const page = (at, chapter) => ({
+    op: 'chapter.append',
+    at,
+    id: 'river' + at,
+    chapter,
+    paragraphs: ['渡口。']
+  })
+  return applyBatch(
+    { ...p, entities: [...people, ...groups, ...extra], relations },
+    [page(1, '第一章 暮色'), page(2, '第二章 出发')],
+    'v2'
+  ).project
+}
+
+export async function checkContinuation(page, file) {
+  const trigger = (title) => page.getByRole('button', { name: '创作倾向 · ' + title, exact: true }).first()
+  const picker = page.getByRole('group', { name: '选择创作倾向' })
+  const chooseMode = async (from, to) => {
+    await trigger(from).click()
+    await picker.waitFor()
+    assert.equal(await picker.getByRole('button').count(), 4)
+    await picker.getByRole('button', { name: new RegExp(to) }).click()
+    await trigger(to).waitFor()
+    await picker.waitFor({ state: 'hidden' })
+  }
+  await chooseMode('通用', '自动推进')
+  await page.getByLabel('世界名称').fill('远航')
+  await page.getByText('创建空白世界', { exact: true }).click()
+  const panel = page.locator('.dwTerminal').last()
+  const button = (name, root = panel) => root.getByRole('button', { name, exact: true })
+  await panel.locator('.dwLineLink').waitFor()
+  const db = new Library(file)
+  try {
+    const book = db.list()[0].book
+    const saved = db.propose(book, 1, '初始设定', fixture(db.head(book).project))
+    db.decide(saved.request, true)
+    await panel
+      .getByText(/正史 v2/)
+      .first()
+      .waitFor()
+    await button('探索').click()
+    await button('资料库').click()
+    const art = panel.locator('.dwFileGrid .dwSpecimen[data-kind=character]')
+    await art.first().waitFor()
+    const portraits = await art.evaluateAll((tiles) => tiles.map((tile) => tile.dataset.portrait))
+    assert.deepEqual(new Set(portraits), new Set(['male', 'female', 'neutral']))
+    await button('手稿').click()
+    await panel.getByLabel('选择段落').selectOption('1')
+    const actions = panel.locator('.dwSelected .line')
+    const styles = await actions.locator('button').evaluateAll((items) =>
+      items.map((b) => {
+        const css = getComputedStyle(b)
+        return [css.font, css.color, css.backgroundColor, css.padding, css.border]
+      })
+    )
+    assert.ok(styles.length >= 2)
+    assert.deepEqual(styles[0], styles[1])
+    await button('并入上一章送审').click()
+    await panel
+      .locator('.dwProposal h2')
+      .filter({ hasText: /合并章节/ })
+      .first()
+      .waitFor()
+    const merged = db.read(db.list()[0].request)
+    assert.equal(merged.status, 'pending')
+    assert.equal(merged.project.passages[1].chapter, '第一章 暮色')
+    assert.equal(db.head(book).project.passages[1].chapter, '第二章 出发')
+    db.decide(merged.request, false)
+    await button('概览').click()
+    await page.getByText('请选择模型', { exact: true }).first().click()
+    await page.getByText('World Fixture', { exact: true }).last().click()
+    const input = page.locator('[data-composer-input]:visible').first()
+    await input.fill('这次只讨论潮汐，不要建稿。')
+    await input.press('Enter')
+    await page.getByText('本轮只讨论，不改稿。', { exact: true }).first().waitFor()
+    assert.equal(db.list().filter((r) => r.status === 'pending').length, 0)
+    await chooseMode('自动推进', '设定优先')
+    await trigger('设定优先').click()
+    await picker.screenshot({ path: 'dist/dsh-modes.png' })
+    await page.keyboard.press('Escape')
+    await button('指定场数').click()
+    const composer = panel.locator('.dwContinue')
+    await composer.getByLabel('分章方式').selectOption('continue')
+    await composer.getByLabel('续写方向').fill('沿河而上')
+    await composer.screenshot({ path: 'dist/dsh-continue.png' })
+    await button('发给 Agent · 写 3 场', composer).click()
+    await page.getByText('本轮正文已送审。', { exact: true }).first().waitFor({ timeout: 30000 })
+    const submitted = db.list().filter((r) => r.status === 'pending')
+    assert.equal(submitted.length, 1)
+    const story = db.read(submitted[0].request)
+    assert.equal(story.through, 5)
+    assert.equal(story.project.passages.length, 8)
+    assert.ok(story.project.passages.slice(1).every((p) => p.chapter === '第二章 出发'))
+    assert.equal(db.head(book).through, 2)
+    await button('概览').click()
+    await panel.getByText('关系图谱', { exact: true }).click()
+    const net = panel.locator('.dwNetwork')
+    await button('势力交叉表', net).click()
+    assert.equal(await net.locator('.dwNetMatrix tbody tr').count(), 17)
+    assert.equal(await net.locator('.dwNetMatrix td button[data-member=true]').count(), 24)
+    await net.getByLabel('陈宁 ／ 北岸学院 · 成员').click()
+    await net
+      .locator('.dwNetDetail')
+      .getByText(/隶属 · 成员/)
+      .waitFor()
+    await button('展开沙盘', net).click()
+    const desk = page.getByRole('dialog', { name: '关系沙盘' })
+    await button('显示关系名', desk).click()
+    await button('多重归属 7', desk).click()
+    assert.equal(await desk.locator('.dwNetMatrix tbody tr').count(), 7)
+    assert.equal(await desk.locator('.dwNetMatrix td button[data-member=true]').count(), 14)
+    await button('全部人物 17', desk).click()
+    await desk.screenshot({ path: 'dist/dsh-cross.png' })
+    await button('连线图', desk).click()
+    await button('隐藏无连线实体 58', desk).click()
+    assert.equal(await desk.locator('.dwNetNode').count(), 35)
+    await button('显示无连线实体 58', desk).click()
+    assert.equal(await desk.locator('.dwNetNode').count(), 93)
+    await button('分层总览', desk).click()
+    await desk.getByLabel('关系图层').selectOption('settings')
+    assert.equal(await button('所有实体 62', desk).getAttribute('aria-pressed'), 'true')
+    await desk.getByLabel('关系图层').selectOption('all')
+    await button('跨势力人物 14', desk).click()
+    assert.equal(await desk.locator('.dwBranchLink .dwNetRef:not([data-kind=faction])').count(), 0)
+    await desk.screenshot({ path: 'dist/dsh-shared.png' })
+    await button('物品 16', desk).click()
+    await desk
+      .getByRole('button', { name: /核实提及/ })
+      .first()
+      .click()
+    await desk.locator('.dwNetNode').nth(1).waitFor()
+    await button('返回全局', desk).click()
+    await button('查看档案 · 罗盘1', desk).click()
+    const card = page.getByRole('dialog', { name: '实体档案' })
+    await card.getByRole('heading', { name: '罗盘1' }).waitFor()
+    await card.screenshot({ path: 'dist/dsh-preview-check.png' })
+    await card.press('Escape')
+    await button('收回', desk).click()
+    await net.getByLabel('聚焦实体').selectOption('object:object0')
+    await net
+      .locator('.dwNetNode')
+      .filter({ hasText: '航海法1' })
+      .click({ modifiers: ['Shift'] })
+    await card.getByRole('heading', { name: '航海法1' }).waitFor()
+    await card.press('Escape')
+    await net.getByLabel('查看档案 · 罗盘1', { exact: true }).click()
+    await card.waitFor()
+    await card.press('Escape')
+    await button('● 跟随中', net).click()
+    await net.getByLabel('查看档案 · 罗盘1', { exact: true }).click()
+    await panel.locator('.dwFile').getByRole('heading', { name: '罗盘1' }).waitFor()
+    assert.equal(await panel.locator('.dwContact').count(), 2)
+    db.decide(submitted[0].request, true)
+    await chooseMode('设定优先', '自动推进')
+    await input.fill('续写')
+    await input.press('Enter')
+    await page.getByText('已接续末章。', { exact: true }).first().waitFor({ timeout: 30000 })
+    const next = db.list().filter((r) => r.status === 'pending')
+    assert.equal(next.length, 1)
+    assert.equal(db.head(book).through, 5)
+    const extended = db.read(next[0].request)
+    assert.equal(extended.through, 8)
+    assert.equal(extended.project.passages.length, 14)
+    assert.ok(extended.project.passages.slice(1).every((p) => p.chapter === '第二章 出发'))
+    await page.reload()
+    await trigger('自动推进').waitFor()
+    await page.getByRole('button', { name: '收起右侧边栏' }).first().click()
+    const left = page.getByRole('button', { name: /收起侧边栏|展开／收起左侧栏/ }).first()
+    if (await left.isVisible()) await left.click()
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.locator('[data-rightbar-col=true]').first().waitFor({ state: 'hidden' })
+    await trigger('自动推进').click()
+    await picker.waitFor()
+    const bounds = await picker.boundingBox()
+    assert.ok(
+      bounds.x >= 0 && bounds.x + bounds.width <= 390 && bounds.y >= 0 && bounds.y + bounds.height <= 844
+    )
+    await page.screenshot({ path: 'dist/dsh-mobile-mode.png' })
+    await page.keyboard.press('Escape')
+  } finally {
+    db.close()
+  }
+}

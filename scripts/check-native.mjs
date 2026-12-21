@@ -120,7 +120,12 @@ try {
     await click('探索')
     await click('资料库')
   }
-  if (process.argv.includes('--dossiers')) {
+  if (process.argv.includes('--continuation')) {
+    const { checkContinuation } = await import('./check-continuation.mjs')
+    await checkContinuation(page, env.DSH_WORLD_DB)
+    assert.deepEqual(errors, [])
+    console.log('Official DSH Web passed: multi-scene continuation, merge review and entity overview')
+  } else if (process.argv.includes('--dossiers')) {
     const { checkDossiers } = await import('./check-dossiers.mjs')
     await checkDossiers(page, env.DSH_WORLD_DB)
     assert.deepEqual(errors, [])

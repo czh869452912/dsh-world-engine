@@ -97,11 +97,15 @@ export const movementStyle = `
 .dwDeltaPreview>.dwFlex{flex-wrap:wrap}
 .dwDeltaPreview:focus-visible{outline:1px solid var(--accent)}
 .dwDeltaPreview blockquote{white-space:pre-wrap}
-@container(min-width:680px){
-  .dwDeltaLayout{grid-template-columns:minmax(0,2.1fr) minmax(226px,1fr)}
-  .dwDeltaPlot{border-right:1px solid var(--line)}
-  .dwMovement .dwDeltaLegend{border-bottom:0}
-  .dwMovement .dwDeltaInspect{max-height:314px}
+.dwDeltaLayout .dwDeltaInfo{margin:10px;border:1px solid var(--line);border-top:2px solid var(--shift);background:var(--surface)}
+.dwDeltaInfo .dwDeltaNav{background:color-mix(in srgb,var(--shift) 5%,transparent)}
+.dwMovement .dwDeltaInspect,.dwMovement .dwWireDetail{grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere}
+@container(min-width:820px){
+  .dwBody[data-surface=full] .dwDeltaLayout{grid-template-columns:minmax(0,2fr) minmax(300px,1fr)}
+  .dwBody[data-surface=full] .dwDeltaPlot{border-right:1px solid var(--line)}
+  .dwBody[data-surface=full] .dwMovement .dwDeltaLegend{border-bottom:0}
+  .dwBody[data-surface=full] .dwMovement .dwDeltaInspect{max-height:340px}
+  .dwBody[data-surface=full] .dwDeltaInfo{border:0;margin:0}
 }
 @container(max-width:400px){
   .dwMovement .dwDeltaMode{gap:4px;padding-inline:6px}

@@ -34,7 +34,7 @@ export function describeCall(name, raw) {
       )
         return '拟定移除稿'
       if (args.draft) return '修订草稿'
-      if (args.changes?.some?.((c) => c?.op === 'chapter.append')) return '续写章节'
+      if (args.changes?.some?.((c) => c?.op === 'chapter.append')) return '续写场景'
       if (args.changes?.some?.((c) => c?.op === 'entity.put' || c?.op === 'entity.patch')) return '构建设定'
   }
   return tools[name]
@@ -102,9 +102,23 @@ export function outcome(name, message, result) {
   if (name === 'world_read' && Number.isInteger(v.blockers) && Number.isInteger(v.relations))
     return { state: 'done', detail: v.blockers + ' 处引用待核对 · 关联 ' + v.relations + ' 条关系' }
   if (name === 'world_edit' || name === 'world_submit') {
-    const blocked = v.status === 'blocked' || v.status === 'stale'
+    const scenes = v.validation?.results?.find?.((r) => r.check?.kind === 'scenes')
+    const advancing =
+      v.status === 'blocked' &&
+      scenes &&
+      !scenes.ok &&
+      !v.validation.stale?.length &&
+      !v.validation.responses?.length &&
+      !v.validation.anchors?.some((a) => a.blocked) &&
+      v.validation.results.every((r) => r.ok || r === scenes)
+    const blocked = !advancing && (v.status === 'blocked' || v.status === 'stale')
     const clock = v.changes
     const parts = [
+      scenes
+        ? '正文 ' + scenes.actual + '/' + scenes.check.count + ' 场'
+        : v.writing?.scenes
+          ? '正文 ' + v.writing.scenes + ' 场'
+          : '',
       v.writing?.characters ? v.writing.characters + ' 字' : '',
       v.writing?.added ? '新增 ' + v.writing.added + ' 段' : '',
       v.writing?.revised ? '改写 ' + v.writing.revised + ' 段' : '',
@@ -126,6 +140,7 @@ export function outcome(name, message, result) {
     ]
     const totals = parts.filter(Boolean).join(' · ')
     const marker = checkpoint(v, totals)
+    if (marker && advancing) marker.stage = '继续推进'
     return {
       state: blocked ? 'error' : 'done',
       detail: [totals, marker?.stage].filter(Boolean).join(' · ') || '已返回',

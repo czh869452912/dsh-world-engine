@@ -5,10 +5,16 @@
 | 入口 | 常见参数 | 返回 |
 | --- | --- | --- |
 | `world_read` | 空参数、`selected`、`actor`、`passage`、`refs`、`removal`、`since`、`draft` 或 `capabilities` | 当前场景与最近五个任务、选段、角色投影、对象、删除影响、版本增量、审核状态或能力说明 |
-| `world_query` | `query`、`type`、`state`、`from`、`to`、`depth`、`at`、`draft` | 有分页的搜索结果与关系路径 |
+| `world_query` | `query`、`type`、`state`、`from`、`to`、`depth`、`at`、`draft` | 每页最多 20 条，过大的 `limit` 按 20 返回。用 `offset=nextOffset` 继续 |
 | `world_simulate` | `until`、可选 `assumptions` 与 `draft` | 下一次变化，或将假设与原方案推演至同一时刻并比较 |
 | `world_edit` | `changes`，可选 `base`、`draft`，首次可带 `objective`、`checks`，新会话起稿可带 `title` | 草稿引用、验收证据及变化摘要 |
 | `world_submit` | `draft` | 待审回执或阻塞原因。只有作者能采纳 |
+
+## 对话倾向与指令优先级
+
+「世界创作」输入框的[创作倾向](../overview/native.md#对话中的创作倾向)按会话保存，绑定世界前也可设置。只允许 `general`、`setting`、`story`、`auto` 四个值。宿主给创作 Agent 注入对应的短提示。倾向不写入作品、版本或角色记忆，不更换工具集，也不启动后台循环。作者本轮的明确要求优先，包括只讨论、修改设定、控制篇幅、暂不送审等。
+
+每轮由同一个 Agent 负责整理意图、查证、拟稿和送审。复杂推演按需用 `world_simulate`。未要求新稿时先看 `world_read()` 的 `drafts` 是否有待修订的任务。提案进入待审后等作者决定。
 
 ## 从新会话开始
 
@@ -59,6 +65,20 @@
 每份 `profile` 最多 32 项，含基础字段。扩展键为 1 至 40 字，不能重复使用名称、编号等保留键。值可用非空文字（最多 800 字）、有限数字或布尔值。作者摘要 `world_read()` 的 `profileFields` 在篇幅允许时列出本书各类常用的扩展键和类型。`mixed` 表示出现过多种类型，先核对原档。编辑回执 `changes.incomplete` 提示本步编辑后仍待定的字段，最多展示 8 份，`totalIncomplete` 为总数。
 
 真实任职、关系、事件和消息须另用对应操作记录。素材用 `asset.put` 登记作者提供的引用，例如 `"links":[{"kind":"character","id":"lin"}]`，六类实体都可关联。旧链接 `person` 指向人物。精确解除一个版本的链接可用 `{"op":"asset.unlink","id":"portrait@2","ref":"character:lin"}`。本地文件由作者在[档案界面](../overview/dossiers.md)导入，不在工具参数中传文件内容或编造本地素材地址。
+
+### 正式关系
+
+每条变更都需要 `op`。新增档案用 `entity.put` 加 `item`。已有档案的局部修改用 `entity.patch` 加 `ref` 和改动字段。关系单独用 `relation.put` 加 `item`，两端可以是任意已登记的实体。例如在同一人物身上分别记录两项隶属和一件物品。
+
+```json
+[
+  {"op":"relation.put","item":{"id":"r1","from":"character:lin","to":"faction:港务处","label":"译员","membership":true}},
+  {"op":"relation.put","item":{"id":"r2","from":"character:lin","to":"faction:夜航队","label":"领航员","membership":true}},
+  {"op":"relation.put","item":{"id":"r3","from":"character:lin","to":"object:罗盘","label":"持有"}}
+]
+```
+
+只有人物或下属势力指向上级势力时才能标 `membership:true`。这只表示图谱上的归属。需要有生效期限的模拟任职时，使用相应的势力成员记录。不要把提及、敌对和交易标为隶属。
 
 ### 世界观与模拟规则
 
@@ -144,16 +164,16 @@
 
 用 `world_simulate({until:14,assumptions:[]})` 一次查到 T14，`timeline` 最多给出 20 条未来事件，`remainingEvents` 表示其余事件数。`arrivals` 包含本区间送达的消息和对应时刻的信念，即使当时没有新事件。省略 assumptions 则只寻找下一次变化。试演本身不会写入书库。
 
-整章续写使用 `world_edit`。以下示例假定正史在 T8，已经登记伏笔 knot 且第七段可以回收。多世界线的首次写稿同时传入刚读到的 line 和 base。
+`world_read()` 的 `currentChapter` 包含末章标题、字数和段数。每个 `chapter.append` 增加一场。省略 `chapter` 就接在末章，没有正文则从第一章起笔。场景名可单独填 `scene`。只有情节需要或作者明确要求新章时才传新 `chapter`。多场可同批添加，也可沿用最新 `draft` 分步完成，最后统一送审。下例假定正史在 T8，已经登记伏笔 knot 且第七段可以回收。多世界线的首次写稿同时传入刚读到的 line 和 base。
 
 ```json
 {
-  "objective": "第二章来客",
+  "objective": "续写来客一场",
   "changes": [
     {
       "op": "chapter.append",
       "id": "c2",
-      "chapter": "第二章 来客",
+      "scene": "来客",
       "at": 12,
       "actor": "陆七",
       "track": "灯塔",
@@ -167,12 +187,16 @@
 }
 ```
 
-- 一章支持 1 到 500 个非空段落。新段 ID 为 `c2-1`、`c2-2` 等，共用事件 `scene-c2`。at 必须晚于续写所基于的正史。角色、关系、故事线、说明、消息和事实变化可按需提供。角色用稳定 ID，人物认知只随实际送达的消息变化。已安排的场外事件随时间推进自动重放。
+- 每场支持 1 到 500 个非空段落。新段 ID 为 `c2-1`、`c2-2` 等，共用事件 `scene-c2`。at 必须晚于续写所基于的正史。角色、关系、故事线、说明、消息和事实变化可按需提供。角色用稳定 ID，人物认知只随实际送达的消息变化。已安排的场外事件随时间推进自动重放。
 - 续写任务的后续修订持续核对原事件、正文和既有伏笔绑定。若有意改写既有历史，请分开新建普通草稿。普通 `passage.write` 仍按操作执行时的世界时刻生成场景，`historyChange` 提醒核对影响。
 - 回收省略 passage 时，原句必须在同批写入的段落中唯一匹配。若只得到新线索，可以暂不回收。退回时可在原草稿中用 `{"op":"promise.defer","id":"knot"}` 撤销回收标记，再用 `passage.write` 按原段 ID 修改文字。该操作本身不会改正文。
 - 新建省略 draft。保存后看回执中的 `writing`、`validation`、`next`，核对增改段数、结尾和伏笔引用。已通过的稿件可直接 `world_submit({draft})`。审核中无需反复调用工具。用 `world_read({draft})` 查决定和意见，`latestDraft` 指向后续步骤，`world_read({draft,passage:"c2-2"})` 可取该稿原段。修订只需 draft 和 changes。
 
+自动推进的场数是提示。手稿中明确指定连续多场时，首步可传 `checks:[{"kind":"scenes","after":8,"count":3}]`，其中 `after` 为起稿时的正史时刻。计数范围为该时刻之后已有正文的成功主场景，同一事件的多段只算一场，场外事件不计。场数不足时继续同一草稿。验收通过代表达到最低场数，内容与节奏由作者判断。成功送审的回执省去已展示的结尾和候选暗线，`world_read({draft})` 仍能查完整摘要。
+
 ## Agent 如何接续场外变化
+
+当 `evolution.check` 为真，先核对候选线索。若有依据则补充场外进展，否则送审时用 `pause` 简述暂缓理由。已推进场外时不保存多余的暂缓理由。
 
 作者视角的 `world_read({})` 和 `world_simulate` 可返回 `signals`。消息送达后，人物判断发生变化、同时收到不同说法或留下记忆，都可能成为线索。摘要按送达时间从近到远，每人看最新一条，最多提示三人。Agent 可结合原文、意图和其他情节决定跟进或留白。宿主空闲时不会启动模型。
 

@@ -24,20 +24,12 @@ export const characters: Domain = {
   ],
   panels: [{ id: 'people', title: '人物', order: 50 }],
   context: ({ view }) => [
-    ...(view.project.entities?.length
-      ? [
-          {
-            priority: 54,
-            text: '人物档案须写性别、身份。未知写“待定”。用 entity.patch 修订字段。详见 world_read({capabilities:["characters"]})。'
-          }
-        ]
-      : []),
     ...(view.project.entities?.some((e) => e.kind === 'character' || e.kind === 'faction') &&
     !view.project.relations?.length
       ? [
           {
             priority: 92,
-            text: '设定阶段不推进时间。人物与势力间明确的关系请同时用 relation.put 记录，避免仅写在简介中。严禁把提及当成已确认关系。'
+            text: '设定阶段不推进时间。六类档案间明确的关系请同时用 relation.put 记录，避免仅写在简介中。严禁把提及当成已确认关系。'
           }
         ]
       : []),
@@ -117,7 +109,7 @@ export const characters: Domain = {
   commands: {
     'relation.put': operation(
       z.object({ op: z.literal('relation.put'), item: relation }).strict(),
-      'relation.put(item:{id,from:"character:人物ID",to:"faction:势力ID",label:"隶属",event?,ended?}) 两端均可为人物或势力。初始关系省略 event。变化用新 id 绑定成功事件，同方向最新状态生效，剧情中解除加 ended:true。纠正误录用 {op:"remove",type:"relation",id:"记录ID"}，可能恢复前一条关系。',
+      'relation.put(item:{id,from:"character:人物ID",to:"faction:势力ID",label:"成员",membership:true,event?,ended?}) 两端可为任意已建档实体。仅人物或下属势力明确隶属势力才标 membership:true，可分别登记多个归属。初始关系省略 event。变化用新 id 绑定成功事件，同方向最新状态生效，剧情中解除加 ended:true。纠正误录用 {op:"remove",type:"relation",id:"记录ID"}，可能恢复前一条关系。',
       (p, op) => put((p.relations ??= []), op.item, byId)
     ),
     'entity.put': operation(

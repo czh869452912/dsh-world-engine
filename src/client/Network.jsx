@@ -1,10 +1,24 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useProjection } from './useProjection.js'
 import { RelationForm, StagedRelations, stageRelation } from './RelationForm.jsx'
-import { arrange, frame, networkDiff } from './network.js'
-import { neighborhoods, groupLayout, connection } from './clusters.js'
+import { arrange, frame, networkDiff, pairKey } from './network.js'
+import { neighborhoods, groupLayout, connection, overviewIndex, kindOf, isMembership } from './clusters.js'
+import { NetworkOverview } from './NetworkOverview.jsx'
+import { DossierFace } from './Dossier.jsx'
+import { templates } from '../project/dossier.ts'
 import { ModeSwitch, useAppearance } from './Observatory.jsx'
 const faction = (ref) => ref.startsWith('faction:')
+const person = (ref) => ref.startsWith('character:')
+const settings = (ref) => !person(ref) && !faction(ref)
+const symbols = { character: '●', faction: '◆', object: '■', location: '▲', lore: '✦', thread: '≋' }
+const tones = {
+  character: 'mark',
+  faction: 'org',
+  object: 'gold',
+  location: 'blue',
+  lore: 'rose',
+  thread: 'accent'
+}
 const short = (text, n = 6) =>
   Array.from(text).length > n
     ? Array.from(text)
@@ -18,12 +32,12 @@ const activate = (fn) => ({
   onKeyDown: (e) => {
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault()
-      fn()
+      fn(e)
     }
   }
 })
 
-function Field({ nodes, edges, center, delta, select, pick, edge, zoom, memory, groups }) {
+function Field({ nodes, edges, center, delta, select, card, pick, edge, zoom, memory, groups }) {
   const layout = useRef(memory?.layout),
     port = useRef(null),
     pan = useRef(memory?.pan)
@@ -97,6 +111,7 @@ function Field({ nodes, edges, center, delta, select, pick, edge, zoom, memory, 
         if (memory) memory.pan = pan.current
       }}
       data-zoom={!!zoom}
+      data-star={!!field.center}
       onPointerDown={(e) => {
         if (e.button || e.pointerType === 'touch' || e.target.closest('[role=button]')) return
         const p = e.currentTarget
@@ -114,10 +129,12 @@ function Field({ nodes, edges, center, delta, select, pick, edge, zoom, memory, 
       }}
     >
       <svg
-        aria-label="人物与势力关系图"
+        aria-label="实体关系图"
         viewBox={'0 0 ' + w + ' ' + h}
         style={{
-          width: 'min(' + (zoom || 1) * 100 + '%, calc(var(--field-limit) * ' + (w / h) * (zoom || 1) + '))'
+          width: field.center
+            ? 'min(' + (zoom || 1) * 100 + '%, ' + w * (zoom || 1) + 'px)'
+            : 'min(' + (zoom || 1) * 100 + '%, calc(var(--field-limit) * ' + (w / h) * (zoom || 1) + '))'
         }}
       >
         {field.frames?.map(({ hub, left, top, width, height, small }, i) => (
@@ -196,22 +213,23 @@ function Field({ nodes, edges, center, delta, select, pick, edge, zoom, memory, 
                 strokeWidth={selected || linked ? 3 : e.hint ? 1.65 : hot ? 2.6 : 2}
                 strokeDasharray={e.hint ? '.025 .024' : undefined}
               />
-              {(selected ||
-                (linked && !e.hint) ||
-                (!light && !link && !e.hint && (center || edges.length <= 9))) && (
-                <text
-                  textAnchor="middle"
-                  x={x}
-                  y={y + 4}
-                  fill={color}
-                  fontSize="12"
-                  stroke="var(--plot)"
-                  strokeWidth="5"
-                  paintOrder="stroke"
-                >
-                  {short(e.current[0].label, 7)}
-                </text>
-              )}
+              {!(field.center && compact) &&
+                (selected ||
+                  (linked && !e.hint && light !== center) ||
+                  (!light && !link && !e.hint && (field.center || edges.length <= 6))) && (
+                  <text
+                    textAnchor="middle"
+                    x={x}
+                    y={y + 4}
+                    fill={color}
+                    fontSize="12"
+                    stroke="var(--plot)"
+                    strokeWidth="5"
+                    paintOrder="stroke"
+                  >
+                    {short(e.current[0].label, 7)}
+                  </text>
+                )}
             </g>
           )
         })}
@@ -219,12 +237,14 @@ function Field({ nodes, edges, center, delta, select, pick, edge, zoom, memory, 
           const org = faction(n.ref),
             active = center === n.ref,
             hot = delta.added.has(n.ref) || delta.touched.has(n.ref)
-          const color = active ? 'var(--ink)' : hot ? 'var(--accent)' : org ? 'var(--org)' : 'var(--mark)'
+          const kind = kindOf(n.ref)
+          const tone = 'var(--' + tones[kind] + ')'
+          const color = active ? 'var(--ink)' : hot ? 'var(--accent)' : tone
           return (
             <g
               key={n.ref}
-              {...activate(() => select(active ? '' : n.ref))}
-              aria-label={'聚焦' + n.name}
+              {...activate((e) => (active || e.shiftKey ? card(n.ref) : select(n.ref)))}
+              aria-label={(active ? '查看档案 · ' : '聚焦') + n.name}
               aria-pressed={active}
               onMouseEnter={() => highlight(n.ref)}
               onMouseLeave={() => highlight('')}
@@ -242,7 +262,9 @@ function Field({ nodes, edges, center, delta, select, pick, edge, zoom, memory, 
               style={{ transform: 'translate(' + n.x + 'px,' + n.y + 'px)' }}
               className="dwNetNode"
             >
-              <title>{n.name}</title>
+              <title>
+                {n.name} · {active ? '查看档案' : '点击聚焦，按住 Shift 点击直接查看档案'}
+              </title>
               <rect
                 x="-48"
                 y="-16"
@@ -257,11 +279,9 @@ function Field({ nodes, edges, center, delta, select, pick, edge, zoom, memory, 
                 stroke={color}
                 strokeWidth={active || hot ? 2 : 1}
               />
-              {org ? (
-                <path fill="var(--org)" d="M-36 -5l5 5 -5 5 -5 -5Z" />
-              ) : (
-                <circle cx="-36" r="4" fill="var(--mark)" />
-              )}
+              <text x="-36" y="4" fill={tone} textAnchor="middle" fontSize="12">
+                {active ? '↗' : symbols[kind]}
+              </text>
               {hot && <circle className="dwPulseNode" r="5" cx="42" cy="-13" fill="var(--accent)" />}
               <text x="6" y="4.5" textAnchor="middle" fontSize="12.5" fontWeight="600" fill="var(--ink)">
                 {short(n.name.split(/[（(]/)[0])}
@@ -298,13 +318,17 @@ export function Network({
     [zoom, scale] = useState(memory?.zoom ?? 0),
     [playing, play] = useState(false)
   const [pinned, pin] = useState(memory?.pinned ?? null)
+  const [mode, switchMode] = useState(memory?.display)
+  const [connected, setConnected] = useState(memory?.connected ?? false)
+  const [preview, showCard] = useState(null)
+  const inspect = useRef(null)
   const compareFrom = (value) => {
     if (memory) memory.pinned = value
     pin(value)
   }
   useEffect(() => {
-    if (memory) Object.assign(memory, { focus, edge, layer, hints, zoom, grouped })
-  }, [memory, focus, edge, layer, hints, zoom, grouped])
+    if (memory) Object.assign(memory, { focus, edge, layer, hints, zoom, grouped, display: mode, connected })
+  }, [memory, focus, edge, layer, hints, zoom, grouped, mode, connected])
   const at = Math.min(time ?? map.through, map.through)
   const index = map.times.findLastIndex((t) => t <= at)
   const prior = map.times[index - 1]
@@ -324,6 +348,11 @@ export function Network({
   const delta = useMemo(() => networkDiff(now, before), [now, before])
   const all = [...now.nodes.values()]
   const center = now.nodes.has(focus) ? focus : ''
+  const card = (ref) => {
+    if (open) return open(ref)
+    play(false)
+    showCard(ref)
+  }
   const select = (ref) => {
     setFocus(ref)
     pick('')
@@ -337,9 +366,10 @@ export function Network({
       if (center && e.from !== center && e.to !== center) return false
       const a = faction(e.from),
         b = faction(e.to)
-      if (activeLayer === 'members') return a !== b
-      if (activeLayer === 'people') return !a && !b
+      if (activeLayer === 'members') return (a && person(e.to)) || (b && person(e.from))
+      if (activeLayer === 'people') return person(e.from) && person(e.to)
       if (activeLayer === 'groups') return a && b
+      if (activeLayer === 'settings') return settings(e.from) || settings(e.to)
       return true
     }
     const eligible = [...now.edges.values()].filter(
@@ -349,7 +379,11 @@ export function Network({
         (activeLayer !== 'hints' || e.hint)
     )
     for (const e of eligible)
-      if (e.from === center || e.to === center || (!center && ['members', 'hints'].includes(activeLayer))) {
+      if (
+        e.from === center ||
+        e.to === center ||
+        (!center && ['members', 'hints', 'settings'].includes(activeLayer))
+      ) {
         near.add(e.from)
         near.add(e.to)
       }
@@ -358,7 +392,8 @@ export function Network({
         (!center || near.has(n.ref)) &&
         (activeLayer === 'all' ||
           (activeLayer === 'changes' && (delta.touched.has(n.ref) || delta.added.has(n.ref))) ||
-          (activeLayer === 'people' && !faction(n.ref)) ||
+          (activeLayer === 'people' && person(n.ref)) ||
+          (activeLayer === 'settings' && (settings(n.ref) || near.has(n.ref))) ||
           (activeLayer === 'groups' && faction(n.ref)) ||
           (['members', 'hints'].includes(activeLayer) && near.has(n.ref)) ||
           n.ref === center)
@@ -372,7 +407,24 @@ export function Network({
   const lost = removed.find((e) => e.key === edge)
   const current = edges.find((e) => e.key === edge) ?? lost
   const priorEdge = before?.edges.get(edge)
-  const regions = useMemo(() => (center ? null : neighborhoods(nodes, edges)), [center, nodes, edges])
+  const linked = useMemo(() => {
+    if (center || !edges.length || activeLayer === 'changes') return nodes
+    const ends = new Set(edges.flatMap((e) => [e.from, e.to]))
+    return nodes.filter((n) => ends.has(n.ref))
+  }, [nodes, edges, center, activeLayer])
+  const visible = connected ? linked : nodes
+  const regions = useMemo(() => (center ? null : neighborhoods(visible, edges)), [center, visible, edges])
+  const overview = useMemo(() => (center ? null : overviewIndex(nodes, edges)), [center, nodes, edges])
+  const canCompare =
+    !!overview?.factions.length && !!overview.people.length && ['all', 'members'].includes(activeLayer)
+  const display =
+    center || !nodes.length
+      ? 'graph'
+      : mode === 'matrix' && !canCompare
+        ? 'overview'
+        : (mode ?? (nodes.length > 15 || edges.length > 20 ? 'overview' : 'graph'))
+  const graph = display === 'graph'
+  const projected = now.nodes.get(preview)
   const selected = now.nodes.get(center)
   const name = (ref) => now.nodes.get(ref)?.name ?? before?.nodes.get(ref)?.name ?? ref
   const tick = (i) => onTime(i >= map.times.length - 1 ? null : map.times[Math.max(i, 0)])
@@ -386,6 +438,19 @@ export function Network({
     return () => clearTimeout(handle)
   }, [playing, index, map])
   const actual = edges.filter((e) => !e.hint).length
+  const { suggested, hidden } = useMemo(() => {
+    const hidden = new Map()
+    if (mentions) return { suggested: 0, hidden }
+    const pairs = new Set()
+    for (const r of map.records) {
+      if (r.at > at || r.layer !== '提及' || (center && r.from !== center && r.to !== center)) continue
+      const key = pairKey(r.from, r.to)
+      if (now.pairs.has(key) || pairs.has(key)) continue
+      pairs.add(key)
+      for (const ref of [r.from, r.to]) hidden.set(ref, (hidden.get(ref) ?? 0) + 1)
+    }
+    return { suggested: pairs.size, hidden }
+  }, [now, mentions, at, center, map])
   return (
     <div className="dwNetwork">
       <div className="dwNetHead">
@@ -397,11 +462,11 @@ export function Network({
         {controls}
       </div>
       <div className="dwNetControls">
-        <select aria-label="聚焦人物或势力" value={center} onChange={(e) => select(e.target.value)}>
+        <select aria-label="聚焦实体" value={center} onChange={(e) => select(e.target.value)}>
           <option value="">全局 · {all.length} 个对象</option>
           {all.map((n) => (
             <option key={n.ref} value={n.ref}>
-              {faction(n.ref) ? '势力' : '人物'} · {n.name}
+              {templates[kindOf(n.ref)].title} · {n.name}
             </option>
           ))}
         </select>
@@ -418,6 +483,7 @@ export function Network({
           <option value="people">人物间</option>
           <option value="groups">势力间</option>
           <option value="members">人物与势力</option>
+          <option value="settings">物品、地点、故事线与世界观</option>
           <option value="hints">待核实提及</option>
           <option value="changes" disabled={!before}>
             只看变化
@@ -425,6 +491,8 @@ export function Network({
         </select>
         <button
           aria-pressed={mentions}
+          disabled={display === 'matrix'}
+          title={suggested ? '另有 ' + suggested + ' 对名称提及待核实' : '切换未确认的文本提及'}
           onClick={() => {
             if (layer === 'hints') filter('all')
             toggle(!mentions)
@@ -432,6 +500,7 @@ export function Network({
         >
           虚线提及
         </button>
+        {!!suggested && activeLayer === 'all' && display !== 'matrix' && <small>{suggested} 对待核实</small>}
         <button
           aria-pressed={!!pinned}
           title="锁定当前关系快照，再切换时刻或版本"
@@ -439,70 +508,141 @@ export function Network({
         >
           {pinned ? '取消对照' : '固定对照'}
         </button>
-        {regions && (
-          <button
-            aria-pressed={grouped}
-            title="按唯一直接关联的势力分区，含虚线时也计入提及"
-            onClick={() => {
-              group(!grouped)
-              scale(0)
-            }}
-          >
-            势力分区
-          </button>
-        )}
-        <button
-          disabled={zoom === 0.6}
-          onClick={() => scale(Math.max(0.6, (zoom || 1) / 1.25))}
-          aria-label="缩小关系图"
-        >
-          −
-        </button>
-        <button aria-label="适配关系图" onClick={() => scale(0)}>
-          {zoom ? Math.round(zoom * 100) + '%' : '适配'}
-        </button>
-        <button
-          disabled={zoom === 10}
-          onClick={() => scale(Math.min(10, (zoom || 1) * 1.25))}
-          aria-label="放大关系图"
-        >
-          ＋
-        </button>
-        {nodes.length > 9 && (
-          <button
-            aria-label="按原尺寸阅读关系图"
-            onClick={({ currentTarget }) => {
-              const svg = currentTarget.closest('.dwNetwork').querySelector('.dwNetField svg')
-              if (svg)
-                scale(
-                  Math.min(
-                    10,
-                    Math.max(1, (svg.viewBox.baseVal.width * (zoom || 1)) / svg.getBoundingClientRect().width)
-                  )
+        {!center && !!nodes.length && (
+          <div className="dwNetViews" role="group" aria-label="布局方式">
+            {[
+              ['overview', '分层总览'],
+              ['matrix', '势力交叉表'],
+              ['graph', '连线图']
+            ].map(
+              ([id, label]) =>
+                (id !== 'matrix' || canCompare) && (
+                  <button
+                    key={id}
+                    aria-pressed={display === id}
+                    onClick={() => {
+                      switchMode(id)
+                      pick('')
+                      scale(0)
+                    }}
+                  >
+                    {label}
+                  </button>
                 )
-            }}
-          >
-            原寸
-          </button>
+            )}
+          </div>
+        )}
+        {graph && (
+          <>
+            {linked.length < nodes.length && (
+              <button
+                aria-pressed={connected}
+                onClick={() => {
+                  setConnected(!connected)
+                  scale(0)
+                }}
+              >
+                {connected ? '显示' : '隐藏'}无连线实体 {nodes.length - linked.length}
+              </button>
+            )}
+            {regions && (
+              <button
+                aria-pressed={grouped}
+                title="按唯一直接关联的势力分区，含虚线时也计入提及"
+                onClick={() => {
+                  group(!grouped)
+                  scale(0)
+                }}
+              >
+                势力分区
+              </button>
+            )}
+            <button
+              disabled={zoom === 0.6}
+              onClick={() => scale(Math.max(0.6, (zoom || 1) / 1.25))}
+              aria-label="缩小关系图"
+            >
+              −
+            </button>
+            <button aria-label="适配关系图" onClick={() => scale(0)}>
+              {zoom ? Math.round(zoom * 100) + '%' : '适配'}
+            </button>
+            <button
+              disabled={zoom === 10}
+              onClick={() => scale(Math.min(10, (zoom || 1) * 1.25))}
+              aria-label="放大关系图"
+            >
+              ＋
+            </button>
+            {nodes.length > 9 && (
+              <button
+                aria-label="按原尺寸阅读关系图"
+                onClick={({ currentTarget }) => {
+                  const svg = currentTarget.closest('.dwNetwork').querySelector('.dwNetField svg')
+                  if (svg)
+                    scale(
+                      Math.min(
+                        10,
+                        Math.max(
+                          1,
+                          (svg.viewBox.baseVal.width * (zoom || 1)) / svg.getBoundingClientRect().width
+                        )
+                      )
+                    )
+                }}
+              >
+                原寸
+              </button>
+            )}
+          </>
         )}
       </div>
       <div className="dwNetGrid">
         <div className="dwNetPlot">
           <div className="dwNetLegend">
-            <span>● 人物</span>
-            <span>◆ 势力</span>
-            <span>实线 {actual} 对</span>
-            {mentions && <span>虚线 {edges.length - actual} 对 · 待核实</span>}
-            {regions && grouped && <span>悬停看跨区联系 · 分区只表示关联</span>}
+            {graph &&
+              Object.entries(symbols).map(
+                ([kind, mark]) =>
+                  nodes.some((n) => kindOf(n.ref) === kind) && (
+                    <span key={kind} style={{ color: 'var(--' + tones[kind] + ')' }}>
+                      {mark} {templates[kind].title}
+                    </span>
+                  )
+              )}
+            {display !== 'matrix' && <span>实线 {actual} 对</span>}
+            {display !== 'matrix' && mentions && <span>虚线 {edges.length - actual} 对 · 待核实</span>}
+            {display === 'matrix' && (
+              <span>人物与势力 · {overview.people.reduce((n, p) => n + p.groups.size, 0)} 对已确认联系</span>
+            )}
+            {graph && !selected && <span>点节点聚焦，再点查看档案</span>}
+            {graph && regions && grouped && <span>悬停看跨区联系 · 分区只表示关联</span>}
+            {selected && <button onClick={() => card(center)}>查看档案 ↗</button>}
             {center && <button onClick={() => select('')}>返回全局</button>}
           </div>
-          {nodes.length ? (
+          {!graph ? (
+            <NetworkOverview
+              index={overview}
+              layer={activeLayer}
+              matrix={display === 'matrix'}
+              {...{ memory, card, select, edge, delta }}
+              hidden={activeLayer === 'all' ? hidden : null}
+              reveal={(ref) => {
+                select(ref)
+                toggle(true)
+              }}
+              pick={(key) => {
+                pick(key)
+                requestAnimationFrame(() => inspect.current?.scrollIntoView({ block: 'nearest' }))
+              }}
+            />
+          ) : nodes.length ? (
             <Field
-              {...{ nodes, edges, center, delta, select, pick, edge, zoom, memory }}
+              nodes={visible}
+              {...{ edges, center, delta, select, card, pick, edge, zoom, memory }}
               groups={grouped && regions}
             />
           ) : (
-            <p>{!all.length ? '尚无人物或势力。设定保存后会在这里出现。' : '此范围暂无对象。'}</p>
+            <p>{!all.length ? '尚无实体。设定保存后会在这里出现。' : '此范围暂无对象。'}</p>
           )}
           {map.times.length > 1 && (
             <div className="dwNetTime">
@@ -582,7 +722,7 @@ export function Network({
           )}
           <StagedRelations {...{ propose, name, head }} />
           {current ? (
-            <div className="dwNetDetail">
+            <div className="dwNetDetail" ref={inspect} key={current.key}>
               <button onClick={() => pick('')}>收起</button>　
               <button disabled={!now.nodes.has(current.from)} onClick={() => select(current.from)}>
                 {name(current.from)}
@@ -612,6 +752,7 @@ export function Network({
                   <b>
                     {current.current.includes(r) ? (lost ? '对照时 · ' : '当前 · ') : ''}T{r.at}　
                     {name(r.from)} → {name(r.to)} · {r.ended ? '解除 ' : ''}
+                    {isMembership(r) && '隶属 · '}
                     {r.label}
                   </b>
                   <div>
@@ -628,8 +769,7 @@ export function Network({
             <>
               {selected && (
                 <div className="dwNetDetail">
-                  <strong>{selected.name}</strong>{' '}
-                  {open && <button onClick={() => open(center)}>资料 ↗</button>}
+                  <strong>{selected.name}</strong> <button onClick={() => card(center)}>资料 ↗</button>
                   <div>{selected.summary}</div>
                 </div>
               )}
@@ -647,7 +787,15 @@ export function Network({
                     <button key={e.key} onClick={() => pick(e.key)}>
                       <small>{delta.changed.get(e.key) ?? 'T' + e.current[0].at}</small>
                       {e.current
-                        .map((r) => name(r.from) + (e.hint ? ' · ' : ' → ') + name(r.to) + '　' + r.label)
+                        .map(
+                          (r) =>
+                            name(r.from) +
+                            (e.hint ? ' · ' : ' → ') +
+                            name(r.to) +
+                            '　' +
+                            (isMembership(r) ? '隶属 · ' : '') +
+                            r.label
+                        )
                         .join(' ／ ')}
                       　›
                     </button>
@@ -665,11 +813,20 @@ export function Network({
           )}
         </div>
       </div>
+      {projected && (
+        <NetworkDesk title={projected.name} label="实体档案" close={() => showCard(null)}>
+          <DossierFace
+            head={{ project: { assets: [] }, through: at }}
+            item={{ ...projected, kind: kindOf(preview), id: preview.slice(preview.indexOf(':') + 1) }}
+            status={(caption || '关系快照') + ' · 只读'}
+          />
+        </NetworkDesk>
+      )}
     </div>
   )
 }
 
-function NetworkDesk({ children, close, title }) {
+function NetworkDesk({ children, close, title, label = '关系沙盘' }) {
   const ref = useRef()
   const mode = useAppearance()
   React.useLayoutEffect(() => {
@@ -678,10 +835,18 @@ function NetworkDesk({ children, close, title }) {
     return () => dialog.close()
   }, [])
   return (
-    <dialog aria-label="关系沙盘" className="dwNetDesk" ref={ref} onCancel={close}>
+    <dialog
+      aria-label={label}
+      className="dwNetDesk"
+      ref={ref}
+      onCancel={(e) => {
+        e.stopPropagation()
+        close()
+      }}
+    >
       <div className="dwLineTop">
         <strong>
-          关系沙盘　<small>{title}</small>
+          {label}　<small>{title}</small>
         </strong>
         <div className="dwHeadTools">
           <ModeSwitch mode={mode} />
@@ -772,7 +937,12 @@ export function LiveNetwork({ data, send, initial, open, run, inspect, showEvent
       p = data.head.project
     const project = { ...p, relations: [...(p.relations ?? []), ...stageRelation(items, r)] }
     try {
-      if (await run({ op: 'propose', book: data.book, base, project, request, label: '人物与势力关系' })) {
+      const label = project.relations
+        .slice(p.relations?.length ?? 0)
+        .some((r) => settings(r.from) || settings(r.to))
+        ? '实体关系'
+        : '人物与势力关系'
+      if (await run({ op: 'propose', book: data.book, base, project, request, label })) {
         save([])
         await inspect(request)
       }

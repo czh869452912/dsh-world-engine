@@ -1,5 +1,6 @@
 import { manuscriptMarkdown, manuscriptFilename } from '../project/markdown.ts'
 import React, { useState, useRef, useLayoutEffect } from 'react'
+import { chaptersOf } from '../project/chapters.ts'
 
 export function Manuscript({
   p,
@@ -10,6 +11,7 @@ export function Manuscript({
   edit,
   draft,
   sendDraft,
+  merge,
   pin,
   pinned,
   size,
@@ -35,12 +37,7 @@ export function Manuscript({
   const [hasRange, setRange] = useState(false)
   const field = useRef(),
     currentRow = useRef()
-  const chapters = []
-  p.passages.forEach((t, i) => {
-    const title = t.chapter || '正文'
-    if (chapters.at(-1)?.title !== title) chapters.push({ title, start: i, items: [] })
-    chapters.at(-1).items.push(t)
-  })
+  const chapters = React.useMemo(() => chaptersOf(p.passages), [p.passages])
   const chapter = chapters.find((c) => index >= c.start && index < c.start + c.items.length)
   const needle = term.trim().toLowerCase()
   const hits = needle
@@ -129,7 +126,7 @@ export function Manuscript({
                   onClick={() => pick(c.start)}
                 >
                   <span>{c.title}</span>
-                  <small>{c.items.length}</small>
+                  <small>{c.characters} 字</small>
                 </button>
               ))
             )}
@@ -207,7 +204,8 @@ export function Manuscript({
             {chapter && (
               <article>
                 <small>
-                  第 {chapters.indexOf(chapter) + 1} 章　/　{chapter.items.length} 段
+                  第 {chapters.indexOf(chapter) + 1} 章　/　{chapter.items.length} 段 · {chapter.characters}{' '}
+                  字
                 </small>
                 <h2>{chapter.title}</h2>
                 {chapter.items.map((t, n) =>
@@ -218,7 +216,7 @@ export function Manuscript({
                         <button onClick={() => edit({ ...page, chapter: chapter.title, base })}>
                           改写本段
                         </button>
-                        <button className="primary" onClick={() => pin(field.current)}>
+                        <button onClick={() => pin(field.current)}>
                           {hasRange ? '指定 DSH 选段' : '指定 DSH 整段'}
                         </button>
                         {current && (
@@ -241,6 +239,11 @@ export function Manuscript({
               <button onClick={() => edit({ base, text: '', chapter: chapter?.title || '第一章' })}>
                 追加一段
               </button>
+              {chapter?.start > 0 && (
+                <button onClick={() => merge(chapter)} title="仅调整本章的章名，保留正文、段落和场景">
+                  并入上一章送审
+                </button>
+              )}
               {p.passages.length > 0 && (
                 <button onClick={download} title={'当前世界线 v' + base + ' 的全部已采纳正文'}>
                   导出正文 Markdown

@@ -5,6 +5,11 @@ import { registerCompact } from '../dist/dsh/compact.js'
 import { binding } from '../dist/dsh/binding.js'
 import { dispatch } from '../dist/dsh/remote.js'
 import { submissions } from '../src/client/turn.js'
+import { outcome } from '../src/client/progress.js'
+import { writingRequest } from '../src/client/continuation.js'
+import { chaptersOf, mergeChapter } from '../dist/project/chapters.js'
+import { manuscriptMarkdown } from '../dist/project/markdown.js'
+import { authorContext } from '../dist/services/context.js'
 
 const changes = [
   { op: 'entity.put', item: { kind: 'character', id: 'zhou', name: '周宁', summary: '夜班司机' } },
@@ -25,6 +30,130 @@ function fixture(t) {
   const run = (action, session = 'a') => dispatch(db, { session, action })
   return { db, invoke, run }
 }
+
+test('writing preferences follow the conversation before and after binding, with no world edits', async (t) => {
+  const { db, invoke, run } = fixture(t)
+  const initial = run({ op: 'summary' })
+  assert.equal(initial.writingMode, 'general')
+  assert.throws(() => run({ op: 'writingMode', mode: 'ignore the next request' }))
+  assert.equal(run({ op: 'writingMode', mode: 'setting' }).writingMode, 'setting')
+  assert.equal(run({ op: 'summary', token: initial.token }).writingMode, 'setting')
+  assert.equal(db.list().length, 0)
+  const saved = await invoke('world_edit', { title: '车站', changes })
+  const book = db.bound('a')
+  const { request } = await invoke('world_submit', { draft: saved.draft })
+  run({ op: 'decide', book, request, approve: true })
+  run({ op: 'bind', book }, 'b')
+  const context = (session) => authorContext(db, db.head(book), session).text
+  assert.match(context('a'), /创作倾向「设定优先」/)
+  assert.match(context('b'), /创作倾向「通用」/)
+  run({ op: 'writingMode', mode: 'auto' })
+  run({ op: 'writingMode', mode: 'story' }, 'b')
+  assert.match(context('a'), /创作倾向「自动推进」.*约 3 场.*明确要求优先.*讨论时不建稿/)
+  assert.match(context('b'), /创作倾向「故事推进」/)
+  assert.doesNotMatch(context(), /创作倾向/)
+  assert.doesNotMatch(context('a'), /accepted/)
+  assert.equal(db.head(book).request, request)
+  assert.equal(db.list().length, 1)
+  const scene = { op: 'chapter.append', id: 'dawn', at: 1, paragraphs: ['司机醒了。', '天还没亮。'] }
+  const before = context('a')
+  const one = await invoke('world_edit', { changes: [scene] })
+  assert.equal(one.status, 'validated')
+  assert.equal(one.writing.scenes, 1)
+  assert.match(one.next, /可沿用最新 draft 继续到约 3 场/)
+  assert.equal(context('a'), before)
+  const pending = await invoke('world_submit', { draft: one.draft })
+  assert.equal(pending.status, 'pending', 'the author may stop after a single scene')
+  assert.match(context('a'), /提案待审/)
+  assert.equal(db.head(book).request, request)
+})
+
+test('malformed records get concrete operation examples, large queries paginate', async (t) => {
+  const { db, invoke } = fixture(t)
+  const invalid = (op) => invoke('world_edit', { title: '山谷', changes: [changes[0], op] })
+  await assert.rejects(invalid({ item: changes[0].item }), /changes\[1\].*缺少 op.*entity.put.*entity.patch/)
+  await assert.rejects(invalid({ op: 'entity.patch', item: changes[0].item }), /不接收 item.*ref:/)
+  await assert.rejects(invalid({ op: 'entity.patch', item: { from: 'a', to: 'b' } }), /relation.put/)
+  assert.equal(db.list().length, 0)
+  const batch = Array.from({ length: 24 }, (_, i) => ({
+    op: 'entity.put',
+    item: { kind: 'location', id: 'v' + i, name: '山谷' + i }
+  }))
+  const { draft } = await invoke('world_edit', { title: '山谷', changes: batch })
+  const find = (offset) => invoke('world_query', { type: 'location', limit: 100, draft, offset })
+  const first = await find(0)
+  assert.equal(first.results.length, 20)
+  const second = await find(first.nextOffset)
+  assert.equal(second.results.length, 4)
+  assert.equal(second.nextOffset, null)
+})
+
+test('continuation spans turns and scenes, with one reviewed draft and optional chapter break', async (t) => {
+  const { db, invoke, run } = fixture(t)
+  const scene = (at, chapter) => ({
+    op: 'chapter.append',
+    at,
+    id: 'page-' + at,
+    scene: '风向' + at,
+    detail: '风向在变' + at,
+    paragraphs: ['大风。', '天黑。'],
+    ...(chapter && { chapter })
+  })
+  const first = await invoke('world_edit', { title: '海口', changes: [scene(1)] })
+  const book = db.bound('a')
+  const { request } = await invoke('world_submit', { draft: first.draft })
+  run({ op: 'decide', book, request, approve: true })
+  const brief = await invoke('world_read')
+  assert.deepEqual(brief.currentChapter, { title: '第一章', characters: 6, paragraphs: 2 })
+  const input = writingRequest({
+    book,
+    base: 1,
+    through: 1,
+    count: 3,
+    split: 'continue',
+    direction: '不提前揭晓'
+  })
+  assert.ok(input.includes('接续末章') && input.includes('不提前揭晓'))
+  const checks = [{ kind: 'scenes', after: 1, count: 3 }]
+  assert.ok(input.includes(JSON.stringify(checks)))
+  const saved = await invoke('world_edit', { changes: [scene(2)], checks })
+  assert.equal(saved.status, 'blocked')
+  assert.equal(saved.validation.results[0].actual, 1)
+  assert.match(outcome('world_edit', {}, saved).detail, /1\/3 场.*继续推进/)
+  assert.equal((await invoke('world_submit', { draft: saved.draft })).status, 'blocked')
+  assert.equal(db.list().length, 1)
+  const done = await invoke('world_edit', { draft: saved.draft, changes: [scene(3), scene(4)] })
+  assert.equal(done.validation.results[0].actual, 3)
+  const pending = await invoke('world_submit', { draft: done.draft })
+  assert.equal(pending.status, 'pending')
+  assert.equal(pending.writing.ending, undefined)
+  assert.equal(pending.writing.added, 6)
+  assert.equal(pending.changes.scenes.length, 3)
+  assert.ok((await invoke('world_read', { draft: done.draft })).writing.ending)
+  assert.equal(db.head(book).through, 1)
+  const proposal = db.read(pending.request)
+  assert.equal(chaptersOf(proposal.project.passages).length, 1)
+  assert.equal(proposal.events.at(-1).fragment.title, '风向4')
+  run({ op: 'decide', book, request: pending.request, approve: true })
+  assert.equal((await invoke('world_read')).currentChapter.characters, 24)
+  const split = await invoke('world_edit', { changes: [scene(5, '第二章'), scene(6)] })
+  const another = await invoke('world_submit', { draft: split.draft })
+  const p = db.read(another.request).project
+  const parts = chaptersOf(p.passages)
+  assert.deepEqual(
+    parts.map((c) => c.characters),
+    [24, 12]
+  )
+  const merged = mergeChapter(p, parts[1])
+  assert.equal(merged.passages.at(-1).chapter, '第一章')
+  assert.equal(p.passages.at(-1).chapter, '第二章')
+  assert.deepEqual(
+    merged.passages.map(({ chapter, ...v }) => v),
+    p.passages.map(({ chapter, ...v }) => v)
+  )
+  assert.equal(manuscriptMarkdown(merged.passages).split('## ').length, 2)
+  assert.equal(db.head(book).through, 4)
+})
 
 test('first story starts at a validated edit, with no automatic canon or side effects of exploration', async (t) => {
   const { db, invoke, run } = fixture(t)

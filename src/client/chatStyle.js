@@ -22,6 +22,17 @@ export const chatStyle = `
 .dwEntry button{color:var(--tone);display:flex;align-items:center;gap:6px;min-width:0;max-width:min(36vw,230px);padding:2px 6px}
 .dwEntry b{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dwEntry span{flex:none}
+.dwEntry .dwModeTrigger{flex:none;white-space:nowrap;color:var(--tone);border:1px solid var(--hair);font-weight:500;gap:4px}
+.dwEntry .dwModeTrigger[aria-expanded=true]{background:color-mix(in srgb,var(--tone) 9%,transparent)}
+.dwEntry .dwModePicker{position:fixed;inset:auto;margin:0;width:min(318px,calc(100vw - 20px));max-height:calc(100dvh - 24px);overflow:auto;
+  padding:12px;box-sizing:border-box;border:1px solid var(--hair);border-radius:14px;color:var(--dsw-alias-label-primary,CanvasText);
+  background:var(--paper);font:14px/1.5 system-ui;text-align:left;box-shadow:0 8px 32px #0002;white-space:normal}
+.dwModePicker p{font-size:12px;color:var(--quiet);margin:3px 0 9px}
+.dwEntry .dwModePicker button{display:grid;gap:2px;padding:8px 10px;width:100%;max-width:none;text-align:left;color:inherit}
+.dwEntry .dwModePicker button[aria-pressed=true]{color:var(--tone);background:color-mix(in srgb,var(--tone) 10%,transparent)}
+.dwEntry .dwModePicker button[aria-pressed=true] b:after{content:'✓';float:right}
+.dwEntry .dwModePicker small{font-size:12px;color:var(--quiet)}
+.dwEntry .dwModePicker button:disabled{cursor:default}
 .dwSubmission{margin:14px 0 8px;border:1px solid var(--hair);border-radius:15px;padding:16px 19px;
 background:var(--paper);box-shadow:0 3px 12px #08142706;container-type:inline-size;text-align:left}
 .dwSubmission header,.dwSubmission footer,.dwSubmission .dwConsequences,.dwSubmission .dwFlex{display:flex;align-items:center;gap:8px;flex-wrap:wrap}

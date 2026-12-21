@@ -117,6 +117,9 @@ export const dossierStyle = `
 .dwProfileEdit :is(input,textarea,select,button){scroll-margin-bottom:72px}
 .dwTerminal .dwProfileCommit [role=alert],.dwMediaForm [role=alert]{color:var(--danger)}
 .dwProfileEdit .dwSuggestions button{font-size:12px;padding:4px 8px}
+.dwTerminal .dwDeltaPreview,.dwTerminal .dwFile{container-type:inline-size}
+.dwBody:not([data-surface=full]) .dwDeltaPreview .dwFileHero{grid-template-columns:minmax(0,1fr)}
+.dwBody:not([data-surface=full]) .dwDeltaPreview .dwSpecimen{min-height:clamp(165px,43cqw,260px);border-right:0;border-bottom:2px solid var(--signal)}
 @container(max-width:560px){
   .dwFile .dwFileHero{grid-template-columns:1fr}
   .dwFileHero .dwSpecimen{min-height:clamp(168px,53cqw,280px);border-right:none;border-bottom:3px solid var(--signal)}
@@ -131,6 +134,8 @@ export const dossierStyle = `
   .dwTerminal .dwCatalogHead button{padding:5px 7px;font-size:12px}
 }
 @container(max-width:354px){
+  .dwFile .dwCoreFields{grid-template-columns:1fr}
+  .dwFile .dwCoreFields div:last-child{padding-left:0}
   .dwTerminal .dwFileGrid .dwFileTile{display:grid;grid-template-columns:32% minmax(0,1fr)}
   .dwFileTile .dwSpecimen{aspect-ratio:auto}
   .dwFileTile .dwFileData{padding:10px}

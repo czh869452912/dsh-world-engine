@@ -15,6 +15,14 @@ export const workspaceStyle = `
 .dwTerminal .dwSubnav [aria-pressed=true]{color:var(--accent);background:none;font-weight:650}
 .dwTerminal .dwSubnav .dwBack{margin:0 0 0 auto;color:var(--accent)}
 .dwTerminal .dwSubnav small{padding-left:5px}
+.dwTerminal .dwSubnav .dwWriteMode{border:1px solid var(--edge);background:var(--card);color:var(--accent);font-weight:600}
+.dwTerminal .dwContinue{max-width:740px;padding:14px;background:var(--card);border:1px solid var(--edge);border-top:2px solid var(--flare);margin:12px 0}
+.dwTerminal .dwContinue .dwFlex{flex-wrap:wrap;gap:6px}
+.dwTerminal .dwContinue .dwModes button{padding:6px 10px}
+.dwTerminal .dwContinue p{margin:8px 0}
+.dwTerminal .dwContinue textarea{font:14px/1.7 system-ui;resize:vertical}
+.dwTerminal .dwContinue .primary{display:block;margin-top:10px;padding:7px 16px}
+.dwTerminal .dwContinue small{display:block;color:var(--mute);opacity:1}
 .dwTerminal .dwLibrary{max-width:760px}
 .dwTerminal .dwWelcome,.dwTerminal .dwStart,.dwTerminal .dwShelf{padding:18px;margin:14px 0;background:var(--card);border:1px solid var(--edge);border-radius:6px}
 .dwTerminal .dwLibrary h3{margin:0 0 8px}
@@ -44,7 +52,9 @@ export const workspaceStyle = `
 .dwTerminal .dwBody .dwBook .dwTools{border-bottom:1px solid var(--edge);padding-bottom:6px;gap:5px}
 .dwTerminal .dwTools .line{margin:0;gap:4px}
 .dwTerminal .dwTools .line button{padding-inline:8px}
-.dwTerminal .dwBody .dwBook .dwSelected .line button:not(.primary){border-color:transparent;color:var(--accent)}
+.dwTerminal .dwBody .dwBook .dwSelected .line{gap:6px}
+.dwTerminal .dwBody .dwBook .dwSelected .line button{border:1px solid var(--edge);background:var(--card);color:var(--ink);font:500 13px/1.5 system-ui;padding:5px 9px}
+.dwTerminal .dwBody .dwBook .dwSelected .line button:is(:hover,:focus-visible){border-color:var(--accent);color:var(--accent);background:var(--tint)}
 @container(max-width:440px){
   .dwTerminal .dwNavigation nav button{font-size:13px}
   .dwTerminal .dwSubnav button{padding:5px 6px}

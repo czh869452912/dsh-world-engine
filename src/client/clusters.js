@@ -1,5 +1,55 @@
-// Only a unique direct faction link places an actor in a region. Mentions
-// remain suggestions, and shared contacts stay in the ungrouped area.
+export const kindOf = (ref) => ref.slice(0, ref.indexOf(':'))
+export const isMembership = (row) =>
+  row?.layer === '任职' || (row?.layer === '关系' && row.membership === true)
+const rank = (a, b) => b.confirmed - a.confirmed || b.links.length - a.links.length || a.order - b.order
+
+// One index entry per entity. Each faction gets a pointer to a shared character,
+// never a copy of the dossier. Do not infer a job from a contact or a mention.
+export function overviewIndex(nodes, edges) {
+  const index = new Map(
+    nodes.map((node, order) => [
+      node.ref,
+      { ...node, order, kind: kindOf(node.ref), links: [], confirmed: 0, groups: new Map() }
+    ])
+  )
+  for (const edge of edges) {
+    const a = index.get(edge.from),
+      b = index.get(edge.to)
+    if (!a || !b) continue
+    const affiliation = edge.current.find(isMembership)
+    for (const [entry, other] of [
+      [a, b],
+      [b, a]
+    ]) {
+      const link = { other, edge, affiliation, row: affiliation ?? edge.current[0] }
+      entry.links.push(link)
+      if (!edge.hint) {
+        entry.confirmed++
+        if (other.kind === 'faction') entry.groups.set(other.ref, link)
+      }
+    }
+  }
+  const list = [...index.values()].sort(rank)
+  for (const n of list)
+    n.links.sort(
+      (a, b) =>
+        Number(a.edge.hint) - Number(b.edge.hint) ||
+        Number(!!b.affiliation) - Number(!!a.affiliation) ||
+        b.other.groups.size - a.other.groups.size ||
+        rank(a.other, b.other)
+    )
+  const factions = list.filter((n) => n.kind === 'faction')
+  const people = list
+    .filter((n) => n.kind === 'character')
+    .sort((a, b) => b.groups.size - a.groups.size || rank(a, b))
+  const shared = people.filter((n) => n.groups.size > 1)
+  const multiple = shared.filter(
+    (n) => n.links.filter((l) => l.affiliation && l.other.kind === 'faction').length > 1
+  )
+  return { list, factions, people, shared, multiple }
+}
+
+// The raw link view can place a shared character in only one location.
 export function neighborhoods(nodes, edges) {
   const factions = new Map(
     nodes.filter((n) => n.ref.startsWith('faction:')).map((n) => [n.ref, { hub: n, near: [] }])
@@ -9,6 +59,7 @@ export function neighborhoods(nodes, edges) {
   for (const { from, to } of edges) {
     if (factions.has(from) === factions.has(to)) continue
     const [hub, person] = factions.has(from) ? [from, to] : [to, from]
+    if (!person.startsWith('character:')) continue
     if (links.has(person)) links.set(person, null)
     else links.set(person, hub)
   }
@@ -109,6 +160,35 @@ function detour(field, a, b) {
 // In a grid, a straight line through another badge can imply a false link.
 // Bow the line away from the center of its sector and label the curve itself.
 export function connection(field, a, b) {
+  if (field.center) {
+    const hub = field.nodes.get(field.center)
+    const leaf = a === hub ? b : a
+    const dir = Math.sign(leaf.x - hub.x)
+    const start = hub.x + dir * 48,
+      end = leaf.x - dir * 48
+    const turn = start + (end - start) * (field.compact ? 0.5 : 0.32)
+    return {
+      path:
+        'M' +
+        start +
+        ' ' +
+        hub.y +
+        'C' +
+        turn +
+        ' ' +
+        hub.y +
+        ' ' +
+        turn +
+        ' ' +
+        leaf.y +
+        ' ' +
+        end +
+        ' ' +
+        leaf.y,
+      x: end - dir * 43,
+      y: leaf.y
+    }
+  }
   const start = 'M' + a.x + ' ' + a.y
   const x = (a.x + b.x) / 2,
     y = (a.y + b.y) / 2

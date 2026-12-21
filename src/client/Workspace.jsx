@@ -21,6 +21,8 @@ import { Masthead } from './Observatory.jsx'
 import { Clues, ClueWarnings } from './Pulse.jsx'
 import { Revisions, ReviewTrail } from './Revisions.jsx'
 import { Manuscript } from './Manuscript.jsx'
+import { ContinueWriting } from './ContinueWriting.jsx'
+import { mergeChapter } from '../project/chapters.ts'
 import { Attitudes, Digest, Catalog } from './Insights.jsx'
 import { SettingChanges } from './SettingChanges.jsx'
 import { settingChanges } from '../project/settingChanges.ts'
@@ -146,11 +148,13 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
     [message, note] = useState('')
   const [feedback, writeFeedback] = useState('')
   const [draft, edit] = useState(null)
+  const [continuation, compose] = useState(null)
   const [size, resize] = useState(18)
   const [reading, read] = useState(false)
   const active = data.panels.find((t) => t.id === tab)
   const side = initialTab === 'activity'
   const go = (id, ref, options = {}) => {
+    compose(null)
     if (id === 'catalog' && options.station) change({ query: '', type: '', start: 0, dossiers: true })
     if (!ref && id === 'timeline' && tab === 'atlas') {
       choose(
@@ -182,6 +186,7 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
     ])
   }
   const back = () => {
+    compose(null)
     note('')
     const saved = stack.at(-2)?.saved
     if (saved) {
@@ -315,6 +320,13 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
       }),
     [followCards, book, head.request, draft, tab]
   )
+  const merge = async (chapter) => {
+    const request = crypto.randomUUID()
+    const project = mergeChapter(p, chapter)
+    const label = '合并章节 · ' + chapter.title + ' 并入 ' + (p.passages[chapter.start - 1].chapter || '正文')
+    if (await run({ op: 'propose', book, base, project, label: label.slice(0, 200), request }))
+      await inspect(request)
+  }
   const sendDraft = async () => {
     if (!draft?.text.trim()) return
     const copy = structuredClone(p)
@@ -425,6 +437,7 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
     <div
       ref={top}
       className="dwBody"
+      data-surface={side ? 'sidebar' : 'full'}
       data-view={tab}
       onKeyDown={(event) => {
         if (
@@ -510,6 +523,18 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
           ) : (
             menu(tabs[group])
           )}
+          {base > 0 && !draft && ['activity', 'manuscript'].includes(tab) && (
+            <button
+              className="dwWriteMode"
+              aria-expanded={continuation !== null}
+              onClick={() => {
+                compose(continuation === null ? tab === 'activity' : null)
+                top.current?.closest('.dwe')?.scrollTo(0, 0)
+              }}
+            >
+              指定场数
+            </button>
+          )}
           {stack.length > 1 && (
             <button className="dwBack" onClick={back}>
               ‹ 返回
@@ -522,6 +547,14 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
           <button onClick={() => go(parent[0])}>{parent[1]}</button> /{' '}
           {tab === 'people' ? '人物视角' : (active?.title ?? '专题')}
         </div>
+      )}
+      {continuation !== null && !draft && (
+        <ContinueWriting
+          {...{ head, book, ask }}
+          initial={continuation}
+          close={() => compose(null)}
+          running={turn?.status === 'open'}
+        />
       )}
       {(tab === 'activity' || turn?.status === 'open') && <RunPanel turn={turn} name={name} />}
       {tab === 'activity' && data.tasks.length > 0 && <LiveMovement {...{ data, send, inspect, go }} />}
@@ -609,6 +642,7 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
             edit,
             draft,
             sendDraft,
+            merge,
             size,
             resize,
             reading,
@@ -972,8 +1006,7 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
               />
               <MediaReview {...{ proposal, action }} />
               {diff && <ThreadReview {...{ proposal, diff }} />}
-              {proposal.project.entities?.some((e) => ['character', 'faction'].includes(e.kind)) ||
-              original?.entities?.some((e) => ['character', 'faction'].includes(e.kind)) ? (
+              {proposal.project.entities?.length || original?.entities?.length ? (
                 <ReviewNetwork key={proposal.request} {...{ proposal, book, send }} />
               ) : null}
               <AnchorReview

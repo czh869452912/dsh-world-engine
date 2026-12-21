@@ -17,6 +17,7 @@ import { workspaceStyle } from './workspaceStyle.js'
 import { useAppearance } from './Observatory.jsx'
 import { instrument } from './instrument.js'
 import { Workspace } from './Workspace.jsx'
+import { ModePicker } from './ModePicker.jsx'
 import React, { useEffect, useState, useRef } from 'react'
 import { remote } from '../dsh/contract.ts'
 export const inject = [
@@ -381,6 +382,15 @@ export async function apply(ctx) {
             {turn?.status === 'open' ? <RunLabel turn={turn} /> : <b>{bound || '选择世界'}</b>}
             {!!summary?.pending && <span>待审 {summary.pending}</span>}
           </button>
+          <ModePicker
+            mode={summary?.writingMode}
+            running={turn?.status === 'open'}
+            save={async (mode) => {
+              const result = await send(sessionId, { op: 'writingMode', mode })
+              set(result)
+              refresh(sessionId)
+            }}
+          />
         </div>
       )
     }

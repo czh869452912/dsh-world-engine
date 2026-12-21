@@ -1,6 +1,7 @@
 import type { EntityLink, Registry } from '../services/registry.js'
 import { assetId, type Project } from './model.js'
 import { threadNames } from './threads.js'
+import { entityRef } from './dossier.js'
 
 type Action = Project['actions'][number]
 
@@ -45,7 +46,7 @@ export function actionLinks(a: Omit<Action, 'at'>, source: string, link: EntityL
   messages(a.onFailure?.messages, 'onFailure.')
 }
 
-export const entityRef = /^(character|location|object|faction|thread|lore):.+$/s
+export { entityRef }
 export function removeEntity(p: Project, ref: string) {
   if (!entityRef.test(ref))
     throw Error('删除实体须用完整引用，如 character:人物ID。请先用 world_query 核对 ref')
