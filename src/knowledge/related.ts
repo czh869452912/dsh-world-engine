@@ -73,7 +73,11 @@ function evidence(row: ActiveRow, via?: string) {
     fact,
     membership,
     ...(via && { hop: 2, via }),
-    ...(layer === '提及' && { source: row.source, excerpt: row.detail && clip(row.detail, 160) })
+    ...(layer === '提及' && {
+      source: row.source,
+      passage: row.passage,
+      excerpt: row.detail && clip(row.detail, 160)
+    })
   }
 }
 
@@ -245,12 +249,19 @@ export function relationPreviews(view: View, focus: string[]) {
   })
 }
 
-// Offer a review route only for changed dossiers with real evidence. A
+// Offer a review route only for changed dossiers or new scene evidence. A
 // deliberately isolated entry does not block drafting or require a reply.
-export function unlinkedClues(view: View, edited: Set<string>) {
-  if (!edited.size) return
+export function unlinkedClues(view: View, edited: Set<string>, scenes: Set<string>, passages: Set<string>) {
+  if (!edited.size && !scenes.size && !passages.size) return
   const { independent, hints } = connectionIndex(frame(network(view), view.through, true))
-  const candidates = independent.filter(({ ref }) => edited.has(ref) && hints.has(ref))
+  const candidates = independent.filter(({ ref }) => {
+    const pairs = hints.get(ref)
+    if (!pairs) return false
+    if (edited.has(ref)) return true
+    return pairs.some((pair) =>
+      pair.history.some((r) => (r.event && scenes.has(r.event)) || (r.passage && passages.has(r.passage)))
+    )
+  })
   if (!candidates.length) return
   return {
     total: candidates.length,

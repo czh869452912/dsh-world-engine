@@ -177,12 +177,20 @@ export function review(db: Library, book: string, task: string, step?: number, a
   )
   const mail = deliveryChanges(original, current)
   const latestStep = step === undefined ? row.step : db.task(book, task)!.step
+  const scenes = new Set<string>(),
+    pages = new Set<string>()
+  for (const op of data.operations) {
+    if (op.op === 'chapter.append') scenes.add('scene-' + op.id)
+    if (op.op === 'thread.step') scenes.add(String(op.id))
+    if (op.op === 'scene.describe') scenes.add(String(op.event))
+    if (op.op === 'passage.write') pages.add(String(op.id))
+  }
   const clues =
     !saved &&
     !outdated &&
     row.step === latestStep &&
     db.registry.forView(current).some((d) => d.id === 'characters')
-      ? unlinkedClues(current, edited)
+      ? unlinkedClues(current, edited, scenes, pages)
       : undefined
   const past = diff.events.filter(
     (e) => (e.before?.at ?? Infinity) <= diff.from || (e.after?.at ?? Infinity) <= diff.from

@@ -426,3 +426,62 @@ test('follow pages cover connections among neighbors once and ignore failed, end
   } while (offset != null)
   assert.deepEqual(ids, ['r1', 'r2', 'r3', 'together', 'track'])
 })
+
+test('new prose offers verifiable same-sentence clues only, scoped to its successful scene and latest edit', async (t) => {
+  const p = base()
+  p.entities.push({ ...entity('lore:r', '禁航令'), aliases: ['禁令'] })
+  const { read, invoke } = bind(t, p)
+  const changes = [
+    {
+      op: 'chapter.append',
+      id: 'fog',
+      at: 1,
+      actor: 'lin',
+      detail: '灯光渐暗',
+      paragraphs: ['南岸。雾灯。', '北岸墙上写着禁令。北岸明日将实施禁令。']
+    }
+  ]
+  const first = await invoke('world_edit', { changes })
+  const draft = first.draft
+  assert.equal(first.status, 'validated')
+  assert.deepEqual(new Set(first.changes.unlinked.refs), new Set([north, 'lore:r']))
+  const query = { draft, related: [north], mentions: true }
+  const clue = await read(query)
+  assert.equal(clue.total, 1)
+  const hit = clue.relations[0]
+  assert.equal(hit.passage, 'fog-2')
+  assert.equal(hit.source, '正文 · 第 2 段')
+  assert.equal(hit.event, 'scene-fog')
+  assert.equal(hit.label, '同句出现')
+  assert.match(hit.excerpt, /禁令/)
+  assert.equal((await read({ ...query, at: 0 })).total, 0)
+  assert.equal((await read({ ...query, mentions: false })).total, 0)
+  assert.equal((await read({ draft, related: [hero, lamp, south], mentions: true })).total, 0)
+  assert.equal((await read({ related: [north], mentions: true })).total, 0)
+  assert.doesNotMatch(JSON.stringify(await read({ draft, actor: 'lin' })), /禁令|禁航令/)
+  const next = await invoke('world_edit', {
+    draft,
+    changes: [{ op: 'passage.write', id: 'fog-2', text: '雾灯从南岸运来。' }]
+  })
+  assert.deepEqual(new Set(next.changes.unlinked.refs), new Set([lamp, south]))
+  assert.equal((await read({ ...query, draft: next.draft })).total, 0)
+  assert.equal((await read(query)).total, 1)
+  const explicit = await invoke('world_edit', {
+    draft: next.draft,
+    changes: [
+      {
+        op: 'relation.put',
+        item: {
+          id: 'built',
+          from: lamp,
+          to: south,
+          label: '来自',
+          event: 'scene-fog'
+        }
+      }
+    ]
+  })
+  assert.equal(explicit.changes.unlinked, undefined)
+  assert.equal((await read({ related: [lamp], mentions: true, draft: explicit.draft })).total, 0)
+  assert.equal((await read({ related: [lamp], draft: explicit.draft })).relations[0].label, '来自')
+})

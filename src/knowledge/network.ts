@@ -24,6 +24,7 @@ type RecordEdge = {
   ended?: boolean
   membership?: boolean
   event?: string
+  passage?: string
   detail?: string
   delta?: number
   aspect?: string
@@ -55,7 +56,11 @@ export function network(view: View, includeMentions = true) {
   for (const e of entities) {
     const ref = e.kind + ':' + e.id
     ensure(ref, 0, e.name, e.summary)
-    Object.assign(nodes.get(ref)!, { registered: true, profile: orderedProfile(e.profile), aliases: e.aliases })
+    Object.assign(nodes.get(ref)!, {
+      registered: true,
+      profile: orderedProfile(e.profile),
+      aliases: e.aliases
+    })
     if (!includeMentions) continue
     const parts = e.name.match(/^(.+?)[（(]([^）)]+)[）)]$/)
     for (const alias of [e.name, e.id, ...(e.aliases ?? []), ...(parts?.slice(1) ?? [])]) {
@@ -72,9 +77,16 @@ export function network(view: View, includeMentions = true) {
     byFirst.set(name[0], list)
   }
   for (const list of byFirst.values()) list.sort((a, b) => b.length - a.length)
-  const mention = (text: string, source: string, at: number, owner?: string, event?: string) => {
+  const mention = (
+    text: string,
+    source: string,
+    at: number,
+    owner?: string,
+    event?: string,
+    passage?: string
+  ) => {
     const seen = new Set<string>()
-    for (const part of text.split(/[。！？\n]/)) {
+    for (const part of text.split(/[。！？!?\n]|\.(?=\s|$)/)) {
       let subject = owner
       for (let i = 0; i < part.length; i++) {
         const word = byFirst.get(part[i])?.find((w) => part.startsWith(w, i))
@@ -97,6 +109,7 @@ export function network(view: View, includeMentions = true) {
           source,
           layer: '提及',
           event,
+          ...(passage && { passage }),
           detail: part.slice(Math.max(0, i - 120), i + 100)
         })
       }
@@ -206,6 +219,19 @@ export function network(view: View, includeMentions = true) {
             label: aspect + ' · ' + value
           })
     }
+  }
+  // A scene actor is not necessarily the subject of a paragraph. Require
+  // two explicitly named parties in one sentence and keep a paragraph id.
+  // Skip manuscript scans entirely on the common confirmed-only path.
+  if (includeMentions && names.size) {
+    const occurred = new Map(
+      events.filter((e) => e.status === 'success' && e.at <= through).map((e) => [e.id, e.at])
+    )
+    p.passages.forEach((page, index) => {
+      const at = occurred.get(page.event)
+      if (at !== undefined)
+        mention(page.text, '正文 · 第 ' + (index + 1) + ' 段', at, undefined, page.event, page.id)
+    })
   }
   records.sort((a, b) => a.at - b.at)
   // Match engine.attitudes at every tick, including a third simultaneous
