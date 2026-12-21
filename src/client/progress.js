@@ -19,7 +19,7 @@ export function describeCall(name, raw) {
     case 'world_read':
       if (args.unlinked) return '盘点待关联档案'
       if (args.related) return args.mentions ? '核对文字提及' : '核对生效关系'
-      if (args.removal) return '核对删除影响'
+      if (args.removal || args.removals) return '核对删除影响'
       if (args.capabilities) return '核对工具用法'
       if (args.actor) return '核对人物所知'
       if (args.query) return args.draft ? '搜索草稿' : '查找资料'

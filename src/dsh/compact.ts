@@ -23,7 +23,7 @@ import { blank, evaluate, scenario } from '../project/schema.js'
 import { compare } from '../project/changes.js'
 import { threadPage } from '../project/threads.js'
 import { readScene } from './scene.js'
-import { removalPreview } from '../project/removal.js'
+import { removalPreview, removalsPreview } from '../project/removal.js'
 
 const str = { type: 'string' } as const,
   num = { type: 'integer' } as const
@@ -212,9 +212,10 @@ export function registerCompact(
       description:
         '按需读取世界和草稿。' +
         '写场景或改设定可一次传 related:["character:lin","location:港"] 查这些对象当前生效的关系和相邻档案。查背包用 related:["character:lin"],kind:"object",direction:"out",labels:["携带","装备","持有"]，可选 fields:["用途","使用限制"]。仅作者可见。加 mentions:true 单查待核实提及，或传 unlinked:true 盘点无正式关系的档案。可加 draft、at、base、query、limit(1–40)、offset。按 nextOffset 翻页。' +
-        '空参一次读当前章节末段、已确认事实 facts、人物已知 people、在途消息 scheduled、近期伏笔与草稿。omitted 表示省略，按需查证。传 threads:true 分页读作者暗线和场外记录，可加 draft、query、offset，按 nextOffset 翻页。传 lines:true 查看同源世界线和各版 request。传 request,at,cut（已读段数）,mode（reader、author 或 character，后者必带 actor）回看；加 query 筛选。单传 query 或 draft 加 query 时按作者视角搜索。传 request 和 compareTo 比较两个版本。可单选 selected 选段或星图对象（单独传 true）、passage 指定段、actor 仅人物所知（可加 draft 和 at 核对草稿或旧时刻）、refs 对象、draft 稿件摘要和审核决定（加 passage 读草稿原段）、since 版本变化、capabilities 领域名数组（空数组列出领域，active 表示当前作品正在使用，可按名称读取其他领域）。删误建实体前传 removal:"character:人物ID" 等完整 ref 查看影响、引用来源和操作，可带 draft 和 offset。',
+        '空参一次读当前章节末段、已确认事实 facts、人物已知 people、在途消息 scheduled、近期伏笔与草稿。omitted 表示省略，按需查证。传 threads:true 分页读作者暗线和场外记录，可加 draft、query、offset，按 nextOffset 翻页。传 lines:true 查看同源世界线和各版 request。传 request,at,cut（已读段数）,mode（reader、author 或 character，后者必带 actor）回看；加 query 筛选。单传 query 或 draft 加 query 时按作者视角搜索。传 request 和 compareTo 比较两个版本。可单选 selected 选段或星图对象（单独传 true）、passage 指定段、actor 仅人物所知（可加 draft 和 at 核对草稿或旧时刻）、refs 对象、draft 稿件摘要和审核决定（加 passage 读草稿原段）、since 版本变化、capabilities 领域名数组（空数组列出领域，active 表示当前作品正在使用，可按名称读取其他领域）。删误建实体前传 removal:"character:人物ID" 或 removals:[完整引用]（至多40份）核对影响和来源，可带 draft 和 offset。',
       parameters: {
         removal: str,
+        removals: strings,
         lines: { type: 'boolean' },
         threads: { type: 'boolean' },
         request: str,
@@ -278,13 +279,17 @@ export function registerCompact(
           const { base: _base, draft: _draft, ...options } = args
           return JSON.stringify(readRelated(s.view, options, { base: s.base, draft }))
         }
-        if (args.removal !== undefined) {
-          if (Object.keys(args).some((k) => !['removal', 'draft', 'base', 'offset'].includes(k)))
+        if (args.removal !== undefined || args.removals !== undefined) {
+          if (fresh) throw Error('请先选择或建立世界。')
+          const mode = args.removal !== undefined ? 'removal' : 'removals'
+          if (Object.keys(args).some((k) => ![mode, 'draft', 'base', 'offset'].includes(k)))
             throw Error('删除影响仅供作者查看，只可搭配 draft、base、offset。')
           const s = source(resolve(exec), draft, base)
           return JSON.stringify({
             base: s.base,
-            ...removalPreview(s.view.project, args.removal, db.registry, offset)
+            ...(args.removals !== undefined
+              ? { draft, ...removalsPreview(s.view.project, args.removals, db.registry, offset) }
+              : removalPreview(s.view.project, args.removal!, db.registry, offset))
           })
         }
         if (args.threads) {
@@ -650,7 +655,7 @@ export function registerCompact(
         '续写例 changes:[{op:"chapter.append",id:"c2",scene:"重逢",at:9,actor:"lin",detail:"本场变化",paragraphs:["首段","次段"]}]。省略 chapter 接续末章，另起新章才填。可连写多场，各用新 id，at 从正史之后递增。段号 c2-1、c2-2。' +
         '同刻暗线放在该场之后 {op:"thread.step",id:"s1",thread:"线索ID",origin:"scene-c2",actor:"乙",title:"转移",detail:"场外进展"}。补叙过去请另建稿并核对 historyChange。' +
         '改原段用 {op:"passage.write",id,text}，情节有变用 {op:"scene.describe",event:"scene-c2",detail:"新摘要"}。event.put 仅安排事件，实际推进到 T3 需 {op:"advance",to:3}，以 changes.to 为准。' +
-        'checks 仅首步可选，普通续写无需场数验收。删除前用 world_read({removal:ref}) 核对引用，移除误录用 {op:"remove",type:"entity",id:"character:lin"} 或 type:"relation" 加记录 ID。其他操作见 world_read({capabilities:[]})。',
+        'checks 仅首步可选，普通续写无需场数验收。删除前用 world_read({removal:ref}) 或 world_read({removals:[ref]}) 核对引用，移除误录用 {op:"remove",type:"entity",id:"character:lin"} 或 type:"relation" 加记录 ID。其他操作见 world_read({capabilities:[]})。',
       parameters: {
         base: num,
         line: str,
