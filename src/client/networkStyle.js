@@ -101,6 +101,24 @@ export const networkStyle = `
 .dwNetField g{cursor:pointer}
 .dwNetField g:is(:focus-visible,:hover) rect{fill:var(--focus-fill);stroke:var(--ink)}
 .dwNetField g:is(:focus-visible,:hover) path:last-of-type{stroke:var(--ink)}
+.dwFrameKey{display:flex;align-items:center;flex-wrap:wrap;gap:5px 14px;padding:6px 12px;font-size:12px}
+.dwFrameKey span{display:flex;align-items:center;gap:5px;font-weight:600}
+.dwFrameKey span:before{content:'';width:16px;border-bottom:2px solid currentColor}
+.dwFrameKey span[data-kind=hint]:before{border-bottom-style:dashed}
+.dwFrameKey small{margin-left:auto;color:var(--mute);font:12px/1.55 system-ui}
+.dwCompound{min-width:0;max-height:clamp(320px,62vh,760px);overflow:auto;overscroll-behavior:contain;cursor:grab;
+  background:radial-gradient(var(--mesh) .7px,transparent 1px) 0 0/16px 16px,var(--plot);border-top:1px solid var(--edge);user-select:none}
+.dwNetDesk .dwCompound{max-height:clamp(290px,calc(90vh - 279px),74vh)}
+.dwCompound:active{cursor:grabbing}
+.dwCompound svg{display:block;margin:auto;max-width:none;height:auto}
+.dwCompound :is([role=button],.dwFrameLabel){cursor:pointer}
+.dwCompound .dwFrameWire:is(:hover,:focus-visible){opacity:1}
+.dwCompound .dwFrameWire:is(:hover,:focus-visible) .dwWireStroke{stroke-width:3;stroke:var(--ink)}
+.dwFrameBadge [role=button]:is(:hover,:focus-visible) rect,.dwFrameLabel:hover rect{stroke:var(--ink);stroke-width:1.4}
+.dwFrameBadge [role=button]:is(:hover,:focus-visible) text,.dwFrameLabel:hover text{fill:var(--ink)}
+.dwNetViews{background:var(--ground);border-radius:4px;padding:3px;gap:2px}
+.dwe.dwTerminal .dwNetwork .dwNetViews button:not(:hover,[aria-pressed=true]){background:transparent;border-color:transparent;color:var(--mute)}
+.dwe.dwTerminal .dwNetwork .dwNetViews button[aria-pressed=true]{font-weight:650}
 .dwNetTime{border-block:1px solid var(--edge)}
 .dwNetTime input[type=range]{flex:1;min-width:60px;padding:0;accent-color:var(--accent)}
 .dwTerminal .dwNetwork .dwNetDelta{font-size:13px;color:var(--accent);background:var(--tint);padding:7px 12px}

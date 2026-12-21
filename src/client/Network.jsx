@@ -4,38 +4,14 @@ import { RelationForm, StagedRelations, stageRelation } from './RelationForm.jsx
 import { arrange, frame, networkDiff, pairKey } from './network.js'
 import { neighborhoods, groupLayout, connection, overviewIndex, kindOf, isMembership } from './clusters.js'
 import { NetworkOverview } from './NetworkOverview.jsx'
+import { CompoundField } from './CompoundField.jsx'
+import { symbols, tones, short, activate } from './networkMarks.js'
 import { DossierFace } from './Dossier.jsx'
 import { templates } from '../project/dossier.ts'
 import { ModeSwitch, useAppearance } from './Observatory.jsx'
 const faction = (ref) => ref.startsWith('faction:')
 const person = (ref) => ref.startsWith('character:')
 const settings = (ref) => !person(ref) && !faction(ref)
-const symbols = { character: '●', faction: '◆', object: '■', location: '▲', lore: '✦', thread: '≋' }
-const tones = {
-  character: 'mark',
-  faction: 'org',
-  object: 'gold',
-  location: 'blue',
-  lore: 'rose',
-  thread: 'accent'
-}
-const short = (text, n = 6) =>
-  Array.from(text).length > n
-    ? Array.from(text)
-        .slice(0, n - 1)
-        .join('') + '…'
-    : text
-const activate = (fn) => ({
-  role: 'button',
-  tabIndex: 0,
-  onClick: fn,
-  onKeyDown: (e) => {
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault()
-      fn(e)
-    }
-  }
-})
 
 function Field({ nodes, edges, center, delta, select, card, pick, edge, zoom, memory, groups }) {
   const layout = useRef(memory?.layout),
@@ -320,6 +296,8 @@ export function Network({
   const [pinned, pin] = useState(memory?.pinned ?? null)
   const [mode, switchMode] = useState(memory?.display)
   const [connected, setConnected] = useState(memory?.connected ?? false)
+  const [hideLoose, setHideLoose] = useState(memory?.hideLoose ?? true)
+  const [strict, setStrict] = useState(memory?.strict ?? false)
   const [preview, showCard] = useState(null)
   const inspect = useRef(null)
   const compareFrom = (value) => {
@@ -327,8 +305,20 @@ export function Network({
     pin(value)
   }
   useEffect(() => {
-    if (memory) Object.assign(memory, { focus, edge, layer, hints, zoom, grouped, display: mode, connected })
-  }, [memory, focus, edge, layer, hints, zoom, grouped, mode, connected])
+    if (memory)
+      Object.assign(memory, {
+        focus,
+        edge,
+        layer,
+        hints,
+        zoom,
+        grouped,
+        display: mode,
+        connected,
+        hideLoose,
+        strict
+      })
+  }, [memory, focus, edge, layer, hints, zoom, grouped, mode, connected, hideLoose, strict])
   const at = Math.min(time ?? map.through, map.through)
   const index = map.times.findLastIndex((t) => t <= at)
   const prior = map.times[index - 1]
@@ -412,18 +402,24 @@ export function Network({
     const ends = new Set(edges.flatMap((e) => [e.from, e.to]))
     return nodes.filter((n) => ends.has(n.ref))
   }, [nodes, edges, center, activeLayer])
-  const visible = connected ? linked : nodes
-  const regions = useMemo(() => (center ? null : neighborhoods(visible, edges)), [center, visible, edges])
   const overview = useMemo(() => (center ? null : overviewIndex(nodes, edges)), [center, nodes, edges])
   const canCompare =
     !!overview?.factions.length && !!overview.people.length && ['all', 'members'].includes(activeLayer)
-  const display =
-    center || !nodes.length
-      ? 'graph'
-      : mode === 'matrix' && !canCompare
-        ? 'overview'
-        : (mode ?? (nodes.length > 15 || edges.length > 20 ? 'overview' : 'graph'))
+  const auto =
+    all.length > 15 || now.edges.size > 20 ? (overview?.factions.length ? 'factions' : 'types') : 'graph'
+  const display = center || !nodes.length ? 'graph' : mode === 'matrix' && !canCompare ? auto : (mode ?? auto)
   const graph = display === 'graph'
+  const compound = display === 'factions' || display === 'types'
+  const hide = compound ? hideLoose : connected
+  const visible = hide ? linked : nodes
+  const regions = useMemo(
+    () => (!graph || center ? null : neighborhoods(visible, edges)),
+    [graph, center, visible, edges]
+  )
+  const inspectLink = (key) => {
+    pick(key)
+    requestAnimationFrame(() => inspect.current?.scrollIntoView({ block: 'nearest' }))
+  }
   const projected = now.nodes.get(preview)
   const selected = now.nodes.get(center)
   const name = (ref) => now.nodes.get(ref)?.name ?? before?.nodes.get(ref)?.name ?? ref
@@ -511,9 +507,11 @@ export function Network({
         {!center && !!nodes.length && (
           <div className="dwNetViews" role="group" aria-label="布局方式">
             {[
+              ['factions', '势力框图'],
+              ['types', '类型框图'],
+              ['graph', '连线图'],
               ['overview', '分层总览'],
-              ['matrix', '势力交叉表'],
-              ['graph', '连线图']
+              ['matrix', '势力交叉表']
             ].map(
               ([id, label]) =>
                 (id !== 'matrix' || canCompare) && (
@@ -522,7 +520,6 @@ export function Network({
                     aria-pressed={display === id}
                     onClick={() => {
                       switchMode(id)
-                      pick('')
                       scale(0)
                     }}
                   >
@@ -532,17 +529,27 @@ export function Network({
             )}
           </div>
         )}
-        {graph && (
+        {display === 'factions' && !!overview.factions.length && (
+          <button
+            aria-pressed={strict}
+            title="仅把存在明确隶属关系的实体放进势力框，其他联系仍保留连线"
+            onClick={() => setStrict(!strict)}
+          >
+            仅按隶属分组
+          </button>
+        )}
+        {(graph || compound) && (
           <>
             {linked.length < nodes.length && (
               <button
-                aria-pressed={connected}
+                aria-pressed={hide}
                 onClick={() => {
-                  setConnected(!connected)
+                  if (compound) setHideLoose(!hide)
+                  else setConnected(!hide)
                   scale(0)
                 }}
               >
-                {connected ? '显示' : '隐藏'}无连线实体 {nodes.length - linked.length}
+                {hide ? '显示' : '隐藏'}无连线实体 {nodes.length - linked.length}
               </button>
             )}
             {regions && (
@@ -578,13 +585,15 @@ export function Network({
               <button
                 aria-label="按原尺寸阅读关系图"
                 onClick={({ currentTarget }) => {
-                  const svg = currentTarget.closest('.dwNetwork').querySelector('.dwNetField svg')
+                  const svg = currentTarget
+                    .closest('.dwNetwork')
+                    .querySelector('.dwNetField svg, .dwCompound svg')
                   if (svg)
                     scale(
                       Math.min(
                         10,
                         Math.max(
-                          1,
+                          compound ? 0.6 : 1,
                           (svg.viewBox.baseVal.width * (zoom || 1)) / svg.getBoundingClientRect().width
                         )
                       )
@@ -597,7 +606,7 @@ export function Network({
           </>
         )}
       </div>
-      <div className="dwNetGrid">
+      <div className="dwNetGrid" data-compound={compound}>
         <div className="dwNetPlot">
           <div className="dwNetLegend">
             {graph &&
@@ -610,6 +619,7 @@ export function Network({
                   )
               )}
             {display !== 'matrix' && <span>实线 {actual} 对</span>}
+            {compound && <span>图中 {visible.length} 个对象</span>}
             {display !== 'matrix' && mentions && <span>虚线 {edges.length - actual} 对 · 待核实</span>}
             {display === 'matrix' && (
               <span>人物与势力 · {overview.people.reduce((n, p) => n + p.groups.size, 0)} 对已确认联系</span>
@@ -619,7 +629,14 @@ export function Network({
             {selected && <button onClick={() => card(center)}>查看档案 ↗</button>}
             {center && <button onClick={() => select('')}>返回全局</button>}
           </div>
-          {!graph ? (
+          {compound ? (
+            <CompoundField
+              nodes={visible}
+              byType={display === 'types'}
+              pick={inspectLink}
+              {...{ edges, strict, zoom, edge, delta, memory, select, card }}
+            />
+          ) : !graph ? (
             <NetworkOverview
               index={overview}
               layer={activeLayer}
@@ -630,10 +647,7 @@ export function Network({
                 select(ref)
                 toggle(true)
               }}
-              pick={(key) => {
-                pick(key)
-                requestAnimationFrame(() => inspect.current?.scrollIntoView({ block: 'nearest' }))
-              }}
+              pick={inspectLink}
             />
           ) : nodes.length ? (
             <Field
