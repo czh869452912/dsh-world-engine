@@ -184,8 +184,53 @@ function Badge({ n, hot, dim, active, select, card, pick, highlight, edge }) {
   )
 }
 
+export function FrameZoom({ zoom, scale }) {
+  const step = (e, factor) => {
+    const svg = e.currentTarget.closest('.dwNetwork').querySelector('.dwCompound svg')
+    const ratio = svg.getBoundingClientRect().width / svg.viewBox.baseVal.width
+    scale(Math.max(0.12, Math.min(6, ratio * factor)))
+  }
+  return (
+    <div className="dwFrameZoom">
+      <button disabled={zoom === 0.12} aria-label="缩小关系图" onClick={(e) => step(e, 0.8)}>
+        −
+      </button>
+      <button
+        aria-label="适配关系图"
+        title="显示完整框图"
+        onClick={({ currentTarget }) => {
+          const svg = currentTarget.closest('.dwNetwork').querySelector('.dwCompound svg')
+          const el = svg.parentElement,
+            view = svg.viewBox.baseVal
+          scale(
+            Math.min(
+              1.25,
+              (el.clientWidth - 2) / view.width,
+              (parseFloat(getComputedStyle(el).maxHeight) - 4) / view.height
+            )
+          )
+        }}
+      >
+        全图
+      </button>
+      <button disabled={zoom === 6} aria-label="放大关系图" onClick={(e) => step(e, 1.25)}>
+        ＋
+      </button>
+      <button aria-label="按原尺寸阅读关系图" onClick={() => scale(1)}>
+        原寸
+      </button>
+      {zoom > 0 && (
+        <button aria-label="恢复自动缩放" title="恢复自动缩放" onClick={() => scale(0)}>
+          {Math.round(zoom * 100)}% ↺
+        </button>
+      )}
+    </div>
+  )
+}
+
 export function CompoundField({
   nodes,
+  actual,
   edges,
   byType,
   strict,
@@ -199,22 +244,32 @@ export function CompoundField({
 }) {
   const port = useRef(null),
     drag = useRef(null)
-  const [compact, narrow] = useState(false),
+  const [size, setSize] = useState('normal'),
     [hover, highlight] = useState('')
+  const compact = size === 'compact',
+    wide = size === 'wide'
   const cache = useRef(memory?.frames ?? new Map())
   const style = byType ? 'types' : strict ? 'strict' : 'factions'
-  const key = style + (compact ? '-compact' : '')
+  const key = style + '-' + size
   useLayoutEffect(() => {
-    const el = port.current
-    const resize = () => narrow(el.clientWidth < 635)
+    const el = port.current.closest('.dwNetwork')
+    const resize = () =>
+      setSize(el.clientWidth < 635 ? 'compact' : el.clientWidth >= 1190 ? 'wide' : 'normal')
     resize()
     const watcher = new ResizeObserver(resize)
     watcher.observe(el)
     return () => watcher.disconnect()
   }, [])
   const layout = useMemo(
-    () => compoundLayout(nodes, edges, { byType, strict, compact, previous: cache.current.get(key)?.order }),
-    [nodes, edges, byType, strict, compact, key]
+    () =>
+      compoundLayout(nodes, edges, {
+        byType,
+        strict,
+        compact,
+        wide,
+        previous: cache.current.get(key)?.order
+      }),
+    [nodes, edges, byType, strict, compact, wide, key]
   )
   const wires = useMemo(() => compoundRoutes(layout, edges), [layout, edges])
   const labels = useMemo(() => routeLabels(layout, wires), [layout, wires])
@@ -244,6 +299,9 @@ export function CompoundField({
   return (
     <>
       <div className="dwFrameKey">
+        <b>
+          图中 {nodes.length} 个对象　实线 {actual} 对
+        </b>
         {Object.entries(kinds).map(([kind, [name, tone]]) => {
           const count = wires.filter((w) => w.kind === kind).length
           return (
@@ -287,14 +345,15 @@ export function CompoundField({
           aria-label={byType ? '按类型分组的实体关系图' : '按势力分组的实体关系图'}
           viewBox={'0 0 ' + w + ' ' + h}
           style={{
-            width:
-              'clamp(' +
-              w * 0.8 * (zoom || 1) +
-              'px, ' +
-              (zoom || 1) * 100 +
-              '%, ' +
-              w * 1.16 * (zoom || 1) +
-              'px)'
+            width: zoom
+              ? w * zoom + 'px'
+              : 'clamp(' +
+                w * 0.78 +
+                'px,min(100%,calc((var(--frame-height) - 3px) * ' +
+                w / h +
+                ')), ' +
+                w * 1.16 +
+                'px)'
           }}
         >
           {layout.boxes.map((box) => (

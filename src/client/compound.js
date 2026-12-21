@@ -127,7 +127,7 @@ function measure(group, owner, root = group) {
 
 // Minimize the distance between linked frames while keeping rows compact.
 // Work on the small, weighted graph of frames rather than the raw graph.
-function grid(groups, owners, edges, compact, stable) {
+function grid(groups, owners, edges, compact, wide, stable) {
   const weights = new Map(groups.map((g) => [g, new Map()]))
   for (const e of edges) {
     const a = owners.get(e.from),
@@ -145,7 +145,7 @@ function grid(groups, owners, edges, compact, stable) {
       height += Math.max(...groups.slice(i, i + columns).map((g) => g.height)) + GAP
     }
     const width = columns * PITCH + GAP
-    const aspect = compact ? 0.82 : 1.8
+    const aspect = compact ? 0.82 : wide ? 2.45 : 1.8
     return Math.max(width, height * aspect) + Math.min(width, height * aspect) * 0.24
   }
   let columns = 1,
@@ -201,12 +201,12 @@ function grid(groups, owners, edges, compact, stable) {
 export function compoundLayout(
   nodes,
   edges,
-  { byType = false, strict = false, compact = false, previous } = {}
+  { byType = false, strict = false, compact = false, wide = false, previous } = {}
 ) {
   const { root, roles } = partition(nodes, edges, byType, strict)
   const owners = new Map()
   for (const group of root) measure(group, owners)
-  const columns = grid(root, owners, edges, compact, previous)
+  const columns = grid(root, owners, edges, compact, wide, previous)
   const boxes = [],
     positions = new Map(),
     rows = []

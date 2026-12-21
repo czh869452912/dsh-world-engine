@@ -162,8 +162,39 @@ export async function checkContinuation(page, file) {
     await net.locator('.dwCompound').screenshot({ path: 'dist/dsh-frames-sidebar.png' })
     await button('展开沙盘', net).click()
     const frames = page.getByRole('dialog', { name: '关系沙盘' })
-    await frames.locator('.dwCompound').waitFor()
+    const diagram = frames.locator('.dwCompound')
+    const fits = (el) => el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1
+    await diagram.waitFor()
+    assert.ok(await diagram.evaluate(fits), 'wide frame diagram should fit the viewport')
     await frames.screenshot({ path: 'dist/dsh-frames.png' })
+    await button('并排明细', frames).click()
+    assert.equal(await frames.locator('.dwNetGrid').getAttribute('data-side'), 'true')
+    await button('并排明细', frames).click()
+    await frames.getByLabel('切换至深色观测').click()
+    await frames.screenshot({ path: 'dist/dsh-frames-night.png' })
+    await frames.getByLabel('切换至浅色档案').click()
+    await frames.getByLabel('按原尺寸阅读关系图').click()
+    const actual = await diagram
+      .locator('svg')
+      .evaluate((el) => el.getBoundingClientRect().width / el.viewBox.baseVal.width)
+    assert.ok(Math.abs(actual - 1) < 0.01)
+    await frames.getByLabel('适配关系图').click()
+    assert.ok(await diagram.evaluate(fits))
+    await frames.getByLabel('恢复自动缩放').click()
+    const original = page.viewportSize()
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.waitForFunction(
+      () => document.querySelector('dialog.dwNetDesk .dwCompound svg')?.viewBox.baseVal.width < 600
+    )
+    assert.ok(
+      await frames.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+      'narrow screen should only scroll inside the diagram'
+    )
+    await frames.screenshot({ path: 'dist/dsh-frames-narrow.png' })
+    await frames.getByLabel('适配关系图').click()
+    assert.ok(await diagram.evaluate(fits), 'narrow full diagram')
+    await page.setViewportSize(original)
+    await frames.getByLabel('恢复自动缩放').click()
     await button('类型框图', frames).click()
     await frames.locator('.dwCompound[data-layout=types]').waitFor()
     assert.equal(await frames.locator('.dwFrameWire').count(), 74)

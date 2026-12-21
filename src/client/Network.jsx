@@ -4,7 +4,7 @@ import { RelationForm, StagedRelations, stageRelation } from './RelationForm.jsx
 import { arrange, frame, networkDiff, pairKey } from './network.js'
 import { neighborhoods, groupLayout, connection, overviewIndex, kindOf, isMembership } from './clusters.js'
 import { NetworkOverview } from './NetworkOverview.jsx'
-import { CompoundField } from './CompoundField.jsx'
+import { CompoundField, FrameZoom } from './CompoundField.jsx'
 import { symbols, tones, short, activate } from './networkMarks.js'
 import { DossierFace } from './Dossier.jsx'
 import { templates } from '../project/dossier.ts'
@@ -298,6 +298,7 @@ export function Network({
   const [connected, setConnected] = useState(memory?.connected ?? false)
   const [hideLoose, setHideLoose] = useState(memory?.hideLoose ?? true)
   const [strict, setStrict] = useState(memory?.strict ?? false)
+  const [beside, setBeside] = useState(memory?.beside)
   const [preview, showCard] = useState(null)
   const inspect = useRef(null)
   const compareFrom = (value) => {
@@ -316,9 +317,10 @@ export function Network({
         display: mode,
         connected,
         hideLoose,
+        beside,
         strict
       })
-  }, [memory, focus, edge, layer, hints, zoom, grouped, mode, connected, hideLoose, strict])
+  }, [memory, focus, edge, layer, hints, zoom, grouped, mode, connected, hideLoose, strict, beside])
   const at = Math.min(time ?? map.through, map.through)
   const index = map.times.findLastIndex((t) => t <= at)
   const prior = map.times[index - 1]
@@ -410,6 +412,7 @@ export function Network({
   const display = center || !nodes.length ? 'graph' : mode === 'matrix' && !canCompare ? auto : (mode ?? auto)
   const graph = display === 'graph'
   const compound = display === 'factions' || display === 'types'
+  const sidebar = beside ?? (!!current || activeLayer === 'changes' || !!pinned)
   const hide = compound ? hideLoose : connected
   const visible = hide ? linked : nodes
   const regions = useMemo(
@@ -451,7 +454,42 @@ export function Network({
     <div className="dwNetwork">
       <div className="dwNetHead">
         <strong>关系图谱　T{at}</strong>
+        {!center && !!nodes.length && (
+          <div className="dwNetViews" role="group" aria-label="布局方式">
+            {[
+              ['factions', '势力框图'],
+              ['types', '类型框图'],
+              ['graph', '连线图'],
+              ['overview', '分层总览'],
+              ['matrix', '势力交叉表']
+            ].map(
+              ([id, label]) =>
+                (id !== 'matrix' || canCompare) && (
+                  <button
+                    key={id}
+                    aria-pressed={display === id}
+                    onClick={() => {
+                      switchMode(id)
+                      scale(0)
+                    }}
+                  >
+                    {label}
+                  </button>
+                )
+            )}
+          </div>
+        )}
         <span>{caption}</span>
+        {compound && (
+          <button
+            className="dwFrameAside"
+            aria-pressed={sidebar}
+            onClick={() => setBeside(!sidebar)}
+            title="切换关系明细在下方或右侧显示"
+          >
+            并排明细
+          </button>
+        )}
         {desk && (
           <button onClick={() => desk({ network: true, focus: center, at, pinned })}>世界线回看 ↗</button>
         )}
@@ -504,31 +542,6 @@ export function Network({
         >
           {pinned ? '取消对照' : '固定对照'}
         </button>
-        {!center && !!nodes.length && (
-          <div className="dwNetViews" role="group" aria-label="布局方式">
-            {[
-              ['factions', '势力框图'],
-              ['types', '类型框图'],
-              ['graph', '连线图'],
-              ['overview', '分层总览'],
-              ['matrix', '势力交叉表']
-            ].map(
-              ([id, label]) =>
-                (id !== 'matrix' || canCompare) && (
-                  <button
-                    key={id}
-                    aria-pressed={display === id}
-                    onClick={() => {
-                      switchMode(id)
-                      scale(0)
-                    }}
-                  >
-                    {label}
-                  </button>
-                )
-            )}
-          </div>
-        )}
         {display === 'factions' && !!overview.factions.length && (
           <button
             aria-pressed={strict}
@@ -564,74 +577,82 @@ export function Network({
                 势力分区
               </button>
             )}
-            <button
-              disabled={zoom === 0.6}
-              onClick={() => scale(Math.max(0.6, (zoom || 1) / 1.25))}
-              aria-label="缩小关系图"
-            >
-              −
-            </button>
-            <button aria-label="适配关系图" onClick={() => scale(0)}>
-              {zoom ? Math.round(zoom * 100) + '%' : '适配'}
-            </button>
-            <button
-              disabled={zoom === 10}
-              onClick={() => scale(Math.min(10, (zoom || 1) * 1.25))}
-              aria-label="放大关系图"
-            >
-              ＋
-            </button>
-            {nodes.length > 9 && (
-              <button
-                aria-label="按原尺寸阅读关系图"
-                onClick={({ currentTarget }) => {
-                  const svg = currentTarget
-                    .closest('.dwNetwork')
-                    .querySelector('.dwNetField svg, .dwCompound svg')
-                  if (svg)
-                    scale(
-                      Math.min(
-                        10,
-                        Math.max(
-                          compound ? 0.6 : 1,
-                          (svg.viewBox.baseVal.width * (zoom || 1)) / svg.getBoundingClientRect().width
+            {compound ? (
+              <FrameZoom {...{ zoom, scale }} />
+            ) : (
+              <>
+                <button
+                  disabled={zoom === 0.6}
+                  onClick={() => scale(Math.max(0.6, (zoom || 1) / 1.25))}
+                  aria-label="缩小关系图"
+                >
+                  −
+                </button>
+                <button aria-label="适配关系图" onClick={() => scale(0)}>
+                  {zoom ? Math.round(zoom * 100) + '%' : '适配'}
+                </button>
+                <button
+                  disabled={zoom === 10}
+                  onClick={() => scale(Math.min(10, (zoom || 1) * 1.25))}
+                  aria-label="放大关系图"
+                >
+                  ＋
+                </button>
+                {nodes.length > 9 && (
+                  <button
+                    aria-label="按原尺寸阅读关系图"
+                    onClick={({ currentTarget }) => {
+                      const svg = currentTarget.closest('.dwNetwork').querySelector('.dwNetField svg')
+                      if (svg)
+                        scale(
+                          Math.min(
+                            10,
+                            Math.max(
+                              1,
+                              (svg.viewBox.baseVal.width * (zoom || 1)) / svg.getBoundingClientRect().width
+                            )
+                          )
                         )
-                      )
-                    )
-                }}
-              >
-                原寸
-              </button>
+                    }}
+                  >
+                    原寸
+                  </button>
+                )}
+              </>
             )}
           </>
         )}
       </div>
-      <div className="dwNetGrid" data-compound={compound}>
+      <div className="dwNetGrid" data-compound={compound} data-side={sidebar}>
         <div className="dwNetPlot">
-          <div className="dwNetLegend">
-            {graph &&
-              Object.entries(symbols).map(
-                ([kind, mark]) =>
-                  nodes.some((n) => kindOf(n.ref) === kind) && (
-                    <span key={kind} style={{ color: 'var(--' + tones[kind] + ')' }}>
-                      {mark} {templates[kind].title}
-                    </span>
-                  )
+          {!compound && (
+            <div className="dwNetLegend">
+              {graph &&
+                Object.entries(symbols).map(
+                  ([kind, mark]) =>
+                    nodes.some((n) => kindOf(n.ref) === kind) && (
+                      <span key={kind} style={{ color: 'var(--' + tones[kind] + ')' }}>
+                        {mark} {templates[kind].title}
+                      </span>
+                    )
+                )}
+              {display !== 'matrix' && <span>实线 {actual} 对</span>}
+              {display !== 'matrix' && mentions && <span>虚线 {edges.length - actual} 对 · 待核实</span>}
+              {display === 'matrix' && (
+                <span>
+                  人物与势力 · {overview.people.reduce((n, p) => n + p.groups.size, 0)} 对已确认联系
+                </span>
               )}
-            {display !== 'matrix' && <span>实线 {actual} 对</span>}
-            {compound && <span>图中 {visible.length} 个对象</span>}
-            {display !== 'matrix' && mentions && <span>虚线 {edges.length - actual} 对 · 待核实</span>}
-            {display === 'matrix' && (
-              <span>人物与势力 · {overview.people.reduce((n, p) => n + p.groups.size, 0)} 对已确认联系</span>
-            )}
-            {graph && !selected && <span>点节点聚焦，再点查看档案</span>}
-            {graph && regions && grouped && <span>悬停看跨区联系 · 分区只表示关联</span>}
-            {selected && <button onClick={() => card(center)}>查看档案 ↗</button>}
-            {center && <button onClick={() => select('')}>返回全局</button>}
-          </div>
+              {graph && !selected && <span>点节点聚焦，再点查看档案</span>}
+              {graph && regions && grouped && <span>悬停看跨区联系 · 分区只表示关联</span>}
+              {selected && <button onClick={() => card(center)}>查看档案 ↗</button>}
+              {center && <button onClick={() => select('')}>返回全局</button>}
+            </div>
+          )}
           {compound ? (
             <CompoundField
               nodes={visible}
+              actual={actual}
               byType={display === 'types'}
               pick={inspectLink}
               {...{ edges, strict, zoom, edge, delta, memory, select, card }}
