@@ -2,47 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { arrange } from '../src/client/network.js'
 import { wireRoutes, wireLabels } from '../src/client/freeRoutes.js'
-import { measure } from '../scripts/diagram-metrics.mjs'
-
-function sampleGraph(n = 35, type = 'loop') {
-  const nodes = Array.from({ length: n }, (_, i) => ({
-    ref: (i % 4 === 1 ? 'faction:' : 'character:') + i,
-    name: '甲' + i
-  }))
-  const edges = [],
-    seen = new Set()
-  function add(a, b, hint = false) {
-    if (a === b) return
-    const key = [a, b].sort((a, b) => a - b).join(':')
-    if (seen.has(key)) return
-    seen.add(key)
-    const from = nodes[a].ref,
-      to = nodes[b].ref
-    edges.push({ key, from, to, hint, current: [{ from, to, label: '同行', layer: hint ? '提及' : '关系' }] })
-  }
-  for (let i = 0; i < n; i++) {
-    if (type === 'loop') {
-      add(i, (i + 1) % n)
-      add(i, (i + 2) % n)
-      if (i % 7 === 0) add(i, (i + 4) % n)
-    } else if (type === 'hubs') {
-      add(i, i % 4)
-      if (i % 3) add(i, 0)
-      if (i % 2) add(i, 1)
-      if (i % 3 === 0) add(i, (i + 3) % n)
-      if (i % 5 === 0) add(i, (i + 5) % n)
-    } else if (type === 'islands') {
-      if (i % 9) add(i, i - 1)
-      if (i % 9 > 1) add(i, i - (i % 9))
-    } else if (type === 'star') add(0, i)
-    else {
-      add(i, (i + 1) % n)
-      add(i, (i + 7) % n, true)
-      add(i, (i * 7 + 12) % n, true)
-    }
-  }
-  return { nodes, edges }
-}
+import { measure, sampleGraph } from '../scripts/diagram-metrics.mjs'
 
 test('diagram metrics count nonincident wire pairs and crossed boxes once, including routed paths', () => {
   const nodes = new Map([
