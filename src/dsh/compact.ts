@@ -14,6 +14,7 @@ import { applyBatch } from '../application/operations.js'
 import { candidate, review, editTask, submit, changesSince } from '../application/tasks.js'
 import type { Library } from '../project/store.js'
 import { query, readNodes } from '../knowledge/query.js'
+import { readRelated } from '../knowledge/related.js'
 import { beliefs, forecast, mind, observe } from '../engine/index.js'
 import { profileGuide } from '../project/dossier.js'
 import { continuationTitle } from '../project/chapters.js'
@@ -210,6 +211,7 @@ export function registerCompact(
       name: 'world_read',
       description:
         '按需读取世界和草稿。' +
+        '写场景或改设定可一次传 related:["character:lin","location:港"] 查这些对象当前生效的关系和相邻档案。查背包用 related:["character:lin"],kind:"object",direction:"out",labels:["携带","装备","持有"]，可选 fields:["用途","使用限制"]。仅作者可见。加 mentions:true 单查待核实提及，或传 unlinked:true 盘点无正式关系的档案。可加 draft、at、base、query、limit(1–40)、offset。按 nextOffset 翻页。' +
         '空参一次读当前章节末段、已确认事实 facts、人物已知 people、在途消息 scheduled、近期伏笔与草稿。omitted 表示省略，按需查证。传 threads:true 分页读作者暗线和场外记录，可加 draft、query、offset，按 nextOffset 翻页。传 lines:true 查看同源世界线和各版 request。传 request,at,cut（已读段数）,mode（reader、author 或 character，后者必带 actor）回看；加 query 筛选。单传 query 或 draft 加 query 时按作者视角搜索。传 request 和 compareTo 比较两个版本。可单选 selected 选段或星图对象（单独传 true）、passage 指定段、actor 仅人物所知（可加 draft 和 at 核对草稿或旧时刻）、refs 对象、draft 稿件摘要和审核决定（加 passage 读草稿原段）、since 版本变化、capabilities 领域名数组（空数组列出领域，active 表示当前作品正在使用，可按名称读取其他领域）。删误建实体前传 removal:"character:人物ID" 等完整 ref 查看影响、引用来源和操作，可带 draft 和 offset。',
       parameters: {
         removal: str,
@@ -225,6 +227,13 @@ export function registerCompact(
         selected: { type: 'boolean' },
         base: num,
         refs: strings,
+        related: strings,
+        unlinked: { type: 'boolean' },
+        mentions: { type: 'boolean' },
+        kind: str,
+        direction: str,
+        labels: strings,
+        limit: num,
         fields: strings,
         offset: num,
         at: num,
@@ -236,6 +245,39 @@ export function registerCompact(
       async execute(args, exec) {
         const { actor, passage, selected, base, refs, fields, offset, at, draft, since, capabilities } = args
         const fresh = unbound(exec.agent?.session.id)
+        if (
+          ['related', 'unlinked', 'mentions', 'kind', 'labels', 'direction', 'limit'].some((k) =>
+            Object.hasOwn(args, k)
+          )
+        ) {
+          if (fresh) throw Error('请先选择或建立世界。')
+          if (
+            Object.keys(args).some(
+              (k) =>
+                ![
+                  'related',
+                  'unlinked',
+                  'mentions',
+                  'kind',
+                  'direction',
+                  'labels',
+                  'query',
+                  'fields',
+                  'limit',
+                  'offset',
+                  'base',
+                  'draft',
+                  'at'
+                ].includes(k)
+            )
+          )
+            throw Error('关联摘要仅供作者查看，请勿混用人物视角、回看、选段或其他读取参数。')
+          const s = source(resolve(exec), draft, base)
+          if (!db.registry.forView(s.view, at).some((d) => d.id === 'characters'))
+            throw Error('尚未启用档案与关系领域。')
+          const { base: _base, draft: _draft, ...options } = args
+          return JSON.stringify(readRelated(s.view, options, { base: s.base, draft }))
+        }
         if (args.removal !== undefined) {
           if (Object.keys(args).some((k) => !['removal', 'draft', 'base', 'offset'].includes(k)))
             throw Error('删除影响仅供作者查看，只可搭配 draft、base、offset。')
@@ -416,7 +458,7 @@ export function registerCompact(
     defineTool({
       name: 'world_query',
       description:
-        '按名称、正文、节点类型或关系路径查询。from/to 用 type:id，depth 1..6，draft 可查询草稿。每页 limit 为 1–20，超出上限按 20 条返回，下一页传 offset=nextOffset。返回引用、摘要和路径。type=signal 可找场外线索，state=open 尚无回应，按需读 refs。',
+        '按名称、正文、节点类型或关系路径查询。路径包括旧记录，当前关系、持有物、地点用 world_read({related:[ref]})。from/to 用 type:id，depth 1..6，draft 可查询草稿。每页 limit 为 1–20，超出上限按 20 条返回，下一页传 offset=nextOffset。返回引用、摘要和路径。type=signal 可找场外线索，state=open 尚无回应，按需读 refs。',
       parameters: {
         query: str,
         type: str,

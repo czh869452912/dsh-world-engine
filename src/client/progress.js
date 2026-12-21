@@ -17,6 +17,8 @@ export function describeCall(name, raw) {
 
   switch (name) {
     case 'world_read':
+      if (args.unlinked) return '盘点待关联档案'
+      if (args.related) return args.mentions ? '核对文字提及' : '核对生效关系'
       if (args.removal) return '核对删除影响'
       if (args.capabilities) return '核对工具用法'
       if (args.actor) return '核对人物所知'
@@ -99,6 +101,19 @@ export function outcome(name, message, result) {
   if (message.isError) return { state: 'error', detail: issue(message) }
   const v = result === undefined ? resultOf(message) : result
   if (!v) return { state: 'done', detail: '已返回' }
+  if (
+    name === 'world_read' &&
+    v.scope === 'author' &&
+    Array.isArray(v.relations) &&
+    Number.isInteger(v.total)
+  ) {
+    const unit =
+      v.mode === 'unlinked' ? ' 份待关联档案' : v.mode === 'mentions' ? ' 对待核实提及' : ' 条生效关系'
+    return {
+      state: 'done',
+      detail: 'T' + v.at + ' · ' + v.total + unit + (v.nextOffset != null ? ' · 后续还有分页' : '')
+    }
+  }
   if (name === 'world_read' && Number.isInteger(v.blockers) && Number.isInteger(v.relations))
     return { state: 'done', detail: v.blockers + ' 处引用待核对 · 关联 ' + v.relations + ' 条关系' }
   if (name === 'world_edit' || name === 'world_submit') {
