@@ -1,0 +1,639 @@
+import { assessAnchors, changedLocks } from './anchors.js';
+import { describeSelection } from '../knowledge/selection.js';
+import { responseProblems } from './responses.js';
+import { Registry } from '../services/registry.js';
+import { builtin } from '../plugins/index.js';
+import { DatabaseSync } from 'node:sqlite';
+import { randomUUID } from 'node:crypto';
+import { mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { blank, evaluate, id } from './schema.js';
+import { modeIds } from './preferences.js';
+// Older sketches contain a plain report. Replay frames belong only to the
+// author UI. Keep them separate from the agent's path recipes.
+function sketchResult(value) {
+    if (!value)
+        return { report: null };
+    const { replay, ...report } = JSON.parse(String(value));
+    return { report, ...(replay && { replay }) };
+}
+export class Library {
+    registry;
+    db;
+    constructor(file, registry = new Registry(builtin)) {
+        this.registry = registry;
+        mkdirSync(dirname(file), { recursive: true });
+        this.db = new DatabaseSync(file);
+        this.db.exec(`PRAGMA busy_timeout=5000;
+    CREATE TABLE IF NOT EXISTS entries (
+      request TEXT PRIMARY KEY, book TEXT NOT NULL, base INTEGER NOT NULL,
+      label TEXT NOT NULL, payload TEXT NOT NULL, status TEXT NOT NULL, created TEXT DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE TABLE IF NOT EXISTS review_notes(request TEXT PRIMARY KEY,note TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS creative_tasks(
+      book TEXT NOT NULL, task TEXT NOT NULL, step INTEGER NOT NULL, base INTEGER NOT NULL,
+      payload TEXT NOT NULL, proposal TEXT UNIQUE, PRIMARY KEY(book,task,step)
+    );
+    CREATE TABLE IF NOT EXISTS world_sessions(session TEXT PRIMARY KEY,book TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS session_writing_mode(session TEXT PRIMARY KEY,mode TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS world_starts(book TEXT PRIMARY KEY,title TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS world_media(
+      root TEXT NOT NULL, hash TEXT NOT NULL, mime TEXT NOT NULL, content BLOB NOT NULL,
+      PRIMARY KEY(root,hash)
+    );
+    CREATE TABLE IF NOT EXISTS world_lines(
+      book TEXT PRIMARY KEY,root TEXT NOT NULL,name TEXT NOT NULL,origin TEXT NOT NULL, UNIQUE(root,name)
+    );
+    CREATE TABLE IF NOT EXISTS world_sketches(
+      task TEXT PRIMARY KEY,session TEXT NOT NULL,book TEXT NOT NULL,source TEXT NOT NULL,
+      plan TEXT NOT NULL,report TEXT
+    );
+    CREATE TABLE IF NOT EXISTS world_streams(
+      task TEXT PRIMARY KEY, attempt TEXT NOT NULL, seq INTEGER NOT NULL, updated INTEGER NOT NULL, payload TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS sketch_version ON world_sketches(session,book,source);
+    CREATE TABLE IF NOT EXISTS session_node(session TEXT PRIMARY KEY,book TEXT NOT NULL,ref TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS session_focus (
+      session TEXT PRIMARY KEY, book TEXT NOT NULL, base INTEGER NOT NULL,
+      passage TEXT NOT NULL, actor TEXT, start INTEGER NOT NULL, end INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS world_trace(
+      id INTEGER PRIMARY KEY, book TEXT NOT NULL, session TEXT NOT NULL, source TEXT NOT NULL,
+      call TEXT, request TEXT, base INTEGER, recorded TEXT DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS trace_book ON world_trace(book,id);
+    CREATE TABLE IF NOT EXISTS writing_focus (
+      book TEXT PRIMARY KEY, base INTEGER NOT NULL, passage TEXT NOT NULL, actor TEXT, start INTEGER NOT NULL, end INTEGER NOT NULL
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS one_commit ON entries(book,base) WHERE status='accepted';
+   `);
+    }
+    // data_version tracks commits on other connections. total_changes covers
+    // this connection, including conservative invalidations after rollback.
+    changeToken() {
+        const row = this.db
+            .prepare('SELECT data_version, total_changes() AS local FROM pragma_data_version')
+            .get();
+        return [row.data_version, row.local, this.registry.generation].join('/');
+    }
+    close() {
+        this.db.close();
+    }
+    tx(fn) {
+        if (this.db.isTransaction)
+            return fn();
+        this.db.exec('BEGIN IMMEDIATE');
+        try {
+            const r = fn();
+            this.db.exec('COMMIT');
+            return r;
+        }
+        catch (e) {
+            this.db.exec('ROLLBACK');
+            throw e;
+        }
+    }
+    // Blobs are immutable across the book's branches. Only the references enter
+    // proposals and revision history. Rejected proposals remain inspectable.
+    proposeMedia(session, source, file, label) {
+        const { book, base, project } = source;
+        return this.tx(() => {
+            if (this.bound(session) !== book || this.head(book)?.request !== source.request)
+                throw Error('世界线或版本已变化，请重新选择素材');
+            const entry = this.propose(book, base + 1, label, project);
+            this.db
+                .prepare('INSERT OR IGNORE INTO world_media(root,hash,mime,content) VALUES(?,?,?,?)')
+                .run(this.family(book), file.hash, file.mime, file.data);
+            this.record(book, session, '素材送审', undefined, entry.request, entry.base);
+            return { request: entry.request };
+        });
+    }
+    media(book, hash) {
+        return this.db
+            .prepare('SELECT mime,content FROM world_media WHERE root=? AND hash=?')
+            .get(this.family(book), hash);
+    }
+    saveSketch(session, book, source, task, plan, create) {
+        this.tx(() => {
+            if (this.bound(session) !== book || this.head(book)?.request !== source)
+                throw Error('世界线或正史已更新，请重新选择起点');
+            this.db
+                .prepare('INSERT INTO world_sketches(task,session,book,source,plan) VALUES(?,?,?,?,?)')
+                .run(task, session, book, source, plan);
+            create();
+            this.record(book, session, '保存推演草图');
+        });
+    }
+    sketch(session, book, source, task) {
+        const row = this.db
+            .prepare('SELECT task,plan,report FROM world_sketches WHERE session=? AND book=? AND source=? AND (? IS NULL OR task=?) ORDER BY rowid DESC LIMIT 1')
+            .get(session, book, source, task ?? null, task ?? null);
+        if (!row)
+            return null;
+        return {
+            task: String(row.task),
+            plan: JSON.parse(String(row.plan)),
+            ...sketchResult(row.report)
+        };
+    }
+    // The host and agent can use different SQLite connections. Publish a bounded
+    // snapshot per sketch, keyed by attempt so a superseded writer cannot finish.
+    sketchProgress(session, book, source, task, cursor) {
+        const row = this.db
+            .prepare(`SELECT w.attempt,w.seq,w.updated,w.payload,s.report FROM world_sketches s
+     LEFT JOIN world_streams w ON w.task=s.task WHERE s.session=? AND s.book=? AND s.source=? AND s.task=?`)
+            .get(session, book, source, task);
+        if (!row || this.bound(session) !== book)
+            throw Error('草图不可用或会话已切换');
+        if (row.report) {
+            const value = sketchResult(row.report);
+            return cursor && value.report.attempt === cursor ? { unchanged: true } : value;
+        }
+        if (!row.attempt)
+            return { waiting: true };
+        const version = row.attempt + '@' + row.seq;
+        if (Date.now() - Number(row.updated) > 90000)
+            return { failure: '推演连接已中断，请重试', cursor: version };
+        if (cursor === version)
+            return { unchanged: true };
+        return { cursor: version, ...JSON.parse(String(row.payload)) };
+    }
+    startStream(session, book, source, task) {
+        const attempt = randomUUID();
+        let seq = 0;
+        const check = () => {
+            if (this.bound(session) !== book ||
+                this.db
+                    .prepare("SELECT request FROM entries WHERE book=? AND status='accepted' ORDER BY base DESC LIMIT 1")
+                    .get(book)?.request !== source)
+                throw Error('会话或正史已更新，请重新推演');
+        };
+        this.tx(() => {
+            check();
+            if (!this.sketch(session, book, source, task))
+                throw Error('草图不可用');
+            this.db
+                .prepare('INSERT OR REPLACE INTO world_streams VALUES(?,?,0,?,?)')
+                .run(task, attempt, Date.now(), '{"waiting":true}');
+            this.db.prepare('UPDATE world_sketches SET report=NULL WHERE task=?').run(task);
+        });
+        const update = (payload) => {
+            if (!this.db
+                .prepare('UPDATE world_streams SET seq=?,updated=?,payload=? WHERE task=? AND attempt=?')
+                .run(++seq, Date.now(), JSON.stringify(payload), task, attempt).changes)
+                throw Error('本轮推演已被新的请求替代');
+        };
+        return {
+            attempt,
+            publish: (progress) => this.tx(() => {
+                check();
+                update({ progress });
+            }),
+            fail: (error) => this.db
+                .prepare('UPDATE world_streams SET seq=?,updated=?,payload=? WHERE task=? AND attempt=?')
+                .run(++seq, Date.now(), JSON.stringify({ failure: error }), task, attempt),
+            finish: (report, replay) => this.tx(() => {
+                check();
+                if (!this.db.prepare('DELETE FROM world_streams WHERE task=? AND attempt=?').run(task, attempt)
+                    .changes)
+                    throw Error('本轮推演已被新的请求替代');
+                this.db
+                    .prepare('UPDATE world_sketches SET report=? WHERE task=?')
+                    .run(replay ? JSON.stringify({ ...JSON.parse(report), replay }) : report, task);
+            })
+        };
+    }
+    task(book, task, step) {
+        return this.db
+            .prepare('SELECT * FROM creative_tasks WHERE book=? AND task=? AND (? IS NULL OR step=?) ORDER BY step DESC LIMIT 1')
+            .get(book, task, step ?? null, step ?? null);
+    }
+    // Compare prose with the previous submission of the same task. An
+    // intermediate tool call can fix an unrelated field before resubmission.
+    previousSubmission(book, ref) {
+        const step = 'task' in ref
+            ? ref
+            : this.db
+                .prepare('SELECT task,step FROM creative_tasks WHERE book=? AND proposal=?')
+                .get(book, ref.request);
+        if (!step || step.step === 1)
+            return;
+        const prior = this.db
+            .prepare(`SELECT json_extract(payload, '$.project') project FROM creative_tasks
+       WHERE book=? AND task=? AND step<? AND proposal IS NOT NULL ORDER BY step DESC LIMIT 1`)
+            .get(book, step.task, step.step);
+        if (prior)
+            return JSON.parse(String(prior.project));
+    }
+    liveDraft(book, session, base) {
+        return this.db
+            .prepare(`SELECT t.task,t.step,e.status,t.proposal,json_extract(t.payload,'$.passed') passed FROM creative_tasks t
+      LEFT JOIN entries e ON e.request=t.proposal
+      WHERE t.book=? AND t.base=? AND json_extract(t.payload,'$.session')=?
+      AND t.step=(SELECT MAX(step) FROM creative_tasks WHERE book=t.book AND task=t.task)
+      ORDER BY t.rowid DESC LIMIT 1`)
+            .get(book, base, session);
+    }
+    tasks(book) {
+        return this.db
+            .prepare(`SELECT t.task,t.step,t.base,t.proposal,e.status,json_extract(t.payload,'$.objective') objective,
+      json_extract(t.payload,'$.passed') passed,
+      json_extract(t.payload,'$.project.horizon') through,
+      CASE WHEN json_extract(t.payload,'$.objective')='创作草稿'
+        THEN (SELECT json_extract(o.value,'$.chapter') FROM creative_tasks initial, json_each(initial.payload,'$.operations') o
+          WHERE initial.book=t.book AND initial.task=t.task AND initial.step=1
+          AND json_extract(o.value,'$.op') IN ('chapter.append','passage.write') LIMIT 1)
+      END caption
+      FROM creative_tasks t LEFT JOIN entries e ON t.proposal=e.request
+      WHERE t.book=? AND t.step=(SELECT MAX(step) FROM creative_tasks WHERE book=t.book AND task=t.task)
+      ORDER BY t.rowid DESC LIMIT 20`)
+            .all(book);
+    }
+    taskHistory(book, task, step) {
+        return this.db
+            .prepare(`SELECT t.step,COALESCE(e.status,CASE WHEN json_extract(t.payload,'$.passed') THEN 'validated' ELSE 'blocked' END) state
+       FROM creative_tasks t LEFT JOIN entries e ON t.proposal=e.request
+       WHERE t.book=? AND t.task=? AND t.step<=? ORDER BY t.step DESC LIMIT 20`)
+            .all(book, task, step)
+            .reverse();
+    }
+    saveStep(book, task, base, step, payload) {
+        return this.tx(() => {
+            if (this.workingHead(book)?.base !== base - 1 || (this.task(book, task)?.step ?? 0) !== step - 1)
+                throw Error('版本已更新，请重新查询任务');
+            const prior = this.task(book, task);
+            if (prior?.proposal && this.read(prior.proposal).status !== 'rejected')
+                throw Error('任务已送审');
+            this.db
+                .prepare('INSERT INTO creative_tasks(book,task,base,step,payload) VALUES(?,?,?,?,?)')
+                .run(book, task, base, step, payload);
+        });
+    }
+    pauseReason(request) {
+        return this.db
+            .prepare("SELECT json_extract(payload,'$.pause') reason FROM creative_tasks WHERE proposal=?")
+            .get(request)?.reason;
+    }
+    submitStep(book, task, step, label, project, pause) {
+        return this.tx(() => {
+            const row = this.task(book, task);
+            if (!row || row.step !== step)
+                throw Error('任务步骤已更新');
+            if (row.proposal)
+                return this.read(row.proposal);
+            const saved = this.propose(book, row.base, label, project);
+            this.db
+                .prepare("UPDATE creative_tasks SET proposal=?,payload=CASE WHEN ? IS NULL THEN payload ELSE json_set(payload,'$.pause',?) END WHERE book=? AND task=? AND step=?")
+                .run(saved.request, pause ?? null, pause ?? null, book, task, step);
+            return saved;
+        });
+    }
+    list() {
+        return this.db
+            .prepare("SELECT request, book, base, label, status,created,json_extract(payload,'$.project.world') AS world,json_extract(payload,'$.project.branch') AS branch FROM entries ORDER BY rowid DESC")
+            .all();
+    }
+    read(request) {
+        const row = this.db.prepare('SELECT * FROM entries WHERE request=?').get(request);
+        if (!row)
+            throw Error('版本不存在');
+        const { payload, ...meta } = row;
+        return { ...meta, ...JSON.parse(String(payload)) };
+    }
+    baseline({ book, base }) {
+        if (base === 0) {
+            const start = this.startingPoint(book);
+            if (start)
+                return start;
+        }
+        const row = this.db
+            .prepare("SELECT request FROM entries WHERE book=? AND status='accepted' AND base=?")
+            .get(book, base - 1);
+        if (!row)
+            throw Error('找不到提案的正史基线');
+        return this.read(String(row.request));
+    }
+    head(book) {
+        const last = this.db
+            .prepare("SELECT request FROM entries WHERE book=? AND status='accepted' ORDER BY base DESC LIMIT 1")
+            .get(book);
+        return last ? this.read(String(last.request)) : null;
+    }
+    // A first draft needs a reproducible empty comparison, never a synthetic
+    // accepted entry. Keep its title even after approval for historical reviews.
+    startingPoint(book) {
+        const row = this.db.prepare('SELECT title FROM world_starts WHERE book=?').get(book);
+        if (!row)
+            return null;
+        return {
+            ...evaluate(blank(String(row.title)), this.registry),
+            book,
+            base: -1,
+            request: 'start/' + book,
+            label: '新故事',
+            status: 'unpublished'
+        };
+    }
+    workingHead(book) {
+        return this.head(book) ?? this.startingPoint(book);
+    }
+    startDraft(session, title, write) {
+        return this.tx(() => {
+            if (this.bound(session))
+                throw Error('会话已有作品，请先读取当前世界');
+            const book = randomUUID();
+            this.db.prepare('INSERT INTO world_starts(book,title) VALUES(?,?)').run(book, id.parse(title));
+            this.db.prepare('INSERT INTO world_sessions(session,book) VALUES(?,?)').run(id.parse(session), book);
+            return write(book);
+        });
+    }
+    // Existing books are implicit roots. Every child uses the normal, isolated
+    // book/version/task namespace. Parent requests are immutable committed rows.
+    family(book) {
+        return String(this.db.prepare('SELECT root FROM world_lines WHERE book=?').get(book)?.root ?? book);
+    }
+    origin(book) {
+        const row = this.db.prepare('SELECT origin FROM world_lines WHERE book=?').get(book);
+        return row ? JSON.parse(String(row.origin)) : undefined;
+    }
+    hasBranches(book) {
+        return !!this.db.prepare('SELECT 1 FROM world_lines WHERE root=? OR book=? LIMIT 1').get(book, book);
+    }
+    lines(book) {
+        const root = this.family(book);
+        const rows = this.db
+            .prepare(`SELECT e.book,e.base+1 revision,e.request,e.label,
+       json_extract(e.payload,'$.project.branch') branch,json_extract(e.payload,'$.through') time,
+       json_array_length(e.payload,'$.project.passages') cut,json_array_length(e.payload,'$.events') events,
+       json_array_length(e.payload,'$.project.entities') entities,l.name,l.origin
+       FROM entries e LEFT JOIN world_lines l ON l.book=e.book WHERE e.status='accepted'
+       AND (e.book=? OR l.root=?) ORDER BY e.rowid`)
+            .all(root, root);
+        const lines = new Map();
+        for (const r of rows) {
+            const key = String(r.book);
+            if (!lines.has(key))
+                lines.set(key, {
+                    book: key,
+                    name: String(r.name ?? r.branch),
+                    origin: r.origin ? JSON.parse(String(r.origin)) : undefined,
+                    versions: []
+                });
+            lines.get(key).versions.push({
+                revision: Number(r.revision),
+                request: String(r.request),
+                label: String(r.label),
+                time: Number(r.time),
+                events: Number(r.events),
+                entities: Number(r.entities),
+                cut: Number(r.cut)
+            });
+        }
+        return [...lines.values()];
+    }
+    ancestor(book, request) {
+        const row = this.read(request);
+        if (row.status !== 'accepted' || this.family(row.book) !== this.family(book))
+            throw Error('请选择同一作品下的已采纳版本');
+        return row;
+    }
+    switchLine(session, book, target) {
+        this.tx(() => {
+            if (this.bound(session) !== book || this.family(book) !== this.family(target) || !this.head(target))
+                throw Error('世界线不可切换');
+            this.db.prepare('UPDATE world_sessions SET book=? WHERE session=?').run(target, session);
+            this.db.prepare('DELETE FROM session_node WHERE session=?').run(session);
+            this.db.prepare('DELETE FROM session_focus WHERE session=?').run(session);
+            this.record(target, session, '切换世界线');
+        });
+    }
+    publishLines(session, book, lines) {
+        return this.tx(() => {
+            if (this.bound(session) !== book)
+                throw Error('会话已切换');
+            const root = this.family(book);
+            return lines.map(({ name, origin, project }) => {
+                name = id.parse(name);
+                if (this.lines(root).some((r) => r.name === name))
+                    throw Error('世界线名称已存在');
+                const parents = origin.parents.map((request) => this.ancestor(book, request));
+                if (!parents.length || (parents[0].book !== book && origin.kind !== 'parallel'))
+                    throw Error('来源版本不匹配');
+                if (changedLocks(parents[0].project, project).length)
+                    throw Error('不能在分岔时更改锁定条件');
+                const child = randomUUID();
+                const first = this.propose(child, 0, name, { ...project, branch: name });
+                this.decide(first.request, true);
+                this.db
+                    .prepare('INSERT INTO world_lines(book,root,name,origin) VALUES(?,?,?,?)')
+                    .run(child, root, name, JSON.stringify(origin));
+                this.record(child, session, '创建世界线', undefined, first.request, 0);
+                this.record(book, session, '派生世界线', undefined, undefined, parents[0].base + 1);
+                return child;
+            });
+        });
+    }
+    bound(session) {
+        return this.db.prepare('SELECT book FROM world_sessions WHERE session=?').get(session)?.book;
+    }
+    createBound(session, project) {
+        return this.tx(() => {
+            const book = randomUUID();
+            const created = this.propose(book, 0, '创建世界', project);
+            this.decide(created.request, true);
+            this.bind(session, book);
+            this.record(book, session, '创建世界', undefined, created.request, 0);
+        });
+    }
+    bind(session, book) {
+        if (!this.head(book))
+            throw Error('请选择已采纳首版的世界');
+        this.db
+            .prepare('INSERT OR IGNORE INTO world_sessions(session,book) VALUES(?,?)')
+            .run(id.parse(session), book);
+        if (this.bound(session) !== book)
+            throw Error('此会话已绑定其他世界，请新建会话');
+    }
+    record(book, session, source, call, request, base) {
+        this.db
+            .prepare('INSERT INTO world_trace(book,session,source,call,request,base) VALUES(?,?,?,?,?,?)')
+            .run(book, session, source, call ?? null, request ?? null, base ?? null);
+    }
+    trace(book) {
+        return this.db.prepare('SELECT * FROM world_trace WHERE book=? ORDER BY id DESC LIMIT 60').all(book);
+    }
+    submitted(book, session, call) {
+        return this.db
+            .prepare("SELECT request FROM world_trace WHERE book=? AND session=? AND call=? AND source='world_submit' AND request IS NOT NULL ORDER BY id DESC LIMIT 1")
+            .get(book, session, call)?.request;
+    }
+    writingMode(session) {
+        if (!session)
+            return 'general';
+        const mode = this.db.prepare('SELECT mode FROM session_writing_mode WHERE session=?').get(session)?.mode;
+        return modeIds.find((m) => m === mode) ?? 'general';
+    }
+    setWritingMode(session, mode) {
+        if (!modeIds.includes(mode))
+            throw Error('未知创作倾向');
+        this.db
+            .prepare('INSERT INTO session_writing_mode(session,mode) VALUES(?,?) ON CONFLICT(session) DO UPDATE SET mode=excluded.mode')
+            .run(id.parse(session), mode);
+    }
+    summary(session) {
+        const book = this.bound(session);
+        const writingMode = this.writingMode(session);
+        if (!book)
+            return { token: this.changeToken(), writingMode };
+        const row = this.db
+            .prepare("SELECT base+1 AS version,json_extract(payload,'$.project.world') AS world,json_extract(payload,'$.project.branch') AS branch FROM entries WHERE book=? AND status='accepted' ORDER BY base DESC LIMIT 1")
+            .get(book);
+        const count = this.db
+            .prepare("SELECT COUNT(*) AS n FROM entries WHERE book=? AND status='pending'")
+            .get(book);
+        return {
+            token: this.changeToken(),
+            writingMode,
+            book,
+            pending: Number(count?.n),
+            ...(row ?? { version: 0, world: this.startingPoint(book)?.project.world, branch: '主线' })
+        };
+    }
+    nodeFocus(book, session) {
+        if (!session)
+            return;
+        const row = this.db.prepare('SELECT ref FROM session_node WHERE book=? AND session=?').get(book, session);
+        if (row)
+            return JSON.parse(String(row.ref));
+    }
+    setNodeFocus(book, session, focus) {
+        this.tx(() => {
+            if (this.bound(session) !== book)
+                throw Error('会话未绑定本书');
+            if (!focus) {
+                this.db.prepare('DELETE FROM session_node WHERE session=?').run(session);
+                return;
+            }
+            const head = this.head(book);
+            const title = describeSelection(head, focus).selection.title;
+            this.db.prepare('DELETE FROM session_focus WHERE session=?').run(session);
+            this.db
+                .prepare('INSERT OR REPLACE INTO session_node(session,book,ref) VALUES(?,?,?)')
+                .run(session, book, JSON.stringify({ ...focus, title }));
+        });
+    }
+    focus(book, session) {
+        const fields = 'SELECT base,passage,actor,start,end FROM ';
+        const row = session === undefined
+            ? this.db.prepare(fields + 'writing_focus WHERE book=?').get(book)
+            : this.db.prepare(fields + 'session_focus WHERE book=? AND session=?').get(book, session);
+        return row;
+    }
+    setFocus(book, target, session) {
+        return this.tx(() => {
+            if (session !== undefined && this.bound(session) !== book)
+                throw Error('会话未绑定本书');
+            if (!target) {
+                if (session !== undefined)
+                    this.db.prepare('DELETE FROM session_focus WHERE session=?').run(session);
+                else
+                    this.db.prepare('DELETE FROM writing_focus WHERE book=?').run(book);
+                return null;
+            }
+            if (session)
+                this.db.prepare('DELETE FROM session_node WHERE session=?').run(session);
+            const { base, passage, actor, start, end } = target;
+            const head = this.head(book);
+            const v = head?.project.passages.find((p) => p.id === passage);
+            if (!head || base !== head.base + 1 || !v)
+                throw Error('正史段落已失效，请重新选择');
+            if (!Number.isSafeInteger(start) ||
+                !Number.isSafeInteger(end) ||
+                start < 0 ||
+                end < start ||
+                end > v.text.length)
+                throw Error('选区超出段落范围');
+            if (session !== undefined)
+                this.db
+                    .prepare('INSERT OR REPLACE INTO session_focus(session,book,base,passage,actor,start,end) VALUES(?,?,?,?,?,?,?)')
+                    .run(session, book, base, passage, actor ?? null, start, end);
+            else
+                this.db
+                    .prepare('INSERT OR REPLACE INTO writing_focus(book,base,passage,actor,start,end) VALUES(?,?,?,?,?,?)')
+                    .run(book, base, passage, actor ?? null, start, end);
+            return this.focus(book, session);
+        });
+    }
+    propose(book, base, label, input, request = randomUUID()) {
+        book = id.parse(book);
+        request = id.parse(request);
+        label = id.parse(label);
+        const result = evaluate(input, this.registry);
+        return this.tx(() => {
+            const prior = this.db.prepare('SELECT request FROM entries WHERE request=?').get(request);
+            if (prior) {
+                const old = this.read(request);
+                if (old.book !== book ||
+                    old.base !== base ||
+                    old.label !== label ||
+                    JSON.stringify(old.project) !== JSON.stringify(result.project))
+                    throw Error('请求号冲突');
+                return old;
+            }
+            const last = this.head(book);
+            if (base !== (last ? last.base + 1 : 0))
+                throw Error('版本已过期，请重新载入');
+            if (last) {
+                for (const [key, pin] of Object.entries(last.project.extensions ?? {})) {
+                    if (result.project.extensions?.[key]?.version !== pin.version)
+                        throw Error('不能移除或更换已锁定的推演插件 ' + key);
+                }
+                const prev = new Map(last.project.passages.map((p) => [p.id, p]));
+                for (const p of result.project.passages) {
+                    const before = prev.get(p.id);
+                    // The version authenticates the quoted text. Scene changes are
+                    // replayed and reviewed separately, even if no words changed.
+                    if (before && p.version === before.version && p.text !== before.text)
+                        throw Error('改稿必须更新段落版本 ' + p.id);
+                }
+            }
+            this.db
+                .prepare("INSERT INTO entries(request,book,base,label,payload,status) VALUES(?,?,?,?,?,'pending')")
+                .run(request, book, base, label, JSON.stringify(result));
+            return this.read(request);
+        });
+    }
+    feedback(request) {
+        return this.db.prepare('SELECT note FROM review_notes WHERE request=?').get(request)?.note;
+    }
+    decide(request, approve, note, confirmLocks = false) {
+        return this.tx(() => {
+            const row = this.read(request);
+            const status = approve ? 'accepted' : 'rejected';
+            if (row.status === status)
+                return row;
+            if (row.status !== 'pending')
+                throw Error('决定已生效');
+            if (approve) {
+                const head = this.head(row.book);
+                if (row.base !== (head ? head.base + 1 : 0))
+                    throw Error('版本已过期，请重新载入');
+                const replay = evaluate(row.project, this.registry);
+                if (['events', 'waiting', 'through', 'review'].some((k) => JSON.stringify(replay[k]) !== JSON.stringify(row[k])))
+                    throw Error('推演结果变化，请重新提案');
+                if (!confirmLocks && changedLocks(head?.project, replay.project).length)
+                    throw Error('请作者单独确认已锁定锚点的更改');
+                if (assessAnchors(replay).some((r) => r.blocked))
+                    throw Error('违反已锁定的故事锚点，请先修订');
+                if (responseProblems(replay).length)
+                    throw Error('人物回应的依据或行动未成立，请先复核');
+                if (replay.review.stale.length)
+                    throw Error('正文引用缺失或未成功的事件 ' + replay.review.stale.join('、'));
+            }
+            if (note?.trim())
+                this.db.prepare('INSERT INTO review_notes(request,note) VALUES(?,?)').run(request, note.trim());
+            this.db.prepare('UPDATE entries SET status=? WHERE request=?').run(status, request);
+            return this.read(request);
+        });
+    }
+}

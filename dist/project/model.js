@@ -1,0 +1,318 @@
+import { z } from 'zod';
+import { entityRef, fieldLimit, templates, validField } from './dossier.js';
+export const id = z.string().trim().min(1).max(200);
+const time = z.number().int().min(0).max(1000000);
+const value = z.union([z.string(), z.boolean(), z.number().finite()]);
+const field = z.string().refine(validField, '档案字段名须为 1–40 字，不能有首尾空格或与名称、别名、简介重复');
+const fieldValue = z.union([
+    z.string().trim().min(1, '未知请填“待定”').max(800),
+    z.boolean(),
+    z.number().finite()
+]);
+export const profilePatch = z
+    .record(field, fieldValue.nullable())
+    .refine((v) => Object.keys(v).length > 0 && Object.keys(v).length <= fieldLimit, '每次修改 1–32 个档案字段');
+export const entity = z
+    .object({
+    id,
+    kind: z.enum(['character', 'location', 'object', 'faction', 'thread', 'lore']),
+    name: id,
+    aliases: z.array(id).optional(),
+    summary: z.string().optional(),
+    // Omitted only in pre-dossier payloads. An explicit profile is always complete.
+    profile: z
+        .record(field, fieldValue)
+        .refine((v) => Object.keys(v).length <= fieldLimit, '每份档案最多 32 个字段')
+        .optional()
+})
+    .strict()
+    .superRefine((item, ctx) => {
+    if (!item.profile)
+        return;
+    for (const key of templates[item.kind].core) {
+        if (typeof item.profile[key] !== 'string')
+            ctx.addIssue({
+                code: 'custom',
+                path: ['profile', key],
+                message: templates[item.kind].title + '「' + key + '」必填，请用文字，未知填“待定”或“不适用”'
+            });
+    }
+});
+const facts = z.record(id, value);
+const party = z
+    .string()
+    .max(210)
+    .regex(entityRef);
+export const relation = z
+    .object({
+    id,
+    from: party,
+    to: party,
+    label: id,
+    membership: z.boolean().optional(),
+    event: id.optional(),
+    ended: z.boolean().optional()
+})
+    .strict();
+const fragment = z
+    .object({
+    track: id,
+    title: id,
+    detail: z.string(),
+    relation: z.tuple([id, id, id]).optional(),
+    origin: id.optional(),
+    offstage: z.boolean().optional()
+})
+    .strict();
+const messages = z
+    .array(z
+    .object({
+    to: id,
+    via: id,
+    memory: z
+        .object({
+        note: z.string().trim().min(1),
+        attitude: z
+            .object({ person: id, aspects: facts.refine((a) => Object.keys(a).length > 0) })
+            .strict()
+            .optional(),
+        trust: z
+            .object({ person: id, delta: z.number().int().min(-100).max(100) })
+            .strict()
+            .optional()
+    })
+        .strict()
+        .optional(),
+    delay: time.optional(),
+    believes: facts.optional(),
+    fragment: fragment.optional()
+})
+    .strict())
+    .optional();
+const effect = { messages, sets: facts.optional() };
+export const consume = z.record(id, time.positive()).optional();
+const shared = {
+    produce: consume,
+    interruptWhen: facts.optional(),
+    consume,
+    duration: time.positive().optional(),
+    id,
+    actor: id.optional(),
+    needs: facts.optional(),
+    uses: z.array(id).optional(),
+    fragment: fragment.optional(),
+    onFailure: z.object(effect).strict().optional(),
+    ...effect
+};
+const timing = { at: time, priority: z.number().int().optional(), until: time.optional() };
+const action = z
+    .object({
+    ...shared,
+    ...timing,
+    response: z
+        .object({
+        source: z.string().min(1).max(1200),
+        via: id,
+        delivered: time,
+        index: z.number().int().nonnegative().optional(),
+        reason: z.string().trim().min(1).max(600)
+    })
+        .strict()
+        .optional(),
+    goal: id.optional(),
+    choice: id.optional(),
+    expects: facts.optional(),
+    after: z.array(id).optional()
+})
+    .strict();
+const trust = z
+    .object({ person: id, min: z.number().int().min(-100).max(100) })
+    .strict()
+    .optional();
+export const commitment = z
+    .object({
+    thread: id,
+    milestones: z.array(facts.refine((v) => Object.keys(v).length > 0, '阶段目标不能为空')).max(12),
+    withdrawVia: id.optional()
+})
+    .strict()
+    .optional();
+export const compiledActions = z
+    .array(action.extend({
+    repeat: z.object({ every: time.positive(), end: time.optional() }).strict().optional(),
+    hold: z.object({ until: time, release: id }).strict().optional(),
+    policy: z
+        .object({
+        target: facts.optional(),
+        commitment,
+        gains: z.record(id, time),
+        fears: z.record(id, time),
+        veto: id.optional(),
+        trust,
+        notice: id.optional()
+    })
+        .strict()
+        .optional(),
+    reaction: z
+        .discriminatedUnion('kind', [
+        z
+            .object({
+            kind: z.literal('forward'),
+            key: id,
+            via: id,
+            channel: id,
+            delay: time,
+            to: z.array(id).min(1).max(200),
+            trust
+        })
+            .strict(),
+        z
+            .object({
+            kind: z.literal('verify'),
+            key: id,
+            via: id,
+            source: id,
+            reward: time.positive().max(100),
+            penalty: time.positive().max(100)
+        })
+            .strict()
+    ])
+        .optional()
+}))
+    .max(5000);
+const signal = z.object({ via: id, believes: facts.optional() }).strict().optional();
+const rule = z
+    .object({ ...shared, actor: id, needs: facts, sets: facts, trust, cost: time.positive().optional() })
+    .strict();
+const goal = z
+    .object({
+    ...timing,
+    id,
+    actor: id,
+    target: facts,
+    until: time,
+    motive: z
+        .object({ id, stage: z.number().int().min(1).max(100), thread: id })
+        .strict()
+        .optional(),
+    paused: z.boolean().optional(),
+    trigger: signal,
+    withdraw: signal,
+    trust
+})
+    .strict();
+const passage = z
+    .object({ id, version: id, text: z.string(), event: id, reveals: z.array(id), chapter: id.optional() })
+    .strict();
+const anchor = z.object({ passage: id, version: id, quote: z.string().min(1) }).strict();
+const promise = z
+    .object({
+    id: id.optional(),
+    question: id,
+    seed: anchor,
+    evidence: z.array(anchor.nullable()),
+    payoff: anchor.optional(),
+    earliest: time,
+    due: time
+})
+    .strict()
+    .refine((p) => p.earliest <= p.due, '回收窗口无效');
+// Author metadata only. Never compile story anchors into actions or actor goals.
+export const storyAnchor = z
+    .object({
+    id,
+    title: id,
+    strength: z.enum(['locked', 'guided', 'preferred', 'exploratory']).default('guided'),
+    origin: z.enum(['author', 'suggestion', 'source']).default('suggestion'),
+    tracks: z.array(id).max(32).optional(),
+    after: id.optional(),
+    condition: z.discriminatedUnion('kind', [
+        z
+            .object({
+            kind: z.literal('event'),
+            event: id.optional(),
+            actor: id.optional(),
+            sets: facts.optional(),
+            from: time.default(0),
+            before: time,
+            forbid: z.boolean().optional()
+        })
+            .strict(),
+        z.object({ kind: z.literal('fact'), key: id, equals: value, at: time }).strict(),
+        z.object({ kind: z.literal('belief'), actor: id, key: id, equals: value, at: time }).strict()
+    ])
+})
+    .strict()
+    .refine(({ condition: c }) => c.kind !== 'event' || (c.from < c.before && !!(c.event || c.actor || Object.keys(c.sets ?? {}).length)), '事件锚点需要非空时间窗及匹配条件');
+export const schema = z
+    .object({
+    world: id,
+    branch: id,
+    storyAnchors: z
+        .array(storyAnchor)
+        .max(128)
+        .refine((list) => new Set(list.map((a) => a.id)).size === list.length, '锚点 ID 重复')
+        .optional(),
+    horizon: time,
+    relations: z.array(relation).max(5000).optional(),
+    extensions: z
+        .record(z.string().regex(/^[a-z][a-z0-9.-]*$/), z.object({ version: id, data: z.unknown() }).strict())
+        .optional(),
+    entities: z.array(entity).optional(),
+    domains: z.record(id, z.array(value).min(1)),
+    actions: z.array(action).max(5000),
+    goals: z.array(goal).max(100),
+    rules: z.array(rule).max(200),
+    passages: z.array(passage),
+    promises: z.array(promise),
+    assets: z
+        .array(z
+        .object({
+        name: id,
+        kind: z.enum(['image', 'audio', 'video', 'model3d', 'other']),
+        target: id,
+        mediaId: id.optional(),
+        revision: time.positive().optional(),
+        links: z
+            .array(z
+            .object({
+            kind: z.enum([
+                'passage',
+                'event',
+                'person',
+                'character',
+                'faction',
+                'location',
+                'object',
+                'lore',
+                'thread',
+                'chapter',
+                'other'
+            ]),
+            id,
+            version: id.optional()
+        })
+            .strict())
+            .optional(),
+        uri: z.string().min(1),
+        credit: z.string()
+    })
+        .strict())
+        .default([])
+})
+    .strict();
+export const assetId = (item, index) => (item.mediaId ?? '@' + index) + '@' + (item.revision ?? 1);
+export function blank(world) {
+    return {
+        world,
+        branch: '主线',
+        horizon: 0,
+        domains: {},
+        actions: [],
+        goals: [],
+        rules: [],
+        passages: [],
+        promises: [],
+        assets: []
+    };
+}
