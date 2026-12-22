@@ -12,8 +12,8 @@
         "zh": "世界引擎 · DSH World Engine"
       },
       "description": {
-        "en": "Write fiction with character and faction dossiers. Attach local media, replay draft steps and review changes to relationships and storylines.",
-        "zh": "为人物、势力和世界观建立档案，附上设定图、音频和视频。跟随草稿查看关系变化和剧情演进，核对后再采纳。"
+        "en": "Write fiction one scene or several at a time. Trace people, factions and items on a relationship map, then review changes to the story and its world before accepting them.",
+        "zh": "按场数续写小说，在关系图中追踪人物、势力和物品。对照时间线与原文，审阅正文和设定变化后再采纳。"
       },
       "icon": "../docs/overview/images/icon.png",
       "author": "czh869452912",
@@ -32,6 +32,18 @@
         ]
       },
       "versions": [
+        {
+          "version": "0.1.0-alpha.6",
+          "publishTimestamp": 1797909026,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czh869452912/dsh-world-engine",
+            "commit": "3695dd29af4e838b6a8e2812c9eec0c74d6fa7b8"
+          },
+          "engines": {
+            "dsh": ">=0.3.0-rc.1 <=0.3.0-rc.3"
+          }
+        },
         {
           "version": "0.1.0-alpha.5",
           "publishTimestamp": 1797578300,
