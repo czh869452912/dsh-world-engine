@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { fieldLimit, templates, validField } from './dossier.js'
+import { entityRef, fieldLimit, templates, validField } from './dossier.js'
 
 export const id = z.string().trim().min(1).max(200)
 const time = z.number().int().min(0).max(1000000)
@@ -43,13 +43,14 @@ const facts = z.record(id, value)
 const party = z
   .string()
   .max(210)
-  .regex(/^(character|faction):.+$/)
+  .regex(entityRef)
 export const relation = z
   .object({
     id,
     from: party,
     to: party,
     label: id,
+    membership: z.boolean().optional(),
     event: id.optional(),
     ended: z.boolean().optional()
   })

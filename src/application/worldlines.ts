@@ -7,6 +7,7 @@ import type { Registry } from '../services/registry.js'
 import { assessAnchors } from '../project/anchors.js'
 import { editProject, validate } from './operations.js'
 import { finishProject, parseProject, scenario } from '../project/schema.js'
+import { verifyRelationBatches } from '../project/relationBatch.js'
 import { snapshot, mind, advanceRounds, type Outcome } from '../engine/index.js'
 
 const ids = z
@@ -110,6 +111,7 @@ export function* exploreRounds(
   }
   const runs = cursors.map(({ path, project, through }) => {
     const view = finishProject(project, through(until))
+    verifyRelationBatches(view, path.changes)
     const reports = assessAnchors(view)
     const selected = reports.filter(
       (r) => path.anchors.includes(r.id) || common.includes(r.id) || r.strength === 'locked'

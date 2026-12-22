@@ -1,4 +1,5 @@
 import { createServer } from 'node:http'
+import { inventoryFixture } from './fixture-inventory.mjs'
 export const model = createServer(async (req, res) => {
   const chunks = []
   for await (const c of req) chunks.push(c)
@@ -27,7 +28,7 @@ export const model = createServer(async (req, res) => {
       messages.findLastIndex(
         (m) =>
           m.role === 'user' &&
-          /新建故事《末班车》|补充人物和车站|细写发现车票|删除误建的周临|让沈澄在灯塔修灯|沿用前文|请推演世界线草图|保留纸条误会|核对星图选中对象|继续修订指定草稿/.test(
+          /新建故事《末班车》|补充人物和车站|细写发现车票|删除误建的周临|让沈澄在灯塔修灯|沿用前文|请推演世界线草图|保留纸条误会|核对星图选中对象|继续修订指定草稿|自动推进故事，共写|"续写"|核对本场道具/.test(
             JSON.stringify(m.content)
           )
       ) + 1
@@ -192,7 +193,27 @@ export const model = createServer(async (req, res) => {
             ]
           : null
   const dossier = messages.some((m) => m.role === 'user' && JSON.stringify(m.content).includes('补全港口档案'))
-  const steps = dossier ? [
+  const latestMode = [...JSON.stringify(messages).matchAll(/当前创作倾向「([^」]+)」/g)].at(-1)?.[1]
+  const auto = messages.filter((m) => m.role === 'user')
+    .flatMap((m) => typeof m.content === 'string' ? [m.content] : m.content.map((c) => c.text ?? ''))
+    .find((t) => t.includes('自动推进故事，共写'))
+  const discuss = !auto && messages.some((m) => m.role === 'user' && JSON.stringify(m.content).includes('只讨论潮汐'))
+  const spontaneous = auto && messages.some((m) => m.role === 'user' && JSON.stringify(m.content).includes('"续写"'))
+  const scene = (i) => ({
+    op: 'chapter.append', at: read(0).horizon + i, id: (spontaneous ? 'dock-' : 'ride-') + i,
+    scene: ['候船', '逆流', '灯塔'][i - 1], paragraphs: ['渡船航行的第 ' + i + ' 场。', '灯光闪过。']
+  })
+  const inventory = messages.some((m) => m.role === 'user' && JSON.stringify(m.content).includes('核对本场道具'))
+  const kit = inventory ? inventoryFixture(read, base) : null
+  const steps = inventory ? kit.steps : discuss ? [] : auto ? [
+    ['world_read', {}],
+    ['world_edit', {
+      base, line: read(0).line, objective: '逆水行舟',
+      checks: spontaneous ? undefined : JSON.parse(auto.replaceAll('\\','').match(/checks:(\[\{.+?\}\])/)?.[1] ?? '[]'), changes: [scene(1)]
+    }],
+    ['world_edit', { draft: read(1).draft, changes: [scene(2), scene(3)] }],
+    ['world_submit', { draft: read(2).draft, pause: '聚焦渡船' }]
+  ] : dossier ? [
     ['world_read', {}],
     ['world_edit', {
       objective: '灯塔夜航与港务处的联络',
@@ -430,7 +451,14 @@ export const model = createServer(async (req, res) => {
         : firstStory
           ? read(0).base === 0 && read(2).status === 'pending'
           : null
-  const ok = dossier ? read(3).status === 'pending' :
+  const ok = inventory ? kit.ok :
+    discuss ? latestMode === '自动推进' && JSON.stringify(messages).includes('只讨论时不建稿') :
+    spontaneous ? latestMode === '自动推进' && JSON.stringify(messages).includes('创作倾向仅补足未说明的偏好') &&
+      read(0).currentChapter?.paragraphs === 7 && read(1).status === 'validated' &&
+      read(2).status === 'validated' && read(3).status === 'pending' :
+    auto ? latestMode === '设定优先' && read(1).status === 'blocked' && read(2).status === 'validated' &&
+    read(3).status === 'pending' && auto.includes('接续末章') && auto.includes('沿河而上') :
+    dossier ? read(3).status === 'pending' :
     (correction
       ? read(1).relations === 1 && read(2).changes?.removed?.total === 2 && read(3).status === 'pending'
       : firstResult) ??
@@ -474,7 +502,7 @@ export const model = createServer(async (req, res) => {
         role: 'assistant',
         content: enabled
           ? ok
-            ? sketch
+            ? inventory ? '草稿中有二十件，试演卸下一件后余十九件。' : discuss ? '本轮只讨论，不改稿。' : spontaneous ? '已接续末章。' : sketch
               ? '两条候选已试演。'
               : pinned
                 ? '已核对沈澄在 T9 的关联。'

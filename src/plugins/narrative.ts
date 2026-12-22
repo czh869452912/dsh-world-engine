@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { schema, id, type Project } from '../project/model.js'
 import { operation, condition, type Domain } from '../services/registry.js'
+import { continuationTitle, countScenes, lastChapter } from '../project/chapters.js'
 
 import { put, byId, removeById } from './shared.js'
 const fields = schema.shape
@@ -22,13 +23,22 @@ export const narrative: Domain = {
     { id: 'promises', title: '伏笔', order: 60 }
   ],
   context: ({ view }) => {
+    const chapter = lastChapter(view.project.passages)
+    const pacing = {
+      priority: 91,
+      text:
+        '末章 ' +
+        (chapter?.characters ?? 0) +
+        ' 字。续写默认省略 chapter 接写，按情节分章。未指定时可参考每章 2500–4000 字。'
+    }
     const next = view.review.promises
       .map((r, i) => ({ r, i, q: view.project.promises[i] }))
       .filter(({ r }) => r.state !== '已回收')
       .sort((a, b) => a.q.due - b.q.due)[0]
-    if (!next) return []
+    if (!next) return chapter ? [pacing] : []
     const { r, q, i } = next
     return [
+      pacing,
       {
         priority: 88,
         text:
@@ -79,7 +89,8 @@ export const narrative: Domain = {
         .object({
           op: z.literal('chapter.append'),
           id: id.max(190),
-          chapter: id,
+          chapter: id.optional(),
+          scene: id.optional(),
           at: fields.horizon,
           actor: fields.actions.element.shape.actor,
           track: id.optional(),
@@ -90,16 +101,17 @@ export const narrative: Domain = {
           paragraphs: z.array(z.string().trim().min(1)).min(1).max(500)
         })
         .strict(),
-      'chapter.append(id,chapter,at,paragraphs:string[],actor?,track?,detail?,relation?,messages?,sets?) 将世界推至新时刻并追加一章。段号 id-1、id-2 等，共用场景 scene-id。actor 用人物 ID，detail 写本章关键变化，relation 为 [人物ID,人物ID,关系]。messages 如 [{to,via,memory:{note}}]，sets 仅用已定义的事实值。保留此前正史，修改新段用 passage.write。',
+      'chapter.append(id,at,paragraphs:string[],chapter?,scene?,actor?,track?,detail?,relation?,messages?,sets?) 追加一场正文。省略 chapter 接上末章，无正文从第一章开始。仅开新章才换 chapter，场景标题另填 scene。每场用新 id，段号 id-1、id-2 等，共用事件 scene-id。actor 用人物 ID，detail 写本场关键变化，relation 为 [人物ID,人物ID,关系]。messages 如 [{to,via,memory:{note}}]，sets 仅用已定义的事实值。保留此前正史，修改新段用 passage.write。',
       (p, op, version) => {
         const event = 'scene-' + op.id
+        const chapter = op.chapter ?? continuationTitle(p.passages)
         const used = new Set(p.passages.map((page) => page.id))
         if (p.actions.some((a) => a.id === event))
-          throw Error('场景 ' + event + ' 已存在。新章请换 id，修订用 passage.write 指定段落 id')
+          throw Error('场景 ' + event + ' 已存在。续写请换场景 id，修订用 passage.write 指定段落 id')
         const pages = op.paragraphs.map((text, i) => {
           const id = op.id + '-' + (i + 1)
-          if (used.has(id)) throw Error('段落 ' + id + ' 已存在，请为新章换一个 id')
-          return { id, chapter: op.chapter, version, text, event, reveals: [] }
+          if (used.has(id)) throw Error('段落 ' + id + ' 已存在，请为新场景换一个 id')
+          return { id, chapter, version, text, event, reveals: [] }
         })
         p.horizon = Math.max(p.horizon, op.at)
         p.actions.push({
@@ -109,7 +121,7 @@ export const narrative: Domain = {
           messages: op.messages,
           sets: op.sets,
           fragment: {
-            title: op.chapter,
+            title: op.scene ?? chapter,
             track: op.track ?? '正文',
             detail: op.detail ?? '创作场景',
             relation: op.relation
@@ -249,6 +261,22 @@ export const narrative: Domain = {
     )
   },
   checks: {
+    scenes: condition(
+      z
+        .object({ kind: z.literal('scenes'), after: fields.horizon, count: z.number().int().min(1).max(8) })
+        .strict(),
+      'scenes(after,count) 仅用于约定最低场数时的验收。after 填起稿时正史 horizon，按此后已有正文的成功主场景计数。多段仍算一场，不计场外行动。',
+      (view, c) => {
+        const actual = countScenes(view, c.after)
+        return {
+          ok: actual >= c.count,
+          actual,
+          ...(actual < c.count && {
+            reason: '还差 ' + (c.count - actual) + ' 场正文。用最新 draft 继续 chapter.append，无需中途送审。'
+          })
+        }
+      }
+    ),
     promise: condition(
       z.object({ kind: z.literal('promise'), id, state: id }).strict(),
       'promise(id,state) 状态为已埋设、待跟进、可回收、已回收或待复核。只要求尚未揭晓可用 open。',

@@ -1,27 +1,40 @@
-import React, { useRef, useEffect, useState } from 'react'
-import { destinations } from './navigation.js'
+import React, { useRef, useLayoutEffect, useState } from 'react'
+import { destinations, findDestinations } from './navigation.js'
 
 export function DestinationIndex({ data, tab, navigate, close }) {
   const ref = useRef(null)
   const [query, type] = useState('')
-  useEffect(() => {
+  useLayoutEffect(() => {
     const dialog = ref.current
     dialog.showModal()
     dialog.querySelector('input').focus()
     return () => dialog.close()
   }, [])
-  const groups = destinations(data)
-    .map(([title, rows]) => [
-      title,
-      rows.filter(([, name, desc]) => (title + name + desc).includes(query.trim()))
-    ])
-    .filter(([, rows]) => rows.length)
+  const groups = findDestinations(destinations(data), query)
+  const choose = (id) => navigate(id, query.trim())
+  const step = (e) => {
+    if (e.nativeEvent.isComposing || e.altKey || e.metaKey || e.ctrlKey) return
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      e.stopPropagation()
+      close()
+      return
+    }
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+    const targets = [...ref.current.querySelectorAll('input, .dwIndexGrid button')]
+    const at = targets.indexOf(e.target)
+    if (at < 0) return
+    e.preventDefault()
+    const next = (at + (e.key === 'ArrowDown' ? 1 : -1) + targets.length) % targets.length
+    targets[next].focus()
+  }
   return (
     <dialog
       aria-label="功能索引"
       className="dwIndex"
       ref={ref}
       onCancel={close}
+      onKeyDown={step}
       onClick={(e) => {
         if (e.target === ref.current) close()
       }}
@@ -38,16 +51,42 @@ export function DestinationIndex({ data, tab, navigate, close }) {
             placeholder="查找功能，如 暗线、势力、推演…"
             type="search"
             value={query}
-            onChange={(e) => type(e.target.value)}
+            onChange={(e) => {
+              ref.current.scrollTop = 0
+              type(e.target.value)
+            }}
             onKeyDown={(e) => {
-              if (!e.nativeEvent.isComposing && e.key === 'Enter' && groups.length) {
+              if (
+                !e.nativeEvent.isComposing &&
+                !e.altKey &&
+                !e.ctrlKey &&
+                !e.metaKey &&
+                e.key === 'Enter' &&
+                groups.length
+              ) {
                 e.preventDefault()
-                navigate(groups[0][1][0][0])
+                choose(groups[0][1][0][0])
               }
             }}
           />
+          <div className="dwIndexHint">
+            <small>↑ ↓ 选择　Enter 打开　Esc 关闭</small>
+            <small role="status">{groups.reduce((total, [, rows]) => total + rows.length, 0)} 项</small>
+          </div>
         </div>
-        {!groups.length && <p>没有匹配的功能，可缩短关键词。</p>}
+        {!groups.length && (
+          <p>
+            没有匹配的功能。{' '}
+            <button
+              onClick={() => {
+                type('')
+                ref.current.querySelector('input').focus()
+              }}
+            >
+              清空搜索
+            </button>
+          </p>
+        )}
         <div className="dwIndexGrid">
           {groups.map(([title, rows], i) => (
             <section key={title}>
@@ -56,7 +95,7 @@ export function DestinationIndex({ data, tab, navigate, close }) {
                 {title}
               </h3>
               {rows.map(([id, name, desc]) => (
-                <button key={id} aria-current={tab === id ? 'page' : undefined} onClick={() => navigate(id)}>
+                <button key={id} aria-current={tab === id ? 'page' : undefined} onClick={() => choose(id)}>
                   <b>{name}</b>
                   <small>{desc}</small>
                 </button>
@@ -75,12 +114,14 @@ export function Stations({ go, desk, available }) {
       {[
         ['network', '关系图谱', '人物与势力'],
         ['catalog', '实体档案', '设定与素材'],
-        ['timeline', '故事轨迹', '主线与场外'],
+        ['timeline', '时间线', '主线与场外'],
         ['desk', '世界线观测', '回看与推演']
       ].map(([id, title, desc], i) => (
         <button
           key={id}
+          data-return-key={'station:' + id}
           disabled={id === 'desk' && !available}
+          title={id === 'desk' && !available ? '采纳首稿后开启' : desc}
           onClick={() => (id === 'desk' ? desk({}) : go(id, undefined, { station: true }))}
         >
           <svg viewBox="0 0 72 34" aria-hidden="true" stroke="currentColor" fill="none" strokeWidth="1.5">

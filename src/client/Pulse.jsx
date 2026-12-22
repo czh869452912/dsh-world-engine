@@ -1,6 +1,7 @@
 import { occupations } from '../engine/occupation.ts'
 import { inspectWork } from '../engine/work.ts'
-import React, { useState } from 'react'
+import React from 'react'
+import { usePageState } from './usePagePosition.js'
 
 function clueHint(q, c) {
   if (q.state === '待复核') return '核对原文与揭晓顺序'
@@ -11,8 +12,8 @@ function clueHint(q, c) {
   return '已满足回收条件'
 }
 
-export function Pulse({ data, go, open, showEvent }) {
-  const [expanded, toggle] = useState(false)
+export function Pulse({ data, go, open, showEvent, memory }) {
+  const [expanded, toggle] = usePageState(memory, 'pulse', false)
   const { pulse, panels, head } = data
   if (!pulse) return null
   const changed = new Set(pulse.changed)
@@ -43,7 +44,12 @@ export function Pulse({ data, go, open, showEvent }) {
         <small>作者视角 · {head.base ? 'v' + head.base + ' → v' + (head.base + 1) : '首版'}</small>
       </div>
       {visible(gaps).map((row) => (
-        <button className="dwItem dwGap" key={row.ref} onClick={() => open(row.ref)}>
+        <button
+          className="dwItem dwGap"
+          key={row.ref}
+          data-return-key={row.ref}
+          onClick={() => open(row.ref)}
+        >
           <em>认知差异</em>
           <span>
             {row.title}
@@ -110,6 +116,7 @@ export function Pulse({ data, go, open, showEvent }) {
           <button
             key={'clue' + c.index}
             className="dwItem dwClue"
+            data-return-key={'promise:' + c.index}
             onClick={() => go('promises', String(c.index))}
           >
             <em>{q.overdue ? '到期' : '伏笔'}</em>
@@ -163,21 +170,24 @@ export function Pulse({ data, go, open, showEvent }) {
   )
 }
 
-export function Clues({ data, object, jump, go }) {
+export function Clues({ data, object, openPassage }) {
   const { head, pulse } = data,
     p = head.project
-  const clues = [...pulse.clues].sort(
-    (a, b) =>
-      Number(String(b.index) === object) - Number(String(a.index) === object) || a.priority - b.priority
-  )
-  if (!clues.length) return <p>尚未埋设伏笔。</p>
+  const clues = [...pulse.clues].sort((a, b) => a.priority - b.priority)
+  if (!clues.length)
+    return (
+      <div className="dwEmpty">
+        <strong>尚未埋设伏笔。</strong>
+        <p>在对话里指定铺垫原句和回收时机，采纳后即可在这里核对。</p>
+      </div>
+    )
   return clues.map((c) => {
     const r = p.promises[c.index],
       q = head.review.promises[c.index]
     const anchors = [r.seed, ...r.evidence, ...(r.payoff ? [r.payoff] : [])]
     const positions = [c.seed, ...c.evidence, c.payoff]
     return (
-      <section key={c.index} className="dwCheck">
+      <section key={c.index} className="dwCheck" data-selected={String(c.index) === object}>
         <div className="dwFlex">
           <strong>{q.title}</strong>
           <span>{q.state}</span>
@@ -199,10 +209,8 @@ export function Clues({ data, object, jump, go }) {
               className="dwItem"
               key={j}
               disabled={target < 0}
-              onClick={() => {
-                jump(target)
-                go('manuscript')
-              }}
+              data-return-key={'clue:' + c.index + ':' + j}
+              onClick={() => openPassage(target)}
             >
               <em>{role}</em>
               <span>

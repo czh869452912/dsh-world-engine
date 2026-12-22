@@ -1,12 +1,23 @@
 import { trackNames } from './story.js'
+import { usePageState } from './usePagePosition.js'
 import React, { useRef, useState, useLayoutEffect } from 'react'
 import { storyTracks } from '../project/threads.ts'
 
 const title = (e) => e.fragment?.title || e.decision?.rule || e.id
 const palette = ['var(--accent)', 'var(--mark)', 'var(--org)', 'var(--gold)', 'var(--rose)', 'var(--blue)']
 
-export function Tracks({ head, showEvent, compact = false, track = '', select, selected, onChoose, time }) {
-  const [cursor, set] = useState(null)
+export function Tracks({
+  head,
+  showEvent,
+  compact = false,
+  track = '',
+  select,
+  selected,
+  onChoose,
+  time,
+  memory
+}) {
+  const [cursor, set] = usePageState(memory, 'cursor', null)
   const root = useRef(null)
   const [columns, resize] = useState(6)
   useLayoutEffect(() => {
@@ -149,7 +160,12 @@ export function Tracks({ head, showEvent, compact = false, track = '', select, s
         <button aria-label="上一事件" disabled={current === 0} onClick={() => choose(events[current - 1])}>
           ‹
         </button>
-        <button className="dwReadout" aria-live="polite" onClick={() => showEvent(focus.id)}>
+        <button
+          className="dwReadout"
+          data-return-key="readout"
+          aria-live="polite"
+          onClick={() => showEvent(focus.id)}
+        >
           <b>T{focus.at}</b>
           <span>{title(focus)}</span>↗
         </button>

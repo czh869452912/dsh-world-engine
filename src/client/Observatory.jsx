@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useSyncExternalStore } from 'react'
 
 const key = 'dsh-world-engine:appearance'
 function preferred() {
@@ -11,25 +11,38 @@ function preferred() {
   return matchMedia('(prefers-color-scheme: dark)').matches ? 'night' : 'paper'
 }
 
+// A long conversation can mount many review cards. Share the three browser
+// listeners across them, the composer, both panels and their dialogs.
+const listeners = new Set()
+let current
+let system
+function refreshAppearance(event) {
+  if (event.type === 'storage' && event.key && event.key !== key) return
+  current = event.type === key ? event.detail : preferred()
+  for (const notify of listeners) notify()
+}
+function subscribe(notify) {
+  if (!listeners.size) {
+    current = preferred()
+    system = matchMedia('(prefers-color-scheme: dark)')
+    system.addEventListener('change', refreshAppearance)
+    window.addEventListener(key, refreshAppearance)
+    window.addEventListener('storage', refreshAppearance)
+  }
+  listeners.add(notify)
+  return () => {
+    listeners.delete(notify)
+    if (!listeners.size) {
+      system.removeEventListener('change', refreshAppearance)
+      window.removeEventListener(key, refreshAppearance)
+      window.removeEventListener('storage', refreshAppearance)
+      system = current = undefined
+    }
+  }
+}
+const snapshot = () => current ?? preferred()
 export function useAppearance() {
-  const [mode, set] = useState(preferred)
-  useEffect(() => {
-    const update = (e) => set(e.detail)
-    const reload = (e) => {
-      if (e.key === key) set(preferred())
-    }
-    const system = matchMedia('(prefers-color-scheme: dark)')
-    const change = () => set(preferred())
-    system.addEventListener('change', change)
-    window.addEventListener(key, update)
-    window.addEventListener('storage', reload)
-    return () => {
-      system.removeEventListener('change', change)
-      window.removeEventListener(key, update)
-      window.removeEventListener('storage', reload)
-    }
-  }, [])
-  return mode
+  return useSyncExternalStore(subscribe, snapshot)
 }
 
 // An abstract projected sphere. Build the stipple once, independently of the story.
@@ -94,7 +107,7 @@ export function Masthead({ children, title, detail, mode }) {
           </svg>
           WORLD ENGINE
         </div>
-        <h2>{title}</h2>
+        <h2 title={title}>{title}</h2>
         {detail && <small>{detail}</small>}
       </div>
       <div className="dwHeadTools">

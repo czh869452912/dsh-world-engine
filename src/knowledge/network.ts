@@ -1,11 +1,13 @@
 import type { View } from './graph.js'
 import { memberships } from '../plugins/society.js'
-import { orderedProfile, type Profile } from '../project/dossier.js'
+import { affiliation, orderedProfile, type Profile } from '../project/dossier.js'
+import { threadNames } from '../project/threads.js'
 
 type Party = {
   ref: string
   name: string
   at: number
+  registered?: boolean
   summary?: string
   profile?: Profile
   aliases?: string[]
@@ -17,9 +19,12 @@ type RecordEdge = {
   at: number
   label: string
   source: string
-  layer: '关系' | '任职' | '提及' | '信任' | '态度'
+  layer: '关系' | '任职' | '提及' | '信任' | '态度' | '位置' | '持有' | '参与'
+  fact?: string
   ended?: boolean
+  membership?: boolean
   event?: string
+  passage?: string
   detail?: string
   delta?: number
   aspect?: string
@@ -33,6 +38,7 @@ export function network(view: View, includeMentions = true) {
   const { project: p, through, events } = view
   const nodes = new Map<string, Party>()
   const records: RecordEdge[] = []
+  const assignments: { fact: string; value: string | number | boolean; event: string; at: number }[] = []
   const person = (actor: string) => 'character:' + actor
   const ensure = (ref: string, at: number, name = ref.slice(ref.indexOf(':') + 1), summary?: string) => {
     if (at > through) return
@@ -44,15 +50,18 @@ export function network(view: View, includeMentions = true) {
     if (row.at > through || row.from === row.to) return
     ensure(row.from, row.at)
     ensure(row.to, row.at)
-    records.push(row)
+    records.push(row.layer === '关系' && affiliation(row) ? { ...row, membership: true } : row)
   }
   const names = new Map<string, string | null>()
   const entities = p.entities ?? []
   for (const e of entities) {
-    if (e.kind !== 'character' && e.kind !== 'faction') continue
     const ref = e.kind + ':' + e.id
     ensure(ref, 0, e.name, e.summary)
-    Object.assign(nodes.get(ref)!, { profile: orderedProfile(e.profile), aliases: e.aliases })
+    Object.assign(nodes.get(ref)!, {
+      registered: true,
+      profile: orderedProfile(e.profile),
+      aliases: e.aliases
+    })
     if (!includeMentions) continue
     const parts = e.name.match(/^(.+?)[（(]([^）)]+)[）)]$/)
     for (const alias of [e.name, e.id, ...(e.aliases ?? []), ...(parts?.slice(1) ?? [])]) {
@@ -69,9 +78,16 @@ export function network(view: View, includeMentions = true) {
     byFirst.set(name[0], list)
   }
   for (const list of byFirst.values()) list.sort((a, b) => b.length - a.length)
-  const mention = (text: string, source: string, at: number, owner?: string, event?: string) => {
+  const mention = (
+    text: string,
+    source: string,
+    at: number,
+    owner?: string,
+    event?: string,
+    passage?: string
+  ) => {
     const seen = new Set<string>()
-    for (const part of text.split(/[。！？\n]/)) {
+    for (const part of text.split(/[。！？!?\n]|\.(?=\s|$)/)) {
       let subject = owner
       for (let i = 0; i < part.length; i++) {
         const word = byFirst.get(part[i])?.find((w) => part.startsWith(w, i))
@@ -94,15 +110,18 @@ export function network(view: View, includeMentions = true) {
           source,
           layer: '提及',
           event,
+          ...(passage && { passage }),
           detail: part.slice(Math.max(0, i - 120), i + 100)
         })
       }
     }
   }
   for (const e of entities) {
-    if (!includeMentions || !e.summary) continue
+    if (!includeMentions) break
     const ref = e.kind + ':' + e.id
-    if (nodes.has(ref) || e.kind === 'lore') mention(e.summary, e.name, 0, nodes.has(ref) ? ref : undefined)
+    if (e.summary) mention(e.summary, e.name, 0, ref)
+    for (const [key, value] of Object.entries(e.profile ?? {}))
+      if (typeof value === 'string') mention(value, e.name + ' · ' + key, 0, ref)
   }
   for (const f of memberships(p)) {
     const to = 'faction:' + f.id
@@ -123,12 +142,52 @@ export function network(view: View, includeMentions = true) {
       attached.get(r.event)!.push(r)
     }
   }
+  const registered = new Set(entities.map((e) => e.kind + ':' + e.id))
+  const tracks = threadNames(p)
+  const current = new Map<string, Pick<RecordEdge, 'from' | 'to' | 'label' | 'layer'>>()
   for (const e of events) {
     const at = e.at,
       event = e.id,
       source = e.fragment?.title ?? event
+    if (at > through) continue
     if (e.actor) ensure(person(e.actor), at)
+    // Use committed outcome sets, including actual failure effects. Neither
+    // scheduled actions nor an actor's beliefs change the current holder.
+    for (const [fact, value] of Object.entries(e.sets)) {
+      const position = fact.startsWith('位置/')
+      if (!position && !fact.startsWith('持有/')) continue
+      // Preserve the actual state even when it has no drawable endpoint
+      // (in transit, lost, or the other party has no registered dossier).
+      assignments.push({ fact, value, event, at })
+      const id = fact.slice(3)
+      const prior = current.get(fact)
+      const layer = position ? '位置' : '持有'
+      const owner = typeof value === 'string' ? value : ''
+      const from = position ? person(id) : owner.startsWith('faction:') ? owner : person(owner)
+      const to = position ? 'location:' + owner : 'object:' + id
+      if (prior && prior.from === from && prior.to === to) continue
+      if (prior) {
+        add({ ...prior, fact, event, source, at, ended: true })
+        current.delete(fact)
+      }
+      if (!owner || (position && owner === '在途') || !registered.has(from) || !registered.has(to)) continue
+      const row = { from, to, layer, label: position ? '位于' : '持有' } as const
+      current.set(fact, row)
+      add({ ...row, fact, event, source, at })
+    }
     if (e.status !== 'success') continue
+    const thread = tracks.resolve(e.fragment?.track)
+    if (thread && e.actor && registered.has(person(e.actor))) {
+      add({
+        from: person(e.actor),
+        to: 'thread:' + thread,
+        layer: '参与',
+        label: '参与过',
+        at,
+        event,
+        source
+      })
+    }
     const r = e.fragment?.relation
     if (r)
       add({
@@ -165,6 +224,19 @@ export function network(view: View, includeMentions = true) {
           })
     }
   }
+  // A scene actor is not necessarily the subject of a paragraph. Require
+  // two explicitly named parties in one sentence and keep a paragraph id.
+  // Skip manuscript scans entirely on the common confirmed-only path.
+  if (includeMentions && names.size) {
+    const occurred = new Map(
+      events.filter((e) => e.status === 'success' && e.at <= through).map((e) => [e.id, e.at])
+    )
+    p.passages.forEach((page, index) => {
+      const at = occurred.get(page.event)
+      if (at !== undefined)
+        mention(page.text, '正文 · 第 ' + (index + 1) + ' 段', at, undefined, page.event, page.id)
+    })
+  }
   records.sort((a, b) => a.at - b.at)
   // Match engine.attitudes at every tick, including a third simultaneous
   // report that happens to agree with one of two conflicting reports.
@@ -179,5 +251,5 @@ export function network(view: View, includeMentions = true) {
   const times = [...new Set([0, through, ...events.map((e) => e.at), ...records.map((e) => e.at)])].sort(
     (a, b) => a - b
   )
-  return { nodes: [...nodes.values()], records, times, through }
+  return { nodes: [...nodes.values()], records, assignments, times, through }
 }

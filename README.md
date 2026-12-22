@@ -82,16 +82,22 @@ npm run dsh
 
 ## 从全局到一个人
 
-动笔前，把人物和势力放上沙盘。开启跟随模式后，Agent 每次保存草稿，图谱都会更新。点选一个势力收起无关的连线，再点一对人物，查看他们从同门到决裂的经过。
+在「世界创作」输入框旁点「通用」，可切换到「设定优先」「故事推进」或「自动推进」。例如切到自动推进后说「续写」，Agent 会尝试把约三场连贯的正文合成一稿供你审阅。说「只聊走向」仍可直接讨论。详见[对话中的创作倾向](docs/overview/native.md#对话中的创作倾向)。
+
+关系图谱包括人物、势力、地点、物品、故事线和世界观。大图默认用「势力框图」把相关实体排在一起，保留框内、框间的关系线。点图例中的「人物间」或「势力间」可原地高亮，再点一次恢复。点线看沿革，点名字聚焦，点 ↗ 打开档案。
+
+想追踪物品和规则，切到「类型框图」。也可切换「连线图」「分层总览」「势力交叉表」，分别查看自由布局、查找档案和核对多重归属。开启跟随模式后，Agent 每次保存草稿，图谱都会更新。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/overview/images/network-night.png">
-  <img alt="关系沙盘，46 个人物与势力分区，右侧列出 69 对关系和提及" src="docs/overview/images/network-day.png" width="100%">
+  <img alt="势力框图，分局嵌入上级势力框，35 个对象之间保留 74 对联系" src="docs/overview/images/network-day.png" width="100%">
 </picture>
 
 [浅色档案](docs/overview/images/network-day.png) · [深色观测](docs/overview/images/network-night.png) · [关系与暗线指南](docs/overview/relationships.md)
 
-实线表示已记录的关系。虚线表示文本中的提及，点开可核对原句。分区只提示关联，人物是否属于某个组织由你确认。
+实线表示已记录的关系。没有实线的设定可以在「独立档案」中按类型、名称和线索查找。展开后可核对同句出现的原文，再决定是否连线。大图可在「连线图」点图例高亮一类联系，悬停追踪单条线。[读图与建立联系](docs/overview/relationships.md) · [布局评测](docs/progress/relationship-layout.md)
+
+想查一名人物能动用的物品，在档案的「当前联系」选「物品」，可按用途或限制筛选。也可以对 Agent 说「查清主角随身携带的所有道具和适用规则，试演涨潮时哪些能用」。Agent 可以[批量查询与试演](docs/reference/agent.md#按场景查当前联系)，读到同一批物品的使用条件和相关世界观。
 
 - **纠正误建人物**　可以直接说「删除误建的周临，保留周宁和正文，核对相关引用后送审。」Agent 会预览受影响的记录，移除档案及直接关系。涉及行动、消息或任职时，先核对再修正。[清理旧稿和关系](docs/overview/relationships.md#纠正误建人物和关系) · [工具调用示例](docs/reference/agent.md#删除和纠错)
 

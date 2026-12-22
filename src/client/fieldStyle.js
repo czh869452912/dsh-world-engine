@@ -1,4 +1,13 @@
 export const fieldStyle = `
+.dwTerminal .atlas>.stack>.bar{gap:8px 14px;margin:0;align-items:center}
+.dwTerminal .atlas>.stack>.bar>.row{gap:6px}
+.dwTerminal .atlas>.stack>.bar h2{font:680 14px/1.5 system-ui,sans-serif;letter-spacing:.06em;margin:0}
+.dwTerminal .atlas>.stack>.bar>.row:has(input:not([type=range])){flex:1 1 300px;max-width:540px}
+.dwTerminal .atlas>.stack>.bar input:not([type=range]){flex:1;min-width:0}
+.dwTerminal .atlas>.stack>.bar select:not(.dwPlayback select){max-width:45%}
+.dwTerminal .atlas .scroll:has(>table){container-type:inline-size}
+.dwTerminal .atlas .scroll table td:first-child{max-width:min(8em,34cqi);white-space:normal;overflow-wrap:anywhere}
+.dwTerminal .atlas .scroll table button{width:max-content;max-width:min(14em,55cqi);white-space:normal;overflow-wrap:anywhere}
 .dwTerminal .atlas .dwMapGrid{align-items:start;gap:12px}
 .dwTerminal .dwMapGrid .dwInspector{min-width:0;max-height:clamp(360px,44vh,600px);overflow:auto;overscroll-behavior:contain}
 .dwTerminal .dwInspector .dwOrbitDock:not([hidden])+.panel{display:none}
@@ -54,8 +63,12 @@ export const fieldStyle = `
  .dwTerminal .atlas input[type=range]{flex:1;margin-right:20px}
 }
 @container(max-width:525px){
- .dwTerminal .dwField>.bar{padding-inline:6px}
- .dwTerminal .dwField>.bar select{max-width:98px}
+ .dwTerminal .atlas .dwField>.bar{padding:6px}
+ .dwTerminal .dwField>.bar:first-child>.row{order:1;flex-basis:100%;flex-wrap:nowrap}
+ .dwTerminal .dwField>.bar:first-child :is(button,select){padding-inline:5px}
+ .dwTerminal .dwField>.bar:first-child strong{font-size:13px;letter-spacing:0;padding-left:5px}
+ .dwTerminal .dwField>.bar select{flex:1;min-width:0;max-width:none}
+ .dwTerminal .dwField>.bar .row button{flex:none}
  .dwTerminal .dwPlane :is(.dwSatellite,.dwHub){width:31%;padding:6px 4px}
  .dwTerminal .dwPlane small{font-size:11px}
  .dwTerminal .dwPlane b{font-size:12px}
@@ -91,7 +104,11 @@ export const fieldStyle = `
 .dwTerminal .atlas .dwPlayback select{min-height:29px}
 .dwTerminal .atlas .row:has(>.dwPlayback){min-width:min(390px,100%);flex:1}
 .dwTerminal .atlas .row:has(>.dwPlayback)>input[type=range]{min-width:64px;margin-inline:0;flex:1}
-@container(max-width:520px){.dwTerminal .atlas .dwPlayback{flex-basis:100%}}
+@container(max-width:520px){
+ .dwTerminal .atlas .dwPlayback{flex-basis:100%}
+ .dwTerminal .atlas .dwPlayback button[aria-pressed]{flex:1}
+ .dwTerminal .atlas .row:has(>.dwPlayback){min-width:100%}
+}
 
 .dwTerminal .dwField .bar .dwAssign{background:var(--light);color:var(--active-ink);font-weight:650;border:1px solid var(--light)}
 .dwTerminal .dwAgentRef{display:flex;align-items:center;justify-content:space-between;gap:8px;border-left:3px solid var(--flare);background:var(--card);margin-bottom:8px;padding:7px 12px}

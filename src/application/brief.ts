@@ -1,5 +1,7 @@
 import type { Library } from '../project/store.js'
 import type { View } from '../knowledge/graph.js'
+import { relationPreviews } from '../knowledge/related.js'
+import { lastChapter } from '../project/chapters.js'
 import { threads } from '../project/threads.js'
 import { bookFields, kinds, unknownField, templates } from '../project/dossier.js'
 import { assessAnchors } from '../project/anchors.js'
@@ -169,6 +171,7 @@ export function authorBrief(db: Library, head: NonNullable<ReturnType<Library['h
     base,
     horizon: through,
     cut: p.passages.length,
+    currentChapter: lastChapter(p.passages),
     passages: [],
     promises: [],
     events: [],
@@ -199,7 +202,12 @@ export function authorBrief(db: Library, head: NonNullable<ReturnType<Library['h
     if (keep.length) result[name] = reverse ? keep.reverse() : keep
     if (total > keep.length) omitted[name] = total - keep.length
   }
-  const tasks = db.tasks(book)
+  // Keep actionable work ahead of history and reserve the prompt for prose.
+  // Retain the most recent historical draft as a handle for follow-up questions.
+  const history = db.tasks(book)
+  const tasks = history.filter((t) => t.base === base && t.status !== 'accepted')
+  const previous = history.find((t) => t.status === 'accepted' || t.base !== base)
+  if (previous) tasks.push(previous)
   const upcoming = recent(head)
   const anchors = assessAnchors(head)
     .filter((r) => r.strength !== 'exploratory' || focus.has(r.id))
@@ -259,7 +267,7 @@ export function authorBrief(db: Library, head: NonNullable<ReturnType<Library['h
       .join('\n')
     const entries = (p.entities ?? [])
       .map((e) => ({
-        rank: (mentioned.has(e.id) ? 2 : 0) + (tail.includes(e.name) ? 1 : 0),
+        rank: (e.kind === 'character' && mentioned.has(e.id) ? 2 : 0) + (tail.includes(e.name) ? 1 : 0),
         id: e.id,
         kind: e.kind,
         name: e.name,
@@ -282,6 +290,20 @@ export function authorBrief(db: Library, head: NonNullable<ReturnType<Library['h
       5,
       700
     )
+    const nearby = entries
+      .filter((e) => e.rank)
+      .slice(0, 6)
+      .map((e) => e.kind + ':' + e.id)
+    if (!nearby.length) {
+      // During setup there may be no prose or scene actors yet.
+      const relations = p.relations ?? []
+      for (let i = relations.length - 1; i >= 0 && nearby.length < 6; i--) {
+        const r = relations[i]
+        if (r.event || r.ended) continue
+        for (const ref of [r.from, r.to]) if (!nearby.includes(ref) && nearby.length < 6) nearby.push(ref)
+      }
+    }
+    add('connections', relationPreviews(head, nearby), 4, 1050)
     add(
       'profileFields',
       kinds.flatMap((kind) => {

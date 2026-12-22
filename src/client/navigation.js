@@ -24,21 +24,57 @@ export const tabs = {
     ['history', '记录']
   ]
 }
-export function sectionOf(id, placement) {
-  if (placement === 'diagnostics') return 'review'
-  if (id === 'activity') return id
-  return Object.keys(tabs).find((k) => tabs[k].some((x) => x[0] === id)) ?? 'atlas'
+const parents = new Map(sections.flatMap(([group]) => tabs[group].map(([id]) => [id, group])))
+export function parentTab(id, placement) {
+  if (parents.has(id) || id === 'activity') return id
+  if (placement === 'diagnostics') return 'history'
+  if (placement === 'timeline' || placement === 'attention') return 'timeline'
+  return 'catalog'
 }
+export function sectionOf(id, placement) {
+  if (id === 'activity') return id
+  return parents.get(parentTab(id, placement))
+}
+export function landingPage(section, hasEvents) {
+  return section === 'atlas' && !hasEvents ? 'network' : section
+}
+
+export const deskPages = ['desk', 'fork', 'parallel', 'meeting', 'sketch', 'compare']
+export const networkViews = [
+  ['factions', '势力框图'],
+  ['types', '类型框图'],
+  ['graph', '连线图'],
+  ['overview', '分层总览'],
+  ['matrix', '势力交叉表']
+]
+const labels = new Map([
+  ...sections,
+  ...Object.values(tabs).flat(),
+  ['atlas', '事件图谱'],
+  ['network', '关系图谱'],
+  ['threads', '暗线进度'],
+  ['people', '人物视角']
+])
+
+export function routeTitle(screen, panels) {
+  if (!screen) return ''
+  const { id, object, memory } = screen
+  if (id === 'catalog' && object) return memory.title ?? '资料详情'
+  if (id === 'review' && object) return '稿件详情'
+  if (id === 'network' && memory.wide) return '关系沙盘'
+  return labels.get(id) ?? panels.find((p) => p.id === id)?.title ?? '专题'
+}
+
 export function destinations(data) {
   const groups = [
     [
       '观察与追踪',
       [
         ['activity', '概览', '当前进度、人物动向与待办'],
-        ['network', '关系图谱', '人物、势力、实时草稿与演进'],
+        ['network', '关系图谱', '六类实体、势力交叉表与实时草稿'],
         ['threads', '暗线进度', '并行演进、场外行动、补叙与关联场景'],
         ['atlas', '事件图谱', '三维星图、局部关联与人物所知'],
-        ['timeline', '时间线', '正文与场外行动、消息和来源']
+        ['timeline', '时间线', '故事轨迹、场外行动、消息和来源']
       ]
     ],
     [
@@ -46,7 +82,7 @@ export function destinations(data) {
       [
         ['manuscript', '手稿', '分章阅读、选段、编辑与导出'],
         ['promises', '伏笔', '铺垫、回收与逾期'],
-        ['catalog', '资料库', '实体档案、人物卡、地点、势力、设定与参考素材'],
+        ['catalog', '资料库', '实体档案、人物卡、地点、势力与参考素材'],
         ['people', '人物视角', '认知、信任和收到的消息']
       ]
     ],
@@ -54,7 +90,7 @@ export function destinations(data) {
       '世界线',
       data.lines.length
         ? [
-            ['desk', '观测台', '版本回看、暗线补叙和关系快照'],
+            ['desk', '世界线观测台', '版本回看、暗线补叙和关系快照'],
             ['sketch', '规划推演', '设计未来、比较候选路径'],
             ['fork', '从此分岔', '选取旧版本，创建独立世界线'],
             ...(data.lines.reduce((n, l) => n + l.versions.length, 0) > 1
@@ -78,7 +114,7 @@ export function destinations(data) {
       ]
     ]
   ]
-  const assigned = new Set(groups.flatMap(([, rows]) => rows.map((r) => r[0])))
+  const assigned = new Set([...deskPages, ...groups.flatMap(([, rows]) => rows.map((r) => r[0]))])
   for (const [title, placements] of [
     ['世界专题', ['timeline', 'attention', 'catalog']],
     ['诊断', ['diagnostics']]
@@ -91,4 +127,39 @@ export function destinations(data) {
     ])
   }
   return groups.filter(([, rows]) => rows.length)
+}
+
+// The first visible result is the Enter target. Prefer a named page over a
+// match in another page's description, even when that group comes first.
+const aliases = {
+  manuscript: ['正文', '写作', '指定场数'],
+  network: ['关系沙盘', ...networkViews.map(([, label]) => label)],
+  threads: ['暗线'],
+  timeline: ['故事轨迹'],
+  catalog: ['实体档案', '全部资料', '档案'],
+  desk: ['世界线', '观测台', '世界线观测'],
+  review: ['审阅', '待审', '审核'],
+  history: ['版本记录', '调用轨迹']
+}
+export function findDestinations(groups, query) {
+  const term = query.trim().toLowerCase()
+  if (!term) return groups
+  const score = (group, [id, name, description]) => {
+    const titles = [name, ...(Object.hasOwn(aliases, id) ? aliases[id] : [])].map((v) => v.toLowerCase())
+    if (titles.includes(term)) return 0
+    if (titles.some((v) => v.includes(term))) return 1
+    if (description.toLowerCase().includes(term)) return 2
+    return group.toLowerCase().includes(term) ? 3 : Infinity
+  }
+  return groups
+    .map(([title, rows]) => {
+      const hits = rows
+        .map((row) => ({ row, rank: score(title, row) }))
+        .filter((v) => Number.isFinite(v.rank))
+        .sort((a, b) => a.rank - b.rank)
+      return { title, hits }
+    })
+    .filter(({ hits }) => hits.length)
+    .sort((a, b) => a.hits[0].rank - b.hits[0].rank)
+    .map(({ title, hits }) => [title, hits.map((v) => v.row)])
 }

@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { blank, evaluate, id } from './schema.js'
+import { modeIds, type WritingMode } from './preferences.js'
 
 // Older sketches contain a plain report. Replay frames belong only to the
 // author UI. Keep them separate from the agent's path recipes.
@@ -45,6 +46,7 @@ export class Library {
       payload TEXT NOT NULL, proposal TEXT UNIQUE, PRIMARY KEY(book,task,step)
     );
     CREATE TABLE IF NOT EXISTS world_sessions(session TEXT PRIMARY KEY,book TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS session_writing_mode(session TEXT PRIMARY KEY,mode TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS world_starts(book TEXT PRIMARY KEY,title TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS world_media(
       root TEXT NOT NULL, hash TEXT NOT NULL, mime TEXT NOT NULL, content BLOB NOT NULL,
@@ -530,9 +532,23 @@ export class Library {
       )
       .get(book, session, call)?.request as string | undefined
   }
+  writingMode(session?: string): WritingMode {
+    if (!session) return 'general'
+    const mode = this.db.prepare('SELECT mode FROM session_writing_mode WHERE session=?').get(session)?.mode
+    return modeIds.find((m) => m === mode) ?? 'general'
+  }
+  setWritingMode(session: string, mode: WritingMode) {
+    if (!modeIds.includes(mode)) throw Error('未知创作倾向')
+    this.db
+      .prepare(
+        'INSERT INTO session_writing_mode(session,mode) VALUES(?,?) ON CONFLICT(session) DO UPDATE SET mode=excluded.mode'
+      )
+      .run(id.parse(session), mode)
+  }
   summary(session: string) {
     const book = this.bound(session)
-    if (!book) return { token: this.changeToken() }
+    const writingMode = this.writingMode(session)
+    if (!book) return { token: this.changeToken(), writingMode }
     const row = this.db
       .prepare(
         "SELECT base+1 AS version,json_extract(payload,'$.project.world') AS world,json_extract(payload,'$.project.branch') AS branch FROM entries WHERE book=? AND status='accepted' ORDER BY base DESC LIMIT 1"
@@ -543,6 +559,7 @@ export class Library {
       .get(book)
     return {
       token: this.changeToken(),
+      writingMode,
       book,
       pending: Number(count?.n),
       ...(row ?? { version: 0, world: this.startingPoint(book)?.project.world, branch: '主线' })

@@ -39,7 +39,9 @@ export function parseProject(input: unknown) {
   const actions = new Map(project.actions.map((a) => [a.id, a]))
   for (const r of project.relations ?? []) {
     if (!known.has(r.from) || !known.has(r.to) || r.from === r.to)
-      throw Error('关系两端须为不同的已有 character:id 或 faction:id · ' + r.id)
+      throw Error('关系两端须为不同的已有实体，使用 类型:ID · ' + r.id)
+    if (r.membership && (!/^(character|faction):/.test(r.from) || !r.to.startsWith('faction:')))
+      throw Error('隶属关系须从人物或下属势力指向所属势力 · ' + r.id)
     if (r.event && !actions.has(r.event)) throw Error('关系依据事件不存在 · ' + r.event)
   }
   for (const a of actions.values()) {

@@ -1,7 +1,10 @@
 import { manuscriptMarkdown, manuscriptFilename } from '../project/markdown.ts'
 import React, { useState, useRef, useLayoutEffect } from 'react'
+import { chaptersOf } from '../project/chapters.ts'
+import { reveal, usePageState } from './usePagePosition.js'
 
 export function Manuscript({
+  memory,
   p,
   page,
   index,
@@ -10,6 +13,7 @@ export function Manuscript({
   edit,
   draft,
   sendDraft,
+  merge,
   pin,
   pinned,
   size,
@@ -31,16 +35,11 @@ export function Manuscript({
     link.click()
     setTimeout(() => URL.revokeObjectURL(href), 1000)
   }
-  const [term, find] = useState('')
+  const [term, find] = usePageState(memory, 'term', '')
   const [hasRange, setRange] = useState(false)
   const field = useRef(),
     currentRow = useRef()
-  const chapters = []
-  p.passages.forEach((t, i) => {
-    const title = t.chapter || '正文'
-    if (chapters.at(-1)?.title !== title) chapters.push({ title, start: i, items: [] })
-    chapters.at(-1).items.push(t)
-  })
+  const chapters = React.useMemo(() => chaptersOf(p.passages), [p.passages])
   const chapter = chapters.find((c) => index >= c.start && index < c.start + c.items.length)
   const needle = term.trim().toLowerCase()
   const hits = needle
@@ -71,7 +70,7 @@ export function Manuscript({
   }, [page, size, draft !== null, reading])
   useLayoutEffect(() => {
     const el = currentRow.current
-    if (el) el.scrollIntoView({ block: 'nearest' })
+    if (el) reveal(el)
   }, [index, reading, !!draft])
   useLayoutEffect(() => {
     const el = field.current
@@ -114,7 +113,7 @@ export function Manuscript({
               <>
                 <small>{hits.length} 个匹配段落</small>
                 {hits.map(({ i, text }) => (
-                  <button key={i} onClick={() => pick(i)}>
+                  <button key={i} disabled={!!draft} onClick={() => pick(i)}>
                     <small>第 {i + 1} 段</small>
                     {text}
                   </button>
@@ -129,7 +128,7 @@ export function Manuscript({
                   onClick={() => pick(c.start)}
                 >
                   <span>{c.title}</span>
-                  <small>{c.items.length}</small>
+                  <small>{c.characters} 字</small>
                 </button>
               ))
             )}
@@ -207,7 +206,8 @@ export function Manuscript({
             {chapter && (
               <article>
                 <small>
-                  第 {chapters.indexOf(chapter) + 1} 章　/　{chapter.items.length} 段
+                  第 {chapters.indexOf(chapter) + 1} 章　/　{chapter.items.length} 段 · {chapter.characters}{' '}
+                  字
                 </small>
                 <h2>{chapter.title}</h2>
                 {chapter.items.map((t, n) =>
@@ -218,11 +218,14 @@ export function Manuscript({
                         <button onClick={() => edit({ ...page, chapter: chapter.title, base })}>
                           改写本段
                         </button>
-                        <button className="primary" onClick={() => pin(field.current)}>
+                        <button onClick={() => pin(field.current)}>
                           {hasRange ? '指定 DSH 选段' : '指定 DSH 整段'}
                         </button>
                         {current && (
-                          <button onClick={() => showEvent(current.id)}>
+                          <button
+                            data-return-key={'passage-event:' + t.id}
+                            onClick={() => showEvent(current.id)}
+                          >
                             T{current.at} · {label(current)}
                           </button>
                         )}
@@ -241,13 +244,18 @@ export function Manuscript({
               <button onClick={() => edit({ base, text: '', chapter: chapter?.title || '第一章' })}>
                 追加一段
               </button>
+              {chapter?.start > 0 && (
+                <button onClick={() => merge(chapter)} title="仅调整本章的章名，保留正文、段落和场景">
+                  并入上一章送审
+                </button>
+              )}
               {p.passages.length > 0 && (
                 <button onClick={download} title={'当前世界线 v' + base + ' 的全部已采纳正文'}>
                   导出正文 Markdown
                 </button>
               )}
               {review.promises.length > 0 && (
-                <button onClick={() => go('promises')}>
+                <button data-return-key="passage-clues" onClick={() => go('promises')}>
                   截至第 {index + 1} 段 · {review.promises.length} 条伏笔
                 </button>
               )}

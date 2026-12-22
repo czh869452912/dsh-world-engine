@@ -1,4 +1,5 @@
 import { chronology } from '../project/chronology.js'
+import { modeIds } from '../project/preferences.js'
 import { importMedia, previewMedia, proposeMedia, readMedia } from './media.js'
 import { deliveryChanges } from '../project/deliveries.js'
 import { createSketch, sketchInput } from '../application/sketch.js'
@@ -82,6 +83,7 @@ const request = z.object({
     }),
     z.object({ op: z.literal('state'), stamp: z.string().optional() }),
     z.object({ op: z.literal('summary'), token: z.string().optional() }),
+    z.object({ op: z.literal('writingMode'), mode: z.enum(modeIds) }).strict(),
     z.object({ op: z.literal('card'), call: z.string().min(1).max(1024), request: id.optional() }),
     z.object({
       op: z.literal('create'),
@@ -122,6 +124,10 @@ const request = z.object({
 const observed = new WeakMap<Library, Map<string, { token: string; stamp: string }>>()
 export function dispatch(db: Library, input: unknown) {
   const { session, action: a } = request.parse(input)
+  if (a.op === 'writingMode') {
+    db.setWritingMode(session, a.mode)
+    return db.summary(session)
+  }
   if (a.op === 'summary') return a.token === db.changeToken() ? { unchanged: true } : db.summary(session)
   if (a.op === 'card') {
     // Resolve from the author's trace, including when DSH clips a long tool result.

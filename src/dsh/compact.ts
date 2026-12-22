@@ -14,14 +14,16 @@ import { applyBatch } from '../application/operations.js'
 import { candidate, review, editTask, submit, changesSince } from '../application/tasks.js'
 import type { Library } from '../project/store.js'
 import { query, readNodes } from '../knowledge/query.js'
+import { contextContacts, readRelated } from '../knowledge/related.js'
 import { beliefs, forecast, mind, observe } from '../engine/index.js'
 import { profileGuide } from '../project/dossier.js'
+import { continuationTitle } from '../project/chapters.js'
 import { newStory } from './binding.js'
 import { blank, evaluate, scenario } from '../project/schema.js'
 import { compare } from '../project/changes.js'
 import { threadPage } from '../project/threads.js'
 import { readScene } from './scene.js'
-import { removalPreview } from '../project/removal.js'
+import { removalPreview, removalsPreview } from '../project/removal.js'
 
 const str = { type: 'string' } as const,
   num = { type: 'integer' } as const
@@ -89,7 +91,7 @@ function editError(error: unknown, draft?: string) {
       hints.join('')
   )
 }
-function receipt(r: ReturnType<typeof review>) {
+function receipt(r: ReturnType<typeof review>, phase: 'read' | 'edit' | 'submit' = 'read', auto = false) {
   const { task, step, next: legacyNext, latestStep, ...rest } = r
   const clock = r.changes
   const scheduled =
@@ -120,7 +122,7 @@ function receipt(r: ReturnType<typeof review>) {
                 '若本章应包含这些行动，先 world_edit({draft,changes:[{op:"advance",to:' +
                 clock.lastPlanned +
                 '}]}) 推演到作者要求的时刻，确认后再送审。仅预排未来行动可直接送审。'
-              : '校验已通过。若作者要求写作并送审，可直接用 world_submit({draft})，无需重复保存。'),
+              : '本步校验已通过。未完成就用最新 draft 继续，目标已达再用 world_submit({draft})，无需 pause。'),
           pending:
             '已送审，等作者决定。正史未变。' +
             (scheduled || '草稿世界时刻 T' + clock.to + '。') +
@@ -130,20 +132,39 @@ function receipt(r: ReturnType<typeof review>) {
           stale: '正史已更新。用 world_read({since:base}) 核对后另建草稿。'
         } as Record<string, string>
       )[r.status] ?? legacyNext)
+  // Setting edits need no list of possible offstage events. After successful
+  // submission keep the counts, scene evidence and progress projection, but
+  // avoid echoing the prose and thread lists. world_read({draft}) stays full.
+  if (phase !== 'read' && clock.to === clock.from && !r.evolution?.events.length && !r.evolution?.check)
+    delete rest.evolution
+  const sent = phase === 'submit' && r.status === 'pending' && !latestStep
+  const scenes = r.writing?.scenes
+  const pace =
+    auto &&
+    phase === 'edit' &&
+    scenes &&
+    scenes < 3 &&
+    r.status === 'validated' &&
+    !r.validation.results.some((v) => v.check.kind === 'scenes')
+      ? '本稿已写 ' + scenes + ' 场。若作者未限定场数且情节尚未收束，可沿用最新 draft 继续到约 3 场。'
+      : ''
   return JSON.stringify({
     ...rest,
+    ...(sent && rest.writing && { writing: { ...rest.writing, ending: undefined } }),
+    ...(sent && rest.evolution && { evolution: { ...rest.evolution, candidates: undefined } }),
     draft: encode(task, step),
     step,
     ...(latestStep && { latestDraft: encode(task, latestStep) }),
     next:
-      r.evolution?.check && r.status === 'validated' && !latestStep
-        ? '尚未送审。检查 evolution.candidates 和场外人物。若有进展，用 world_edit({draft,changes:[{op:"thread.step",id,thread,origin,actor,title,detail}]})，origin 用本章 scene-章节ID，同刻推进，勿提前写入正文。若作者限定只写主线或没有合理变化，用 world_submit({draft,pause:"暂缓理由"})。'
+      pace +
+      (r.evolution?.check && r.status === 'validated' && !latestStep
+        ? '尚未送审。检查 evolution.candidates 和场外人物。若有进展，用 world_edit({draft,changes:[{op:"thread.step",id,thread,origin,actor,title,detail}]})，origin 用本场 scene-场景ID，同刻推进，勿提前写入正文。若作者限定只写主线或没有合理变化，用 world_submit({draft,pause:"暂缓理由"})。'
         : clock.earlyQuotes?.length && r.status === 'validated'
           ? '有段落早于人物收到的消息却出现其中的原句，见 changes.earlyQuotes。核对段落时刻，用 passage.link 将段落关联到正确时刻的事件。若有意倒叙可保留。'
           : clock.scenes?.some((s) => s.check) && r.status === 'validated' && !latestStep
             ? '正文有改动，changes.scenes 中 check 是摘要未变的首个改写段号。如情节变化，请用 scene.describe 同步场景摘要。' +
               next
-            : next
+            : next)
   })
 }
 export function registerCompact(
@@ -189,10 +210,12 @@ export function registerCompact(
     defineTool({
       name: 'world_read',
       description:
-        '删误建实体前传 removal:"character:人物ID" 等完整 ref 查看影响、引用来源和操作，可带 draft 和 offset。' +
-        '空参一次读当前章节末段、已确认事实 facts、人物已知 people、在途消息 scheduled、近期伏笔与草稿。omitted 表示省略，按需查证。传 threads:true 分页读作者暗线和场外记录，可加 draft、query、offset，按 nextOffset 翻页。传 lines:true 查看同源世界线和各版 request。传 request,at,cut（已读段数）,mode（reader、author 或 character，后者必带 actor）回看；加 query 筛选。单传 query 或 draft 加 query 时按作者视角搜索。传 request 和 compareTo 比较两个版本。可单选 selected 选段或星图对象（单独传 true）、passage 指定段、actor 仅人物所知（可加 draft 和 at 核对草稿或旧时刻）、refs 对象、draft 稿件摘要和审核决定（加 passage 读草稿原段）、since 版本变化、capabilities 领域名数组（空数组列出领域，active 表示当前作品正在使用，可按名称读取其他领域）。',
+        '按需读取世界和草稿。' +
+        '写场景或改设定可一次传 related:["character:lin","location:港"] 查这些对象当前生效的关系和相邻档案。查背包用 related:["character:lin"],kind:"object",direction:"out",labels:["携带","装备","持有"]，可选 fields:["用途","使用限制"]。加 followKinds:["lore","location"] 可从命中的全部物品再查一层规则和地点，hop 2 保留原方向。仅作者可见。加 mentions:true 单查待核实提及，或传 unlinked:true 盘点无正式关系的档案。可加 draft、at、base、query、limit(1–40)、offset。按 nextOffset 翻页。' +
+        '空参一次读当前章节末段、已确认事实 facts、人物已知 people、在途消息 scheduled、近期伏笔与草稿。omitted 表示省略，按需查证。传 threads:true 分页读作者暗线和场外记录，可加 draft、query、offset，按 nextOffset 翻页。传 lines:true 查看同源世界线和各版 request。传 request,at,cut（已读段数）,mode（reader、author 或 character，后者必带 actor）回看；加 query 筛选。单传 query 或 draft 加 query 时按作者视角搜索。传 request 和 compareTo 比较两个版本。可单选 selected 选段或星图对象（单独传 true）、passage 指定段、actor 仅人物所知（可加 draft 和 at 核对草稿或旧时刻）、refs 对象、draft 稿件摘要和审核决定（加 passage 读草稿原段）、since 版本变化、capabilities 领域名数组（空数组列出领域，active 表示当前作品正在使用，可按名称读取其他领域）。删误建实体前传 removal:"character:人物ID" 或 removals:[完整引用]（至多40份）核对影响和来源，可带 draft 和 offset。',
       parameters: {
         removal: str,
+        removals: strings,
         lines: { type: 'boolean' },
         threads: { type: 'boolean' },
         request: str,
@@ -205,6 +228,14 @@ export function registerCompact(
         selected: { type: 'boolean' },
         base: num,
         refs: strings,
+        related: strings,
+        followKinds: strings,
+        unlinked: { type: 'boolean' },
+        mentions: { type: 'boolean' },
+        kind: str,
+        direction: str,
+        labels: strings,
+        limit: num,
         fields: strings,
         offset: num,
         at: num,
@@ -216,13 +247,51 @@ export function registerCompact(
       async execute(args, exec) {
         const { actor, passage, selected, base, refs, fields, offset, at, draft, since, capabilities } = args
         const fresh = unbound(exec.agent?.session.id)
-        if (args.removal !== undefined) {
-          if (Object.keys(args).some((k) => !['removal', 'draft', 'base', 'offset'].includes(k)))
+        if (
+          ['related', 'unlinked', 'mentions', 'kind', 'labels', 'direction', 'limit', 'followKinds'].some(
+            (k) => Object.hasOwn(args, k)
+          )
+        ) {
+          if (fresh) throw Error('请先选择或建立世界。')
+          if (
+            Object.keys(args).some(
+              (k) =>
+                ![
+                  'related',
+                  'followKinds',
+                  'unlinked',
+                  'mentions',
+                  'kind',
+                  'direction',
+                  'labels',
+                  'query',
+                  'fields',
+                  'limit',
+                  'offset',
+                  'base',
+                  'draft',
+                  'at'
+                ].includes(k)
+            )
+          )
+            throw Error('关联摘要仅供作者查看，请勿混用人物视角、回看、选段或其他读取参数。')
+          const s = source(resolve(exec), draft, base)
+          if (!db.registry.forView(s.view, at).some((d) => d.id === 'characters'))
+            throw Error('尚未启用档案与关系领域。')
+          const { base: _base, draft: _draft, ...options } = args
+          return JSON.stringify(readRelated(s.view, options, { base: s.base, draft }))
+        }
+        if (args.removal !== undefined || args.removals !== undefined) {
+          if (fresh) throw Error('请先选择或建立世界。')
+          const mode = args.removal !== undefined ? 'removal' : 'removals'
+          if (Object.keys(args).some((k) => ![mode, 'draft', 'base', 'offset'].includes(k)))
             throw Error('删除影响仅供作者查看，只可搭配 draft、base、offset。')
           const s = source(resolve(exec), draft, base)
           return JSON.stringify({
             base: s.base,
-            ...removalPreview(s.view.project, args.removal, db.registry, offset)
+            ...(args.removals !== undefined
+              ? { draft, ...removalsPreview(s.view.project, args.removals, db.registry, offset) }
+              : removalPreview(s.view.project, args.removal!, db.registry, offset))
           })
         }
         if (args.threads) {
@@ -303,11 +372,13 @@ export function registerCompact(
           const s = source(resolve(exec), draft, base)
           const page = s.view.project.passages.find((p) => p.id === passage)
           if (!page) throw Error('草稿里找不到该段，用 world_read({draft}) 核对 changes.passages 中的段落 id')
+          const scene = s.view.events.find((e) => e.id === page.event && e.status === 'success')
           return JSON.stringify({
             base: s.base,
             draft,
             passage: page,
-            horizon: s.view.events.find((e) => e.id === page.event && e.status === 'success')?.at,
+            horizon: scene?.at,
+            ...(scene?.actor && contextContacts(db.registry, s.view, ['character:' + scene.actor], scene.at)),
             stale: s.view.review.stale.includes(passage)
           })
         }
@@ -375,6 +446,14 @@ export function registerCompact(
           return JSON.stringify({
             base: s.base,
             results,
+            ...(!fields &&
+              !offset &&
+              contextContacts(
+                db.registry,
+                s.view,
+                results.filter((r) => !r.missing).map((r) => r.ref),
+                at
+              )),
             ...(results.some((r) => r.missing) && {
               hint: '引用格式为 类型:id。可用 world_query 传 query 搜索名称，复制返回的 ref。'
             })
@@ -396,7 +475,7 @@ export function registerCompact(
     defineTool({
       name: 'world_query',
       description:
-        '按名称、正文、节点类型或关系路径查询。from/to 用 type:id，depth 1..6，draft 可查询草稿。返回引用、摘要和路径。type=signal 可找场外线索，state=open 尚无回应，按需读 refs。',
+        '按名称、正文、节点类型或关系路径查询。路径包括旧记录，当前关系、持有物、地点用 world_read({related:[ref]})。from/to 用 type:id，depth 1..6，draft 可查询草稿。每页 limit 为 1–20，超出上限按 20 条返回，下一页传 offset=nextOffset。返回引用、摘要和路径。type=signal 可找场外线索，state=open 尚无回应，按需读 refs。',
       parameters: {
         query: str,
         type: str,
@@ -416,7 +495,12 @@ export function registerCompact(
       output,
       async execute({ base, draft, ...args }, exec) {
         if (!draft && unbound(exec.agent?.session.id)) return JSON.stringify({ results: [], hint: newStory })
-        return search(resolve(exec), draft, base, args)
+        return search(
+          resolve(exec),
+          draft,
+          base,
+          args.limit !== undefined && args.limit > 20 ? { ...args, limit: 20 } : args
+        )
       }
     })
   )
@@ -424,22 +508,36 @@ export function registerCompact(
     defineTool({
       name: 'world_simulate',
       description:
+        '可传 related:[完整引用] 一次查看试演截至 until 时的关系与相关档案，可同 world_read 加 kind、labels、direction、fields、followKinds、query、limit、offset。只作为假设，不与 paths 混用。' +
         '只读试演。until 为绝对时刻，默认只找下一次变化。传 assumptions:[] 一次看截至 until 的时间线，不要在试演中用 advance。传 assumptions 操作数组可试演自由行动 event.put（含主观 expects、客观 needs）等假设，与原方案对照。支持草稿。signals 是本次变化涉及的收信人、消息依据和最近行动。多世界线传 paths:[{id,anchors:[锚点ID],changes:[操作]}] 及 shared:[共同锚点ID]。2 至 4 条路径从同一版本独立试演，变化须在分岔后。锚点只验证，不生成行动。blockers 标出受阻的行动与依据。expects 取决于行动时已送达的消息，needs 取决于客观状态。',
       parameters: {
         base: num,
         draft: str,
         until: { ...num, required: true },
         assumptions: objects,
+        related: strings,
+        followKinds: strings,
+        direction: str,
+        labels: strings,
+        limit: num,
+        query: str,
+        kind: str,
+        fields: strings,
+        offset: num,
         paths: objects,
         shared: strings
       },
       output,
-      async execute({ base, draft, until, assumptions, paths, shared }, exec) {
+      async execute({ base, draft, until, assumptions, paths, shared, related, ...options }, exec) {
         const book = resolve(exec),
           s = source(book, draft, base),
           v = s.view
         z.number().int().min(v.through).max(1000000).parse(until)
+        if (!related && Object.keys(options).length) throw Error('请用 related 指定试演后要核对的对象。')
+        if (related && !db.registry.forView(v).some((d) => d.id === 'characters'))
+          throw Error('尚未启用档案与关系领域。')
         if (paths !== undefined) {
+          if (related) throw Error('paths 与 related 请分开试演')
           if (assumptions !== undefined) throw Error('paths 与 assumptions 请分开试演')
           const request = current(book, s.base).request
           const session = exec.agent?.session.id
@@ -471,7 +569,7 @@ export function registerCompact(
           return json
         }
         if (shared !== undefined) throw Error('shared 需要 paths')
-        if (!assumptions) {
+        if (!assumptions && !related) {
           const result = forecast(scenario(v.project, db.registry), v.through, until)
           const events = [...v.events, ...result.events]
           const arrivals = result.deliveries.slice(0, 8).map(({ source, to, at, via }) => {
@@ -498,7 +596,10 @@ export function registerCompact(
             })
           })
         }
-        const ops = z.array(db.registry.parser('op')).max(50).parse(assumptions)
+        const ops = z
+          .array(db.registry.parser('op'))
+          .max(50)
+          .parse(assumptions ?? [])
         if (ops.some((o) => o.op === 'advance')) throw Error('请用 until 设置试演范围')
         const test = (list: typeof ops) =>
           applyBatch({ ...v.project, horizon: until }, list, 'simulation', db.registry)
@@ -511,6 +612,12 @@ export function registerCompact(
         return JSON.stringify({
           base: s.base,
           until,
+          ...(related && {
+            projection: {
+              ...readRelated(alternate, { related, ...options }, { base: s.base, draft }),
+              hypothetical: true
+            }
+          }),
           timeline: future.slice(0, 20).map((e) => ({
             id: e.id,
             at: e.at,
@@ -556,10 +663,15 @@ export function registerCompact(
     defineTool({
       name: 'world_edit',
       description:
-        '误建实体先用 world_query 核对 ref，同名勿猜。world_read({removal:ref}) 查引用，changes 用 {op:"remove",type:"entity",id:"character:人物ID"}，同删直接关系。勿改名作废。只删误录关系用 {op:"remove",type:"relation",id:"记录ID"}，场景简写关系用 {op:"event.patch",event:"事件ID",relation:null}。' +
-        '保存草稿并自动校验。人物、势力间已明确的关系要同时用 {op:"relation.put",item:{id:"r1",from:"character:甲",to:"faction:社",label:"社长"}}，变化用新 id 加 event。续写并行暗线用 {op:"thread.step",id:"s1",thread:"线索ID",origin:"scene-c2",actor:"乙",title:"转移",detail:"场外进展"}，放在 chapter.append 后，默认与 origin 同刻，可指定 at。要补叙已过去的暗线，另建不含 chapter.append 的草稿，挂到原场景并核对 historyChange，无需推进时间。' +
+        '保存草稿并校验。首次省略 draft，多世界线带当前 line 和 base。修订只传最新 draft 与非空 changes。每项都要 op。' +
         profileGuide +
-        '已有档案请用 {op:"entity.patch",ref:"character:lin",profile:{身份:"船长"}} 局部修改。rule.put 仅供人物行动规划。首次写稿省略 draft，服务自动分配。多世界线新草稿须带 world_read() 返回的当前 line 和 base。续写例 changes:[{op:"chapter.append",id:"c2",chapter:"第二章",at:9,actor:"行动者ID",detail:"本章关键变化",paragraphs:["首段","次段"]}]。at 取正史之后，自动推进并保留过去，段号 c2-1、c2-2，默认同一时刻。跨时刻时用 {op:"passage.link",ids:["c2-2"],event:"对应事件ID"} 逐场关联，先用 event.put 安排或复用已有事件。可加 track、relation:[人物ID,人物ID,关系]、messages:[{to,via,memory:{note}}]。回收可再加 {op:"promise.payoff",id,quote} 逐字引用新段。暂缓回收用 {op:"promise.defer",id}。单段用 {op:"passage.write",id,chapter,text}，改写用原 id。若情节变化，用 {op:"scene.describe",event:"scene-c2",detail:"新的场景摘要"} 更新 changes.scenes 中关联的事件。checks 可选，仅首步可传，如 [{kind:"passage",id:"c2-1",contains:"首段"}]。修订只传 draft 和非空 changes。人物回应可用 event.put，item 含 id、actor、at、response:{...signal.basis,reason:行动理由}、expects 和 fragment:{title,track,detail}。event.put 只安排事件。若要求推进至 T3，在 changes 最后加 {op:"advance",to:3}，以回执 changes.to 为准。其他操作见 world_read capabilities。',
+        '已有档案局部修改 {op:"entity.patch",ref:"character:lin",profile:{身份:"船长"}}，不套 item。' +
+        '六类档案间的明确关系用 {op:"relation.put",item:{id:"r1",from:"character:lin",to:"faction:社",label:"社长",membership:true}}。仅隶属势力时标 membership，可多重归属。变化用新 id 加 event。' +
+        '多条同类联系可用 {op:"relation.batch",id:"pack",from:"character:lin",to:["object:a","object:b"],label:"携带"}，最多 40 项。批量改写加 replaces 原名称，解除用原 label 加 ended:true，均需新批次 id 和成功 event。可执行条件另用事实、needs、sets。' +
+        '续写例 changes:[{op:"chapter.append",id:"c2",scene:"重逢",at:9,actor:"lin",detail:"本场变化",paragraphs:["首段","次段"]}]。省略 chapter 接续末章，另起新章才填。可连写多场，各用新 id，at 从正史之后递增。段号 c2-1、c2-2。' +
+        '同刻暗线放在该场之后 {op:"thread.step",id:"s1",thread:"线索ID",origin:"scene-c2",actor:"乙",title:"转移",detail:"场外进展"}。补叙过去请另建稿并核对 historyChange。' +
+        '改原段用 {op:"passage.write",id,text}，情节有变用 {op:"scene.describe",event:"scene-c2",detail:"新摘要"}。event.put 仅安排事件，实际推进到 T3 需 {op:"advance",to:3}，以 changes.to 为准。' +
+        'checks 仅首步可选，普通续写无需场数验收。删除前用 world_read({removal:ref}) 或 world_read({removals:[ref]}) 核对引用，移除误录用 {op:"remove",type:"entity",id:"character:lin"} 或 type:"relation" 加记录 ID。其他操作见 world_read({capabilities:[]})。',
       parameters: {
         base: num,
         line: str,
@@ -589,18 +701,28 @@ export function registerCompact(
             )
           const { task, step } = draft ? decode(draft) : { task: randomUUID(), step: 0 }
           const project = draft ? source(book, draft, base).view.project : head.project
-          const operations = changes.map((change) =>
-            change.op === 'passage.write'
+          const operations = changes.map((change, index) => {
+            if (!change.op || (change.op === 'entity.patch' && 'item' in change)) {
+              const path =
+                'changes[' + index + '] ' + (!change.op ? '缺少 op。' : 'entity.patch 不接收 item。')
+              const item = change.item
+              if (item && typeof item === 'object' && 'from' in item && 'to' in item)
+                throw Error(path + '记录关系用 {op:"relation.put",item:{id,from,to,label}}。')
+              throw Error(
+                path +
+                  '新建用 {op:"entity.put",item:{kind,id,name,profile}}，局部修改用 {op:"entity.patch",ref:"character:lin",profile:{身份:"船长"}}。'
+              )
+            }
+            return change.op === 'passage.write'
               ? {
                   id: randomUUID(),
                   chapter:
                     project.passages.find((p) => p.id === change.id)?.chapter ??
-                    project.passages.at(-1)?.chapter ??
-                    '第一章',
+                    continuationTitle(project.passages),
                   ...change
                 }
               : change
-          )
+          })
           const writes = operations.flatMap((op) =>
             op.op === 'passage.write'
               ? [op.id]
@@ -648,9 +770,13 @@ export function registerCompact(
                       : operations.some((o) => o.op === 'thread.step') && !writes.length
                         ? '暗线推进'
                         : operations.every((op) =>
-                              ['entity.put', 'entity.patch', 'relation.put', 'faction.put'].includes(
-                                String(op.op)
-                              )
+                              [
+                                'entity.put',
+                                'entity.patch',
+                                'relation.put',
+                                'relation.batch',
+                                'faction.put'
+                              ].includes(String(op.op))
                             )
                           ? '世界设定'
                           : '创作草稿'),
@@ -665,7 +791,7 @@ export function registerCompact(
           }
           if (exec.agent)
             db.record(book, exec.agent.session.id, exec.name, exec.callId, undefined, report.base)
-          return receipt(report)
+          return receipt(report, 'edit', sessions && db.writingMode(exec.agent?.session.id) === 'auto')
         }
         const session = unbound(exec.agent?.session.id)
         if (session && !draft && line === undefined && (base === undefined || base === 0))
@@ -683,7 +809,7 @@ export function registerCompact(
       description: '把指定版本的草稿送给作者审阅。pending 等待作者决定，正史尚未改变。',
       parameters: {
         draft: { ...str, required: true },
-        pause: { ...str, description: '本轮有故事线但只推进正文时，简述场外暂缓的理由。' }
+        pause: { ...str, description: '仅当回执 evolution.check 为真且决定暂缓场外进展时，简述理由。' }
       },
       output,
       async execute({ draft, pause }, exec) {
@@ -691,10 +817,16 @@ export function registerCompact(
           { task, step } = decode(draft)
         const report = review(db, book, task, step)
         if (report.status === 'validated' && report.evolution?.check && !pause?.trim()) return receipt(report)
-        const r = submit(db, book, task, step, pause?.trim().slice(0, 500))
+        const r = submit(
+          db,
+          book,
+          task,
+          step,
+          report.evolution?.check ? pause?.trim().slice(0, 500) : undefined
+        )
         if (exec.agent)
           db.record(book, exec.agent.session.id, exec.name, exec.callId, r.request ?? undefined, r.base)
-        return receipt(r)
+        return receipt(r, 'submit')
       }
     })
   )

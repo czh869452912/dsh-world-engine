@@ -10,6 +10,7 @@ import { compare } from '../project/changes.js'
 import { assetId } from '../project/model.js'
 import { pendingFields } from '../project/dossier.js'
 import { reviewMap } from '../knowledge/reviewMap.js'
+import { unlinkedClues } from '../knowledge/related.js'
 import { applyBatch, validate, type Check, type Command } from './operations.js'
 
 const edit = (db: Library) =>
@@ -158,7 +159,7 @@ export function review(db: Library, book: string, task: string, step?: number, a
   const diff = compare(original, current)
   const edited = new Set(
     data.operations.flatMap((op) => {
-      if (op.op === 'entity.patch') return [op.ref]
+      if (op.op === 'entity.patch') return [String(op.ref)]
       if (op.op !== 'entity.put') return []
       const e = op.item as { kind: string; id: string }
       return [e.kind + ':' + e.id]
@@ -176,6 +177,21 @@ export function review(db: Library, book: string, task: string, step?: number, a
   )
   const mail = deliveryChanges(original, current)
   const latestStep = step === undefined ? row.step : db.task(book, task)!.step
+  const scenes = new Set<string>(),
+    pages = new Set<string>()
+  for (const op of data.operations) {
+    if (op.op === 'chapter.append') scenes.add('scene-' + op.id)
+    if (op.op === 'thread.step') scenes.add(String(op.id))
+    if (op.op === 'scene.describe') scenes.add(String(op.event))
+    if (op.op === 'passage.write') pages.add(String(op.id))
+  }
+  const clues =
+    !saved &&
+    !outdated &&
+    row.step === latestStep &&
+    db.registry.forView(current).some((d) => d.id === 'characters')
+      ? unlinkedClues(current, edited, scenes, pages)
+      : undefined
   const past = diff.events.filter(
     (e) => (e.before?.at ?? Infinity) <= diff.from || (e.after?.at ?? Infinity) <= diff.from
   )
@@ -227,6 +243,7 @@ export function review(db: Library, book: string, task: string, step?: number, a
       }
     }),
     changes: {
+      ...(clues && { unlinked: clues }),
       ...(incomplete.length && {
         incomplete: incomplete.slice(0, 8),
         totalIncomplete: incomplete.length,

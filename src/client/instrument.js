@@ -1,18 +1,21 @@
-// Scoped to the two DSH world surfaces. Chat and host controls inherit the host theme.
+// Only plugin-owned surfaces receive the palette. DSH controls and messages
+// keep the host theme.
 export const instrument = `
-.dwe.dwTerminal{
+.dwe.dwTerminal,.dwSubmission[data-mode],.dwModePicker[data-mode]{
   color-scheme:light;
   --ground:#eaeae5;--card:#fbfbf8;--ink:#1e282b;--mute:#556166;--edge:#c9ceca;--accent:#a83a0a;--flare:#fb5814;
   --wash:#1d303909;--tint:#fa5e121a;--grid:#5564640b;--mono:Consolas,"SFMono-Regular",monospace;
   --plot:#f7f7f1;--plot-center:#fffefa;--plot-edge:#e4e7df;--rule:#758483;--mesh:#3a4e5316;
   --mark:#06685f;--org:#654787;--gold:#855506;--danger:#aa301f;--blue:#285c8c;--rose:#913766;
   --focus-fill:#ffe2ce;--particle:#2c5657;--active-ink:#ffffff;
+}
+.dwe.dwTerminal{
   --pad:clamp(12px,1.2vw,20px);
   background-color:var(--ground);color:var(--ink);padding:10px var(--pad) 18px;
   background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);
   background-size:24px 24px;accent-color:var(--flare);scrollbar-color:var(--mute) var(--ground);
 }
-.dwe.dwTerminal[data-mode=night]{
+.dwe.dwTerminal[data-mode=night],.dwSubmission[data-mode=night],.dwModePicker[data-mode=night]{
   color-scheme:dark;--ground:#10171b;--card:#182126;--ink:#e4ebec;--mute:#a4b7bf;--edge:#36474e;
   --accent:#6cecdc;--flare:#51e4d4;--wash:#dafbff0a;--tint:#53ece51a;--grid:#abdfed09;
   --plot:#0e191e;--plot-center:#1a3038;--plot-edge:#091217;--rule:#77909b;--mesh:#a3d8e317;
@@ -20,25 +23,27 @@ export const instrument = `
   --focus-fill:#1d4546;--particle:#8fccde;--active-ink:#0a1b1e;
 }
 .dwTerminal .dwHeading{
-  position:relative;isolation:isolate;display:flex;justify-content:space-between;align-items:center;
-  margin:0 0 14px;padding:14px;border-bottom:1px solid var(--edge);
+  position:relative;isolation:isolate;border-bottom:1px solid var(--edge);
   background:linear-gradient(100deg,var(--card),transparent 74%);
 }
 .dwTerminal .dwHeading:after{
   content:'';position:absolute;bottom:-1px;left:var(--pad);height:3px;width:56px;background:var(--flare);
 }
-.dwTerminal .dwOrbit{position:absolute;height:100%;width:310px;right:10%;top:0;z-index:-1;pointer-events:none}
-.dwTerminal .dwIdentity{max-width:55%;min-width:0}
+.dwTerminal .dwHeading>.dwOrbit{position:absolute;height:100%;width:33%;right:12%;opacity:.65;top:0;z-index:-1;pointer-events:none}
 .dwTerminal .dwBrand{display:flex;align-items:center;gap:9px;font:700 11px var(--mono);letter-spacing:.16em}
 .dwTerminal .dwBrand svg{color:var(--flare)}
-.dwTerminal .dwHeading h2{font:750 25px/1.25 system-ui,sans-serif;letter-spacing:.03em;margin:7px 0 2px}
+.dwTerminal .dwHeading h2{font:750 22px/1.3 system-ui,sans-serif;letter-spacing:.03em;margin:0}
 .dwTerminal .dwHeading small{font:12px/1.45 var(--mono)}
-.dwTerminal .dwHeadTools{display:flex;align-items:center;align-self:start;gap:4px}
+.dwTerminal .dwHeadTools{display:flex;align-items:center;align-self:center;gap:4px}
 .dwTerminal .dwHeadTools button[title],.dwTerminal .dwMore summary{
   display:grid;place-items:center;background:var(--card);border:1px solid var(--edge);width:31px;height:31px;padding:0;box-sizing:border-box
 }
-.dwTerminal .dwMore{padding:0}
-.dwTerminal .dwMore div{border-radius:2px;top:36px;background:var(--card);color:var(--ink)}
+.dwTerminal .dwMore{position:relative;padding:0}
+.dwTerminal .dwMore summary{list-style:none;letter-spacing:2px}
+.dwTerminal .dwMore div{
+  position:absolute;z-index:5;right:0;top:36px;display:grid;gap:5px;padding:10px;width:170px;
+  background:var(--card);color:var(--ink);border:1px solid var(--edge);border-radius:2px;box-shadow:0 8px 32px #18202b1a
+}
 .dwTerminal .dwMore button{text-align:start}
 .dwTerminal .dwLaunch{background:var(--card);padding:18px;border-top:2px solid var(--ink)}
 .dwTerminal .dwLaunch input{width:100%;margin-bottom:5px}
@@ -55,9 +60,6 @@ export const instrument = `
 .dwTerminal .dwModes{background:none;padding:0;gap:0;border:1px solid var(--edge)}
 .dwTerminal .dwModes button{padding:6px 14px}
 .dwTerminal .dwModes button+button{border-left:1px solid var(--edge)}
-.dwTerminal nav{gap:0;background:var(--card);border:1px solid var(--edge);margin:0 0 12px}
-.dwTerminal nav button{flex:1;padding:9px;font-weight:600}
-.dwTerminal nav button[aria-pressed=true]{background:var(--tint);box-shadow:inset 0 -3px var(--flare)}
 .dwTerminal .dwBody :is(.dwBlock,.dwScene,.dwRevision,.dwBook aside,.dwPaper,.dwPursuit,.dwSummary,.panel){
   background:var(--card);border:1px solid var(--edge)
 }
@@ -106,20 +108,14 @@ export const instrument = `
 .dwTerminal .atlas .laneDot{border-radius:0}
 .dwTerminal .atlas .pill{border-radius:1px;color:var(--accent)}
 .dwTerminal .atlas .bar{margin-bottom:8px}
-@container(max-width:580px){
-  .dwTerminal .dwOrbit{right:0;width:54%}
-  .dwTerminal .dwHeading h2{font-size:22px}
-}
 @container(max-width:400px){
-  .dwTerminal .dwHeading{padding-block:11px}
-  .dwTerminal .dwHeading .dwOrbit{right:0;top:24%;height:76%;width:51%}
   .dwTerminal .dwBody :is(.dwScene,.dwBlock,.dwPursuit,.dwRevision){padding:10px}
   .dwTerminal .dwBrand{letter-spacing:.08em}
   .dwTerminal .dwModes button{padding-inline:8px}
   .dwTerminal .dwHeading small{font-size:11px}
 }
 @media(prefers-reduced-motion:no-preference){
-  .dwTerminal .dwOrbit{animation:dwProject .22s ease-out}
+  .dwTerminal .dwHeading>.dwOrbit{animation:dwProject .22s ease-out}
   @keyframes dwProject{from{opacity:0;transform:translateX(-6px)}}
 }
 @media(prefers-reduced-motion:reduce){.dwTerminal button{transition:none}}

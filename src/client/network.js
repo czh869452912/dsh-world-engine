@@ -1,4 +1,5 @@
-const pairKey = (a, b) => JSON.stringify(a < b ? [a, b] : [b, a])
+import { solveLayout, layoutSize } from './freeLayout.js'
+export { frame, pairKey, connectionIndex } from '../knowledge/frame.ts'
 // A correction is inserted after the chosen action, including within a single tick.
 export function relationAt(map, events, from, to, event) {
   const index = event ? events.findIndex((e) => e.id === event) : -1
@@ -9,44 +10,6 @@ export function relationAt(map, events, from, to, event) {
     result = r.ended ? undefined : r
   }
   return result
-}
-// Collapse a pair to a single visual edge. Each direction and attitude keeps its own state.
-export function frame(map, at, mentions = true) {
-  const nodes = new Map(map.nodes.filter((n) => n.at <= at).map((n) => [n.ref, n]))
-  const pairs = new Map()
-  for (const r of map.records) {
-    if (r.at > at) break
-    if (!mentions && r.layer === '提及') continue
-    const key = pairKey(r.from, r.to)
-    const pair = pairs.get(key) ?? { key, from: r.from, to: r.to, history: [], states: new Map() }
-    pairs.set(key, pair)
-    const channel = JSON.stringify([r.from, r.layer, r.aspect])
-    const last = pair.states.get(channel)
-    let row = r
-    if (r.layer === '信任') {
-      const same = last?.at === r.at
-      const base = same ? last.base : (last?.score ?? 0)
-      const sum = r.delta + (same ? last.sum : 0)
-      const score = Math.max(-100, Math.min(100, base + sum))
-      row = { ...r, base, sum, score, label: '信任 ' + score }
-    }
-    pair.history.push(row)
-    if (r.ended || r.conflict) pair.states.delete(channel)
-    else pair.states.set(channel, row)
-  }
-  const edges = new Map()
-  for (const pair of pairs.values()) {
-    const active = [...pair.states.values()].filter((r) => r.layer !== '提及')
-    if (!active.length && pair.history.some((r) => r.layer !== '提及')) continue
-    pair.hint = !active.length
-    pair.current = active.length ? active : [pair.history.at(-1)]
-    // A repeated mention or a renamed scene changes evidence, not the relationship.
-    pair.signature = JSON.stringify(
-      pair.current.map((r) => JSON.stringify([r.from, r.to, r.layer, r.aspect, r.label])).sort()
-    )
-    edges.set(pair.key, pair)
-  }
-  return { nodes, edges, pairs }
 }
 export function networkDiff(now, before) {
   const added = new Set(),
@@ -83,9 +46,156 @@ export function networkDiff(now, before) {
   }
   return { added, touched, changed, removed, missing }
 }
+// A focused network is a star. Two ordered banks allow much larger labels
+// than a ring with dozens of neighbours and keep every spoke in its own lane.
+function star(items, center, compact) {
+  const w = compact ? 356 : 640
+  const sides = items
+    .filter((n) => n.ref !== center)
+    .sort((a, b) => a.ref.split(':')[0].localeCompare(b.ref.split(':')[0], 'en'))
+  const rows = Math.ceil(sides.length / 2)
+  const h = rows * (compact ? 48 : 60) + 22
+  const nodes = new Map([[center, { ...items.find((n) => n.ref === center), x: w / 2, y: h / 2 }]])
+  sides.forEach((n, i) => {
+    const left = i < rows
+    const y = 11 + (((i % rows) + 0.5) * (h - 22)) / (left ? rows : sides.length - rows)
+    nodes.set(n.ref, { ...n, x: left ? 58 : w - 58, y })
+  })
+  return { nodes, w, h, center, compact }
+}
+
+// A force pass is only an approximation. Reserve actual label rectangles
+// afterwards, keeping the hub and stable anchors in place first.
+function separate(points, center, w, h) {
+  const placed = []
+  const priority = (p) => (p.ref === center ? 2 : Number(!!p.anchor))
+  for (const p of [...points].sort((a, b) => priority(b) - priority(a))) {
+    const clear = (x, y) => placed.every((q) => Math.abs(q.x - x) >= 104 || Math.abs(q.y - y) >= 40)
+    if (!clear(p.x, p.y)) {
+      let distance = Infinity,
+        best
+      const consider = (x, y) => {
+        const d = (x - p.x) ** 2 + (y - p.y) ** 2
+        if (d < distance && x >= 54 && x <= w - 54 && y >= 22 && y <= h - 22 && clear(x, y)) {
+          best = { x, y }
+          distance = d
+        }
+      }
+      for (const q of placed) {
+        consider(q.x + 105, p.y)
+        consider(q.x - 105, p.y)
+        consider(p.x, q.y + 41)
+        consider(p.x, q.y - 41)
+      }
+      if (!best) {
+        for (let y = 22; y <= h - 22; y += 41) for (let x = 54; x <= w - 54; x += 105) consider(x, y)
+      }
+      if (!best) return false
+      Object.assign(p, best)
+    }
+    placed.push(p)
+  }
+  return true
+}
+
+// Swap settled badges, never their IDs. Only edges incident to the swapped
+// endpoints change geometry. Score each crossing once and penalize paths
+// through another label. Preserve previous positions during live replay.
+function untangle(points, links) {
+  if (links.length < 2 || links.length > 360 || points.length > 160) return
+  const incident = new Map(points.map((p) => [p, []]))
+  links.forEach(([a, b], i) => {
+    incident.get(a).push(i)
+    incident.get(b).push(i)
+  })
+  const active = points.filter((p) => incident.get(p).length && !p.anchor)
+  // Keep a predictable work bound for dense views by sampling pairs evenly.
+  const n = active.length,
+    m = links.length
+  if (n < 2) return
+  const stride = Math.max(1, Math.ceil((n * m * (m + points.length) * 8) / 2400000))
+  const moved = new Set()
+  const cost = (limit = Infinity) => {
+    let score = 0
+    for (const i of moved) {
+      const [a, b, weight] = links[i]
+      const dx = b.x - a.x,
+        dy = b.y - a.y
+      score += (weight * (dx * dx + dy * dy)) / 150000
+      const left = Math.min(a.x, b.x) - 50,
+        right = Math.max(a.x, b.x) + 50
+      const top = Math.min(a.y, b.y) - 18,
+        bottom = Math.max(a.y, b.y) + 18
+      const pad = Math.abs(dx) * 18 + Math.abs(dy) * 50
+      for (const p of points) {
+        if (p === a || p === b || p.x < left || p.x > right || p.y < top || p.y > bottom) continue
+        if (Math.abs(dx * (p.y - a.y) - dy * (p.x - a.x)) < pad) score += weight * 1.8
+      }
+      for (let j = 0; j < m; j++) {
+        const [c, d, w] = links[j]
+        if (c === a || c === b || d === a || d === b || (j < i && moved.has(j))) continue
+        if ((dx * (c.y - a.y) - dy * (c.x - a.x)) * (dx * (d.y - a.y) - dy * (d.x - a.x)) >= 0) continue
+        const vx = d.x - c.x,
+          vy = d.y - c.y
+        if ((vx * (a.y - c.y) - vy * (a.x - c.x)) * (vx * (b.y - c.y) - vy * (b.x - c.x)) < 0)
+          score += weight * w
+      }
+      if (score >= limit) break
+    }
+    return score
+  }
+  const swap = (a, b) => {
+    const x = a.x,
+      y = a.y
+    a.x = b.x
+    a.y = b.y
+    b.x = x
+    b.y = y
+  }
+  for (let pass = 0; pass < 5; pass++) {
+    let improved = false
+    for (let i = 0; i < n; i++) {
+      for (let j = i + 1 + ((pass * 7 + i * 3) % stride); j < n; j += stride) {
+        const a = active[i],
+          b = active[j]
+        moved.clear()
+        for (const k of incident.get(a)) moved.add(k)
+        for (const k of incident.get(b)) moved.add(k)
+        const old = cost()
+        swap(a, b)
+        if (cost(old) < old - 1e-6) improved = true
+        else swap(a, b)
+      }
+    }
+    if (stride === 1 && !improved) break
+  }
+}
+
 // Stable initial positions and collision separation, independent of the animation clock.
 export function arrange(items, edges, center, previous, compact = false) {
   const count = items.length
+  if (center && count > 7) return star(items, center, compact)
+  // Bound the all-pairs search. Use the inexpensive placement below for
+  // tiny diagrams, edgeless rosters and unusually large overviews.
+  if (!center && count >= 8 && count <= 112 && edges.length && edges.length <= 360) {
+    const { w, h } = layoutSize(count, compact)
+    if (previous?.size === count && items.every((n) => previous.has(n.ref))) {
+      const points = items.map((n) => ({ ...n, x: previous.get(n.ref).x * w, y: previous.get(n.ref).y * h }))
+      if (
+        points.every(
+          (p, i) =>
+            p.x >= 54 &&
+            p.x <= w - 54 &&
+            p.y >= 22 &&
+            p.y <= h - 22 &&
+            points.slice(i + 1).every((q) => Math.abs(q.x - p.x) >= 105 || Math.abs(q.y - p.y) >= 44)
+        )
+      )
+        return { w, h, nodes: new Map(points.map((p) => [p.ref, p])) }
+    }
+    const result = solveLayout(items, edges, compact)
+    if (result) return result
+  }
   const cols = Math.ceil(Math.sqrt(count * (compact ? 0.72 : 1.6)))
   const w = Math.max(compact ? 312 : 580, cols * 120)
   const h = Math.max(count <= 5 ? 248 : 352, Math.ceil(count / (w / 120)) * 99)
@@ -102,8 +212,19 @@ export function arrange(items, edges, center, previous, compact = false) {
     }
   })
   const nodes = new Map(points.map((n) => [n.ref, n]))
+  // With the same roster, keep positions exactly while scrubbing through
+  // history. This also avoids spending a force pass on a pure label update.
+  if (
+    !center &&
+    previous?.size === count &&
+    points.every((p) => p.anchor && p.x >= 48 && p.x <= w - 48 && p.y >= 16 && p.y <= h - 16) &&
+    points.every((p, i) =>
+      points.slice(i + 1).every((q) => Math.abs(q.x - p.x) >= 96 || Math.abs(q.y - p.y) >= 32)
+    )
+  )
+    return { nodes, w, h }
   const links = edges.map((e) => [nodes.get(e.from), nodes.get(e.to), e.hint ? 0.3 : 1])
-  if (center && count <= 12) {
+  if (center) {
     const ring = points.filter((n) => n.ref !== center)
     for (const [i, n] of ring.entries()) {
       const angle = (i * 2 * Math.PI) / ring.length
@@ -150,10 +271,13 @@ export function arrange(items, edges, center, previous, compact = false) {
       p.y = p.ref === center ? cy : Math.max(28, Math.min(h - 28, p.y))
     }
   }
-  if (!iterations)
+  if (!iterations || !separate(points, center, w, h)) {
+    const columns = Math.floor(w / 120)
     points.forEach((p, i) => {
-      p.x = 60 + (i % (w / 120)) * 120
-      p.y = 36 + Math.floor(i / (w / 120)) * 99
+      p.x = 60 + (i % columns) * 120
+      p.y = 36 + Math.floor(i / columns) * 99
     })
+  }
+  if (!center) untangle(points, links)
   return { nodes, w, h }
 }

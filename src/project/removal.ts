@@ -1,6 +1,7 @@
 import type { EntityLink, Registry } from '../services/registry.js'
 import { assetId, type Project } from './model.js'
 import { threadNames } from './threads.js'
+import { entityRef } from './dossier.js'
 
 type Action = Project['actions'][number]
 
@@ -13,15 +14,25 @@ export function actionLinks(a: Omit<Action, 'at'>, source: string, link: EntityL
   for (const resource of a.uses ?? []) link('object', resource, source, 'uses')
   // Both the author atlas and observed locations infer participants from
   // position facts, including reports authored without position.put.
-  function positions(facts: Action['sets'], field: string) {
+  function stateLinks(facts: Action['sets'], field: string) {
     for (const [key, value] of Object.entries(facts ?? {})) {
-      if (!key.startsWith('位置/') || typeof value !== 'string') continue
-      person(key.slice(3), field + '.' + key)
-      link('location', value, source, field + '.' + key)
+      const path = field + '.' + key
+      if (key.startsWith('位置/')) {
+        person(key.slice(3), path)
+        if (typeof value === 'string' && value !== '在途') link('location', value, source, path)
+      } else if (key.startsWith('持有/')) {
+        link('object', key.slice(3), source, path)
+        if (typeof value === 'string') {
+          if (value.startsWith('faction:')) link('faction', value.slice(8), source, path)
+          else person(value, path)
+        }
+      }
     }
   }
-  positions(a.sets, 'sets')
-  positions(a.onFailure?.sets, 'onFailure.sets')
+  stateLinks(a.sets, 'sets')
+  stateLinks(a.onFailure?.sets, 'onFailure.sets')
+  stateLinks(a.needs, 'needs')
+  stateLinks(a.expects, 'expects')
   function fragment(f: Action['fragment'], path: string) {
     if (!f) return
     link('thread', f.track, source, path + '.track')
@@ -35,7 +46,7 @@ export function actionLinks(a: Omit<Action, 'at'>, source: string, link: EntityL
     items?.forEach((m, i) => {
       const path = prefix + 'messages[' + i + '].'
       person(m.to, path + 'to')
-      positions(m.believes, path + 'believes')
+      stateLinks(m.believes, path + 'believes')
       person(m.memory?.trust?.person, path + 'memory.trust.person')
       person(m.memory?.attitude?.person, path + 'memory.attitude.person')
       fragment(m.fragment, path + 'fragment')
@@ -45,7 +56,7 @@ export function actionLinks(a: Omit<Action, 'at'>, source: string, link: EntityL
   messages(a.onFailure?.messages, 'onFailure.')
 }
 
-export const entityRef = /^(character|location|object|faction|thread|lore):.+$/s
+export { entityRef }
 export function removeEntity(p: Project, ref: string) {
   if (!entityRef.test(ref))
     throw Error('删除实体须用完整引用，如 character:人物ID。请先用 world_query 核对 ref')
@@ -118,5 +129,54 @@ export function removalPreview(p: Project, ref: string, registry: Registry, offs
       : !entity
         ? '无独立档案。若有派生节点，请只修正来源，不要另建同名实体。'
         : '同批处理引用，再移除档案及直接关系。正文和自由文本不变。行动可读 action:id 后用 event.put 整条替换，局部用 event.patch 或 message.remove。任职用 member.remove，素材关联用 asset.unlink。'
+  }
+}
+
+// Scan action/plugin references once for the entire proposed edit. Both ends
+// may be on the list, but removing the relation is a single side effect.
+export function removalsPreview(p: Project, refs: string[], registry: Registry, offset = 0) {
+  if (refs.length < 1 || refs.length > 40 || refs.some((ref) => !entityRef.test(ref) || ref.length > 210))
+    throw Error('请传 1–40 个完整实体引用，如 character:人物ID')
+  if (!Number.isSafeInteger(offset) || offset < 0) throw Error('分页 offset 无效')
+  const targets = new Set(refs)
+  if (targets.size !== refs.length) throw Error('删除预览的实体引用不可重复')
+  const registered = new Set((p.entities ?? []).map((e) => e.kind + ':' + e.id))
+  const counts = new Map(
+    refs.map((ref) => [ref, { ref, registered: registered.has(ref), blockers: 0, relations: 0 }])
+  )
+  const blockers = entityBlockers(p, targets, registry)
+  for (const hit of blockers) counts.get(hit.ref)!.blockers++
+  const relations = (p.relations ?? []).filter((r) => targets.has(r.from) || targets.has(r.to))
+  for (const r of relations) {
+    for (const ref of new Set([r.from, r.to])) {
+      const row = counts.get(ref)
+      if (row) row.relations++
+    }
+  }
+  const stop = offset + 16
+  const references = [
+    ...blockers.slice(offset, stop).map((hit) => ({ ...hit, effect: '先修正引用' })),
+    ...relations
+      .slice(Math.max(0, offset - blockers.length), Math.max(0, stop - blockers.length))
+      .map(({ id, from, to, label, event, ended }) => ({
+        source: 'relation:' + id,
+        from,
+        to,
+        label,
+        event,
+        ended,
+        effect: '随实体移除'
+      }))
+  ]
+  return {
+    scope: 'author',
+    targets: [...counts.values()],
+    blockers: blockers.length,
+    relations: relations.length,
+    references,
+    nextOffset: stop < blockers.length + relations.length ? stop : null,
+    hint: registry.domains.some((d) => d.removals?.entity)
+      ? '只移除误建档案。未登记的对象请核对来源。同批修正引用后每份用 {op:"remove",type:"entity",id:完整引用}。关系含已结束和计划中的记录，两端都删除时总数只计一次。正文和自由文本不变。'
+      : '此配置未启用实体删除。'
   }
 }

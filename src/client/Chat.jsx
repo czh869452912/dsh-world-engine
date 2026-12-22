@@ -1,6 +1,8 @@
 import { Chronology } from './Chronology.jsx'
 import { DeliveryChanges } from './DeliveryChanges.jsx'
 import React, { useEffect, useState } from 'react'
+import { useAppearance } from './Observatory.jsx'
+import { useReviewNote } from './useReviewNote.js'
 import { PlannedActions } from './PlannedActions.jsx'
 import { requestRevision } from './DraftActions.jsx'
 import { describeCall, outcome } from './progress.js'
@@ -82,10 +84,15 @@ const fields = {
   world: '书名',
   branch: '世界线'
 }
-export function Submission({ receipt, sessionId, send, openWorld, subscribe, refresh, ask }) {
+export function Submission({ receipt, sessionId, send, openWorld, subscribe, refresh, ask, reviewScope }) {
+  const mode = useAppearance()
   const [card, set] = useState(null)
   const [feedback, respond] = useState(false)
-  const [note, write] = useState('')
+  const [note, write] = useReviewNote(
+    reviewScope,
+    card?.book,
+    card?.status === 'pending' ? card.request : null
+  )
   const [confirmLocks, confirm] = useState(false)
   const [sent, markSent] = useState(false)
   const [busy, saving] = useState(false)
@@ -143,6 +150,7 @@ export function Submission({ receipt, sessionId, send, openWorld, subscribe, ref
         note,
         confirmLocks
       })
+      write('')
       refresh(sessionId)
     } catch (e) {
       fail(String(e))
@@ -193,7 +201,7 @@ export function Submission({ receipt, sessionId, send, openWorld, subscribe, ref
   const plain = passages.every((p) => !p.before)
   const accepted = card.status === 'accepted'
   return (
-    <article className="dwSubmission" aria-label="对话审阅" data-status={card.status}>
+    <article className="dwSubmission" aria-label="对话审阅" data-status={card.status} data-mode={mode}>
       <header>
         <span>
           {card.world} · {card.branch}
@@ -328,6 +336,11 @@ export function Submission({ receipt, sessionId, send, openWorld, subscribe, ref
               确认更改锁定条件 · {card.locks.join('、')}
             </label>
           )}
+          {!feedback && note && (
+            <small className="dwPendingNote" title={note}>
+              将随决定提交的意见 · {note}
+            </small>
+          )}
           {feedback && (
             <textarea
               aria-label="给这份稿件的意见"
@@ -341,8 +354,10 @@ export function Submission({ receipt, sessionId, send, openWorld, subscribe, ref
           )}
           {error && <p role="alert">{error}</p>}
           <footer>
-            <button onClick={() => respond(!feedback)}>{feedback ? '收起意见' : '写意见'}</button>
-            <button disabled={busy} onClick={() => decide(false)}>
+            <button aria-expanded={feedback} onClick={() => respond(!feedback)}>
+              {feedback ? '收起意见' : note ? '编辑意见' : '写意见'}
+            </button>
+            <button className="dwReject" disabled={busy} onClick={() => decide(false)}>
               退回修改
             </button>
             <button className="dwAccept" disabled={busy || blocked} onClick={() => decide(true)}>

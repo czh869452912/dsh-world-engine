@@ -7,6 +7,19 @@ import type { evaluate } from '../project/schema.js'
 import type { Entry } from '../knowledge/neighborhood.js'
 import { visibleEntries } from '../knowledge/selection.js'
 
+// Browsers may leave a partially visible button behind the pinned story lane.
+// Move only this table, by the minimum distance needed to reveal its focus ring.
+function revealMoment(button: HTMLButtonElement) {
+  const clip = button.closest<HTMLElement>('.scroll')
+  const label = button.closest('tr')?.firstElementChild
+  if (!clip || !label) return
+  const start = label.getBoundingClientRect().right + 4
+  const end = clip.getBoundingClientRect().left + clip.clientLeft + clip.clientWidth - 4
+  const rect = button.getBoundingClientRect()
+  if (rect.left < start || rect.width > end - start) clip.scrollLeft += rect.left - start
+  else if (rect.right > end) clip.scrollLeft += rect.right - end
+}
+
 function network(people: string[], entries: Entry[], focus: string, choose: (name: string) => void) {
   const wrap = stack()
   const all = entries.filter((e) => e.relation && (!focus || e.relation.slice(0, 2).includes(focus)))
@@ -194,6 +207,19 @@ export function atlas(sim: ReturnType<typeof evaluate>, jump: (passage: string) 
     filter = view.filter ?? '',
     active: Entry | undefined
   const root = stack()
+  function filterMenu(label: string, options: string[][], value: string, change: (next: string) => void) {
+    const control = select(options, value, (next) => {
+      const focused = document.activeElement === control
+      change(next)
+      // The lower panels are rebuilt on selection. Keep the keyboard on the same filter.
+      if (focused && !control.isConnected) {
+        const nextControl = root.querySelector<HTMLSelectElement>('select[aria-label="' + label + '"]')
+        nextControl?.focus({ preventScroll: true })
+      }
+    })
+    control.setAttribute('aria-label', label)
+    return control
+  }
   const actors = [
     ...new Set(
       [
@@ -262,11 +288,16 @@ export function atlas(sim: ReturnType<typeof evaluate>, jump: (passage: string) 
       row(title('世界时间'), stamp, range, ...(replay ? [replay.controls] : [])),
       row(
         search,
-        select([['', '作者全知'], ...actors.map((a) => [a, a + ' 所知'])], viewer, (v) => {
-          replay?.pause()
-          viewer = v
-          reset()
-        })
+        filterMenu(
+          '观察视角',
+          [['', '作者全知'], ...actors.map((a) => [a, a + ' 所知'])],
+          viewer,
+          (v) => {
+            replay?.pause()
+            viewer = v
+            reset()
+          }
+        )
       )
     ),
     content
@@ -275,7 +306,6 @@ export function atlas(sim: ReturnType<typeof evaluate>, jump: (passage: string) 
     content.addEventListener('pointerdown', replay.pause, true)
     content.addEventListener('keydown', replay.pause, true)
   }
-  root.querySelector('select:not([aria-label])')?.setAttribute('aria-label', '观察视角')
   search.setAttribute('aria-label', '筛选事件')
   function render() {
     Object.assign(view, { time, viewer, focus, filter })
@@ -312,7 +342,11 @@ export function atlas(sim: ReturnType<typeof evaluate>, jump: (passage: string) 
         content.querySelector('.dwField')?.scrollIntoView({ block: 'nearest' })
         return
       }
-      content.querySelector('table button.active')?.scrollIntoView({ block: 'nearest', inline: 'center' })
+      const targetButton = content.querySelector<HTMLButtonElement>('table button.active')
+      if (targetButton) {
+        targetButton.scrollIntoView({ block: 'nearest', inline: 'center' })
+        revealMoment(targetButton)
+      }
     }
     const recent = shown.filter((e) => moments.includes(e.at))
     const lanes = [...new Set(recent.map((e) => e.track))]
@@ -331,6 +365,10 @@ export function atlas(sim: ReturnType<typeof evaluate>, jump: (passage: string) 
     ]
     const table = el('table'),
       body = el('tbody')
+    table.setAttribute('aria-label', '多线进程')
+    table.addEventListener('focusin', ({ target }) => {
+      if (target instanceof HTMLButtonElement && target.matches(':focus-visible')) revealMoment(target)
+    })
     table.append(
       el('thead', '', el('tr', '', el('th', '', '故事线'), ...moments.map((t) => el('th', '', 'T' + t)))),
       body
@@ -462,28 +500,27 @@ export function atlas(sim: ReturnType<typeof evaluate>, jump: (passage: string) 
     const facts = viewer ? beliefs(log.events, viewer, time) : snapshot(log, time)
     if (!people.includes(focus)) focus = ''
     view.focus = focus
+    function selectPerson(n: string) {
+      focus = n
+      if (view.camera && n) view.camera.sky = false
+      if (view.camera) view.camera.subject = n ? { kind: 'person', name: n } : undefined
+      render()
+    }
     const relations = panel(
       bar(
         title('事件中的人物互动'),
-        select([['', '全部人物'], ...people.map((n) => [n, n])], focus, (n) => {
-          focus = n
-          if (view.camera && n) view.camera.sky = false
-          if (view.camera) view.camera.subject = n ? { kind: 'person', name: n } : undefined
-          render()
-        })
+        filterMenu(
+          '筛选互动人物',
+          [['', '全部人物'], ...people.map((n) => [n, n])],
+          focus,
+          selectPerson
+        )
       )
     )
     if (!viewer && focus && view.inspectPerson)
       relations.append(btn('查看' + focus + '的资料', () => view.inspectPerson!(focus)))
     if (people.length) {
-      relations.append(
-        network(people, shown, focus, (n) => {
-          focus = n
-          if (view.camera && n) view.camera.sky = false
-          if (view.camera) view.camera.subject = n ? { kind: 'person', name: n } : undefined
-          render()
-        })
-      )
+      relations.append(network(people, shown, focus, selectPerson))
       const records = stack()
       records.classList.add('relationshipHistory')
       for (const v of shown.filter((v) => v.relation && (!focus || v.relation.slice(0, 2).includes(focus)))) {
@@ -599,7 +636,8 @@ export function atlas(sim: ReturnType<typeof evaluate>, jump: (passage: string) 
               })
             ]
           : []),
-        select(
+        filterMenu(
+          '每页时刻数',
           [6, 12, 24].map((n) => [String(n), n + ' 个时刻']),
           String(size),
           (v) => {

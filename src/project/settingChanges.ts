@@ -1,5 +1,5 @@
 import { assetId, type Project } from './model.js'
-import { orderedProfile, templates, type Profile } from './dossier.js'
+import { affiliation, orderedProfile, templates, type Profile } from './dossier.js'
 import { localUri } from './media.js'
 import { changes } from './changes.js'
 import { conditionLabel } from './anchors.js'
@@ -45,7 +45,11 @@ function settings(p: Project) {
       type: '关系',
       title: '',
       pair: [r.from, r.to],
-      detail: (r.ended ? '解除 · ' : '') + r.label + (r.event ? ' · 依据 ' + r.event : ' · 初始设定')
+      detail:
+        (r.ended ? '解除 · ' : '') +
+        (affiliation(r) ? '隶属 · ' : r.membership === false ? '一般联系 · ' : '') +
+        r.label +
+        (r.event ? ' · 依据 ' + r.event : ' · 初始设定')
     })
   for (const [key, values] of Object.entries(p.domains)) add('属性', 'domain:' + key, key, values.join(' / '))
   for (const g of p.goals) add('目标', 'goal:' + g.id, g.actor, facts(g.target) + ' · 期限 T' + g.until)

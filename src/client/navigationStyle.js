@@ -7,6 +7,7 @@ export const navigationStyle = `
 .dwTerminal .dwStations svg{position:absolute;right:6%;top:50%;width:min(31%,92px);transform:translateY(-50%);color:var(--accent)}
 .dwTerminal .dwStations b{font-size:15px;font-weight:680;letter-spacing:.03em}
 .dwTerminal .dwStations button:hover{border-color:var(--flare);background:var(--tint)}
+.dwTerminal .dwStations button:focus-visible{outline-offset:-4px}
 .dwTerminal .dwStations small{font-size:12px}
 .dwTerminal .dwIndex{padding:0;background:var(--card);color:var(--ink);margin:auto;width:min(820px,94vw);max-height:85vh;overflow:auto;border:1px solid var(--edge);border-top:4px solid var(--flare);box-shadow:0 22px 64px #030a1350;overscroll-behavior:contain}
 .dwTerminal .dwIndex::backdrop{background:#111f2890;backdrop-filter:blur(5px)}
@@ -14,7 +15,9 @@ export const navigationStyle = `
 .dwIndex>div>.dwIndexControls{position:sticky;z-index:1;top:0;padding:12px 0 8px;margin-top:-12px;background:var(--card)}
 .dwIndex .dwIndexGrid section{border:none;padding:0}
 .dwTerminal .dwIndexGrid button:focus-visible{outline-offset:-2px}
-.dwTerminal .dwIndexGrid button:focus{scroll-margin-top:116px}
+.dwTerminal .dwIndexGrid button:focus{scroll-margin-top:145px}
+.dwIndexHint{display:flex;align-items:center;justify-content:space-between;margin-top:6px;gap:8px}
+.dwIndexHint [role=status]{font:12px var(--mono);white-space:nowrap}
 .dwIndex header{display:flex;gap:16px;align-items:center;margin:0 0 14px}
 .dwIndex header strong{font-size:19px;white-space:nowrap}
 .dwIndex header button{margin-left:auto;white-space:nowrap}
@@ -38,12 +41,13 @@ export const navigationStyle = `
 .dwTerminal .dwLineTop{gap:8px;z-index:4}
 .dwTerminal .dwLineTop .dwHeadTools{align-self:center;flex-shrink:0}
 .dwTerminal .dwLineDesk .dwMapPanel,.dwTerminal .dwNetwork{container-type:inline-size}
-@container(max-width:640px){
-  .dwTerminal .dwStations button{padding:9px;gap:2px}
-  .dwTerminal .dwStations svg{position:static;transform:none;width:46px;margin-bottom:4px}
-  .dwTerminal .dwStations small{font-size:11px}
-  .dwTerminal .dwStations b{font-size:13px}
+@container(max-width:760px){
+  .dwTerminal .dwStations button{padding:10px 12px;gap:2px}
+  .dwTerminal .dwStations svg{width:min(30%,68px)}
+  .dwTerminal .dwStations b{font-size:14px}
   .dwTerminal .dwStations{gap:5px;grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@container(max-width:640px){
   .dwTerminal .dwHeadTools .dwIndexButton{padding:0 6px}
   .dwTerminal .dwIndexButton:before{display:none}
   .dwTerminal .dwLineTop strong{font-size:16px}
@@ -53,9 +57,11 @@ export const navigationStyle = `
   .dwe.dwTerminal .dwNetTime button{padding:3px 6px}
   .dwTerminal .dwNetHead strong{font-size:14px}
   .dwTerminal .dwNetHead .dwHeadTools{margin-left:auto}
-  .dwTerminal .dwSubnav button{padding-inline:6px}
-  .dwTerminal .dwStations small{display:none}
-  .dwTerminal .dwHeading{padding:10px 6px}
+  .dwTerminal .dwStations button{padding:9px}
+  .dwTerminal .dwStations b{font-size:13px}
+  .dwTerminal .dwStations small{font-size:11px}
+  .dwTerminal .dwStations svg{width:26%;right:5%}
 }
+@container(max-width:256px){.dwTerminal .dwStations svg{display:none}}
 @media(prefers-reduced-motion:reduce){.dwTerminal *{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
 `

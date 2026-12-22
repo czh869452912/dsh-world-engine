@@ -59,7 +59,11 @@ export function DraftActions({ report, ask, action, inspect, fail }) {
       )}
       {report.feedback && <p>作者意见 · {report.feedback}</p>}
       <div className="line">
-        {report.request && <button onClick={() => inspect(report.request)}>查看送审版本</button>}
+        {report.request && (
+          <button data-return-key={'task:' + task} onClick={() => inspect(report.request)}>
+            查看送审版本
+          </button>
+        )}
         {!report.latestStep && status === 'validated' && (
           <button className="primary" disabled={busy} onClick={() => resume(true)}>
             送审此稿

@@ -43,9 +43,17 @@ export function NodePreview({ dialog }) {
       )
       el.setAttribute('aria-describedby', id)
       box.showPopover()
+      position(el)
+    }
+    function position(el) {
       const r = el.getBoundingClientRect(),
         w = box.offsetWidth,
         h = box.offsetHeight
+      const bounds = root.getBoundingClientRect()
+      if (r.bottom < bounds.top || r.top > bounds.bottom || r.right < bounds.left || r.left > bounds.right) {
+        hide()
+        return
+      }
       const x = Math.max(8, Math.min(innerWidth - w - 8, r.left + (r.width - w) / 2))
       const y = r.top > h + 16 ? r.top - h - 8 : Math.min(innerHeight - h - 8, r.bottom + 8)
       box.style.left = x + 'px'
@@ -62,7 +70,17 @@ export function NodePreview({ dialog }) {
       timer = setTimeout(() => open(target), e.type === 'focusin' ? 50 : 210)
     }
     function exit(e) {
+      if (e.type === 'pointerout' && current?.matches(':focus-within')) return
       if (current?.contains(e.target) && !current.contains(e.relatedTarget)) out()
+    }
+    function reflow(e) {
+      if (!current || e.target === box) return
+      // Keyboard focus can trigger an automatic pan after a resize. Let a
+      // pending preview open at the final position, or realign a visible one.
+      const visible = box.matches(':popover-open')
+      if (current.matches(':focus-within')) {
+        if (visible) position(current)
+      } else if (e.type === 'resize' || visible || !current.matches(':hover')) hide()
     }
     function key(e) {
       if (e.key === 'Escape' && box.matches(':popover-open')) {
@@ -78,11 +96,8 @@ export function NodePreview({ dialog }) {
       [root, 'focusout', exit],
       [root, 'pointerdown', hide],
       [root, 'dragstart', hide],
-      [root, 'scroll', () => {
-        // Layout can finish scrolling between pointerover and the delayed preview.
-        if (box.matches(':popover-open') || !current?.matches(':hover,:focus-within')) hide()
-      }],
-      [window, 'resize', hide],
+      [root, 'scroll', reflow],
+      [window, 'resize', reflow],
       [window, 'keydown', key],
       [box, 'pointerenter', () => clearTimeout(leave)],
       [box, 'pointerleave', out]

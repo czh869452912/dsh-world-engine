@@ -222,7 +222,7 @@ export const storylines: Domain = {
             text:
               '已有 ' +
               open.length +
-              ' 条故事线。续写前用 world_read 核对 threads、人物动机和场外变化。与正文同期的暗线用 thread.step 关联场景，按依据改变世界，不提前泄露。无合适进展时说明暂缓理由。'
+              ' 条故事线。按动机推进场外事件，用 thread.step 同刻关联。仅 evolution.check 为真且无合理进展时填 pause。'
           }
         ]
       : []

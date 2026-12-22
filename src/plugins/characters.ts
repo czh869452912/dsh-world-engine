@@ -5,6 +5,7 @@ import { operation, condition, type Domain } from '../services/registry.js'
 import { plan, received } from '../engine/index.js'
 import { put, byId, removeById } from './shared.js'
 import { entityBlockers, entityRef, removeEntity } from '../project/removal.js'
+import { relationBatch, applyRelations } from '../project/relationBatch.js'
 const fields = schema.shape
 const time = z.number().int().nonnegative().max(1000000)
 
@@ -24,20 +25,11 @@ export const characters: Domain = {
   ],
   panels: [{ id: 'people', title: '人物', order: 50 }],
   context: ({ view }) => [
-    ...(view.project.entities?.length
-      ? [
-          {
-            priority: 54,
-            text: '人物档案须写性别、身份。未知写“待定”。用 entity.patch 修订字段。详见 world_read({capabilities:["characters"]})。'
-          }
-        ]
-      : []),
-    ...(view.project.entities?.some((e) => e.kind === 'character' || e.kind === 'faction') &&
-    !view.project.relations?.length
+    ...((view.project.entities?.length ?? 0) > 1
       ? [
           {
             priority: 92,
-            text: '设定阶段不推进时间。人物与势力间明确的关系请同时用 relation.put 记录，避免仅写在简介中。严禁把提及当成已确认关系。'
+            text: '场景或改档依赖现状时用 world_read({related:[完整引用]}) 一次查多方和物品限制，修订加 draft。明确联系用 relation.put，多条同类联系用 relation.batch。提及只供核对。人物所知另查 actor。'
           }
         ]
       : []),
@@ -115,9 +107,14 @@ export const characters: Domain = {
     rule: (p, id) => removeById(p.rules, id)
   },
   commands: {
+    'relation.batch': operation(
+      relationBatch,
+      'relation.batch(id,from,to:[完整引用],label,membership?,event?,replaces?,ended?) 一次给同一起点登记 1–40 条同名联系。编号为批次id#1、#2 等。改写须用新批次、成功事件和 replaces 原关系名，解除用新批次、成功事件、原 label 和 ended:true。整批核对，任何冲突都不保存。',
+      applyRelations
+    ),
     'relation.put': operation(
       z.object({ op: z.literal('relation.put'), item: relation }).strict(),
-      'relation.put(item:{id,from:"character:人物ID",to:"faction:势力ID",label:"隶属",event?,ended?}) 两端均可为人物或势力。初始关系省略 event。变化用新 id 绑定成功事件，同方向最新状态生效，剧情中解除加 ended:true。纠正误录用 {op:"remove",type:"relation",id:"记录ID"}，可能恢复前一条关系。',
+      'relation.put(item:{id,from:"character:人物ID",to:"faction:势力ID",label:"成员",membership:true,event?,ended?}) 两端可为任意已建档实体。仅人物或下属势力明确隶属势力才标 membership:true，可分别登记多个归属。初始关系省略 event。变化用新 id 绑定成功事件，同方向最新状态生效，剧情中解除加 ended:true。纠正误录用 {op:"remove",type:"relation",id:"记录ID"}，可能恢复前一条关系。',
       (p, op) => put((p.relations ??= []), op.item, byId)
     ),
     'entity.put': operation(

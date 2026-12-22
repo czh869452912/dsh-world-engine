@@ -27,7 +27,7 @@ export const storyStyle = `
 .dwTaskRow b,.dwTaskRow small{display:block}
 .dwTaskRow small{font-size:12px;color:var(--mute);margin-top:2px}
 .dwTaskRow>span{font-size:13px;flex:none;color:var(--accent)}
-.dwTasks [data-state=accepted] .dwTaskRow>span{color:#23866b}
+.dwTerminal .dwTasks [data-state=accepted] .dwTaskRow>span{color:var(--mark)}
 .dwTasks [data-state=stale] .dwTaskRow>span{color:var(--mute)}
 .dwTerminal .dwTaskReport{border-top:1px solid var(--edge);padding:12px 14px}
 .dwTerminal .dwReplay{gap:8px;flex-wrap:wrap;margin-bottom:10px}
@@ -37,7 +37,7 @@ export const storyStyle = `
 .dwTaskPath{display:flex;overflow:auto;gap:16px;white-space:nowrap;padding-bottom:9px}
 .dwTerminal .dwTaskPath button{font-size:12px;color:var(--mute);border-top:2px solid var(--edge);padding-top:6px}
 .dwTerminal .dwTaskPath button[aria-pressed=true]{border-color:var(--flare);color:var(--ink)}
-.dwTerminal .dwTaskPath button:is([data-phase=rejected],[data-phase=blocked]){border-top-color:#c88a53}
+.dwTerminal .dwTaskPath button:is([data-phase=rejected],[data-phase=blocked]){border-top-color:var(--gold)}
 @container(max-width:455px){
  .dwTerminal .dwTotals{grid-template-columns:1.5fr 1fr;gap:10px 0}
  .dwTerminal .dwTotals>button:nth-child(3){border:none}

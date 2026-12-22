@@ -32,7 +32,7 @@ export function useMedia(asset, request, action) {
       if (url) URL.revokeObjectURL(url)
     }
   }, [key, request, asset?.kind])
-  return result?.request === request && result?.key === key ? result : {}
+  return result && result.request === request && result.key === key ? result : {}
 }
 
 function Player({ asset, request, action }) {
@@ -169,9 +169,12 @@ function MediaForm({ node, head, items, action, inspect, close }) {
   )
 }
 
-export function MediaShelf({ head, node, action, inspect, open, registered }) {
+export function MediaShelf({ head, node, action, inspect, open, registered, memory }) {
   const [adding, add] = useState(false)
-  const [selected, select] = useState('')
+  const [selected, select] = useState(memory.media ?? '')
+  useEffect(() => {
+    memory.media = selected
+  }, [memory, selected])
   const items = attachments(head.project.assets, node.ref)
   const asset = items.find((v) => v.key === selected)
   return (
@@ -231,7 +234,9 @@ export function MediaShelf({ head, node, action, inspect, open, registered }) {
           <Player key={head.request + '/' + asset.key} asset={asset} request={head.request} action={action} />
           <div className="dwFlex">
             <small>{asset.credit || '未登记来源'}</small>
-            <button onClick={() => open('asset:' + asset.key)}>素材资料 ↗</button>
+            <button data-return-key={'media:' + asset.key} onClick={() => open('asset:' + asset.key)}>
+              素材资料 ↗
+            </button>
           </div>
         </div>
       )}

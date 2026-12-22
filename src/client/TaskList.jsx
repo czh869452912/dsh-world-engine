@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react'
 import { DraftActions } from './DraftActions.jsx'
 import { Movement } from './Movement.jsx'
+import { usePageState } from './usePagePosition.js'
 
 const labels = {
   pending: '待审阅',
@@ -112,25 +113,34 @@ function Replay({ report, action, children }) {
     </>
   )
 }
-export function TaskList({ tasks, base, ask, action, inspect, fail, initial }) {
+export function TaskList({ tasks, base, ask, action, inspect, fail, initial, memory }) {
   const [report, setReport] = useState(null)
-  const [filter, choose] = useState('all')
-  const request = useRef(0)
+  const [filter, choose] = usePageState(memory, 'filter', 'all')
+  const [expanded, expand] = usePageState(memory, 'task', initial)
   const list = tasks.map((t) => ({ ...t, state: taskState(t, base) }))
   const current = list.filter((t) => !['accepted', 'stale'].includes(t.state))
   const past = list.filter((t) => ['accepted', 'stale'].includes(t.state))
   const items = filter === 'past' ? past : filter === 'current' ? current : [...current, ...past]
-  const toggle = async (t, active) => {
-    const revision = ++request.current
-    if (active) return setReport(null)
-    const next = await action({ op: 'task', task: t.task, step: t.step })
-    if (request.current === revision) setReport(next)
-  }
-  const selected = tasks.find((t) => t.task === initial)
+  const selected = tasks.find((t) => t.task === expanded)
   useEffect(() => {
-    if (selected) toggle(selected, false)
-  }, [initial, selected?.step, selected?.status, base])
-  if (!tasks.length) return <p>暂无任务。在对话里写稿后，可以在这里找回草稿和审阅意见。</p>
+    let live = true
+    setReport(null)
+    if (selected) {
+      action({ op: 'task', task: selected.task, step: selected.step }).then((value) => {
+        if (live) setReport(value ?? false)
+      })
+    }
+    return () => {
+      live = false
+    }
+  }, [expanded, selected?.step, selected?.status, base])
+  if (!tasks.length)
+    return (
+      <div className="dwEmpty">
+        <strong>暂无任务</strong>
+        <p>在对话里写稿后，可以在这里找回草稿和审阅意见。</p>
+      </div>
+    )
   return (
     <div className="dwTasks">
       <div className="dwFlex">
@@ -144,6 +154,7 @@ export function TaskList({ tasks, base, ask, action, inspect, fail, initial }) {
       {!items.length && <p>当前分类没有任务</p>}
       {items.map((t) => {
         const active =
+          expanded === t.task &&
           report?.task === t.task &&
           report.head === base &&
           t.state === report.status &&
@@ -155,7 +166,7 @@ export function TaskList({ tasks, base, ask, action, inspect, fail, initial }) {
               className="dwTaskRow"
               aria-label={name}
               aria-expanded={active}
-              onClick={() => toggle(t, active)}
+              onClick={() => expand(t.task === expanded ? '' : t.task)}
             >
               <div>
                 <b>{name}</b>
@@ -168,6 +179,11 @@ export function TaskList({ tasks, base, ask, action, inspect, fail, initial }) {
                 {labels[t.state]}　{active ? '⌃' : '›'}
               </span>
             </button>
+            {t.task === expanded && !active && (
+              <small role="status">
+                {report === false ? '无法读取任务，收起后可重试。' : '正在读取任务…'}
+              </small>
+            )}
             {active && (
               <div className="dwTaskReport">
                 <Replay key={report.step + report.status} {...{ report, action }}>

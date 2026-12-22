@@ -2,19 +2,14 @@ export const theme = `
 .dwe{--edge:color-mix(in srgb,currentColor 12%,transparent);--mute:color-mix(in srgb,currentColor 65%,transparent);--wash:color-mix(in srgb,currentColor 4%,transparent);--tint:color-mix(in srgb,#1b9b87 10%,transparent);--accent:color-mix(in srgb,#168978 78%,currentColor);font-size:14px;font-variant-numeric:tabular-nums}
 .dwe .dwBody{max-width:1200px;margin:auto}
 .dwe .dwFlex,.dwe .dwLinks,.dwe .dwCall,.dwe .dwTrust,.dwe .dwAxis{display:flex;align-items:center;justify-content:space-between;gap:10px}
-.dwe .dwHeading{margin-bottom:16px}.dwe .dwHeading h2{font:650 22px/1.4 system-ui;margin:0 0 2px}
 .dwe small,.dwe .dwAxis{color:var(--mute);opacity:1;font-size:12px}
 .dwe h3{font-weight:620;font-size:16px;margin:14px 0 8px}
-.dwe summary{cursor:pointer}.dwe details{padding:8px 0}.dwe .dwMore{position:relative}.dwe .dwMore summary{list-style:none;letter-spacing:2px;padding:6px 10px;cursor:pointer}
-.dwe .dwMore div{position:absolute;z-index:5;right:0;top:44px;display:grid;gap:5px;background:Canvas;color:CanvasText;padding:10px;width:170px;border:1px solid var(--edge);border-radius:12px;box-shadow:0 8px 32px #18202b1a}
+.dwe summary{cursor:pointer}.dwe details{padding:8px 0}
 .dwe button{font-size:13px;transition:background .14s;border-color:var(--edge)}
-.dwe nav{display:flex;gap:18px;border-bottom:1px solid var(--edge);margin:8px 0 16px}
-.dwe nav button{border:0;font-size:15px;border-radius:0;padding:7px 12px 12px}
-.dwe nav button[aria-pressed=true]{background:none;color:var(--accent);box-shadow:inset 0 -2px var(--accent);font-weight:650}
 .dwe .dwModes{background:var(--wash);border-radius:10px;gap:2px;padding:3px;width:fit-content}
-.dwe .dwModes button,.dwe .dwBack button,.dwe .dwScene .dwFlex button,.dwe .dwMore button{border:0;padding:4px 11px}
+.dwe .dwModes button,.dwe .dwScene .dwFlex button,.dwe .dwMore button{border:0;padding:4px 11px}
 .dwe .dwModes [aria-pressed=true]{color:var(--accent);font-weight:620;background:var(--tint)}
-.dwe .dwBack{margin:0 0 8px}.dwe .dwBack button,.dwe .dwScene .dwFlex button{color:var(--accent)}
+.dwe .dwScene .dwFlex button{color:var(--accent)}
 .dwe .dwScene,.dwe .dwChart,.dwe .dwBlock{padding:14px 16px;border:1px solid var(--edge);border-radius:15px;margin:12px 0}
 .dwe .dwScene{background:linear-gradient(115deg,var(--tint),transparent);border-color:color-mix(in srgb,#279889 20%,transparent)}
 .dwe .dwScene h3{margin:3px 0;font-size:17px}.dwe .dwScene p{margin:6px 0;font:16px/1.85 Georgia,SimSun,serif;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
@@ -56,7 +51,7 @@ export const theme = `
 .dwe .dwBody .dwScene h2{font-family:inherit}
 
 
-@container(max-width:400px){.dwe .atlas .panel{padding:9px}.dwe .dwModes button,.dwe nav button{padding-inline:7px}.dwe nav{gap:7px}}
+@container(max-width:400px){.dwe .atlas .panel{padding:9px}.dwe .dwModes button{padding-inline:7px}}
 
 .dwe .dwBook{display:grid;gap:22px;align-items:start;grid-template-columns:minmax(0,1fr)}
 .dwe .dwBook aside{display:grid;gap:10px;padding:12px;border:1px solid var(--edge);border-radius:14px;min-width:0}
@@ -74,7 +69,7 @@ export const theme = `
 .dwe .dwPaper .dwProse,.dwe .dwSelected textarea{display:block;white-space:pre-wrap;overflow-wrap:anywhere;background:none;font:var(--size)/2 Georgia,SimSun,serif;padding:10px 14px;border:0;text-align:start;width:100%;margin:0;resize:none;overflow:hidden;letter-spacing:.02em}
 .dwe .dwPaper .dwProse:hover{background:var(--wash)}
 .dwe .dwDraft{padding:14px 0}.dwe .dwDraft textarea{font-size:var(--size)}
-@container(min-width:720px){.dwe .dwBook:not(.dwQuiet){grid-template-columns:205px minmax(0,1fr)}.dwe .dwOutline{max-height:58vh}.dwe .dwBook aside{position:sticky;top:6px}}
+@container(min-width:720px){.dwe .dwBook:not(.dwQuiet){grid-template-columns:205px minmax(0,1fr)}.dwe .dwOutline{max-height:52vh}.dwe .dwBook aside{position:sticky;top:100px}}
 @container(max-width:520px){.dwe .dwBook aside:has(input:placeholder-shown) .dwOutline{display:none}.dwe .dwBook{gap:10px}}
 
 .dwe .dwPaper .dwTools{justify-content:flex-start;gap:16px}

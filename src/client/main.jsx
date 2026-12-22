@@ -17,6 +17,7 @@ import { workspaceStyle } from './workspaceStyle.js'
 import { useAppearance } from './Observatory.jsx'
 import { instrument } from './instrument.js'
 import { Workspace } from './Workspace.jsx'
+import { ModePicker } from './ModePicker.jsx'
 import React, { useEffect, useState, useRef } from 'react'
 import { remote } from '../dsh/contract.ts'
 export const inject = [
@@ -31,6 +32,7 @@ export const inject = [
 ]
 const id = '@czh869452912/dsh-world-engine'
 import { theme } from './theme.js'
+import { toolLabels } from './toolLabels.js'
 const style =
   `
 .dwe{font:14px/1.65 system-ui,sans-serif;color:inherit;height:100%;min-height:160px;overflow:auto;padding:18px;overflow-wrap:anywhere;box-sizing:border-box;container-type:inline-size}
@@ -219,6 +221,7 @@ export async function apply(ctx) {
         <div
           className="dwe dwTerminal"
           data-mode={mode}
+          data-surface={initialTab === 'atlas' ? 'full' : 'sidebar'}
           style={
             initialTab === 'atlas'
               ? {
@@ -244,6 +247,7 @@ export async function apply(ctx) {
               <>
                 <Workspace
                   key={data.book}
+                  reviewScope={ctx.sessions.scope(sessionId)}
                   turn={turn}
                   mode={mode}
                   initialTab={initialTab}
@@ -315,27 +319,7 @@ export async function apply(ctx) {
       })
       return turn && <RunPanel turn={turn} compact sessionId={sessionId} send={send} />
     }
-    const tools = {
-      world_context: '读取世界',
-      world_edit: '整理草稿',
-      world_validate: '验证任务',
-      world_submit: '提交审阅',
-      world_review: '确认任务',
-      world_changes: '查看版本变化',
-      world_status: '查看当前状态',
-      world_help: '查看工具指南',
-      world_search: '搜索世界',
-      world_read: '查阅世界',
-      world_query: '查询关联',
-      world_scene: '读取场景',
-      world_diff: '对照提案',
-      world_next: '预见下一次变化',
-      world_simulate: '试演世界',
-      world_preview: '试演后果',
-      world_draft: '拟写正文',
-      world_propose: '提交世界提案'
-    }
-    for (const [key, label] of Object.entries(tools))
+    for (const [key, label] of Object.entries(toolLabels))
       slot('tool.call.toolview', { key }, (props) => (
         <ToolRow
           {...props}
@@ -357,6 +341,7 @@ export async function apply(ctx) {
             .map((receipt) => (
               <Submission
                 key={sessionId + receipt.call}
+                reviewScope={ctx.sessions.scope(sessionId)}
                 {...{ sessionId, receipt, send, subscribe, refresh }}
                 ask={(text) => ask(sessionId, text)}
                 openWorld={(request) => open(sessionId, request)}
@@ -381,6 +366,15 @@ export async function apply(ctx) {
             {turn?.status === 'open' ? <RunLabel turn={turn} /> : <b>{bound || '选择世界'}</b>}
             {!!summary?.pending && <span>待审 {summary.pending}</span>}
           </button>
+          <ModePicker
+            mode={summary?.writingMode}
+            running={turn?.status === 'open'}
+            save={async (mode) => {
+              const result = await send(sessionId, { op: 'writingMode', mode })
+              set(result)
+              refresh(sessionId)
+            }}
+          />
         </div>
       )
     }

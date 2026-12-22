@@ -175,6 +175,12 @@ export async function checkDossiers(page, file) {
     .getByText(/关系与档案/)
     .click()
   await sidebar.locator('.dwProposal .dwChangeNode').filter({ hasText: '岑遥' }).click()
+  const stacked = await sidebar.locator('.dwProposal .dwDeltaLayout').evaluate((layout) => {
+    const chart = layout.firstElementChild.getBoundingClientRect()
+    const details = layout.querySelector('.dwDeltaInfo').getBoundingClientRect()
+    return details.y >= chart.bottom && details.width > chart.width * 0.85
+  })
+  assert.ok(stacked, 'sidebar review should use a separate, full-width card below the chart')
   await sidebar.locator('.dwDeltaInfo').getByText('查看档案 ↗').click()
   await sidebar.locator('.dwDeltaPreview').getByText('译电员').waitFor()
   await sidebar.locator('.dwDeltaPreview').getByText('收起预览').click()

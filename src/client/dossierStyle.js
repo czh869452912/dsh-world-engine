@@ -86,10 +86,21 @@ export const dossierStyle = `
 .dwFileLinks{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:14px;align-items:start;margin-bottom:14px}
 .dwContactList,.dwMediaShelf,.dwTerminal .dwMediaView{background:var(--card);border:1px solid var(--edge);padding:14px}
 .dwTerminal .dwContactList h3{margin:0 0 10px}
-.dwContact{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center;border-top:1px solid var(--edge)}
-.dwTerminal .dwContact button{display:block;border:none;border-radius:0;padding:7px 0;text-align:left;overflow-wrap:anywhere;white-space:normal}
-.dwTerminal .dwContact small{display:block;font:11px var(--mono)}
-.dwTerminal .dwContact button+button{color:var(--accent);font-size:13px;text-align:right}
+.dwContact{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 12px;align-items:center;border-top:1px solid var(--edge)}
+.dwe.dwTerminal .dwContactList .dwContact button{display:block;min-width:0;border:none;border-radius:0;padding:7px 0;background:transparent;text-align:left;overflow-wrap:anywhere;white-space:normal}
+.dwe.dwTerminal .dwContactList .dwContact button:hover{text-decoration:underline;color:var(--accent)}
+.dwTerminal .dwContact small{display:block;font:11px var(--mono);color:var(--mute)}
+.dwe.dwTerminal .dwContactList .dwContact button+button{color:var(--accent);font-size:13px;text-align:right;justify-self:end}
+.dwTerminal .dwContactList{min-width:0;box-sizing:border-box}
+.dwTerminal .dwContactSearch,.dwTerminal .dwContactFoot{display:flex;align-items:center;gap:6px;margin-block:8px}
+.dwTerminal .dwContactSearch input{flex:1;min-width:0;font-size:13px;padding:6px 9px;margin:0}
+.dwTerminal .dwContactSearch small{color:var(--mute);white-space:nowrap}
+.dwTerminal .dwContactFoot{flex-wrap:wrap}
+.dwTerminal .dwContactFoot button{font-size:12px;padding:4px 8px}
+.dwTerminal .dwContactFoot button:last-child{margin-left:auto}
+.dwContactTraits{grid-column:1/-1;display:flex;gap:3px 15px;flex-wrap:wrap;margin:0 0 10px;color:var(--ink);font-size:13px}
+.dwContactTraits span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
+.dwNetDesk[aria-label="实体档案"] .dwContactList{margin-bottom:14px}
 .dwMediaShelf .dwFlex,.dwMediaView .dwFlex{flex-wrap:wrap}
 .dwTerminal .dwMediaShelf button{font-size:13px}
 .dwMediaShelf .dwMediaSlots{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:12px 0 4px}
@@ -117,6 +128,9 @@ export const dossierStyle = `
 .dwProfileEdit :is(input,textarea,select,button){scroll-margin-bottom:72px}
 .dwTerminal .dwProfileCommit [role=alert],.dwMediaForm [role=alert]{color:var(--danger)}
 .dwProfileEdit .dwSuggestions button{font-size:12px;padding:4px 8px}
+.dwTerminal .dwDeltaPreview,.dwTerminal .dwFile{container-type:inline-size}
+.dwBody:not([data-surface=full]) .dwDeltaPreview .dwFileHero{grid-template-columns:minmax(0,1fr)}
+.dwBody:not([data-surface=full]) .dwDeltaPreview .dwSpecimen{min-height:clamp(165px,43cqw,260px);border-right:0;border-bottom:2px solid var(--signal)}
 @container(max-width:560px){
   .dwFile .dwFileHero{grid-template-columns:1fr}
   .dwFileHero .dwSpecimen{min-height:clamp(168px,53cqw,280px);border-right:none;border-bottom:3px solid var(--signal)}
@@ -131,6 +145,8 @@ export const dossierStyle = `
   .dwTerminal .dwCatalogHead button{padding:5px 7px;font-size:12px}
 }
 @container(max-width:354px){
+  .dwFile .dwCoreFields{grid-template-columns:1fr}
+  .dwFile .dwCoreFields div:last-child{padding-left:0}
   .dwTerminal .dwFileGrid .dwFileTile{display:grid;grid-template-columns:32% minmax(0,1fr)}
   .dwFileTile .dwSpecimen{aspect-ratio:auto}
   .dwFileTile .dwFileData{padding:10px}
