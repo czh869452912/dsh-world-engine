@@ -1,5 +1,8 @@
 import { DestinationIndex } from './DestinationIndex.jsx'
-import { tabs, sections, sectionOf } from './navigation.js'
+import { deskPages, landingPage, networkViews, routeTitle } from './navigation.js'
+import { More, WorkspaceNavigation } from './WorkspaceNavigation.jsx'
+import { usePagePosition, reveal } from './usePagePosition.js'
+import { useReviewNote } from './useReviewNote.js'
 import { Chronology } from './Chronology.jsx'
 import { deliveryChanges } from '../project/deliveries.ts'
 import { DeliveryChanges } from './DeliveryChanges.jsx'
@@ -8,7 +11,7 @@ import { storyTracks } from '../project/threads.ts'
 import { RunPanel } from './Progress.jsx'
 import { MediaReview } from './Media.jsx'
 import { LiveMovement, ReviewMovement } from './Movement.jsx'
-import { cast, participants } from './characters.js'
+import { cast } from './characters.js'
 import { PlannedActions } from './PlannedActions.jsx'
 import { TaskList } from './TaskList.jsx'
 import { LineDesk } from './LineDesk.jsx'
@@ -23,13 +26,14 @@ import { Revisions, ReviewTrail } from './Revisions.jsx'
 import { Manuscript } from './Manuscript.jsx'
 import { ContinueWriting } from './ContinueWriting.jsx'
 import { mergeChapter } from '../project/chapters.ts'
-import { Attitudes, Digest, Catalog } from './Insights.jsx'
+import { Digest, Catalog } from './Insights.jsx'
+import { EmptyState, History, People, ReviewQueue, Topic } from './RecordPanels.jsx'
 import { SettingChanges } from './SettingChanges.jsx'
 import { settingChanges } from '../project/settingChanges.ts'
 import { compare } from '../project/changes.ts'
 import { atlas } from '../studio/atlas.ts'
 import React, { useState, useRef, useEffect, useMemo } from 'react'
-import { readWork, observe, mind } from '../engine/index.ts'
+import { readWork } from '../engine/index.ts'
 const label = (e) => e?.fragment?.title || e?.decision?.rule || e?.routine?.slice(9) || e?.id
 const status = { success: '成功', failed: '受阻', expired: '已过期' }
 function ResponseEvidence({ event, events, name }) {
@@ -128,115 +132,120 @@ function FullChange({ name, original, next }) {
   )
 }
 
-export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, followCards }) {
+export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, followCards, reviewScope }) {
   const { book, head, pending, trace } = data,
     p = head.project,
     name = cast(p),
     base = head.base + 1
   const trackTitle = trackNames(p)
-  const [stack, route] = useState([
-    { id: initialTab === 'atlas' && !head.events.length ? 'network' : initialTab, memory: {} }
-  ])
+  const [stack, route] = useState([{ id: landingPage(initialTab, head.events.length), memory: {} }])
   const screen = stack.at(-1)
   const { id: tab, object } = screen
+  const { root, reset, position } = usePagePosition(screen)
   const [search, change] = useState({ query: '', type: '', start: 0, dossiers: true })
   const [index, jump] = useState(Math.max(0, p.passages.length - 1)),
     [selected, choose] = useState(''),
-    [proposal, show] = useState(null),
     [actor, view] = useState(''),
     [track, filter] = useState(''),
     [message, note] = useState('')
-  const [feedback, writeFeedback] = useState('')
   const [draft, edit] = useState(null)
   const [continuation, compose] = useState(null)
+  const [settingsDraft, saveSettings] = useState(null)
   const [size, resize] = useState(18)
   const [reading, read] = useState(false)
   const active = data.panels.find((t) => t.id === tab)
   const side = initialTab === 'activity'
+  const chart = useRef(null)
+  const viewState = useRef({})
+  const sequence = useRef(0)
+  const activeScreen = useRef(screen)
+  React.useLayoutEffect(() => {
+    activeScreen.current = screen
+  }, [screen])
   const go = (id, ref, options = {}) => {
+    // A completed submission should not redirect a reader who has moved on.
+    if (activeScreen.current !== screen) return
     compose(null)
-    if (id === 'catalog' && options.station) change({ query: '', type: '', start: 0, dossiers: true })
-    if (!ref && id === 'timeline' && tab === 'atlas') {
-      choose(
-        !viewState.current.viewer && head.events.some((e) => e.id === viewState.current.key)
-          ? viewState.current.key
-          : ''
-      )
-      filter('')
+    note('')
+    if (id === 'catalog' && options.station) {
+      change({ query: '', type: '', start: 0, dossiers: options.station !== 'all' })
     }
-    if (id === 'atlas' && tab === 'timeline' && selected) {
-      const times = [...new Set(head.events.map((e) => e.at))]
-      const at = head.events.find((e) => e.id === selected)?.at
-      viewState.current = {
-        key: selected,
-        offset: Math.floor((times.length - 1 - times.indexOf(at)) / 12) * 12
+    if (id === 'people' && ref) view(ref)
+    if (id === 'timeline') {
+      if (ref) {
+        choose(ref)
+        if (tab !== 'timeline' || !entries.some((e) => e.id === ref)) filter('')
+      } else if (tab === 'atlas') {
+        const { viewer, key } = viewState.current
+        choose(!viewer && head.events.some((e) => e.id === key) ? key : '')
+        filter('')
+      } else {
+        choose('')
+        filter(options.track ?? '')
       }
     }
-    note('')
-    if (tab === id && ref === object) {
-      if (options.review) route((prev) => [...prev.slice(0, -1), { id, object: ref, memory: options }])
-      top.current?.closest('.dwe')?.scrollTo(0, 0)
+    const entry = ++sequence.current
+    if (tab === id && ref === object && !options.wide && !options.display) {
+      if (options.review?.preview) {
+        route((prev) => [...prev.slice(0, -1), { entry, id, object: ref, memory: options }])
+      }
+      reset()
       return
     }
-    const scroll = top.current?.closest('.dwe')?.scrollTop || 0
+    const memory = { ...options }
+    if (id === 'atlas') {
+      const times = [...new Set(head.events.map((e) => e.at))]
+      const at = tab === 'timeline' && head.events.find((e) => e.id === selected)?.at
+      if (typeof at === 'number' && !viewState.current.viewer) {
+        memory.atlas = {
+          key: selected,
+          offset: Math.floor((times.length - 1 - times.indexOf(at)) / 12) * 12,
+          camera: { sky: viewState.current.camera?.sky ?? !side }
+        }
+      } else {
+        memory.atlas = { ...viewState.current, camera: structuredClone(viewState.current.camera) }
+      }
+    }
+    const here = position()
+    const saved = { selected, track, actor, index, passage: p.passages[index]?.id, search }
     route((prev) => [
       ...prev.slice(-16, -1),
-      { ...prev.at(-1), scroll, saved: { selected, track, actor, index, search } },
-      { id, object: ref, memory: { ...options } }
+      { ...prev.at(-1), ...here, saved },
+      { entry, id, object: ref, memory, keyboard: here.keyboard }
     ])
   }
   const back = () => {
+    const saved = stack.at(-2)?.saved
+    if (!saved) return
     compose(null)
     note('')
-    const saved = stack.at(-2)?.saved
-    if (saved) {
-      choose(saved.selected)
-      filter(saved.track)
-      view(saved.actor)
-      if (!draft) jump(Math.min(saved.index, Math.max(0, p.passages.length - 1)))
-      change(saved.search)
+    choose(head.events.some((e) => e.id === saved.selected) ? saved.selected : '')
+    filter(head.events.some((e) => lane(e) === saved.track) ? saved.track : '')
+    view(saved.actor)
+    if (!draft) {
+      const pos = p.passages.findIndex((v) => v.id === saved.passage)
+      jump(pos >= 0 ? pos : Math.min(saved.index, Math.max(0, p.passages.length - 1)))
     }
+    change(saved.search)
     route((prev) => prev.slice(0, -1))
   }
-  const open = (ref) => {
-    if (ref.startsWith('character:')) view(ref.slice(10))
-    go('catalog', ref)
-  }
+  const open = (ref) => go('catalog', ref)
   const select = (t) => {
+    if (tab !== 'timeline') return go('timeline', undefined, { track: t })
     filter(track === t ? '' : t)
     choose('')
-    if (tab !== 'timeline') go('timeline')
   }
-  const focus = (name) => go('network', 'character:' + name)
-  const chart = useRef(null)
-  const viewState = useRef({})
-  const top = useRef(null)
-  React.useLayoutEffect(() => {
-    const body = top.current
-    const el = body?.closest('.dwe')
-    if (!el) return
-    const y = screen.scroll ?? 0
-    el.scrollTo(0, y)
-    if (el.scrollTop >= y - 1) return
-    // Network and catalog rehydrate after the route mounts. Release the
-    // observer as soon as the reader intervenes, even on a slower request.
-    const observer = new ResizeObserver(() => {
-      el.scrollTo(0, y)
-      if (el.scrollTop >= y - 1) stop()
-    })
-    const events = ['wheel', 'pointerdown', 'keydown']
-    const stop = () => {
-      observer.disconnect()
-      for (const event of events) el.removeEventListener(event, stop)
-    }
-    for (const event of events) el.addEventListener(event, stop, { passive: true })
-    observer.observe(body)
-    return stop
-  }, [screen])
+  const openPassage = (index) => {
+    go('manuscript')
+    if (draft) return note('有一段正文正在编辑。请先送审或取消编辑，再定位原文。')
+    jump(index)
+    requestAnimationFrame(() => reveal(root.current?.querySelector('.dwSelected')))
+  }
+  const focus = (name) => go('network', 'character:' + name, { canon: true })
   useEffect(() => {
-    if (tab !== 'atlas') return
+    if (tab !== 'atlas' || !head.events.length) return
     const target = chart.current
-    const state = viewState.current
+    const state = (viewState.current = screen.memory.atlas ??= {})
     state.camera ??= { sky: !side }
     state.pinNode = (focus) => run({ op: 'pinNode', book, focus: { ...focus, base } })
     state.inspectPerson = (name) => open('character:' + name)
@@ -248,19 +257,20 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
         head,
         (id) => {
           const pos = p.passages.findIndex((v) => v.id === id)
-          if (pos >= 0) {
-            jump(pos)
-            go('manuscript')
-          }
+          if (pos >= 0) openPassage(pos)
         },
         state
       )
     )
     return () => {
       state.dispose?.()
+      delete state.dispose
+      delete state.pinNode
+      delete state.inspectPerson
+      delete state.inspectEvent
       target.replaceChildren()
     }
-  }, [head.request, tab])
+  }, [head.request, screen])
   useEffect(() => {
     if (index >= p.passages.length) jump(Math.max(0, p.passages.length - 1))
   }, [p.passages.length, index])
@@ -269,7 +279,6 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
   const releaseTime = (e) => events.get(e.occupation.release)?.at ?? e.occupation.until
   const current = events.get(page?.event)
   const log = { ...head, world: p.world, branch: p.branch }
-  const perspective = tab === 'people' && actor ? mind(log, actor) : null
   const review = readWork({ ...p, id: p.world }, log, Math.min(index + 1, p.passages.length))
   const action = async (a) => {
     try {
@@ -279,7 +288,27 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
       fail(String(e))
     }
   }
-  const inspection = useRef(0)
+  const request = tab === 'review' ? object : undefined
+  const waiting = !!request && pending.some((entry) => entry.request === request)
+  const [loaded, show] = useState(null)
+  const proposal = request && loaded?.request === request ? loaded : null
+  const bound = waiting && proposal?.status === 'pending'
+  const [feedback, writeFeedback] = useReviewNote(reviewScope, book, request)
+  const [lockId, confirmLock] = useState(null)
+  // Only keep the current snapshot in memory. A history entry stores the
+  // request ID, so returning after a decision reloads its actual status.
+  useEffect(() => {
+    let active = true
+    confirmLock(null)
+    show(null)
+    if (!request) return
+    action({ op: 'read', request }).then((item) => {
+      if (active) show(item ?? false)
+    })
+    return () => {
+      active = false
+    }
+  }, [request, waiting])
   const feedbackBox = useRef(null)
   const deferPayoff = (title) => {
     const suggestion = '请保留「' + title + '」为未回收，等正文给出明确答案后再回收。'
@@ -290,18 +319,7 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
     }
     feedbackBox.current?.focus()
   }
-  const inspect = async (request, preview) => {
-    const sequence = ++inspection.current
-    const showReview = () => go('review', undefined, { review: { request, preview, sequence } })
-    if (proposal?.request === request && proposal.status === 'pending' && bound) return showReview()
-    const result = await action({ op: 'read', request })
-    if (result && sequence === inspection.current) {
-      confirmLock(null)
-      writeFeedback('')
-      show(result)
-      showReview()
-    }
-  }
+  const inspect = (request, preview) => go('review', request, { review: { request, preview } })
   const [desk, setDesk] = useState(null)
   useEffect(
     () =>
@@ -312,13 +330,11 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
         if (link.passage) {
           const pos = p.passages.findIndex((v) => v.id === link.passage)
           if (pos < 0) return fail('正文已改动，请查看历史稿件。')
-          if (draft) return fail('请先完成当前段落的编辑。')
-          jump(pos)
-          return go('manuscript')
+          return openPassage(pos)
         }
         setDesk(link)
       }),
-    [followCards, book, head.request, draft, tab]
+    [followCards, book, head.request, draft, screen, index, search, selected, track, actor]
   )
   const merge = async (chapter) => {
     const request = crypto.randomUUID()
@@ -363,12 +379,24 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
     if (await run({ op: 'pin', book, base, passage: page.id, start, end }))
       note('已指定本会话选段，可在对话中要求使用工作台选段')
   }
-  const showEvent = (id) => {
-    choose(id)
-    filter('')
-    go('timeline', id)
+  const locateEvent = () => {
+    const row = root.current?.querySelector('.dwEvent[data-selected=true]')
+    row?.querySelector('.dwEventTitle')?.focus({ preventScroll: true })
+    reveal(row, 'start')
   }
-  const [lockId, confirmLock] = useState(null)
+  const showEvent = (id) => {
+    if (tab === 'timeline' && (id === selected || id === object)) {
+      choose(id)
+      if (!entries.some((e) => e.id === id)) filter('')
+      requestAnimationFrame(locateEvent)
+    } else go('timeline', id)
+  }
+  React.useLayoutEffect(() => {
+    if (screen.scroll != null) return
+    if (tab === 'timeline' && selected) locateEvent()
+    if (tab === 'promises' && object)
+      reveal(root.current.querySelector('.dwCheck[data-selected=true]'), 'start')
+  }, [screen])
   const original = proposal?.baseline?.project
   const proposedName = proposal ? cast(proposal.project) : name
   const diff = useMemo(() => (original ? compare(proposal.baseline, proposal) : null), [proposal])
@@ -381,17 +409,6 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
         ['待决', diff.waiting.length]
       ].filter(([, n]) => n)
     : []
-  const bound = proposal && pending.some((v) => v.request === proposal.request)
-  useEffect(() => {
-    if (!proposal || proposal.status !== 'pending' || bound) return
-    let live = true
-    action({ op: 'read', request: proposal.request }).then((item) => {
-      if (live && item) show(item)
-    })
-    return () => {
-      live = false
-    }
-  }, [proposal?.request, bound, data.stamp])
   const decide = async (approve) => {
     if (
       await run({
@@ -403,39 +420,44 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
         request: proposal.request
       })
     ) {
-      show(null)
+      writeFeedback('')
+      if (activeScreen.current !== screen) return
+      route((prev) => {
+        const from = prev.at(-2)
+        if (from?.id === 'review' && !from.object) return [...prev.slice(0, -2), { id: 'review', memory: {} }]
+        return [...prev.slice(0, -1), { id: 'review', memory: {} }]
+      })
       note(approve ? '已采纳' : '已拒绝')
     }
   }
   const { lane } = storyTracks(head)
+  const topics = data.panels.filter((t) => ['timeline', 'attention'].includes(t.placement) && t.rows?.length)
   const entries = head.events.filter((e) => !track || lane(e) === track)
-  const group = sectionOf(tab, active?.placement)
-  const parent =
-    active?.placement === 'diagnostics'
-      ? ['review', '审阅']
-      : ['timeline', 'attention'].includes(active?.placement)
-        ? ['timeline', '时间线']
-        : ['catalog', '资料库']
   const [showIndex, setIndex] = useState(false)
-  const navigate = (id) => {
+  const navigate = (id, term) => {
     setIndex(false)
-    if (['desk', 'fork', 'parallel', 'meeting', 'sketch', 'compare'].includes(id)) {
+    if (deskPages.includes(id)) {
       setDesk({ kind: id === 'desk' ? 'read' : id })
       return
     }
-    if (id === 'review' && pending.length === 1 && proposal?.request !== pending[0].request)
-      return inspect(pending[0].request)
+    if (id === 'review' && pending.length === 1) return inspect(pending[0].request)
+    if (id === 'network' && term) {
+      if (term === '关系沙盘') return go(id, undefined, { wide: true })
+      const display = networkViews.find(([, label]) => term === label)?.[0]
+      if (display) return go(id, undefined, { display })
+    }
+    if (id === 'catalog' && term !== undefined)
+      return go(id, undefined, { station: term === '全部资料' ? 'all' : true })
+    if (id === 'manuscript' && term === '指定场数' && head.base >= 0 && !draft) {
+      go(id)
+      compose(true)
+      return
+    }
     go(id)
   }
-  const menu = (ids) =>
-    ids.map(([id, title]) => (
-      <button key={id} aria-pressed={tab === id} onClick={() => navigate(id)}>
-        {title}
-      </button>
-    ))
   return (
     <div
-      ref={top}
+      ref={root}
       className="dwBody"
       data-surface={side ? 'sidebar' : 'full'}
       data-view={tab}
@@ -464,8 +486,17 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
                 世界线 ↗
               </button>
             )}{' '}
-            <span title={p.branch}>
-              {base ? p.branch + ' · 正史 v' + base + ' · T' + head.through : '首稿 · 尚未采纳'}
+            <span className="dwEditionStamp">
+              {base ? (
+                <>
+                  <span className="dwBranch" title={p.branch}>
+                    {p.branch}
+                  </span>
+                  {' · 正史 v' + base + ' · T' + head.through}
+                </>
+              ) : (
+                '首稿 · 尚未采纳'
+              )}
             </span>
           </>
         }
@@ -479,17 +510,7 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
         >
           索引
         </button>
-        <details className="dwMore">
-          <summary aria-label="更多选项">•••</summary>
-          <div
-            onClick={(e) => {
-              if (e.target.closest('button')) e.currentTarget.parentElement.open = false
-            }}
-          >
-            {menu([...data.panels.filter((p) => p.placement === 'diagnostics').map((p) => [p.id, p.title])])}
-            <small>换书请新建会话</small>
-          </div>
-        </details>
+        <More panels={data.panels} {...{ tab, navigate }} />
       </Masthead>
       {showIndex && <DestinationIndex {...{ data, tab, navigate }} close={() => setIndex(false)} />}
       {desk && (
@@ -500,64 +521,26 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
           close={() => setDesk(null)}
         />
       )}
-      <div className="dwNavigation">
-        <nav aria-label="工作台">
-          {sections.map(([id, title]) => (
-            <button
-              key={id}
-              aria-pressed={group === id}
-              onClick={() => navigate(id === 'atlas' && !head.events.length ? 'network' : id)}
-            >
-              {title}
-              {id === 'review' ? ' ' + pending.length : ''}
-            </button>
-          ))}
-        </nav>
-        <div className="dwSubnav">
-          {group === 'activity' ? (
-            <small>
-              {base
-                ? p.passages.length + ' 段手稿 · ' + head.events.length + ' 个事件'
-                : '采纳首稿后，作品将加入书库'}
-            </small>
-          ) : (
-            menu(tabs[group])
-          )}
-          {base > 0 && !draft && ['activity', 'manuscript'].includes(tab) && (
-            <button
-              className="dwWriteMode"
-              aria-expanded={continuation !== null}
-              onClick={() => {
-                compose(continuation === null ? tab === 'activity' : null)
-                top.current?.closest('.dwe')?.scrollTo(0, 0)
-              }}
-            >
-              指定场数
-            </button>
-          )}
-          {stack.length > 1 && (
-            <button className="dwBack" onClick={back}>
-              ‹ 返回
-            </button>
-          )}
-        </div>
-      </div>
-      {!tabs[group].some(([id]) => id === tab) && tab !== 'activity' && (
-        <div className="dwTrail">
-          <button onClick={() => go(parent[0])}>{parent[1]}</button> /{' '}
-          {tab === 'people' ? '人物视角' : (active?.title ?? '专题')}
-        </div>
-      )}
+      <WorkspaceNavigation
+        {...{ data, tab, active, back, navigate, draft }}
+        previous={routeTitle(stack.at(-2), data.panels)}
+        expanded={continuation !== null}
+        toggleWriting={() => {
+          compose(continuation === null ? tab === 'activity' : null)
+          reset()
+        }}
+      />
       {continuation !== null && !draft && (
         <ContinueWriting
           {...{ head, book, ask }}
           initial={continuation}
+          settings={settingsDraft}
+          save={saveSettings}
           close={() => compose(null)}
           running={turn?.status === 'open'}
         />
       )}
       {(tab === 'activity' || turn?.status === 'open') && <RunPanel turn={turn} name={name} />}
-      {tab === 'activity' && data.tasks.length > 0 && <LiveMovement {...{ data, send, inspect, go }} />}
       {data.nodeFocus && (
         <div className="dwAgentRef" role="status">
           <div>
@@ -576,32 +559,21 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
       {tab === 'activity' && (
         <Digest
           desk={setDesk}
-          viewPerson={(id) => {
-            view(id)
-            go('people')
-          }}
-          {...{ data, go, showEvent, open, jump, select, inspect }}
-        />
+          memory={screen.memory}
+          viewPerson={(id) => go('people', id)}
+          {...{ data, go, showEvent, open, openPassage, select, inspect }}
+        >
+          {data.tasks.length > 0 && <LiveMovement {...{ data, send, inspect, go }} />}
+        </Digest>
       )}
       {tab === 'catalog' && (
         <Catalog
           key={object || 'list'}
           memory={screen.memory}
-          {...{ data, action, open, object, search, change, go, showEvent, jump, focus, run, inspect }}
+          {...{ data, action, open, object, search, change, go, showEvent, openPassage, run, inspect }}
         />
       )}
-      {active?.rows && <h3>{active.title}</h3>}
-      {active?.rows?.length === 0 && <p>暂无{active.title}</p>}
-      {active?.rows?.map((row, i) => (
-        <section key={i}>
-          <strong>{row.title}</strong>
-          <p style={{ whiteSpace: 'pre-wrap' }}>{row.detail}</p>
-          {row.ref && <button onClick={() => open(row.ref)}>对照依据</button>}
-          {row.event && events.has(row.event) && data.panels.some((t) => t.id === 'timeline') && (
-            <button onClick={() => showEvent(row.event)}>查看来源 · T{events.get(row.event).at}</button>
-          )}
-        </section>
-      ))}
+      {active?.rows && <Topic panel={active} {...{ events, open, showEvent }} />}
       {tab === 'threads' && (
         <ThreadDesk
           data={data}
@@ -612,6 +584,7 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
       )}
       {tab === 'network' && (
         <LiveNetwork
+          key={screen.entry}
           {...{ data, send, open, run, inspect, showEvent }}
           memory={screen.memory}
           initial={object}
@@ -627,19 +600,27 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
               <button onClick={() => go('catalog')}>浏览设定 ↗</button>
             </div>
           )}
-          <div className="atlas" ref={chart} />
+          {!!head.events.length && <div className="atlas" ref={chart} />}
         </>
       )}
-      {message && <p role="status">{message}</p>}
+      {message && (
+        <p className="dwNotice" role="status">
+          {message}
+        </p>
+      )}
       {tab === 'manuscript' && (
         <Manuscript
+          memory={screen.memory}
+          edit={(value) => {
+            compose(null)
+            edit(value)
+          }}
           {...{
             p,
             page,
             index,
             jump,
             base,
-            edit,
             draft,
             sendDraft,
             merge,
@@ -666,35 +647,39 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
               <button onClick={() => go('network')}>查看设定关系 ↗</button>
             </div>
           )}
-          <div className="dwFlex dwTimelineTools">
-            <select aria-label="按主题查看" value="" onChange={(e) => go(e.target.value)}>
-              <option value="" disabled>
-                专题分析
-              </option>
-              {data.panels
-                .filter((t) => ['timeline', 'attention'].includes(t.placement) && t.rows?.length)
-                .map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.title}
+          {(topics.length > 0 || head.events.length > 0) && (
+            <div className="dwFlex dwTimelineTools">
+              {topics.length > 0 && (
+                <select aria-label="按主题查看" value="" onChange={(e) => go(e.target.value)}>
+                  <option value="" disabled>
+                    专题分析
                   </option>
-                ))}
-            </select>
-            <select
-              aria-label="选择故事线"
-              value={track}
-              onChange={(e) => {
-                filter(e.target.value)
-                choose('')
-              }}
-            >
-              <option value="">全部故事线</option>
-              {[...new Set(head.events.map(lane))].map((t) => (
-                <option value={t} key={t}>
-                  {trackTitle(t)}
-                </option>
-              ))}
-            </select>
-          </div>
+                  {topics.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.title}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {head.events.length > 0 && (
+                <select
+                  aria-label="选择故事线"
+                  value={track}
+                  onChange={(e) => {
+                    filter(e.target.value)
+                    choose('')
+                  }}
+                >
+                  <option value="">全部故事线</option>
+                  {[...new Set(head.events.map(lane))].map((t) => (
+                    <option value={t} key={t}>
+                      {trackTitle(t)}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+          )}
         </>
       )}
       {tab === 'timeline' && (
@@ -702,12 +687,28 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
           {entries
             .slice()
             .reverse()
-            .sort((a, b) => Number(b.id === selected) - Number(a.id === selected))
             .map((e) => (
               <section key={e.id} className="dwEvent" data-selected={selected === e.id}>
+                <small>
+                  <b>T{e.at}</b>　{trackTitle(lane(e))}　{status[e.status]}
+                </small>
+                <div className="line">
+                  <button
+                    className="dwEventTitle"
+                    aria-expanded={selected === e.id}
+                    onClick={(event) => {
+                      const row = event.currentTarget.closest('.dwEvent')
+                      choose(e.id === selected ? '' : e.id)
+                      requestAnimationFrame(() => reveal(row))
+                    }}
+                  >
+                    {label(e)}
+                  </button>
+                </div>
                 {selected === e.id && (
                   <div className="dwEventJump">
                     <button
+                      data-return-key={'network:' + e.id}
                       onClick={() =>
                         go('network', e.actor ? 'character:' + e.actor : undefined, {
                           time: e.at,
@@ -717,21 +718,12 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
                     >
                       当时关系 · T{e.at}
                     </button>
-                    <button onClick={() => setDesk({ at: e.at, event: e.id })}>定位世界线 ↗</button>
+                    {data.lines.length > 0 && (
+                      <button onClick={() => setDesk({ at: e.at, event: e.id })}>定位世界线 ↗</button>
+                    )}
+                    <button onClick={reset}>回到脉络 ↑</button>
                   </div>
                 )}
-                <small>
-                  T{e.at}　{trackTitle(lane(e))}　{status[e.status]}
-                </small>
-                <div className="line">
-                  <button
-                    className="dwEventTitle"
-                    aria-expanded={selected === e.id}
-                    onClick={() => choose(e.id === selected ? '' : e.id)}
-                  >
-                    {label(e)}
-                  </button>
-                </div>
                 {e.status === 'success'
                   ? e.decision?.pursuit && e.fragment?.detail === e.goal
                     ? null
@@ -824,7 +816,9 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
                       ))}
                     {e.decision?.pursuit && <Pursuit event={e} {...{ events, showEvent, open }} />}
                     <div className="line">
-                      <button onClick={() => open('event:' + e.id)}>事件资料</button>
+                      <button data-return-key={'event:' + e.id} onClick={() => open('event:' + e.id)}>
+                        事件资料
+                      </button>
                       {e.actor && (
                         <button onClick={() => open('character:' + e.actor)}>{name(e.actor)} ↗</button>
                       )}
@@ -857,10 +851,8 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
                         v.event === e.id && (
                           <button
                             key={v.id}
-                            onClick={() => {
-                              jump(i)
-                              go('manuscript')
-                            }}
+                            data-return-key={'passage:' + v.id}
+                            onClick={() => openPassage(i)}
                           >
                             原文第 {i + 1} 段
                           </button>
@@ -872,142 +864,64 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
             ))}
         </>
       )}
-      {tab === 'people' && (
-        <>
-          <select aria-label="人物视角" value={actor} onChange={(e) => view(e.target.value)}>
-            <option value="">作者 · 关系记录</option>
-            {participants(head).map((n) => (
-              <option key={n} value={n}>
-                {name(n)}
-              </option>
-            ))}
-          </select>
-          {actor && (
-            <div className="dwEventJump">
-              <button onClick={() => open('character:' + actor)}>人物资料 ↗</button>
-              <button onClick={() => focus(actor)}>聚焦关系 ↗</button>
-            </div>
-          )}
-          {perspective && (
-            <>
-              <h3>当前判断 · T{head.through}</h3>
-              <Attitudes actor={perspective} name={name} />
-              {perspective.trust.map((t) => (
-                <div key={t.person}>
-                  对{name(t.person)}的信任 {t.score}
-                </div>
-              ))}
-              {Object.entries(perspective.beliefs).map(([k, v]) => (
-                <div key={k}>
-                  {k} · {String(v)}
-                </div>
-              ))}
-              <small>已记住 {perspective.memories.length} 段经历</small>
-              <h3>本人行动 · 作者记录</h3>
-              {head.events
-                .filter((e) => e.actor === actor)
-                .slice(-8)
-                .reverse()
-                .map((e) => (
-                  <button key={e.id} onClick={() => showEvent(e.id)}>
-                    T{e.at} · {label(e)}
-                  </button>
-                ))}
-              <h3>已收到的消息</h3>
-              {!observe(log, actor).length && (
-                <small>暂无消息记录。行动中的幕后信息不会自动写入人物记忆。</small>
-              )}
-            </>
-          )}
-          {actor
-            ? observe(log, actor)
-                .reverse()
-                .map((m, i) => (
-                  <section key={i}>
-                    <small>
-                      T{m.at} · {m.via}
-                    </small>
-                    {m.memory && (
-                      <>
-                        <p>{m.memory.note}</p>
-                        {m.memory.trust && (
-                          <small>
-                            对{name(m.memory.trust.person)}的信任 {m.memory.trust.delta > 0 ? '+' : ''}
-                            {m.memory.trust.delta}
-                          </small>
-                        )}
-                      </>
-                    )}
-                    {m.fragment && <div>{m.fragment.detail}</div>}
-                    {Object.entries(m.beliefs).map(([k, v]) => (
-                      <div key={k}>
-                        {k} · {String(v)}
-                      </div>
-                    ))}
-                  </section>
-                ))
-            : head.events.map(
-                (e) =>
-                  e.fragment?.relation && (
-                    <section key={e.id}>
-                      {name(e.fragment.relation[0])} → {name(e.fragment.relation[1])}　
-                      {e.fragment.relation[2]} <button onClick={() => showEvent(e.id)}>T{e.at} 来源</button>
-                    </section>
-                  )
-              )}
-        </>
-      )}
-      {tab === 'promises' && <Clues {...{ data, object, jump, go }} />}
+      {tab === 'people' && <People {...{ head, log, actor, view, name, open, focus, showEvent, label }} />}
+      {tab === 'promises' && <Clues {...{ data, object, openPassage }} />}
       {tab === 'tasks' && (
-        <TaskList tasks={data.tasks} initial={object} {...{ base, ask, action, inspect, fail }} />
+        <TaskList
+          key={object}
+          memory={screen.memory}
+          tasks={data.tasks}
+          initial={object}
+          {...{ base, ask, action, inspect, fail }}
+        />
       )}
-      {tab === 'history' &&
-        trace.map((v) => (
-          <section key={v.id}>
-            <small>{v.recorded} UTC</small>
-            <div>
-              {v.source} {v.base != null ? '· v' + v.base : ''}
-            </div>
-            <small>
-              会话 {v.session} {v.call && ' · 调用 ' + v.call}
-            </small>
-            {v.request && (
-              <div>
-                <button onClick={() => inspect(v.request)}>版本记录</button>
-              </div>
-            )}
-          </section>
-        ))}
+      {tab === 'history' && <History {...{ trace, inspect }} memory={screen.memory} />}
       {tab === 'review' && (
         <>
-          {pending
-            .filter((v) => v.request !== proposal?.request)
-            .map((v) => (
-              <div key={v.request} className="dwQueue">
-                <button onClick={() => inspect(v.request)}>
-                  {v.label} · {v.base ? '基于 v' + v.base : '首稿'}
-                </button>
-              </div>
+          <ReviewQueue {...{ pending, request, inspect }} />
+          {request &&
+            !proposal &&
+            (loaded === false ? (
+              <p role="alert">无法读取这份稿件。请返回记录重新选择。</p>
+            ) : (
+              <p role="status">正在读取稿件…</p>
             ))}
-          {!pending.length && !proposal && <p>暂无待审提案</p>}
+          {!pending.length && !request && (
+            <EmptyState title="暂无待审提案">
+              {data.tasks.length > 0 ? (
+                <button onClick={() => go('tasks')}>查看创作任务 ↗</button>
+              ) : (
+                <p>在对话中请 Agent 送审，或在手稿中编辑正文。</p>
+              )}
+              {!!trace.length && <button onClick={() => go('history')}>查看操作记录 ↗</button>}
+            </EmptyState>
+          )}
           {proposal && (
-            <section className="dwProposal">
-              <h2>{proposal.label}</h2>
+            <section className="dwProposal" key={proposal.request}>
+              <header className="dwProposalHead" data-status={proposal.status}>
+                <h2>{proposal.label}</h2>
+                <small>
+                  {base ? '当前正史 v' + base : '新故事'} ·{' '}
+                  {proposal.base ? '对比基线 v' + proposal.base : '首版'} ·{' '}
+                  {{ pending: '待审', accepted: '已采纳', rejected: '已拒绝' }[proposal.status]}
+                </small>
+                {bound && <button onClick={() => feedbackBox.current?.focus()}>前往审核意见 ↓</button>}
+              </header>
               {proposal.pause && <p>场外暂缓 · {proposal.pause}</p>}
-              <small>
-                {base ? '当前正史 v' + base : '新故事'} ·{' '}
-                {proposal.base ? '对比基线 v' + proposal.base : '首版'} ·{' '}
-                {{ pending: '待审', accepted: '已采纳', rejected: '已拒绝' }[proposal.status]}
-              </small>
+              {bound && proposal.base !== base && (
+                <p className="dwWarnings" role="status">
+                  正史版本已更新，请对照新版本修订后重新送审。
+                </p>
+              )}
               <ReviewMovement
-                key={proposal.request + '/' + screen.memory.review?.sequence}
+                key={screen.entry}
                 {...{ proposal, action, head, open, showEvent }}
                 memory={screen.memory}
               />
               <MediaReview {...{ proposal, action }} />
               {diff && <ThreadReview {...{ proposal, diff }} />}
               {proposal.project.entities?.length || original?.entities?.length ? (
-                <ReviewNetwork key={proposal.request} {...{ proposal, book, send }} />
+                <ReviewNetwork {...{ proposal, book, send }} />
               ) : null}
               <AnchorReview
                 before={original}
@@ -1042,7 +956,7 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
                     />
                   )
               )}
-              {diff && <Revisions key={proposal.request} changes={diff.passages} />}
+              {diff && <Revisions changes={diff.passages} />}
               {diff && (
                 <>
                   {(!!counts.length || diff.from !== diff.to || !!diff.planned.length) && (
@@ -1142,7 +1056,7 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
                   ))}
                 </details>
               )}
-              <details key={proposal.request}>
+              <details>
                 <summary>查看完整字段变化</summary>
                 {(diff?.fields ?? Object.keys(proposal.project)).map((k) => (
                   <FullChange key={k} name={k} original={original?.[k]} next={proposal.project[k]} />

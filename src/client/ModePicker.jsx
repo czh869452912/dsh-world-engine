@@ -1,7 +1,9 @@
 import React, { useRef, useState } from 'react'
 import { modeIds, writingModes } from '../project/preferences.ts'
+import { useAppearance } from './Observatory.jsx'
 
 export function ModePicker({ mode, save, running }) {
+  const appearance = useAppearance()
   const menu = useRef(null)
   const trigger = useRef(null)
   const [busy, lock] = useState(false)
@@ -49,6 +51,7 @@ export function ModePicker({ mode, save, running }) {
       <div
         ref={menu}
         className="dwModePicker"
+        data-mode={appearance}
         popover="auto"
         role="group"
         aria-label="选择创作倾向"

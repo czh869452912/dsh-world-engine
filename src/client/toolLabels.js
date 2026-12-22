@@ -1,0 +1,20 @@
+export const toolLabels = {
+  world_context: '读取世界',
+  world_edit: '整理草稿',
+  world_validate: '验证任务',
+  world_submit: '提交审阅',
+  world_review: '确认任务',
+  world_changes: '查看版本变化',
+  world_status: '查看当前状态',
+  world_help: '查看工具指南',
+  world_search: '搜索世界',
+  world_read: '查阅世界',
+  world_query: '查询关联',
+  world_scene: '读取场景',
+  world_diff: '对照提案',
+  world_next: '预见下一次变化',
+  world_simulate: '试演世界',
+  world_preview: '试演后果',
+  world_draft: '拟写正文',
+  world_propose: '提交世界提案'
+}

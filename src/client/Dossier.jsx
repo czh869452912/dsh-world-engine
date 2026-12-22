@@ -29,6 +29,7 @@ function Tile({ head, node, item, open, action }) {
     <button
       ref={el}
       className="dwItem dwFileTile"
+      data-return-key={node.ref}
       aria-label={'查看' + spec.title + '档案 · ' + node.title + ' · ' + node.ref}
       onClick={() => open(node.ref)}
     >
@@ -121,13 +122,14 @@ export function DossierFace({ head, item, action, registered = true, status, chi
   )
 }
 
-function Contacts({ head, node, open, go }) {
+function Contacts({ head, node, open, go, memory }) {
   const map = useMemo(() => frame(network(head, false), head.through, false), [head])
   return (
     <ContactList
       key={node.ref}
       map={map}
       root={node.ref}
+      memory={memory}
       open={open}
       jump={(edge) => go('network', node.ref, { canon: true, edge })}
     />
@@ -142,10 +144,13 @@ const previewKeys = {
   character: ['身份', '目标'],
   faction: ['性质', '目标']
 }
-export function ContactList({ map, root, open, jump }) {
-  const [type, choose] = useState('')
-  const [query, search] = useState('')
-  const [count, show] = useState(6)
+export function ContactList({ map, root, open, jump, memory }) {
+  const [type, choose] = useState(memory?.contacts?.type ?? '')
+  const [query, search] = useState(memory?.contacts?.query ?? '')
+  const [count, show] = useState(memory?.contacts?.count ?? 6)
+  useEffect(() => {
+    if (memory) memory.contacts = { type, query, count }
+  }, [memory, type, query, count])
   const entries = useMemo(
     () =>
       [...map.edges.values()]
@@ -228,11 +233,13 @@ export function ContactList({ map, root, open, jump }) {
       )}
       {filtered.slice(0, count).map(({ key, item, traits, relationship }) => (
         <div className="dwContact" key={key}>
-          <button onClick={() => open(item.ref)}>
+          <button data-return-key={'contact:' + key} onClick={() => open(item.ref)}>
             <strong>{item.name}</strong>
             <small>{item.ref}</small>
           </button>
-          <button onClick={() => jump(key)}>{relationship} ↗</button>
+          <button data-return-key={'link:' + key} onClick={() => jump(key)}>
+            {relationship} ↗
+          </button>
           {!!traits.length && (
             <div className="dwContactTraits">
               {traits.map((t) => (
@@ -257,7 +264,7 @@ export function ContactList({ map, root, open, jump }) {
   )
 }
 
-export function Dossier({ head, node, action, open, go, edit, inspect }) {
+export function Dossier({ head, node, action, open, go, edit, inspect, memory }) {
   const { type, ref } = node
   const stored = head.project.entities?.find((e) => e.kind + ':' + e.id === ref)
   const registered = !!stored
@@ -275,11 +282,15 @@ export function Dossier({ head, node, action, open, go, edit, inspect }) {
           {registered ? '编辑档案' : '补建档案'}
         </button>
         {party && (
-          <button onClick={() => go('network', ref, { canon: true })}>
+          <button data-return-key="dossier-network" onClick={() => go('network', ref, { canon: true })}>
             {type === 'faction' ? '势力关系 ↗' : '关系图谱 ↗'}
           </button>
         )}
-        {type === 'character' && <button onClick={() => go('people')}>切换人物视角</button>}
+        {type === 'character' && (
+          <button data-return-key="dossier-person" onClick={() => go('people', item.id)}>
+            切换人物视角
+          </button>
+        )}
         {type === 'thread' && registered && (
           <button
             onClick={() =>
@@ -294,8 +305,8 @@ export function Dossier({ head, node, action, open, go, edit, inspect }) {
         )}
       </DossierFace>
       <div className="dwFileLinks">
-        <MediaShelf {...{ head, node, action, open, inspect, registered }} />
-        {party && <Contacts {...{ head, node, open, go }} />}
+        <MediaShelf {...{ head, node, action, open, inspect, registered, memory }} />
+        {party && <Contacts {...{ head, node, open, go, memory }} />}
       </div>
     </>
   )

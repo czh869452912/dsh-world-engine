@@ -1,4 +1,5 @@
 import { Stations } from './DestinationIndex.jsx'
+import { usePageState } from './usePagePosition.js'
 import { Dossier, DossierGrid } from './Dossier.jsx'
 import { DossierEditor } from './DossierEditor.jsx'
 import { isEntityKind, kinds, templates } from '../project/dossier.ts'
@@ -46,7 +47,19 @@ export const names = {
   action: '行动'
 }
 const title = (e) => e.fragment?.title || e.decision?.rule || e.id
-export function Digest({ desk, data, go, showEvent, open, jump, select, inspect, viewPerson }) {
+export function Digest({
+  desk,
+  data,
+  go,
+  showEvent,
+  open,
+  openPassage,
+  select,
+  inspect,
+  viewPerson,
+  children,
+  memory
+}) {
   const agenda = React.useRef(null)
   const { head, pending, focus } = data,
     p = head.project
@@ -67,6 +80,7 @@ export function Digest({ desk, data, go, showEvent, open, jump, select, inspect,
       {pending.length > 0 && (
         <button
           className="dwCall"
+          data-return-key="pending"
           onClick={() => (pending.length === 1 ? inspect(pending[0].request) : go('review'))}
         >
           <b>待审阅 · {pending.length}</b>
@@ -74,12 +88,13 @@ export function Digest({ desk, data, go, showEvent, open, jump, select, inspect,
         </button>
       )}
       {!pending.length && unfinished.length > 0 && (
-        <button className="dwCall" onClick={() => go('tasks')}>
+        <button className="dwCall" data-return-key="unfinished" onClick={() => go('tasks')}>
           <b>继续草稿 · {unfinished.length}</b>
           <span>{unfinished[0].caption || unfinished[0].objective}　›</span>
         </button>
       )}
       <Stations {...{ go, desk }} available={!!data.lines.length} />
+      {children}
       {head.base >= 0 && (!!story.entities.length || !!page || !!last) && (
         <Edition {...{ data, story, inspect, go, agenda }} />
       )}
@@ -90,12 +105,7 @@ export function Digest({ desk, data, go, showEvent, open, jump, select, inspect,
           <div className="dwScene">
             <div className="dwFlex">
               <small>{pinned ? '本会话选段 · v' + focus.base : page ? '当前手稿' : '当前场景'}</small>
-              <button
-                onClick={() => {
-                  jump(Math.max(index, 0))
-                  go('manuscript')
-                }}
-              >
+              <button data-return-key="excerpt" onClick={() => openPassage(Math.max(index, 0))}>
                 手稿 ↗
               </button>
             </div>
@@ -107,9 +117,9 @@ export function Digest({ desk, data, go, showEvent, open, jump, select, inspect,
         )
       )}
       <ThreadSummary {...{ head, go }} />
-      <Tracks head={head} compact showEvent={showEvent} select={select} />
-      <Activity {...{ story, open, name, showEvent, viewPerson, agenda }} />
-      <Pulse {...{ data, go, open, showEvent }} />
+      <Tracks head={head} compact {...{ showEvent, select, memory }} />
+      <Activity {...{ story, open, name, showEvent, viewPerson, agenda, memory }} />
+      <Pulse {...{ data, go, open, showEvent, memory }} />
     </>
   )
 }
@@ -138,7 +148,7 @@ export function Catalog({
   change,
   go,
   showEvent,
-  jump,
+  openPassage,
   memory,
   run,
   inspect
@@ -151,10 +161,7 @@ export function Catalog({
   const form = editor && (
     <DossierEditor source={editor} {...{ data, run, inspect }} close={() => edit(null)} />
   )
-  const [offset, page] = useState(memory.offset ?? 0)
-  useEffect(() => {
-    memory.offset = offset
-  }, [memory, offset])
+  const [offset, page] = usePageState(memory, 'offset', 0)
   const { query, type, start, dossiers, incomplete = false } = search
   const searchKey = JSON.stringify([head.request, object, query, type, start, offset, dossiers, incomplete])
   const result = response?.key === searchKey ? response.data : null
@@ -171,6 +178,7 @@ export function Catalog({
             : { query, type: type || undefined, offset: start, dossiers, incomplete })
         })
         if (live) {
+          if (r?.node) memory.title = r.node.title
           if (r?.types) setTypes(r.types)
           set({ key: searchKey, data: r ?? false })
         }
@@ -184,7 +192,7 @@ export function Catalog({
   }, [head.request, object, query, type, start, offset, dossiers, incomplete])
   const list = (items) =>
     items.map((n) => (
-      <button key={n.ref} className="dwItem" onClick={() => open(n.ref)}>
+      <button key={n.ref} data-return-key={n.ref} className="dwItem" onClick={() => open(n.ref)}>
         <em>{names[n.type] || n.type}</em>
         <span>
           {n.title}
@@ -345,7 +353,7 @@ export function Catalog({
     <>
       {form}
       {isEntityKind(n.type) ? (
-        <Dossier node={n} {...{ head, action, open, go, edit, inspect }} />
+        <Dossier node={n} {...{ head, action, open, go, edit, inspect, memory }} />
       ) : (
         <div className="dwScene">
           <small>
@@ -363,22 +371,11 @@ export function Catalog({
                 <small>世界事实</small>
                 <strong>{String(n.data.truth)}</strong>查看事实依据 ↗
               </button>
-              <button onClick={() => open('character:' + n.data.actor)}>
-                查看{name(n.data.actor)}的视角 ↗
-              </button>
+              <button onClick={() => go('people', n.data.actor)}>查看{name(n.data.actor)}的视角 ↗</button>
             </div>
           )}
           {n.type === 'event' && <button onClick={() => showEvent(key)}>在时间线查看</button>}
-          {n.type === 'passage' && text >= 0 && (
-            <button
-              onClick={() => {
-                jump(text)
-                go('manuscript')
-              }}
-            >
-              查看原文
-            </button>
-          )}
+          {n.type === 'passage' && text >= 0 && <button onClick={() => openPassage(text)}>查看原文</button>}
         </div>
       )}
       {actor && (

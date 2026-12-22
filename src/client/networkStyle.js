@@ -1,5 +1,4 @@
 export const networkStyle = `
-.dwTerminal .dwSubnav{flex-wrap:wrap}
 .dwTerminal .dwNetwork{margin:12px 0;background:var(--card);color:var(--ink);border:1px solid var(--edge);font:14px/1.6 system-ui;min-width:0;overflow:hidden;box-shadow:inset 0 3px var(--flare);clip-path:polygon(0 0,calc(100% - 12px) 0,100% 12px,100% 100%,0 100%)}
 .dwTerminal .dwNetwork :is(.dwNetHead,.dwNetControls,.dwNetLegend,.dwNetTime){display:flex;gap:6px;align-items:center;padding:9px 12px;flex-wrap:wrap}
 .dwTerminal .dwNetwork .dwNetHead{border-bottom:1px solid var(--edge);gap:12px;font-size:13px;color:var(--mute)}
@@ -154,7 +153,7 @@ export const networkStyle = `
 .dwFrameKey{display:flex;align-items:center;flex-wrap:wrap;gap:2px 5px;padding:5px 12px;font-size:12px;border-top:1px solid var(--edge)}
 .dwFrameKey b{color:var(--mute);font-weight:500}
 .dwe.dwTerminal .dwNetwork .dwFrameKey button{display:flex;align-items:center;gap:5px;font-weight:600;font-size:12px;
-  border:1px solid transparent;padding:2px 5px;min-height:24px;border-radius:5px}
+  border:1px solid transparent;padding:2px 5px;min-height:24px;border-radius:2px}
 .dwe.dwTerminal .dwNetwork .dwFrameKey button:is(:hover,[aria-pressed=true]){border-color:currentColor;background:color-mix(in srgb,currentColor 9%,var(--card))}
 .dwFrameKey button:before{content:'';width:16px;border-bottom:2px solid currentColor}
 .dwFrameKey button[data-kind=hint]:before{border-bottom-style:dashed}
@@ -162,7 +161,7 @@ export const networkStyle = `
 .dwFrameStage{position:relative;min-width:0}
 .dwFrameTip{position:absolute;bottom:6px;inset-inline:10px;pointer-events:none;text-align:center}
 .dwFrameTip span{display:inline-block;max-width:min(100%,780px);padding:5px 12px;background:var(--card);color:var(--ink);
-  border:1px solid var(--edge);border-radius:6px;box-shadow:0 2px 12px #12233623;font-size:13px;overflow-wrap:anywhere}
+  border:1px solid var(--edge);border-radius:2px;box-shadow:0 2px 12px #12233623;font-size:13px;overflow-wrap:anywhere}
 .dwCompound{--frame-height:clamp(320px,62vh,760px);min-width:0;max-height:var(--frame-height);overflow:auto;overscroll-behavior:contain;cursor:grab;
   background:radial-gradient(var(--mesh) .7px,transparent 1px) 0 0/16px 16px,var(--plot);border-top:1px solid var(--edge);user-select:none}
 .dwNetDesk .dwCompound{--frame-height:clamp(290px,calc(94vh - 256px),74vh)}
@@ -173,7 +172,7 @@ export const networkStyle = `
 .dwCompound .dwFrameWire:is(:hover,:focus-visible) .dwWireStroke{stroke-width:3;stroke:var(--ink)}
 .dwFrameBadge [role=button]:is(:hover,:focus-visible) rect,.dwFrameLabel:hover rect{stroke:var(--ink);stroke-width:1.4}
 .dwFrameBadge [role=button]:is(:hover,:focus-visible) text,.dwFrameLabel:hover text{fill:var(--ink)}
-.dwNetViews{background:var(--ground);border-radius:4px;padding:3px;gap:2px}
+.dwNetViews{background:var(--ground);border-radius:2px;padding:3px;gap:2px}
 .dwTerminal .dwNetHead:has(.dwNetViews) strong{margin-right:0}
 .dwNetHead .dwNetViews{margin-right:auto}
 @container(max-width:440px){

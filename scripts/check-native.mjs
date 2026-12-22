@@ -109,7 +109,18 @@ try {
     .click({ timeout: 1500 })
     .catch(() => {})
   await click('标准模式')
-  await click('世界创作')
+  // DSH may replace the initial session while the preset menu is open.
+  // Retry only a dismissed menu with the original preset still selected.
+  const preset = page.getByText('世界创作', { exact: true }).first()
+  try {
+    await preset.click({ timeout: 4000 })
+  } catch (error) {
+    const standard = page.getByText('标准模式', { exact: true }).first()
+    if (error.name !== 'TimeoutError' || (await preset.isVisible()) || !(await standard.isVisible()))
+      throw error
+    await standard.click()
+    await preset.click()
+  }
   await wait('选择世界')
   if (!process.argv.includes('--first-story')) await click('选择世界')
   const example = async (name) => {
@@ -125,6 +136,11 @@ try {
     await checkContinuation(page, env.DSH_WORLD_DB)
     assert.deepEqual(errors, [])
     console.log('Official DSH Web passed: multi-scene continuation, merge review and entity overview')
+  } else if (process.argv.includes('--navigation')) {
+    const { checkNavigation } = await import('./check-navigation.mjs')
+    await checkNavigation(page)
+    assert.deepEqual(errors, [])
+    console.log('Official DSH Web passed: navigation, scroll, drafts, reviews and theme')
   } else if (process.argv.includes('--dossiers')) {
     const { checkDossiers } = await import('./check-dossiers.mjs')
     await checkDossiers(page, env.DSH_WORLD_DB)
@@ -383,9 +399,11 @@ try {
     await panel.locator('.dwGap').click()
     await contrast.getByText('查看小满的视角 ↗').click()
     await wait('暗恋')
+    const viewpoint = panel.getByLabel('人物视角')
+    assert.equal(await viewpoint.locator('option:checked').innerText(), '小满')
     await panel.screenshot({ path: 'dist/dsh-attitude.png' })
-    await click('切换人物视角')
-    await page.getByLabel('人物视角').selectOption({ label: '林澈' })
+    await viewpoint.selectOption({ label: '林澈' })
+    assert.equal(await viewpoint.locator('option:checked').innerText(), '林澈')
     assert.doesNotMatch(await panel.innerText(), /暗恋|自作多情/)
     await click('概览')
     await catalog()
@@ -615,13 +633,22 @@ try {
       assert.equal(await desk.locator('.dwBeat').count(), 2)
       await desk.getByLabel('推演意图').fill('比较鼓起勇气坦白和仍然犹豫两条走向。')
       await page.emulateMedia({ reducedMotion: 'reduce' })
+      const beat = desk.locator('.dwBeat').last()
+      await page.setViewportSize({ width: 394, height: 844 })
+      await beat.focus()
       await page.setViewportSize({ width: 390, height: 844 })
-      await desk.locator('.dwBeat').last().focus()
       await hover.waitFor()
+      await page.setViewportSize({ width: 386, height: 844 })
+      await page.evaluate(
+        () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      )
+      assert.equal(await beat.getAttribute('aria-describedby'), await hover.getAttribute('id'))
       const r = await hover.boundingBox()
-      assert.ok(r.x >= 0 && r.x + r.width <= 390)
+      assert.ok(r.x >= 0 && r.x + r.width <= 386)
       assert.ok(await desk.evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
       await page.keyboard.press('Escape')
+      await hover.waitFor({ state: 'hidden' })
+      assert.ok(await desk.isVisible())
       await page.setViewportSize({ width: 1480, height: 900 })
       await page.emulateMedia({ reducedMotion: 'no-preference' })
       await desk.getByText('保存草图').click()

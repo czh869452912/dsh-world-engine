@@ -1,4 +1,5 @@
-import React, { useState } from 'react'
+import React from 'react'
+import { usePageState } from './usePagePosition.js'
 
 export function Edition({ data, story, inspect, go, agenda }) {
   const { head, lines, book } = data
@@ -26,14 +27,14 @@ export function Edition({ data, story, inspect, go, agenda }) {
     <div className="dwEdition">
       <div className="dwTotals">
         {items.map(([v, k, act], i) => (
-          <button key={k} onClick={act} disabled={!act}>
+          <button key={k} data-return-key={'total:' + k} onClick={act} disabled={!act}>
             <small>{!i && !story.chapters ? '世界资料' : k}</small>
             <b>{v}</b>
           </button>
         ))}
       </div>
       {previous && (
-        <button className="dwSince" onClick={() => inspect(head.request)}>
+        <button className="dwSince" data-return-key="changes" onClick={() => inspect(head.request)}>
           <span>
             本版变化　v{previous.revision} → v{head.base + 1}
           </span>
@@ -76,8 +77,8 @@ export function FirstSetting({ story, open, go }) {
 }
 
 const title = (e) => e.fragment?.title || e.id
-export function Activity({ story, open, name, showEvent, viewPerson, agenda }) {
-  const [all, expand] = useState(false)
+export function Activity({ story, open, name, showEvent, viewPerson, agenda, memory }) {
+  const [all, expand] = usePageState(memory, 'people', false)
   const { cast, upcoming, entities } = story
   const bios = new Map(entities.filter((e) => e.kind === 'character').map((e) => [e.id, e.summary]))
   const active = cast.some((e) => e.action || e.message)
@@ -88,7 +89,9 @@ export function Activity({ story, open, name, showEvent, viewPerson, agenda }) {
           <div className="dwFlex">
             <strong>{active ? '人物动向' : '登场人物'}</strong>
             {cast.length > 4 && (
-              <button onClick={() => expand(!all)}>{all ? '收起' : '全部 ' + cast.length + ' 人'}</button>
+              <button aria-expanded={all} onClick={() => expand(!all)}>
+                {all ? '收起' : '全部 ' + cast.length + ' 人'}
+              </button>
             )}
           </div>
           {active && (
@@ -100,7 +103,11 @@ export function Activity({ story, open, name, showEvent, viewPerson, agenda }) {
           )}
           {cast.slice(0, all ? cast.length : 4).map(({ id, action, message }) => (
             <div key={id} className="dwActorRow">
-              <button title={'查看人物资料 · ' + name(id)} onClick={() => open('character:' + id)}>
+              <button
+                data-return-key={'person:' + id}
+                title={'查看人物资料 · ' + name(id)}
+                onClick={() => open('character:' + id)}
+              >
                 {name(id)}
               </button>
               {!active ? (
@@ -108,7 +115,11 @@ export function Activity({ story, open, name, showEvent, viewPerson, agenda }) {
               ) : (
                 <>
                   {action ? (
-                    <button onClick={() => showEvent(action.id)} title={title(action)}>
+                    <button
+                      data-return-key={'action:' + id}
+                      onClick={() => showEvent(action.id)}
+                      title={title(action)}
+                    >
                       <small>T{action.at}</small> {title(action)}
                       {action.status !== 'success' && ' · 未成功'}
                     </button>
@@ -116,7 +127,11 @@ export function Activity({ story, open, name, showEvent, viewPerson, agenda }) {
                     <span>暂无行动</span>
                   )}
                   {message ? (
-                    <button title={message.note || message.via} onClick={() => viewPerson(id)}>
+                    <button
+                      data-return-key={'message:' + id}
+                      title={message.note || message.via}
+                      onClick={() => viewPerson(id)}
+                    >
                       <small>T{message.at}</small> {message.note || message.via}
                     </button>
                   ) : (
@@ -145,7 +160,12 @@ export function Activity({ story, open, name, showEvent, viewPerson, agenda }) {
             </button>
           ))}
           {upcoming.length > 3 && (
-            <details>
+            <details
+              open={memory.upcoming}
+              onToggle={(e) => {
+                memory.upcoming = e.currentTarget.open
+              }}
+            >
               <summary>另有 {upcoming.length - 3} 项</summary>
               {upcoming.slice(3).map(({ at, title, kind, source }, i) => (
                 <button

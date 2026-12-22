@@ -470,7 +470,9 @@ export function LiveMovement({ data, send, inspect, go }) {
     >
       {request && <button onClick={() => inspect(request)}>审阅此稿 ↗</button>}
       {movement.links.some((l) => l.layer !== '素材') && (
-        <button onClick={() => go('network')}>关系沙盘 ↗</button>
+        <button data-return-key="draft-network" onClick={() => go('network', undefined, { wide: true })}>
+          关系沙盘 ↗
+        </button>
       )}
       {movement.moments.some((m) => m.after?.hidden) && (
         <button onClick={() => go('threads')}>暗线进度 ↗</button>

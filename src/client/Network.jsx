@@ -11,6 +11,7 @@ import { symbols, tones } from './networkMarks.js'
 import { DossierFace, ContactList } from './Dossier.jsx'
 import { templates } from '../project/dossier.ts'
 import { ModeSwitch, useAppearance } from './Observatory.jsx'
+import { networkViews } from './navigation.js'
 const faction = (ref) => ref.startsWith('faction:')
 const person = (ref) => ref.startsWith('character:')
 const settings = (ref) => !person(ref) && !faction(ref)
@@ -45,7 +46,12 @@ export function Network({
   const [hideLoose, setHideLoose] = useState(memory?.hideLoose ?? true)
   const [strict, setStrict] = useState(memory?.strict ?? false)
   const [beside, setBeside] = useState(memory?.beside)
-  const [preview, showCard] = useState(null)
+  // A snapshot dossier stays inside its projection. Reuse the same frame
+  // when following contacts, even if the latest canon has changed.
+  const [cards, setCards] = useState([])
+  const page = cards.at(-1)
+  const preview = page?.id
+  const showCard = (id) => setCards((stack) => (id ? [...stack.slice(-15), { id }] : []))
   const inspect = useRef(null)
   const createForm = useRef(null)
   const [clue, revealClue] = useState('')
@@ -231,13 +237,7 @@ export function Network({
         <strong>关系图谱　T{at}</strong>
         {!center && !!nodes.length && (
           <div className="dwNetViews" role="group" aria-label="布局方式">
-            {[
-              ['factions', '势力框图'],
-              ['types', '类型框图'],
-              ['graph', '连线图'],
-              ['overview', '分层总览'],
-              ['matrix', '势力交叉表']
-            ].map(
+            {networkViews.map(
               ([id, label]) =>
                 (id !== 'matrix' || canCompare) && (
                   <button
@@ -651,7 +651,13 @@ export function Network({
         </div>
       </div>
       {projected && (
-        <NetworkDesk title={projected.name} label="实体档案" close={() => showCard(null)}>
+        <NetworkDesk
+          title={projected.name}
+          label="实体档案"
+          memory={page}
+          back={cards.length > 1 ? () => setCards((stack) => stack.slice(0, -1)) : null}
+          close={() => showCard(null)}
+        >
           <DossierFace
             head={{ project: { assets: [] }, through: at }}
             item={{ ...projected, kind: kindOf(preview), id: preview.slice(preview.indexOf(':') + 1) }}
@@ -662,6 +668,7 @@ export function Network({
             key={preview}
             map={now}
             root={preview}
+            memory={page}
             open={showCard}
             jump={(value) => {
               showCard(null)
@@ -675,7 +682,7 @@ export function Network({
   )
 }
 
-function NetworkDesk({ children, close, title, label = '关系沙盘' }) {
+function NetworkDesk({ children, close, title, label = '关系沙盘', memory, back }) {
   const ref = useRef()
   const mode = useAppearance()
   React.useLayoutEffect(() => {
@@ -683,11 +690,27 @@ function NetworkDesk({ children, close, title, label = '关系沙盘' }) {
     dialog.showModal()
     return () => dialog.close()
   }, [])
+  React.useLayoutEffect(() => {
+    const dialog = ref.current
+    dialog.scrollTop = memory?.deskScroll ?? 0
+    if (memory?.deskFocus) {
+      const button = [...dialog.querySelectorAll('[data-return-key]')].find(
+        (el) => el.dataset.returnKey === memory.deskFocus
+      )
+      button?.focus({ preventScroll: true })
+    }
+  }, [memory])
   return (
     <dialog
       aria-label={label}
       className="dwNetDesk"
       ref={ref}
+      onScroll={(e) => {
+        if (memory) memory.deskScroll = e.currentTarget.scrollTop
+      }}
+      onFocus={(e) => {
+        if (memory && e.target.dataset.returnKey) memory.deskFocus = e.target.dataset.returnKey
+      }}
       onCancel={(e) => {
         e.stopPropagation()
         close()
@@ -698,6 +721,7 @@ function NetworkDesk({ children, close, title, label = '关系沙盘' }) {
           {label}　<small>{title}</small>
         </strong>
         <div className="dwHeadTools">
+          {back && <button onClick={back}>‹ 上一份档案</button>}
           <ModeSwitch mode={mode} />
           <button onClick={close}>收回</button>
         </div>
@@ -841,7 +865,7 @@ export function LiveNetwork({ data, send, initial, open, run, inspect, showEvent
     />
   )
   return wide ? (
-    <NetworkDesk close={() => expand(false)} title={data.head.project.branch}>
+    <NetworkDesk close={() => expand(false)} title={data.head.project.branch} memory={memory}>
       {panel}
     </NetworkDesk>
   ) : (

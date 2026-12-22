@@ -2,20 +2,26 @@ import React, { useState } from 'react'
 import { writingRequest } from './continuation.js'
 import { lastChapter } from '../project/chapters.ts'
 
-export function ContinueWriting({ head, book, ask, running, close, initial }) {
-  const [auto, mode] = useState(initial)
-  const [scenes, amount] = useState(3)
-  const [split, divide] = useState(initial ? 'natural' : 'continue')
-  const [direction, write] = useState('')
+export function ContinueWriting({ head, book, ask, running, close, initial, settings, save }) {
+  const values = settings ?? {
+    auto: initial,
+    scenes: 3,
+    split: initial ? 'natural' : 'continue',
+    direction: ''
+  }
+  const { auto, scenes, direction } = values
+  const change = (next) => save({ ...values, ...next })
   const [busy, lock] = useState(false)
   const [error, fail] = useState('')
   const last = lastChapter(head.project.passages)
+  const split = !last && values.split === 'new' ? 'continue' : values.split
   const count = auto ? scenes : 1
   const start = async () => {
     if (busy || running) return
     lock(true)
     try {
       await ask(writingRequest({ book, base: head.base + 1, through: head.through, count, split, direction }))
+      save((prev) => (prev === settings ? null : prev))
       close()
     } catch (e) {
       fail(String(e))
@@ -26,10 +32,10 @@ export function ContinueWriting({ head, book, ask, running, close, initial }) {
     <div className="dwContinue" role="region" aria-label="续写设置">
       <div className="dwFlex">
         <div className="dwModes">
-          <button aria-pressed={!auto} onClick={() => mode(false)}>
+          <button aria-pressed={!auto} disabled={busy} onClick={() => change({ auto: false })}>
             写一场
           </button>
-          <button aria-pressed={auto} onClick={() => mode(true)}>
+          <button aria-pressed={auto} disabled={busy} onClick={() => change({ auto: true })}>
             连续写多场
           </button>
         </div>
@@ -42,7 +48,12 @@ export function ContinueWriting({ head, book, ask, running, close, initial }) {
       </p>
       <div className="line">
         {auto && (
-          <select aria-label="推进场数" value={scenes} onChange={(e) => amount(Number(e.target.value))}>
+          <select
+            aria-label="推进场数"
+            value={scenes}
+            disabled={busy}
+            onChange={(e) => change({ scenes: Number(e.target.value) })}
+          >
             {[3, 5, 8].map((n) => (
               <option key={n} value={n}>
                 连续 {n} 场
@@ -50,7 +61,12 @@ export function ContinueWriting({ head, book, ask, running, close, initial }) {
             ))}
           </select>
         )}
-        <select aria-label="分章方式" value={split} onChange={(e) => divide(e.target.value)}>
+        <select
+          aria-label="分章方式"
+          value={split}
+          disabled={busy}
+          onChange={(e) => change({ split: e.target.value })}
+        >
           <option value="continue">{last ? '接续末章' : '写在第一章'}</option>
           {last && <option value="new">另起新章</option>}
           <option value="natural">按情节自然分章</option>
@@ -61,7 +77,8 @@ export function ContinueWriting({ head, book, ask, running, close, initial }) {
         maxLength={2000}
         aria-label="续写方向"
         value={direction}
-        onChange={(e) => write(e.target.value)}
+        disabled={busy}
+        onChange={(e) => change({ direction: e.target.value })}
         placeholder="可选，留空由 Agent 自行发展。例如让两人错过末班船，保留信中的秘密。"
       />
       <small>

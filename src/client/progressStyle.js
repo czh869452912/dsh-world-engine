@@ -13,13 +13,13 @@ export const progressStyle = `
 .dwEntry .dwTime{font-variant-numeric:tabular-nums;white-space:nowrap}
 .dwRun ol{list-style:none;margin:8px 0 0;padding:0}
 .dwRun li{position:relative;display:grid;align-items:baseline;grid-template-columns:12px minmax(76px,auto) 1fr;gap:9px;padding:6px 0}
-.dwRun li i,.dwBeacon{display:inline-block;border-radius:50%;width:7px;height:7px;background:#209780;flex:none}
+.dwRun li i,.dwBeacon{display:inline-block;border-radius:50%;width:7px;height:7px;background:var(--mark,#209780);flex:none}
 .dwRun li:not(:last-child):after{content:'';position:absolute;left:3px;top:22px;bottom:-9px;border-left:1px solid color-mix(in srgb,currentColor 17%,transparent)}
 .dwRun li span,.dwRunHint{color:var(--faint)}
 .dwRun li[data-state=error] i{background:#d57835}
 .dwRun li[data-state=handled] i{background:var(--faint)}
 .dwRun li[data-state=running] i,.dwBeacon{background:var(--live);box-shadow:0 0 0 4px color-mix(in srgb,var(--live) 14%,transparent)}
-.dwCheckpoint{padding:9px 12px;border-radius:6px;background:color-mix(in srgb,var(--live) 6%,transparent);margin:9px 0}
+.dwCheckpoint{padding:9px 12px;border-radius:2px;background:color-mix(in srgb,var(--live) 6%,transparent);margin:9px 0}
 .dwCheckpoint>div{display:flex;gap:5px 12px;align-items:baseline;flex-wrap:wrap}
 .dwCheckpoint>div:first-child{justify-content:space-between}
 .dwCheckpoint>div:first-child span,.dwDraftClock b{color:var(--live)}

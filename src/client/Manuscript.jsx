@@ -1,8 +1,10 @@
 import { manuscriptMarkdown, manuscriptFilename } from '../project/markdown.ts'
 import React, { useState, useRef, useLayoutEffect } from 'react'
 import { chaptersOf } from '../project/chapters.ts'
+import { reveal, usePageState } from './usePagePosition.js'
 
 export function Manuscript({
+  memory,
   p,
   page,
   index,
@@ -33,7 +35,7 @@ export function Manuscript({
     link.click()
     setTimeout(() => URL.revokeObjectURL(href), 1000)
   }
-  const [term, find] = useState('')
+  const [term, find] = usePageState(memory, 'term', '')
   const [hasRange, setRange] = useState(false)
   const field = useRef(),
     currentRow = useRef()
@@ -68,7 +70,7 @@ export function Manuscript({
   }, [page, size, draft !== null, reading])
   useLayoutEffect(() => {
     const el = currentRow.current
-    if (el) el.scrollIntoView({ block: 'nearest' })
+    if (el) reveal(el)
   }, [index, reading, !!draft])
   useLayoutEffect(() => {
     const el = field.current
@@ -111,7 +113,7 @@ export function Manuscript({
               <>
                 <small>{hits.length} 个匹配段落</small>
                 {hits.map(({ i, text }) => (
-                  <button key={i} onClick={() => pick(i)}>
+                  <button key={i} disabled={!!draft} onClick={() => pick(i)}>
                     <small>第 {i + 1} 段</small>
                     {text}
                   </button>
@@ -220,7 +222,10 @@ export function Manuscript({
                           {hasRange ? '指定 DSH 选段' : '指定 DSH 整段'}
                         </button>
                         {current && (
-                          <button onClick={() => showEvent(current.id)}>
+                          <button
+                            data-return-key={'passage-event:' + t.id}
+                            onClick={() => showEvent(current.id)}
+                          >
                             T{current.at} · {label(current)}
                           </button>
                         )}
@@ -250,7 +255,7 @@ export function Manuscript({
                 </button>
               )}
               {review.promises.length > 0 && (
-                <button onClick={() => go('promises')}>
+                <button data-return-key="passage-clues" onClick={() => go('promises')}>
                   截至第 {index + 1} 段 · {review.promises.length} 条伏笔
                 </button>
               )}
