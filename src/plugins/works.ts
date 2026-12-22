@@ -1,7 +1,8 @@
 import { z } from 'zod'
-import { arrangement, blocks, id, style, unit, type Project, type Work } from '../project/model.js'
+import { arrangement, blocks, id, slate, style, unit, type Project, type Work } from '../project/model.js'
 import { continuationTitle } from '../project/chapters.js'
 import { material, visibleScene } from '../project/works.js'
+import { placeholder } from '../project/delivery.js'
 import { matchesPages, unitById } from '../project/script.js'
 import type { WorkModule } from '../services/outputs.js'
 import { operation, type Registry } from '../services/registry.js'
@@ -99,6 +100,11 @@ export const scene = plan.omit({ beats: true, unit: true }).extend({ unit: id.op
 export function arrange(p: Project, input: z.infer<typeof plan>, version: string, registry: Registry) {
   const { work: workId = 'main', unit: key, before, ...rest } = input
   const work = ensureWork(p, registry, workId)
+  if (rest.spec && !['screenplay', 'storyboard'].includes(work.module))
+    throw Error('spec 仅用于影视剧本与分镜')
+  if (work.module !== 'storyboard' && (rest.spec?.seconds || rest.spec?.fps || rest.spec?.keyPoses))
+    throw Error('逐镜计时与关键姿势请编排到分镜作品')
+  if (rest.spec?.keyPoses && !rest.spec.fps) throw Error('关键姿势请指定本场帧率 spec.fps')
   const old = work.units.find((u) => u.id === key)
   const next = unit.parse({ ...rest, id: key, version, result: old?.result })
   put(work.units, next, byId)
@@ -161,7 +167,7 @@ export const workCommands = {
   ),
   'work.plan': operation(
     plan.extend({ op: z.literal('work.plan') }),
-    'work.plan(work?,unit,beats:[剧本ID],pov?,at?,entry?,show?:string[],reports?:[{source:"event:事件ID",index:0}],goal,stop,direction?,before?) 用正面可披露提示，消息须在所选时刻送达 pov 人物。缺省时刻取最后的来源。一个剧本可编多场。',
+    'work.plan(work?,unit,beats:[剧情节点ID],pov?,at?,entry?,show?:string[],reports?:[{source:"event:事件ID",index:0}],goal,stop,direction?,before?,spec?) 影视可选 spec={speech?:"silent"|"dialogue",cues?:[指定动作]，分镜另可填 seconds、fps、keyPoses:true}。用正面可披露提示，消息须在所选时刻送达 pov 人物。缺省时刻取最后的来源。一个节点可编多场。',
     (p, { op, ...item }, version, ctx) => arrange(p, item, version, ctx!.registry)
   ),
   'work.write': operation(
@@ -172,6 +178,8 @@ export const workCommands = {
         unit: id,
         chapter: id.optional(),
         paragraphs: paragraphs.optional(),
+        replaceShot: slate.optional(),
+        draft: z.literal(true).optional(),
         output: z.unknown().optional(),
         disclosed: z.array(z.number().int().nonnegative()).max(8).optional()
       })
@@ -182,7 +190,7 @@ export const workCommands = {
           (c.paragraphs === undefined && c.output === undefined && c.disclosed !== undefined && !c.chapter),
         '仅填写 paragraphs 或 output。已有成稿可单独更新 disclosed'
       ),
-    'work.write(unit,work?,paragraphs?,chapter?,output?,disclosed?) 只写已有编排，小说给 paragraphs 数组，其他媒介给 output，格式见 world_read({scene:{work,unit},draft})。实际已披露的报告可选填 disclosed，按简报 reports 下标从 0 计。缺省不披露。已有稿件可只传 disclosed 核对披露，保留全文与文风版本。',
+    'work.write(unit,work?,paragraphs?,chapter?,output?,disclosed?,replaceShot?) 小说给完整段落数组，其他媒介按 world_read({scene:{work,unit},draft}) 给 output。替换单镜传 replaceShot:镜号 和 output:[完整同号镜头]，保留其余镜头和披露。disclosed 按简报 reports 下标从 0 计。缺省不披露。可单独更新 disclosed。',
     (p, c, version, ctx) => {
       const { work, unit } = unitById(p, c.work ?? 'main', c.unit)
       const adapter = ctx!.registry.workModule(work.module, work.moduleVersion)
@@ -191,6 +199,15 @@ export const workCommands = {
       const source = material(work, unit, ctx!.script(), p.horizon)
       if (c.disclosed?.some((i) => !unit.reports?.[i])) throw Error('披露序号须对应简报 reports 中的消息')
       const basis = ctx!.digest(source.basis)
+      if (
+        c.replaceShot &&
+        (work.module !== 'storyboard' ||
+          work.moduleVersion !== '2' ||
+          !c.output ||
+          !unit.result?.blocks ||
+          unit.result.basis !== basis)
+      )
+        throw Error('仅可替换依据未变的新版分镜，请先核对本场和原镜号')
       if (!c.paragraphs && c.output === undefined) {
         if (!unit.result || unit.result.basis !== basis)
           throw Error('请先按当前剧本和编排核对成稿，再确认披露')
@@ -205,15 +222,31 @@ export const workCommands = {
         return
       }
       const scene = visibleScene(p, work, unit, source)
-      const content = blocks.parse(adapter.output.parse(c.paragraphs ?? c.output))
-      if (adapter.prose && content.some((b) => b.caption || b.seconds))
+      let content = blocks.parse(adapter.output.parse(c.paragraphs ?? c.output))
+      if (c.replaceShot) {
+        const rows = unit.result!.blocks!
+        if (
+          content.length !== 1 ||
+          content[0].shot?.id !== c.replaceShot ||
+          rows.filter((b) => b.shot?.id === c.replaceShot).length !== 1
+        )
+          throw Error('替换单镜需要唯一的原镜号，output 只给一条同号的完整镜头')
+        const replacement = content[0]
+        content = rows.map((b) =>
+          b.shot?.id === c.replaceShot ? { ...replacement, covers: replacement.covers ?? b.covers } : b
+        )
+      }
+      if (content.some((b) => placeholder(b.text)) && ['novel', 'comic'].includes(work.module))
+        throw Error('请写出实际内容，不要提交占位文字')
+      if (adapter.prose && content.some((b) => b.caption || b.seconds || b.part || b.shot || b.covers))
         throw Error('小说模块须返回纯文字段落')
       const notes = adapter.review?.(scene, structuredClone(content))
       const result = {
         version,
         basis,
         styleVersion: work.style?.version,
-        disclosed: c.disclosed,
+        disclosed: c.disclosed ?? (c.replaceShot ? unit.result?.disclosed : undefined),
+        ...(c.draft && { draft: c.draft }),
         ...(notes?.length && { notes })
       }
       if (work.id !== 'main') {

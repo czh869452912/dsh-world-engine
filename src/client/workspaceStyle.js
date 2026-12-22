@@ -47,11 +47,10 @@ export const workspaceStyle = `
 .dwTerminal .dwSubnav .dwWriteMode{border:1px solid var(--edge);background:var(--card);color:var(--accent);font-weight:600}
 .dwTerminal .dwSubnav .dwWriteMode[aria-expanded=true]{background:var(--tint);border-color:var(--accent)}
 .dwTerminal .dwContinue{max-width:740px;padding:14px;background:var(--card);border:1px solid var(--edge);border-top:2px solid var(--flare);margin:12px 0}
-.dwTerminal .dwContinue .dwFlex{flex-wrap:wrap;gap:6px}
-.dwTerminal .dwContinue .dwModes button{padding:6px 10px}
-.dwTerminal .dwContinue p{margin:8px 0}
-.dwTerminal .dwContinue textarea{font:14px/1.7 system-ui;resize:vertical}
-.dwTerminal .dwContinue .primary{display:block;margin-top:10px;padding:7px 16px}
+.dwTerminal .dwContinue .primary{padding:7px 16px}
+.dwTerminal .dwReviewDecision{border-top:2px solid var(--rule);padding-top:8px;outline-offset:3px}
+.dwTerminal .dwReviewDecision summary{color:var(--mark)}
+.dwTerminal .dwReviewDecision .line{margin-bottom:0}
 .dwTerminal .dwContinue small{display:block;color:var(--mute);opacity:1}
 .dwTerminal .dwLibrary{max-width:760px}
 .dwTerminal .dwWelcome,.dwTerminal .dwStart,.dwTerminal .dwShelf{padding:18px;margin:14px 0;background:var(--card);border:1px solid var(--edge);border-radius:2px}

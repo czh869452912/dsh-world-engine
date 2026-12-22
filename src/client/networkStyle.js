@@ -173,15 +173,16 @@ export const networkStyle = `
 .dwFrameBadge [role=button]:is(:hover,:focus-visible) rect,.dwFrameLabel:hover rect{stroke:var(--ink);stroke-width:1.4}
 .dwFrameBadge [role=button]:is(:hover,:focus-visible) text,.dwFrameLabel:hover text{fill:var(--ink)}
 .dwNetViews{background:var(--ground);border-radius:2px;padding:3px;gap:2px}
-.dwTerminal .dwNetHead:has(.dwNetViews) strong{margin-right:0}
-.dwNetHead .dwNetViews{margin-right:auto}
+.dwTerminal .dwNetDisplay{margin:0;padding:0;border:0;min-width:0}
+.dwTerminal .dwNetDisplay[open]{flex:1 0 100%;background:var(--wash)}
+.dwTerminal .dwNetDisplay>summary{padding:5px 8px;cursor:pointer;font-size:13px;color:var(--mute)}
+.dwNetDisplay .dwNetViews{margin-right:auto}
 @container(max-width:440px){
   .dwe.dwTerminal .dwNetwork .dwNetViews button{font-size:12px;padding:3px 4px}
   .dwTerminal .dwNetwork .dwNetHead{gap:6px}
 }
 @container(max-width:979px){
-  .dwNetHead .dwNetViews{order:2;flex:1 0 100%;box-sizing:border-box;justify-content:flex-start}
-  .dwTerminal .dwNetHead:has(.dwNetViews) strong{margin-right:auto}
+  .dwNetDisplay .dwNetViews{flex:1 0 100%;box-sizing:border-box;justify-content:flex-start}
 }
 .dwe.dwTerminal .dwNetwork .dwNetViews button:not(:hover,[aria-pressed=true]){background:transparent;border-color:transparent;color:var(--mute)}
 .dwe.dwTerminal .dwNetwork .dwNetViews button[aria-pressed=true]{font-weight:650}

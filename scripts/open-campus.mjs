@@ -61,7 +61,7 @@ export async function continueCampus({ page, click, wait, inspectBook, live }) {
     .first()
   await panel.locator('.dwRevision').waitFor()
   if (!live) assert.equal(await panel.locator('.dwReadThrough p').count(), fresh.length)
-  await click('采纳正文和世界')
+  await click('采纳本稿')
   await click('概览')
   await wait('审阅 0')
   assert.equal(read().current, pending.request)

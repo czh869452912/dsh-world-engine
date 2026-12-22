@@ -118,7 +118,6 @@ function ThreadDetail({
   choose
 }) {
   const [anchor, pick] = useState('')
-  const [sent, confirm] = useState(false)
   const name = cast(head.project)
   const scenes = log.scenes
   const origin = event && scenes.find((e) => e.id === event.fragment?.origin)
@@ -251,18 +250,7 @@ function ThreadDetail({
               </option>
             ))}
           </select>
-          {sent ? (
-            <p role="status">已发给 Agent，请在审阅中核对草稿。</p>
-          ) : (
-            <Backfill
-              key={current.id}
-              {...{ book, ask }}
-              thread={row}
-              event={current}
-              current={{ revision: head.base + 1 }}
-              close={() => confirm(true)}
-            />
-          )}
+          <Backfill key={current.id} ask={ask} thread={row} event={current} />
         </details>
       )}
     </aside>

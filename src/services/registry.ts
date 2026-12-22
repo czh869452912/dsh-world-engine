@@ -103,10 +103,14 @@ export class Registry {
       throw Error('Invalid or duplicate plugin ' + domain.id)
     if (domain.commands && Object.hasOwn(domain.commands, 'remove')) throw Error('Reserved command remove')
     const modules = new Set(this.workModules.map((m) => m.id))
+    const versions = new Set<string>()
     for (const m of domain.workModules ?? []) {
-      if (!/^[a-z][a-z0-9.-]*$/.test(m.id) || !m.version.trim() || modules.has(m.id))
+      const key = m.id + '@' + m.version
+      if (!/^[a-z][a-z0-9.-]*$/.test(m.id) || !m.version.trim() || modules.has(m.id) || versions.has(key))
         throw Error('Invalid or duplicate work module ' + m.id)
-      modules.add(m.id)
+      // One domain owns an ID. Its first adapter creates new works, other
+      // versions only read and edit works already pinned to their version.
+      versions.add(key)
     }
     for (const kind of ['commands', 'checks', 'removals'] as const)
       for (const key of Object.keys(domain[kind] ?? {})) {
@@ -129,9 +133,14 @@ export class Registry {
   get workModules() {
     return this.domains.flatMap((d) => d.workModules ?? [])
   }
+  get currentWorkModules() {
+    return this.workModules.filter((m) => this.workModule(m.id) === m)
+  }
   workModule(id: string, version?: string) {
-    const module = this.workModules.find((m) => m.id === id)
-    if (!module || (version !== undefined && module.version !== version))
+    const module = this.workModules.find(
+      (m) => m.id === id && (version === undefined || m.version === version)
+    )
+    if (!module)
       throw Error('缺少作品模块或版本不符 ' + id + (version ? '@' + version : '') + '。已保存作品仍可阅读。')
     return module
   }

@@ -1,6 +1,7 @@
 import { anchors } from './anchors.js'
 import { script } from './script.js'
 import { novel, comic, storyboard } from './works.js'
+import { screenplay, shootingBoard } from './film.js'
 import { responses } from './responses.js'
 import { perspectivesDomain } from './perspectives.js'
 import { routines } from './routines.js'
@@ -25,11 +26,13 @@ export const builtin: Domain[] = [
   characters,
   narrative,
   script,
-  ...[novel, comic, storyboard].map((m): Domain => ({
-    id: m.id,
-    workModules: [m],
-    appliesTo: (v) => !!v.project.works?.some((w) => w.module === m.id)
-  })),
+  ...[novel, comic, screenplay, shootingBoard].map(
+    (m): Domain => ({
+      id: m.id,
+      workModules: m === shootingBoard ? [m, storyboard] : [m],
+      appliesTo: (v) => !!v.project.works?.some((w) => w.module === m.id)
+    })
+  ),
   assets,
   tasks,
   workbench,

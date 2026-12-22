@@ -1,3 +1,5 @@
+import { ReferenceButton } from './ReferenceButton.jsx'
+import { passageReference, reference } from './composer.js'
 import { DestinationIndex } from './DestinationIndex.jsx'
 import { deskPages, landingPage, networkViews, routeTitle } from './navigation.js'
 import { More, WorkspaceNavigation } from './WorkspaceNavigation.jsx'
@@ -250,7 +252,20 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
     const target = chart.current
     const state = (viewState.current = screen.memory.atlas ??= {})
     state.camera ??= { sky: !side }
-    state.pinNode = (focus) => run({ op: 'pinNode', book, focus: { ...focus, base } })
+    state.pinNode = async (focus) => {
+      try {
+        await ask(
+          reference(
+            '星图对象',
+            focus.key + ' · T' + focus.time + (focus.viewer ? ' · ' + focus.viewer + ' 所知' : ''),
+            { focus: { ...focus, base } },
+            '仅用 world_read({line,base,focus}) 读取该时刻和视角内的对象。'
+          )
+        )
+      } catch (e) {
+        fail(String(e))
+      }
+    }
     state.inspectPerson = (name) => open('character:' + name)
     state.inspectEvent = (id) => open('event:' + id)
     if (state.time === state.horizon) delete state.time
@@ -296,6 +311,7 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
   const [loaded, show] = useState(null)
   const proposal = request && loaded?.request === request ? loaded : null
   const bound = waiting && proposal?.status === 'pending'
+  const activeTask = bound && proposal.base === base && data.tasks.find((t) => t.proposal === request)
   const [feedback, writeFeedback] = useReviewNote(reviewScope, book, request)
   const [lockId, confirmLock] = useState(null)
   // Only keep the current snapshot in memory. A history entry stores the
@@ -313,6 +329,8 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
     }
   }, [request, waiting])
   const feedbackBox = useRef(null)
+  const decisionBox = useRef(null)
+  const [deciding, setDeciding] = useState(false)
   const deferPayoff = (title) => {
     const suggestion = '请保留「' + title + '」为未回收，等正文给出明确答案后再回收。'
     const next = [feedback.trimEnd(), suggestion].filter(Boolean).join('\n')
@@ -320,7 +338,11 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
       if (next.length > 1000) return fail('现有审核意见过长，请精简后再补充。')
       writeFeedback(next)
     }
-    feedbackBox.current?.focus()
+    const box = feedbackBox.current
+    if (box) {
+      box.closest('details').open = true
+      box.focus()
+    }
   }
   const inspect = (request, preview) => go('review', request, { review: { request, preview } })
   const [desk, setDesk] = useState(null)
@@ -379,8 +401,11 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
     const range = el.selectionStart !== el.selectionEnd
     const start = range ? el.selectionStart : 0,
       end = range ? el.selectionEnd : page.text.length
-    if (await run({ op: 'pin', book, base, passage: page.id, start, end }))
-      note('已指定本会话选段，可在对话中要求使用工作台选段')
+    try {
+      await ask(passageReference(page, start, end))
+    } catch (e) {
+      fail(String(e))
+    }
   }
   const locateEvent = () => {
     const row = root.current?.querySelector('.dwEvent[data-selected=true]')
@@ -413,24 +438,31 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
       ].filter(([, n]) => n)
     : []
   const decide = async (approve) => {
-    if (
-      await run({
-        op: 'decide',
-        book,
-        approve,
-        confirmLocks: lockId === proposal.request,
-        note: feedback,
-        request: proposal.request
-      })
-    ) {
-      writeFeedback('')
-      if (activeScreen.current !== screen) return
-      route((prev) => {
-        const from = prev.at(-2)
-        if (from?.id === 'review' && !from.object) return [...prev.slice(0, -2), { id: 'review', memory: {} }]
-        return [...prev.slice(0, -1), { id: 'review', memory: {} }]
-      })
-      note(approve ? '已采纳' : '已拒绝')
+    if (deciding) return
+    setDeciding(true)
+    try {
+      if (
+        await run({
+          op: 'decide',
+          book,
+          approve,
+          confirmLocks: lockId === proposal.request,
+          note: feedback,
+          request: proposal.request
+        })
+      ) {
+        writeFeedback('')
+        if (activeScreen.current !== screen) return
+        route((prev) => {
+          const from = prev.at(-2)
+          if (from?.id === 'review' && !from.object)
+            return [...prev.slice(0, -2), { id: 'review', memory: {} }]
+          return [...prev.slice(0, -1), { id: 'review', memory: {} }]
+        })
+        note(approve ? '已采纳' : '已退回，可引用草稿在对话中修订')
+      }
+    } finally {
+      setDeciding(false)
     }
   }
   const { lane } = storyTracks(head)
@@ -573,7 +605,7 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
         <Catalog
           key={object || 'list'}
           memory={screen.memory}
-          {...{ data, action, open, object, search, change, go, showEvent, openPassage, run, inspect }}
+          {...{ data, action, ask, open, object, search, change, go, showEvent, openPassage, run, inspect }}
         />
       )}
       {active?.rows && <Topic panel={active} {...{ events, open, showEvent }} />}
@@ -596,7 +628,7 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
       {tab === 'network' && (
         <LiveNetwork
           key={screen.entry}
-          {...{ data, send, open, run, inspect, showEvent }}
+          {...{ data, send, ask, open, run, inspect, showEvent }}
           memory={screen.memory}
           initial={object}
           desk={setDesk}
@@ -720,7 +752,7 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
                   <div className="dwEventJump">
                     {scripts.get(e.id)?.map((b) => (
                       <button key={b.id} onClick={() => go('production', b.id)}>
-                        剧本 · {b.title ?? b.id} ↗
+                        剧情节点 · {b.title ?? b.id} ↗
                       </button>
                     ))}
                     <button
@@ -832,6 +864,13 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
                       ))}
                     {e.decision?.pursuit && <Pursuit event={e} {...{ events, showEvent, open }} />}
                     <div className="line">
+                      <ReferenceButton
+                        ask={ask}
+                        label="时间线事件"
+                        title={'T' + e.at + ' · ' + label(e)}
+                        refs={['event:' + e.id]}
+                        at={e.at}
+                      />
                       <button data-return-key={'event:' + e.id} onClick={() => open('event:' + e.id)}>
                         事件资料
                       </button>
@@ -881,7 +920,7 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
         </>
       )}
       {tab === 'people' && <People {...{ head, log, actor, view, name, open, focus, showEvent, label }} />}
-      {tab === 'promises' && <Clues {...{ data, object, openPassage }} />}
+      {tab === 'promises' && <Clues {...{ data, object, openPassage, ask }} key={head.request} />}
       {tab === 'tasks' && (
         <TaskList
           key={object}
@@ -919,9 +958,18 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
                 <small>
                   {base ? '当前正史 v' + base : '新故事'} ·{' '}
                   {proposal.base ? '对比基线 v' + proposal.base : '首版'} ·{' '}
-                  {{ pending: '待审', accepted: '已采纳', rejected: '已拒绝' }[proposal.status]}
+                  {{ pending: '待审', accepted: '已采纳', rejected: '已退回' }[proposal.status]}
                 </small>
-                {bound && <button onClick={() => feedbackBox.current?.focus()}>前往审核意见 ↓</button>}
+                {bound && (
+                  <button
+                    onClick={() => {
+                      decisionBox.current?.focus({ preventScroll: true })
+                      reveal(decisionBox.current, 'center')
+                    }}
+                  >
+                    前往决定 ↓
+                  </button>
+                )}
               </header>
               {proposal.pause && <p>场外暂缓 · {proposal.pause}</p>}
               {bound && proposal.base !== base && (
@@ -929,13 +977,13 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
                   正史版本已更新，请对照新版本修订后重新送审。
                 </p>
               )}
+              {diff && <ProductionReview {...{ proposal, diff }} />}
               <ReviewMovement
                 key={screen.entry}
                 {...{ proposal, action, head, open, showEvent }}
                 memory={screen.memory}
               />
               <MediaReview {...{ proposal, action }} />
-              {diff && <ProductionReview {...{ proposal, diff }} />}
               {proposal.productionIssues?.map((item, i) => (
                 <p className="dwWarnings" role="alert" key={i}>
                   {[item.beat, item.work, item.unit, item.reason].filter(Boolean).join(' · ')}
@@ -1086,32 +1134,49 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
               </details>
               {proposal.feedback && <p>作者意见 · {proposal.feedback}</p>}
               {bound && (
-                <textarea
-                  ref={feedbackBox}
-                  aria-label="审核意见"
-                  placeholder="给 Agent 留下审核意见（可选）"
-                  rows={2}
-                  maxLength={1000}
-                  value={feedback}
-                  onChange={(e) => writeFeedback(e.target.value)}
-                />
-              )}
-              {bound && (
-                <div className="line dwDecide">
-                  <button onClick={() => decide(false)}>拒绝提案</button>
-                  <button
-                    className="primary"
-                    disabled={
-                      proposal.base !== base ||
-                      proposal.review.stale.length > 0 ||
-                      !!proposal.productionIssues?.length ||
-                      assessAnchors(proposal).some((a) => a.blocked) ||
-                      (changedLocks(original, proposal.project).length > 0 && lockId !== proposal.request)
-                    }
-                    onClick={() => decide(true)}
-                  >
-                    采纳正文和世界
-                  </button>
+                <div ref={decisionBox} tabIndex={-1} className="dwReviewDecision">
+                  <details>
+                    <summary>附上审核意见{feedback ? ' · ' + feedback.length + ' 字' : '（可选）'}</summary>
+                    <textarea
+                      ref={feedbackBox}
+                      aria-label="审核意见"
+                      placeholder="随采纳或退回记录在本稿中"
+                      rows={2}
+                      maxLength={1000}
+                      disabled={deciding}
+                      value={feedback}
+                      onChange={(e) => writeFeedback(e.target.value)}
+                    />
+                  </details>
+                  <div className="line dwDecide">
+                    {activeTask && (
+                      <ReferenceButton
+                        ask={ask}
+                        label="待审提案"
+                        title={proposal.label + ' · 第 ' + activeTask.step + ' 步'}
+                        disabled={deciding}
+                        context={{ draft: activeTask.task + '@' + activeTask.step }}
+                        guidance="用 world_read({line,base,draft}) 核对本稿。待审期间可讨论改法，保持待审状态。退回后再按原稿修订。"
+                      />
+                    )}
+                    <button disabled={deciding} onClick={() => decide(false)}>
+                      退回修改
+                    </button>
+                    <button
+                      className="primary"
+                      disabled={
+                        deciding ||
+                        proposal.base !== base ||
+                        proposal.review.stale.length > 0 ||
+                        !!proposal.productionIssues?.length ||
+                        assessAnchors(proposal).some((a) => a.blocked) ||
+                        (changedLocks(original, proposal.project).length > 0 && lockId !== proposal.request)
+                      }
+                      onClick={() => decide(true)}
+                    >
+                      采纳本稿
+                    </button>
+                  </div>
                 </div>
               )}
             </section>

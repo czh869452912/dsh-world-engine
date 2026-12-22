@@ -40,10 +40,7 @@ export const entity = z
   })
 export type Entity = z.infer<typeof entity>
 const facts = z.record(id, value)
-const party = z
-  .string()
-  .max(210)
-  .regex(entityRef)
+const party = z.string().max(210).regex(entityRef)
 export const relation = z
   .object({
     id,
@@ -318,6 +315,26 @@ export const style = z
       .optional()
   })
   .strict()
+// Only author-approved, shareable requirements belong here. The task brief,
+// private beat and its sources never enter a restricted writer's context.
+export const sceneSpec = z
+  .object({
+    seconds: z.number().finite().positive().max(360000).optional(),
+    fps: z.number().int().min(1).max(240).optional(),
+    speech: z.enum(['silent', 'dialogue']).optional(),
+    keyPoses: z.boolean().optional(),
+    cues: z.array(id).min(1).max(24).optional()
+  })
+  .strict()
+  .refine(
+    (s) =>
+      !s.fps ||
+      !s.seconds ||
+      (Math.round(s.fps * s.seconds) > 0 &&
+        Math.abs(s.fps * s.seconds - Math.round(s.fps * s.seconds)) < 1e-6),
+    '场次时长必须落在指定帧率的整帧上'
+  )
+export type SceneSpec = z.infer<typeof sceneSpec>
 export const arrangement = z
   .object({
     beats: list(id),
@@ -345,14 +362,65 @@ export const arrangement = z
       .optional(),
     goal: note,
     stop: note,
-    direction: note.optional()
+    direction: note.optional(),
+    spec: sceneSpec.optional()
+  })
+  .strict()
+export const slate = z
+  .string()
+  .trim()
+  .regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,47}$/, '场号或镜号请用字母、数字、点、横线或下划线')
+export const covers = z
+  .array(z.number().int().min(0).max(23))
+  .max(24)
+  .refine((v) => new Set(v).size === v.length, '动作序号重复')
+export const speaker = z.object({ speaker: id, cue: id.optional() }).strict()
+export const heading = z
+  .object({
+    scene: slate,
+    setting: z.enum(['内景', '外景', '内外景']),
+    time: id,
+    cast: z
+      .array(id)
+      .max(100)
+      .refine((names) => new Set(names).size === names.length, '出场人物重复'),
+    silent: z.boolean()
+  })
+  .strict()
+export const scriptPart = z.discriminatedUnion('type', [
+  heading.extend({ type: z.literal('heading') }),
+  z.object({ type: z.literal('action') }).strict(),
+  speaker.extend({ type: z.literal('dialogue') }),
+  z.object({ type: z.literal('sound') }).strict(),
+  z.object({ type: z.literal('end') }).strict()
+])
+export const shotPlan = z
+  .object({
+    id: slate,
+    framing: id,
+    camera: note,
+    blocking: note,
+    cut: note,
+    dialogue: z
+      .array(speaker.extend({ line: note }))
+      .min(1)
+      .max(50)
+      .optional(),
+    poses: z
+      .array(z.object({ frame: z.number().int().min(0), pose: note }).strict())
+      .min(1)
+      .max(100)
+      .optional()
   })
   .strict()
 export const block = z
   .object({
     text: z.string().trim().min(1).max(20000),
     caption: note.optional(),
-    seconds: z.number().finite().positive().max(3600).optional()
+    seconds: z.number().finite().positive().max(3600).optional(),
+    part: scriptPart.optional(),
+    shot: shotPlan.optional(),
+    covers: covers.optional()
   })
   .strict()
 export const blocks = z.array(block).min(1).max(100)
@@ -367,6 +435,7 @@ const result = z
       .optional(),
     pageVersions: z.array(id).min(1).max(100).optional(),
     basis: z.string().regex(/^[0-9a-f]{64}$/),
+    draft: z.literal(true).optional(),
     pages: list(id, 100).optional(),
     blocks: blocks.optional(),
     notes: z.array(note).max(12).optional()

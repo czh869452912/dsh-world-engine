@@ -1,6 +1,6 @@
-// One explicit author action starts one bounded DSH turn. The agent can
+// The native composer holds this removable reference until the author sends.
 // save several steps, but only submit the combined draft for review.
-export function writingRequest({ book, base, through, count, split, direction }) {
+export function writingRequest({ book, base, through, count, split, direction = '' }) {
   const auto = count > 1
   const pacing = {
     continue: '接续末章，所有 work.write 都省略 chapter。',

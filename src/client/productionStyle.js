@@ -10,6 +10,9 @@ export const productionStyle = `
 .dwProduction .dwProdSplit :is(.dwBeat,.dwUnit){margin:10px 0 6px}
 .dwProduction .dwProdSplit b{display:inline-block;font-size:12px;letter-spacing:.04em;color:var(--mark);margin-right:.8em}
 .dwProduction .dwProdSplit p{white-space:pre-wrap;margin:8px 0;font:inherit}
+.dwTaskReport .dwFilmCheck{overflow-wrap:anywhere;margin:0 0 8px;line-height:1.6}
+.dwFilmCheck>div:first-child{display:flex;align-items:baseline;gap:2px 12px;flex-wrap:wrap}
+.dwFilmCheck>div+div{font-size:13px;padding-left:10px;border-left:2px solid var(--gold);margin-top:4px}
 .dwProduction .dwProof{border-left:2px solid var(--mark);padding:8px 10px;background:var(--wash);margin:8px 0;font-size:13px}
 .dwProduction .dwProof>div+div{margin-top:6px}
 .dwProduction .dwWorkText{font:16px/1.95 Georgia,SimSun,serif;white-space:pre-wrap;padding:12px;background:var(--ground);margin-bottom:10px}
@@ -26,9 +29,71 @@ export const productionStyle = `
 .dwProduction .dwProdSplit summary{cursor:pointer;color:var(--mark);font-size:14px}
 .dwProduction .dwProdSplit form>button{margin-top:8px;border-color:var(--mark)}
 .dwProduction [role=alert]{margin:10px 14px;color:var(--flare)}
-@container (min-width:560px){
- .dwProduction .dwProdSplit{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.dwTerminal section.dwProduction{padding:0}
+.dwTerminal .dwProduction>header>select{flex:1 1 10em;width:auto;margin:0;font-weight:600;color:var(--ink);background-color:var(--card)}
+.dwTerminal .dwProduction .dwSceneNav :is(select,input){width:auto;flex:1 1 9em;margin:0;min-width:0;max-width:100%}
+.dwProduction .dwSceneNav>small{flex:1 0 auto;max-width:100%;font-size:12px}
+.dwProduction .dwSceneTitle{display:flex;align-items:baseline;gap:3px 12px;flex-wrap:wrap;margin:9px 0}
+.dwProduction .dwSceneTitle h3{margin:0}
+.dwProduction .dwChangedWork+.dwChangedWork{margin-top:14px;border-top:1px solid var(--edge);padding-top:14px}
+.dwProduction .dwProdAside>.dwProdLinks{margin-top:12px}
+.dwProduction .dwProdAside>.dwUnit{margin:0}
+.dwProduction .dwProdAside>details:first-child{border-top:0;padding-top:0}
+.dwProduction .dwMissing{margin:8px 0;padding:8px 12px;background:var(--tint);border-left:2px solid var(--flare);font-size:13px}
+.dwProduction .dwPerformance{padding:16px clamp(12px,3cqw,30px);background:var(--plot);border-top:1px solid var(--rule)}
+.dwProduction .dwPerformance>[data-row]{position:relative;padding-inline-start:24px}
+.dwProduction .dwPerformance>[data-row]::before{position:absolute;left:0;top:.44em;content:attr(data-row);font:11px/1.8 var(--mono);color:var(--mute)}
+.dwProduction .dwShotChange{border-left:3px solid var(--flare);background:var(--tint);padding:10px 14px;margin:8px 0 14px}
+.dwProduction .dwShotChange>div{margin-top:6px;color:var(--mute);font-size:14px}
+.dwProduction .dwTakeCompare{display:flex;gap:4px 18px;flex-wrap:wrap;line-height:1.7}
+.dwProduction .dwTakeCompare>span:last-child{color:var(--ink)}
+.dwProduction .dwSceneSlug{padding-bottom:12px;border-bottom:1px solid var(--edge);font:600 16px/1.6 system-ui}
+.dwProduction .dwSceneSlug small{margin-top:5px;font-weight:400}
+.dwProduction .dwPerformance>.dwLine[data-row]{padding:2px 10% 2px max(26px,10%);line-height:1.75}
+.dwProduction .dwLine strong{display:block;font:600 14px/1.65 system-ui;color:var(--mark)}
+.dwProduction .dwStage{font:14px/1.7 system-ui;color:var(--mute)}
+.dwProduction .dwStage b{font-family:system-ui}
+.dwProduction .dwBoardTime{justify-content:space-between;margin:4px 0;font:14px/1.5 var(--mono)}
+.dwProduction .dwShotBand{height:6px;display:flex;gap:2px;overflow:hidden;margin:6px 0}
+.dwProduction .dwShotBand span{flex-basis:0;background:var(--mark)}
+.dwProduction .dwShotBand span:nth-child(even){background:var(--rule)}
+.dwProduction .dwShotBand span[data-focus=true]{background:var(--flare)}
+.dwProduction .dwShot{padding:12px 2px 14px;white-space:pre-wrap}
+.dwProduction .dwShot+.dwShot{border-top:1px dashed var(--edge)}
+.dwProduction .dwShot[data-focus=true]{padding-inline:10px;border-left:2px solid var(--flare);background:var(--tint)}
+.dwProduction .dwShot>.dwProdLinks{font:600 13px/1.5 system-ui;gap:4px 10px}
+.dwProduction .dwShot>.dwProdLinks strong{color:var(--mark);font:600 15px/1.5 var(--mono)}
+.dwProduction .dwShot>.dwProdLinks small{font:400 12px/1.6 var(--mono)}
+.dwProduction .dwShotAction{font:17px/1.85 Georgia,SimSun,serif;margin:8px 0}
+.dwProduction .dwShot dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:5px 14px;font-size:13px;margin:8px 0 0}
+.dwProduction .dwShot dt{color:var(--mute);letter-spacing:.05em}
+.dwProduction .dwShot dd{margin:0}
+.dwProduction .dwPoses{display:flex;gap:4px 12px;flex-wrap:wrap}
+.dwProduction .dwPoses span{padding-right:8px;border-right:1px solid var(--edge)}
+.dwProduction .dwPoses span:last-child{border:none}
+.dwProduction .dwPoses b{font:600 12px/1.6 var(--mono);margin-right:5px}
+.dwProduction .dwOrder{padding-left:1.5em}
+.dwProduction .dwOrder li{margin:8px 0}
+.dwProduction .dwOrder li>.dwProdLinks{display:inline-flex;margin-left:10px}
+.dwProduction .dwActionMap{padding:4px 0 16px}
+.dwProduction .dwActionMap>strong{font:600 14px/1.6 system-ui;letter-spacing:.03em}
+.dwProduction .dwActionMap ol{list-style:none;margin:10px 0;padding:0}
+.dwProduction .dwActionMap li{font:14px/1.6 system-ui;padding:4px 0 9px 12px;border-left:2px solid var(--edge)}
+.dwProduction .dwActionMap li+li{margin-top:3px}
+.dwProduction .dwActionMap li small{font:600 12px/1.7 var(--mono);color:var(--mark)}
+.dwProduction .dwActionMap li[data-focus=true]{border-color:var(--flare);background:var(--tint)}
+.dwProduction .dwActionMap>small{font-size:12px}
+.dwProduction .dwChangedWork .dwActionMap ol{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr));gap:4px}
+@container (min-width:760px){
+ .dwProduction .dwProdSplit:not(.dwNodeReader){grid-template-columns:minmax(0,2.3fr) minmax(240px,1fr)}
  .dwProduction .dwProdSplit>div+div{border:0;border-left:1px solid var(--edge)}
- .dwProduction .dwProdPick{display:flex;gap:8px}
+ .dwProduction .dwProdAside{background:var(--wash)}
+ .dwProduction .dwShot>.dwProdLinks small{margin-left:auto}
+}
+@container(max-width:350px){
+ .dwTerminal .dwProduction>header{gap:6px;padding:8px}
+ .dwTerminal .dwProduction>header>select{flex-basis:8em;padding-inline:5px}
+ .dwTerminal .dwProduction .dwProdSplit>div{padding:10px}
+ .dwProduction .dwShot dl{column-gap:9px}
 }
 `

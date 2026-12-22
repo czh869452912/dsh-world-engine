@@ -17,12 +17,13 @@ import { query, readNodes } from '../knowledge/query.js'
 import { contextContacts, readRelated } from '../knowledge/related.js'
 import { beliefs, forecast, mind, observe } from '../engine/index.js'
 import { continuationTitle, passageTimes } from '../project/chapters.js'
-import { writingBrief } from '../project/works.js'
+import { writingBrief, authorManuscript } from '../project/works.js'
 import { newStory } from './binding.js'
 import { blank, evaluate, scenario } from '../project/schema.js'
 import { compare } from '../project/changes.js'
 import { threadPage } from '../project/threads.js'
 import { readScene } from './scene.js'
+import { describeSelection } from '../knowledge/selection.js'
 import { removalPreview, removalsPreview } from '../project/removal.js'
 
 const str = { type: 'string' } as const,
@@ -144,10 +145,16 @@ function receipt(r: ReturnType<typeof review>, phase: 'read' | 'edit' | 'submit'
   const sent = phase === 'submit' && r.status === 'pending' && !latestStep
   const target = r.production?.next
   const prepare =
-    target && !sent && !latestStep && (r.status === 'validated' || r.status === 'blocked')
+    target &&
+    !sent &&
+    !latestStep &&
+    !r.validation.results.some(
+      (v) => v.ok && v.check.kind === 'work.delivery' && v.check.work === target.work
+    ) &&
+    (r.status === 'blocked' || (r.status === 'validated' && !!r.production?.changedRemaining))
       ? (target.reason ??
         (target.brief ? '按 production.next.brief 的可见材料' : '先 world_read({scene:{work,unit},draft})') +
-          '，用最新 draft 继续 work.write。只写到停笔处。仅需剧本时可以单独送审。')
+          '，仅在交付范围内沿用最新 draft 写 work.write。仅要大纲或编排才可停在节点。影视剧本写 screenplay，分镜写 storyboard。')
       : ''
   const scenes = r.writing?.scenes
   const pace =
@@ -223,16 +230,19 @@ export function registerCompact(
     defineTool({
       name: 'world_read',
       description:
-        '空参读作者简报、近期正文和草稿。omitted 为省略数，按需查证。draft 查稿件与审阅反馈。scene:{unit,work?} 只取本场写稿材料，可带 draft。' +
-        'threads:true 查故事线，可带 query、offset、draft。actor 查人物所知，可带 at、draft。selected:true 单独读选段。passage 读原段。' +
+        '空参读作者简报、近期正文和草稿。读引用时附原 line、base 核对版本。omitted 为省略数，按需查证。draft 查稿件与审阅反馈。scene:{unit,work?} 只取本场写稿材料，可带 draft。' +
+        'threads:true 查故事线。actor 查人物所知，可带 at、draft。selected:true 读旧选段。passage 读原段。focus、sketch 分别单独读星图或草图引用。查作者原稿用 scene 加 manuscript:true，可传 shot 镜号或 offset。' +
         '按 refs 数组读对象，related 数组查生效关系，可加 kind、labels、direction、fields、followKinds、query、limit、offset、at、draft。unlinked:true 查孤立档案。removal 或 removals 查删除影响。' +
         'lines:true 查世界线。since 查版本变化。request、at、cut、mode(reader/author/character) 回看，人物加 actor。request 和 compareTo 比较版本。capabilities:[] 列操作，["script"] 查剧本、文风和作品格式。',
       parameters: {
         removal: str,
         removals: strings,
+        line: str,
         lines: { type: 'boolean' },
         threads: { type: 'boolean' },
         scene: { type: 'object', properties: { work: str, unit: str }, additionalProperties: false },
+        manuscript: { type: 'boolean' },
+        shot: str,
         request: str,
         compareTo: str,
         mode: str,
@@ -241,6 +251,12 @@ export function registerCompact(
         actor: str,
         passage: str,
         selected: { type: 'boolean' },
+        focus: {
+          type: 'object',
+          properties: { kind: str, key: str, viewer: str, time: num, base: num },
+          additionalProperties: false
+        },
+        sketch: str,
         base: num,
         refs: strings,
         related: strings,
@@ -259,9 +275,41 @@ export function registerCompact(
         capabilities: strings
       },
       output,
-      async execute(args, exec) {
+      async execute({ line, ...args }, exec) {
         const { actor, passage, selected, base, refs, fields, offset, at, draft, since, capabilities } = args
         const fresh = unbound(exec.agent?.session.id)
+        if (line !== undefined) {
+          if (fresh || line !== resolve(exec)) throw Error('引用来自其他世界线，请切回原线或重新引用。')
+          if (base !== undefined) current(line, base)
+        }
+        if (line !== undefined && (args.focus !== undefined || args.sketch !== undefined)) delete args.base
+        if (args.focus !== undefined) {
+          if (Object.keys(args).length !== 1) throw Error('请单独读取星图引用')
+          const focus = z
+            .object({
+              kind: z.enum(['event', 'person', 'place']),
+              key: z.string().min(1),
+              viewer: z.string(),
+              time: z.number().int(),
+              base: z.number().int().positive()
+            })
+            .strict()
+            .parse(args.focus)
+          const head = db.head(resolve(exec))
+          if (!head) throw Error('找不到星图对应的版本')
+          return JSON.stringify(describeSelection(head, focus))
+        }
+        if (args.sketch !== undefined) {
+          const session = exec.agent?.session.id
+          if (Object.keys(args).length !== 1 || !session) throw Error('请在原会话单独读取草图引用')
+          const book = resolve(exec)
+          const request = db.head(book)?.request
+          const sketch = request && db.sketch(session, book, request, args.sketch)
+          if (!sketch) throw Error('草图已过期，请回到当前版本重新引用')
+          return sketch.plan.prompt
+        }
+        if ((args.manuscript !== undefined || args.shot !== undefined) && (!args.scene || !args.manuscript))
+          throw Error('读取原稿请给 scene 和 manuscript:true')
         if (args.scene !== undefined) {
           if (args.mode === 'reader' || args.mode === 'character') {
             const { scene, ...rest } = args
@@ -271,7 +319,13 @@ export function registerCompact(
               .parse(scene)
             return JSON.stringify(scopedRead(db, resolve(exec), { ...rest, work }))
           }
-          if (fresh || Object.keys(args).some((k) => !['scene', 'draft', 'base'].includes(k)))
+          const allowed = [
+            'scene',
+            'draft',
+            'base',
+            ...(args.manuscript ? ['manuscript', 'shot', 'offset'] : [])
+          ]
+          if (fresh || Object.keys(args).some((k) => !allowed.includes(k)))
             throw Error('请只用 scene 和可选的 draft、base 读取本场写稿材料。')
           const { work, unit } = z
             .object({ work: z.string().min(1).default('main'), unit: z.string().min(1) })
@@ -283,6 +337,8 @@ export function registerCompact(
             const { task, step } = decode(draft)
             if (db.task(book, task)?.step !== step) throw Error('请用最新草稿步骤读取本场')
           }
+          if (args.manuscript)
+            return JSON.stringify(authorManuscript(s.view.project, work, unit, args.shot, offset))
           return JSON.stringify(writingBrief(s.view, db.registry, work, unit))
         }
         if (
@@ -453,7 +509,7 @@ export function registerCompact(
                 nodes: d.nodes,
                 operations: Object.values(d.commands ?? {}).map((c) => c.help),
                 ...(id === 'script' && {
-                  modules: db.registry.workModules.map(({ id, version, help, prose }) => ({
+                  modules: db.registry.currentWorkModules.map(({ id, version, help, prose }) => ({
                     id,
                     version,
                     help,
@@ -716,7 +772,7 @@ export function registerCompact(
         '保存草稿。首次省略 draft，带 line、base，checks 仅首次可选。修订只传最新 draft 和 changes。' +
         '续写先批量写明暗线，例 {op:"beat.put",id:"b",threads:["正文"],intent:"所求",choice:"压力下的具体行动",stakes:"下一步代价或悬念",attempt:{id:"a",actor:"lin",at:1},scene:{show:["可披露动作"],goal:"读者应感到什么",stop:"停在哪里"}} 和 {op:"advance",to:1}。' +
         '暗线用登记线 ID，可省 scene。能改变后续选择的条件用 needs、sets 或 messages。既有行动用 sources:["event:a"] 替换 attempt。' +
-        '核对结果后 {op:"work.write",unit:"b",paragraphs:["正文"]}，改原段用 passage.write。按需 world_read({capabilities:["script"]}) 查编排和文风。' +
+        '小说用 work.write 的 paragraphs 写完整场景，改原段用 passage.write。影视剧本 screenplay 与分镜 storyboard 先查 world_read({capabilities:["script"]})，首步列 work.delivery 验收，work.profile、work.plan、work.write(output) 同稿完成。' +
         '建档用 entity.put 的 item {kind,id,name,profile}，人物填性别、身份，未知填待定。局部用 entity.patch(ref,profile)。关系用 relation.put 或 relation.batch。其他格式见 world_read({capabilities:[]})。',
       parameters: {
         base: num,

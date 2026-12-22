@@ -1,0 +1,65 @@
+// Only the native composer owns message contents, selection, undo and send.
+// Reference builders opt in to individual context fields, never whole views.
+export function reference(label, body, context, guidance = '') {
+  return { label, body, context, guidance }
+}
+
+export async function insertReference({ input, sidebar, summary, book, base }, item) {
+  if (!input?.insertQuote) throw Error('当前主对话尚未就绪，请重新打开对话后引用。')
+  const current = await summary()
+  if (current.book !== book || current.version !== base)
+    throw Error('当前书籍或版本已改变，请刷新后重新引用。')
+  const { label, body, context, guidance } = item
+  const header = [
+    label,
+    body.replace(/\s+/gu, ' ').slice(0, 120),
+    [current.world, current.branch].filter(Boolean).join(' · ') + ' v' + base
+  ].join(' · ')
+  const text = [header, JSON.stringify({ line: book, base, ...context }), guidance].filter(Boolean).join('\n')
+  const display = {
+    label,
+    title: label,
+    detail: [current.world, current.branch].filter(Boolean).join(' · ') + ' · v' + base,
+    body
+  }
+  if (!input.insertQuote(text, display)) throw Error('主对话暂时无法插入引用，请在可编辑时重试。')
+  item.onInserted?.()
+  // On a phone the host may keep the dock fullscreen after exitFullscreen.
+  if (sidebar?.isFullscreen()) {
+    sidebar.exitFullscreen()
+    if (sidebar.isFullscreen()) sidebar.toggleExpanded()
+  }
+  input.focus()
+}
+
+export function passageReference(page, start, end) {
+  const excerpt = page.text.slice(start, end)
+  return reference(
+    '手稿选段',
+    excerpt.length > 160 ? excerpt.slice(0, 160) + '…' : excerpt,
+    { passage: page.id, start, end },
+    '用 world_read({line,base,passage}) 读取原文，在原段按 UTF-16 取 [start,end)，保留其余内容。'
+  )
+}
+
+export function productionReference(work, unit, beat, shot, view) {
+  if (!unit)
+    return reference(
+      '剧情节点',
+      beat.title ?? beat.id,
+      { refs: ['beat:' + beat.id] },
+      '用 world_read({line,base,refs}) 读取剧情依据。改编复用既有行动，勿凭引用自行改写。'
+    )
+  return reference(
+    shot ? '镜头' : '作品场次',
+    [shot, work.title, '第 ' + (work.units.indexOf(unit) + 1) + ' 场', view, unit.at != null && 'T' + unit.at]
+      .filter(Boolean)
+      .join(' · '),
+    { scene: { work: work.id, unit: unit.id }, shot },
+    '用 world_read({line,base,scene}) 取本场可披露简报。查原稿和改编用的节点编号另读 world_read({line,base,scene,manuscript:true' +
+      (shot ? ',shot' : '') +
+      '})。' +
+      (shot ? '只修改该镜时 work.write 加 replaceShot，output 只传该镜。' : '') +
+      '局部交付用 work.delivery 的 units 限定本场。按作者要求改稿，保留其他场次和既有事实。'
+  )
+}

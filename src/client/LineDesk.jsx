@@ -528,12 +528,22 @@ export function LineDesk({
     )
     action('read')
   }
+  // Release the modal focus trap only after the composer accepts the
+  // reference. A rejected insertion leaves the author's drawing in place.
+  const cite = (item) =>
+    ask({
+      ...item,
+      onInserted: () => {
+        ref.current?.close()
+        close()
+      }
+    })
   const sketch = useSketch({
     active: kind === 'sketch',
     book,
     version,
     send,
-    ask,
+    ask: cite,
     line: current.name,
     stale: latest(current).request !== source,
     projection: mapped.data,
@@ -574,7 +584,7 @@ export function LineDesk({
             fold={fold}
             lines={lines}
             active={looking?.request}
-            caption={(looking?.line?.name??current.name)+' · v'+looking?.revision}
+            caption={(looking?.line?.name ?? current.name) + ' · v' + looking?.revision}
             book={book}
             choose={choose}
             through={looking?.time}
@@ -597,12 +607,7 @@ export function LineDesk({
                         />
                       )
                     ) : (
-                      <Backfill
-                        key={looking.request + e.id}
-                        event={e}
-                        {...{ book, ask, close }}
-                        current={latest(current)}
-                      />
+                      <Backfill key={looking.request + e.id} event={e} ask={cite} />
                     ))
                 : null
             }

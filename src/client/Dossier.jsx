@@ -1,3 +1,4 @@
+import { ReferenceButton } from './ReferenceButton.jsx'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { attachments, localUri } from '../project/media.ts'
 import { profileFor, templates, pendingFields } from '../project/dossier.ts'
@@ -25,6 +26,9 @@ function Tile({ head, node, item, open, action }) {
   const spec = templates[node.type]
   const info = profileFor(node.type, item?.profile)
   const missing = pendingFields(node.type, info).length
+  const ambiguous = head.project.entities?.some(
+    (e) => e.kind === node.type && e.name === node.title && e.kind + ':' + e.id !== node.ref
+  )
   return (
     <button
       ref={el}
@@ -51,7 +55,7 @@ function Tile({ head, node, item, open, action }) {
           {item ? spec.core.map((k) => display(info[k])).join(' / ') : '来自世界记录 · 尚未建档'}
         </span>
         <span className="dwFileFoot">
-          <span>{node.ref.slice(node.type.length + 1)}</span>
+          <span>{ambiguous && node.ref.slice(node.type.length + 1)}</span>
           {item && !!missing && <span>{missing} 项待定</span>}
           <span aria-hidden="true">↗</span>
         </span>
@@ -91,9 +95,10 @@ export function DossierFace({ head, item, action, registered = true, status, chi
             </span>
           </div>
           <h2>{name}</h2>
-          <div className="dwFileId">
+          <details className="dwFileId">
+            <summary>档案编号</summary>
             {kind}:{id}
-          </div>
+          </details>
           {!!aliases?.length && <small>别名　{aliases.join('、')}</small>}
           <dl className="dwCoreFields">
             {spec.core.map((k) => (
@@ -264,7 +269,7 @@ export function ContactList({ map, root, open, jump, memory }) {
   )
 }
 
-export function Dossier({ head, node, action, open, go, edit, inspect, memory }) {
+export function Dossier({ head, node, action, ask, open, go, edit, inspect, memory }) {
   const { type, ref } = node
   const stored = head.project.entities?.find((e) => e.kind + ':' + e.id === ref)
   const registered = !!stored
@@ -278,7 +283,14 @@ export function Dossier({ head, node, action, open, go, edit, inspect, memory })
   return (
     <>
       <DossierFace {...{ head, item, registered, action }}>
-        <button className="primary" onClick={() => edit({ item, registered, head, fixed: true })}>
+        <ReferenceButton
+          ask={ask}
+          primary
+          label={templates[type].title + '档案'}
+          title={item.name}
+          refs={[ref]}
+        />
+        <button onClick={() => edit({ item, registered, head, fixed: true })}>
           {registered ? '编辑档案' : '补建档案'}
         </button>
         {party && (

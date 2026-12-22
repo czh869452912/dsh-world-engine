@@ -1,57 +1,35 @@
+import { reference } from './composer.js'
 import React, { useState } from 'react'
 
-export function Backfill({ event, ask, book, current, close, thread }) {
-  const [intent, set] = useState(''),
-    [busy, lock] = useState(false),
-    [error, fail] = useState('')
+export function Backfill({ event, ask, close, thread }) {
+  const [busy, lock] = useState(false)
+  const [error, fail] = useState('')
+  const cite = async () => {
+    if (busy) return
+    lock(true)
+    try {
+      await ask(
+        reference(
+          '补叙',
+          ['T' + event.at, thread?.name, event.title ?? event.id].filter(Boolean).join(' · '),
+          { event: event.id, at: event.at, thread: thread?.id },
+          '先核对原事件与行动。补叙或修正历史时独立建稿，保持当前时刻。同期新行动用 event.put，再用 beat.put 的 sources 关联。核对后续影响和原正文，一次送审。'
+        )
+      )
+      close?.()
+    } catch (e) {
+      fail(String(e))
+    } finally {
+      lock(false)
+    }
+  }
   return (
-    <details>
-      <summary>{thread ? '在此场景补叙「' + thread.name + '」' : '从这里补叙暗线或修正历史'}</summary>
-      <p>
-        以当前正史 v{current.revision} 为基线，回到 T{event.at}
-        。重算后续影响，送审后由你决定是否采纳。
-      </p>
-      <textarea
-        aria-label="历史修订意图"
-        placeholder="写下这个时刻幕后发生了什么，或需要修正的内容"
-        value={intent}
-        onChange={(e) => set(e.target.value)}
-      />
-      <button
-        disabled={busy || !intent.trim()}
-        onClick={async () => {
-          lock(true)
-          try {
-            await ask(
-              '请按以下要求补叙或修正历史。预期 line=' +
-                book +
-                '，base=' +
-                current.revision +
-                '，场景 ' +
-                event.id +
-                ' 在 T' +
-                event.at +
-                '。先 world_read 核对基线与事件，若有变化请停下。独立新建 world_edit 历史修订稿，保持时刻。同期新行动用 event.put，确属同场可用 origin。再用 beat.put 的 sources 引用实际行动，明确选择和后果。若是修正先读取 action 再修改。核对 historyChange、后续影响和正文，提交审阅。\n' +
-                (thread
-                  ? '补叙已登记暗线「' +
-                    thread.name +
-                    '」，threads 包含 ' +
-                    thread.id +
-                    '。保持当前时刻和原正文。'
-                  : '') +
-                intent
-            )
-            close()
-          } catch (e) {
-            fail(String(e))
-            lock(false)
-          }
-        }}
-      >
-        发给 Agent 拟稿
+    <>
+      <button disabled={busy} onClick={cite}>
+        引用到对话 · {thread ? '补叙「' + thread.name + '」' : '补叙或修订'}
       </button>
       {error && <p role="alert">{error}</p>}
-    </details>
+    </>
   )
 }
 export function AttachStory({ book, request, event, events, send, close, inspect, declarations = [] }) {

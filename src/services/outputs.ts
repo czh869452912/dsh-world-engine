@@ -1,5 +1,5 @@
 import type { z } from 'zod'
-import type { blocks, style } from '../project/model.js'
+import type { blocks, style, SceneSpec } from '../project/model.js'
 import type { unitSources } from '../project/script.js'
 
 export type Blocks = z.infer<typeof blocks>
@@ -13,6 +13,7 @@ export interface VisibleScene {
   goal: string
   stop: string
   direction?: string
+  spec?: SceneSpec
   style?: Omit<z.infer<typeof style>, 'voices'> & { voice?: string }
 }
 

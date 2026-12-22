@@ -6,6 +6,7 @@ import { byId, put, removeById } from './shared.js'
 import { scriptIndex } from '../project/script.js'
 import { eventEvidence, sourceId } from '../project/evidence.js'
 import { storyTracks } from '../project/threads.js'
+import { assessDelivery, placeholder } from '../project/delivery.js'
 
 const putBeat = beat
   .omit({ version: true, sources: true })
@@ -25,6 +26,8 @@ export const script: Domain = {
       putBeat,
       'beat.put(id,threads:[登记线ID或“正文”],intent,choice,stakes,attempt?|sources?,title?,place?,cast?:[{ref,role}],trigger?,turn?:{before,evidence,after},scene?) 新行动 attempt={id,at,actor,needs?,sets?,messages?,onFailure?}，已有用 sources:["event:事件ID"]。同批 advance。scene 可直接给 {pov?,show:[可披露场面],goal,stop}，编排编号默认同剧本。',
       (p, { op, attempt, sources, scene: plan, ...item }, version, ctx) => {
+        if ([item.intent, item.choice, item.stakes].some(placeholder))
+          throw Error('请写出剧情人物的目标、选择和代价，不能只写占位文字')
         if (attempt) {
           if (p.actions.some((a) => a.id === attempt.id))
             throw Error('已有行动请用 sources 引用，修改原行动用 event.put')
@@ -40,6 +43,56 @@ export const script: Domain = {
     ...workCommands
   },
   checks: {
+    'work.delivery': condition(
+      z
+        .object({
+          kind: z.literal('work.delivery'),
+          work: id.optional(),
+          module: id.optional(),
+          units: z
+            .array(id)
+            .min(1)
+            .max(100)
+            .refine((v) => new Set(v).size === v.length, '场次重复')
+            .optional(),
+          count: z.number().int().min(1).max(5000).optional(),
+          seconds: z.number().finite().positive().max(1800000000).optional(),
+          fps: z.number().int().min(1).max(240).optional(),
+          speech: z.enum(['silent', 'dialogue']).optional(),
+          keyPoses: z.boolean().optional(),
+          stage: z.enum(['draft', 'complete']).optional()
+        })
+        .strict()
+        .refine(
+          (c) =>
+            !!c.work || (c.stage !== 'draft' && (c.module === 'screenplay' || c.module === 'storyboard')),
+          '请指定作品 work 或待建的影视媒介 module'
+        ),
+      'work.delivery(work,module?,units?,count?,seconds?,fps?,speech?,keyPoses?,stage?) 默认验全作，部分交付列 units；count 为场数，seconds 为合计秒数，speech 为每场 silent 或 dialogue。只有作者明确要阶段草稿才用 stage:"draft"。',
+      (v, c) => {
+        const work = v.project.works?.find((w) => w.id === c.work)
+        if (!c.work)
+          return {
+            ok: false,
+            reason:
+              '本稿还缺' +
+              (c.module === 'screenplay' ? '影视剧本' : '分镜') +
+              '，请用 work.profile 指定媒介，在同一草稿继续编排和写稿。'
+          }
+        if (!work) return { ok: false, reason: '还没有指定作品，请先建立作品和编排' }
+        const { complete, total, written, ready, seconds, issues } = assessDelivery(work, c)
+        const draft = c.stage === 'draft'
+        return {
+          ok: complete || (draft && (!c.module || c.module === work.module)),
+          stage: draft ? 'draft' : 'complete',
+          total,
+          written,
+          ready,
+          seconds,
+          ...(!complete && { reason: issues[0].reason, issues: issues.slice(0, 6) })
+        }
+      }
+    ),
     'thread.change': condition(
       z
         .object({
@@ -129,7 +182,7 @@ export const script: Domain = {
   },
   context: ({ view }) => {
     const works = view.project.works ?? []
-    const pending = works.reduce((n, w) => n + w.units.filter((u) => !u.result).length, 0)
+    const pending = works.reduce((n, w) => n + assessDelivery(w).remaining.length, 0)
     return [
       {
         priority: 96,

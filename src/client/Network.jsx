@@ -1,3 +1,4 @@
+import { ReferenceButton } from './ReferenceButton.jsx'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useProjection } from './useProjection.js'
 import { RelationForm, StagedRelations, stageRelation } from './RelationForm.jsx'
@@ -26,6 +27,8 @@ export function Network({
   onTime,
   caption,
   controls,
+  follow,
+  ask,
   open,
   memory,
   showEvent,
@@ -235,36 +238,7 @@ export function Network({
     <div className="dwNetwork">
       <div className="dwNetHead">
         <strong>关系图谱　T{at}</strong>
-        {!center && !!nodes.length && (
-          <div className="dwNetViews" role="group" aria-label="布局方式">
-            {networkViews.map(
-              ([id, label]) =>
-                (id !== 'matrix' || canCompare) && (
-                  <button
-                    key={id}
-                    aria-pressed={display === id}
-                    onClick={() => {
-                      switchMode(id)
-                      scale(0)
-                    }}
-                  >
-                    {label}
-                  </button>
-                )
-            )}
-          </div>
-        )}
         <span>{caption}</span>
-        {compound && (
-          <button
-            className="dwFrameAside"
-            aria-pressed={sidebar}
-            onClick={() => setBeside(!sidebar)}
-            title="切换关系明细在下方或右侧显示"
-          >
-            并排明细
-          </button>
-        )}
         {desk && (
           <button onClick={() => desk({ network: true, focus: center, at, pinned })}>世界线回看 ↗</button>
         )}
@@ -319,41 +293,85 @@ export function Network({
         >
           {pinned ? '取消对照' : '固定对照'}
         </button>
-        {display === 'factions' && !!overview.factions.length && (
-          <button
-            aria-pressed={strict}
-            title="仅把存在明确隶属关系的实体放进势力框，其他联系仍保留连线"
-            onClick={() => setStrict(!strict)}
-          >
-            仅按隶属分组
-          </button>
+        {(follow || !center || graph || compound) && (
+          <details className="dwNetDisplay">
+            <summary>
+              显示设置{!center && !!nodes.length && ' · ' + networkViews.find(([id]) => id === display)?.[1]}
+            </summary>
+            <div className="dwNetControls">
+              {!center && !!nodes.length && (
+                <div className="dwNetViews" role="group" aria-label="布局方式">
+                  {networkViews.map(
+                    ([id, label]) =>
+                      (id !== 'matrix' || canCompare) && (
+                        <button
+                          key={id}
+                          aria-pressed={display === id}
+                          onClick={() => {
+                            switchMode(id)
+                            scale(0)
+                          }}
+                        >
+                          {label}
+                        </button>
+                      )
+                  )}
+                </div>
+              )}
+              {compound && (
+                <button
+                  className="dwFrameAside"
+                  aria-pressed={sidebar}
+                  onClick={() => setBeside(!sidebar)}
+                  title="切换关系明细在下方或右侧显示"
+                >
+                  并排明细
+                </button>
+              )}
+
+              {follow}
+              {display === 'factions' && !!overview.factions.length && (
+                <button
+                  aria-pressed={strict}
+                  title="仅把存在明确隶属关系的实体放进势力框，其他联系仍保留连线"
+                  onClick={() => setStrict(!strict)}
+                >
+                  仅按隶属分组
+                </button>
+              )}
+              {(graph || compound) && (
+                <>
+                  {linked.length < nodes.length && (
+                    <button
+                      aria-pressed={hide}
+                      onClick={() => {
+                        if (compound) setHideLoose(!hide)
+                        else setConnected(!hide)
+                        scale(0)
+                      }}
+                    >
+                      {hide ? '显示' : '隐藏'}无连线实体 {nodes.length - linked.length}
+                    </button>
+                  )}
+                  {regions && (
+                    <button
+                      aria-pressed={grouped}
+                      title="按唯一直接关联的势力分区，含虚线时也计入提及"
+                      onClick={() => {
+                        group(!grouped)
+                        scale(0)
+                      }}
+                    >
+                      势力分区
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
+          </details>
         )}
         {(graph || compound) && (
           <>
-            {linked.length < nodes.length && (
-              <button
-                aria-pressed={hide}
-                onClick={() => {
-                  if (compound) setHideLoose(!hide)
-                  else setConnected(!hide)
-                  scale(0)
-                }}
-              >
-                {hide ? '显示' : '隐藏'}无连线实体 {nodes.length - linked.length}
-              </button>
-            )}
-            {regions && (
-              <button
-                aria-pressed={grouped}
-                title="按唯一直接关联的势力分区，含虚线时也计入提及"
-                onClick={() => {
-                  group(!grouped)
-                  scale(0)
-                }}
-              >
-                势力分区
-              </button>
-            )}
             {!visible.length ? null : compound || free ? (
               <FrameZoom {...{ zoom, scale, free }} />
             ) : (
@@ -558,6 +576,16 @@ export function Network({
               <button disabled={!now.nodes.has(current.to)} onClick={() => select(current.to)}>
                 {name(current.to)}
               </button>
+              {!lost && (
+                <ReferenceButton
+                  ask={ask}
+                  label={current.hint ? '待核实提及' : '关系'}
+                  title={name(current.from) + ' / ' + name(current.to) + ' · T' + at}
+                  refs={[current.from, current.to]}
+                  at={at}
+                  guidance="用 world_read({line,base,refs,at}) 核对双方，用 world_read({line,base,related:refs,at}) 核对当时关系。名称提及不能当作已确认的关系。"
+                />
+              )}
               {lost && <div>已移除 · 以下为对照时的记录</div>}
               {!lost && priorEdge && delta.changed.has(current.key) && (
                 <div className="dwNetDelta">
@@ -602,6 +630,13 @@ export function Network({
               {selected && (
                 <div className="dwNetDetail">
                   <strong>{selected.name}</strong> <button onClick={() => card(center)}>资料 ↗</button>
+                  <ReferenceButton
+                    ask={ask}
+                    label="关系图谱"
+                    title={selected.name + ' · T' + at}
+                    refs={[center]}
+                    at={at}
+                  />
                   <div>{selected.summary}</div>
                 </div>
               )}
@@ -782,7 +817,7 @@ export function ReviewNetwork({ proposal, send, book }) {
     </>
   )
 }
-export function LiveNetwork({ data, send, initial, open, run, inspect, showEvent, desk, memory }) {
+export function LiveNetwork({ data, send, ask, initial, open, run, inspect, showEvent, desk, memory }) {
   const [wide, expand] = useState(memory.wide ?? false)
   useEffect(() => {
     memory.wide = wide
@@ -844,6 +879,28 @@ export function LiveNetwork({ data, send, initial, open, run, inspect, showEvent
       caption={
         draft ? (draft.status ? '待审' : '草稿') + ' · 第 ' + draft.step + ' 步 · 未采纳' : '正史 v' + base
       }
+      ask={
+        base && !draft && ask
+          ? (item) =>
+              ask({
+                ...item,
+                onInserted: () => {
+                  if (wide) expand(false)
+                }
+              })
+          : null
+      }
+      follow={
+        <button
+          aria-pressed={!canon}
+          onClick={() => {
+            lock(!canon)
+            seek(null)
+          }}
+        >
+          {canon ? '跟随 Agent' : '● 跟随中'}
+        </button>
+      }
       controls={
         <>
           {!wide && (
@@ -851,15 +908,6 @@ export function LiveNetwork({ data, send, initial, open, run, inspect, showEvent
               展开沙盘
             </button>
           )}
-          <button
-            aria-pressed={!canon}
-            onClick={() => {
-              lock(!canon)
-              seek(null)
-            }}
-          >
-            {canon ? '跟随 Agent' : '● 跟随中'}
-          </button>
         </>
       }
     />

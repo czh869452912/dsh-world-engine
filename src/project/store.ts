@@ -655,8 +655,8 @@ export class Library {
       }
       const last = this.head(book)
       if (base !== (last ? last.base + 1 : 0)) throw Error('版本已过期，请重新载入')
+      verifyProductionVersions(last?.project, result.project)
       if (last) {
-        verifyProductionVersions(last.project, result.project)
         for (const [key, pin] of Object.entries(last.project.extensions ?? {})) {
           if (result.project.extensions?.[key]?.version !== pin.version)
             throw Error('不能移除或更换已锁定的推演插件 ' + key)

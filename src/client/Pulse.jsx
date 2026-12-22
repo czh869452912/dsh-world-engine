@@ -1,3 +1,4 @@
+import { ReferenceButton } from './ReferenceButton.jsx'
 import { occupations } from '../engine/occupation.ts'
 import { inspectWork } from '../engine/work.ts'
 import React from 'react'
@@ -170,10 +171,14 @@ export function Pulse({ data, go, open, showEvent, memory }) {
   )
 }
 
-export function Clues({ data, object, openPassage }) {
+export function Clues({ data, object, openPassage, ask }) {
   const { head, pulse } = data,
     p = head.project
   const clues = [...pulse.clues].sort((a, b) => a.priority - b.priority)
+  const [checked, mark] = React.useState(() => {
+    const initial = clues.find((c) => String(c.index) === object) ?? (clues.length === 1 ? clues[0] : null)
+    return initial ? [initial.index] : []
+  })
   if (!clues.length)
     return (
       <div className="dwEmpty">
@@ -181,57 +186,82 @@ export function Clues({ data, object, openPassage }) {
         <p>在对话里指定铺垫原句和回收时机，采纳后即可在这里核对。</p>
       </div>
     )
-  return clues.map((c) => {
-    const r = p.promises[c.index],
-      q = head.review.promises[c.index]
-    const anchors = [r.seed, ...r.evidence, ...(r.payoff ? [r.payoff] : [])]
-    const positions = [c.seed, ...c.evidence, c.payoff]
-    return (
-      <section key={c.index} className="dwCheck" data-selected={String(c.index) === object}>
-        <div className="dwFlex">
-          <strong>{q.title}</strong>
-          <span>{q.state}</span>
-        </div>
-        <p>
-          第 {r.earliest} – {r.due} 段 · {q.overdue ? '已到期 · ' : ''}
-          {clueHint(q, c)}
-        </p>
-        <small>
-          有效证据 {c.evidence.filter((n) => n > 0).length} / {c.evidence.length}　手稿共 {p.passages.length}{' '}
-          段
-        </small>
-        {anchors.map((a, j) => {
-          const n = positions[j],
-            target = a ? p.passages.findIndex((v) => v.id === a.passage) : -1
-          const role = j === 0 ? '铺垫' : j > r.evidence.length ? '兑现' : '证据 ' + j
-          return (
-            <button
-              className="dwItem"
-              key={j}
-              disabled={target < 0}
-              data-return-key={'clue:' + c.index + ':' + j}
-              onClick={() => openPassage(target)}
-            >
-              <em>{role}</em>
-              <span>
-                {a?.quote || '尚未指定'}
-                <small>
-                  {n > 0
-                    ? '第 ' + n + ' 段'
-                    : n < 0
-                      ? target < 0
-                        ? '原段落已移除'
-                        : '原句或事件需复核'
-                      : '等待补充'}
-                </small>
-              </span>
-              {target >= 0 && <b>›</b>}
-            </button>
-          )
-        })}
-      </section>
-    )
-  })
+  return (
+    <>
+      <div className="dwFlex">
+        <small>{checked.length ? '已选 ' + checked.length + ' 条' : '选择要讨论的伏笔'}　·　最多 8 条</small>
+        <ReferenceButton
+          ask={ask}
+          disabled={!checked.length}
+          label="伏笔"
+          title={checked.map((i) => head.review.promises[i].title).join('、')}
+          refs={checked.map((i) => 'promise:' + (p.promises[i].id ?? '@' + i))}
+          guidance="用 world_read({line,base,refs}) 核对伏笔与原句。批量修改前说明范围和冲突，合并为一稿。"
+        />
+      </div>
+      {clues.map((c) => {
+        const r = p.promises[c.index],
+          q = head.review.promises[c.index]
+        const anchors = [r.seed, ...r.evidence, ...(r.payoff ? [r.payoff] : [])]
+        const positions = [c.seed, ...c.evidence, c.payoff]
+        return (
+          <section key={c.index} className="dwCheck" data-selected={String(c.index) === object}>
+            <div className="dwFlex">
+              <label>
+                <input
+                  type="checkbox"
+                  checked={checked.includes(c.index)}
+                  disabled={checked.length === 8 && !checked.includes(c.index)}
+                  onChange={(e) =>
+                    mark(e.target.checked ? [...checked, c.index] : checked.filter((i) => i !== c.index))
+                  }
+                />
+                <strong>{q.title}</strong>
+              </label>
+              <span>{q.state}</span>
+            </div>
+            <p>
+              第 {r.earliest} – {r.due} 段 · {q.overdue ? '已到期 · ' : ''}
+              {clueHint(q, c)}
+            </p>
+            <small>
+              有效证据 {c.evidence.filter((n) => n > 0).length} / {c.evidence.length}　手稿共{' '}
+              {p.passages.length} 段
+            </small>
+            {anchors.map((a, j) => {
+              const n = positions[j],
+                target = a ? p.passages.findIndex((v) => v.id === a.passage) : -1
+              const role = j === 0 ? '铺垫' : j > r.evidence.length ? '兑现' : '证据 ' + j
+              return (
+                <button
+                  className="dwItem"
+                  key={j}
+                  disabled={target < 0}
+                  data-return-key={'clue:' + c.index + ':' + j}
+                  onClick={() => openPassage(target)}
+                >
+                  <em>{role}</em>
+                  <span>
+                    {a?.quote || '尚未指定'}
+                    <small>
+                      {n > 0
+                        ? '第 ' + n + ' 段'
+                        : n < 0
+                          ? target < 0
+                            ? '原段落已移除'
+                            : '原句或事件需复核'
+                          : '等待补充'}
+                    </small>
+                  </span>
+                  {target >= 0 && <b>›</b>}
+                </button>
+              )
+            })}
+          </section>
+        )
+      })}
+    </>
+  )
 }
 
 export function ClueWarnings({ proposal }) {

@@ -76,7 +76,30 @@ export function scopedRead(db: Library, book: string, input: unknown) {
       return {
         ...stamp,
         units: units.flatMap(({ number, at, u }) => {
-          const blocks = u.result!.blocks!.filter((b) => [b.text, b.caption].some((s) => s?.includes(query)))
+          const blocks = u
+            .result!.blocks!.map(({ covers: _, ...b }) => b)
+            .filter((b) => {
+              const part = b.part,
+                shot = b.shot
+              const labels =
+                part?.type === 'heading'
+                  ? [part.scene, part.setting, part.time, ...part.cast]
+                  : part?.type === 'dialogue'
+                    ? [part.speaker, part.cue]
+                    : []
+              return [
+                b.text,
+                b.caption,
+                ...labels,
+                shot?.id,
+                shot?.camera,
+                shot?.framing,
+                shot?.blocking,
+                shot?.cut,
+                ...(shot?.dialogue?.flatMap((d) => [d.speaker, d.line, d.cue]) ?? []),
+                ...(shot?.poses?.map((k) => k.pose) ?? [])
+              ].some((s) => s?.includes(query))
+            })
           return blocks.length ? [{ number, at, blocks }] : []
         })
       }

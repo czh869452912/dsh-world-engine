@@ -3,6 +3,8 @@ import type { Registry } from '../services/registry.js'
 import { scriptIndex } from '../project/script.js'
 import { describeChange } from '../project/evidence.js'
 import { writingBrief } from '../project/works.js'
+import { assessDelivery } from '../project/delivery.js'
+import { productionIssues } from '../project/productionReview.js'
 import { changes } from '../project/changes.js'
 
 // Keep complete IDs and whole rows. A long batch must not displace the next scene.
@@ -11,27 +13,52 @@ export const productionLimit = 6144
 export function productionSummary(before: View, after: View, registry: Registry) {
   const beats = changes(before.project.beats ?? [], after.project.beats ?? [])
   const works = changes(before.project.works ?? [], after.project.works ?? [])
+  const problems = new Map<string, ReturnType<typeof productionIssues>>()
+  if (after.project.works?.length) {
+    for (const issue of productionIssues(after)) {
+      if (!issue.work) continue
+      const problemsHere = problems.get(issue.work) ?? []
+      problemsHere.push(issue)
+      problems.set(issue.work, problemsHere)
+    }
+    for (const id of problems.keys()) {
+      if (!works.some((w) => w.id === id))
+        works.push({
+          id,
+          before: before.project.works?.find((w) => w.id === id),
+          after: after.project.works.find((w) => w.id === id)
+        })
+    }
+  }
   if (!beats.length && !works.length) return
   const index = scriptIndex(after)
-  const scenes = works.flatMap((w) =>
-    changes(w.before?.units ?? [], w.after?.units ?? []).flatMap(({ after: u }) =>
-      u
-        ? [
-            {
-              work: w.id,
-              unit: u.id,
-              ready: !!u.result,
-              notes: u.result?.notes?.slice(0, 2).map((note) => note.slice(0, 120)),
-              style: u.result?.styleVersion
-            }
-          ]
-        : []
-    )
+  const reports = new Map(
+    works.flatMap((w) => (w.after ? [[w.id, assessDelivery(w.after, {}, problems.get(w.id))] as const] : []))
   )
-  const todo = scenes.filter((s) => !s.ready)
+  const scenes = works.flatMap((w) =>
+    changes(w.before?.units ?? [], w.after?.units ?? []).flatMap(({ after: u }) => {
+      if (!u) return []
+      const issues = reports.get(w.id)?.byUnit.get(u.id)
+      return [
+        {
+          work: w.id,
+          unit: u.id,
+          written: !!u.result,
+          ready: !issues,
+          ...(u.result && issues && { gaps: issues.slice(0, 2) }),
+          notes: u.result?.notes?.slice(0, 2).map((note) => note.slice(0, 120)),
+          style: u.result?.styleVersion
+        }
+      ]
+    })
+  )
+  // Changed units are the immediate writing queue. Remaining includes scenes
+  // carried forward from the accepted work, even if this step never edited them.
+  const changed = scenes.filter((s) => !s.ready)
+  const todo = [...reports].flatMap(([work, r]) => r.remaining.map((u) => ({ work, unit: u.id })))
   function nextScene() {
     if (!todo.length) return
-    const { work, unit } = todo[0]
+    const { work, unit } = changed[0] ?? todo[0]
     try {
       const brief = writingBrief(after, registry, work, unit, index)
       return { work, unit, ...(JSON.stringify(brief).length <= 2300 && { brief }) }
@@ -40,7 +67,7 @@ export function productionSummary(before: View, after: View, registry: Registry)
     }
   }
   const next = nextScene()
-  let budget = productionLimit - 280 - JSON.stringify(next ?? null).length
+  let budget = productionLimit - 365 - JSON.stringify(next ?? null).length
   function fit<T>(rows: T[], max: number) {
     const result: T[] = []
     let available = Math.min(budget, max)
@@ -59,6 +86,13 @@ export function productionSummary(before: View, after: View, registry: Registry)
       id: w.id,
       title: w.after?.title ?? w.before?.title,
       module: w.after?.module,
+      total: reports.get(w.id)?.total,
+      written: reports.get(w.id)?.written,
+      ready: reports.get(w.id)?.ready,
+      ...(w.after?.module === 'storyboard' && {
+        seconds: reports.get(w.id)?.seconds,
+        shots: w.after.units.reduce((total, u) => total + (u.result?.blocks?.length ?? 0), 0)
+      }),
       style: w.after?.style?.version,
       ...(w.before &&
         w.after &&
@@ -106,6 +140,7 @@ export function productionSummary(before: View, after: View, registry: Registry)
         }
       : {}),
     remaining: todo.length,
+    changedRemaining: changed.length,
     next
   }
 }

@@ -1,5 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react'
+import { WorkText } from './WorkText.jsx'
 import { DraftActions } from './DraftActions.jsx'
+import { awaitingScenes } from './progress.js'
 import { Movement } from './Movement.jsx'
 import { usePageState } from './usePagePosition.js'
 
@@ -15,6 +17,100 @@ function taskState(t, base) {
   if (t.status === 'accepted') return 'accepted'
   if (t.base !== base) return 'stale'
   return t.status ?? (t.passed ? 'validated' : 'blocked')
+}
+
+const filmTitle = (report, check) =>
+  report.filmScenes?.find((s) => s.work === check.work)?.title ??
+  report.production?.works?.find((w) => w.id === check.work)?.title ??
+  check.work ??
+  (check.module === 'screenplay' ? '影视剧本' : '分镜')
+function sceneLabel(report, work, unit) {
+  const scene = report.filmScenes?.find((s) => s.work === work && s.unit === unit)
+  return scene ? '第 ' + scene.number + ' 场' : unit
+}
+function FilmChecklist({ report }) {
+  return report.validation.results
+    .filter((v) => v.check.kind === 'work.delivery')
+    .map((v, i) => (
+      <div className="dwFilmCheck" key={i}>
+        <div>
+          <strong>
+            {filmTitle(report, v.check)} ·{' '}
+            {v.stage === 'draft' ? '阶段稿' : v.ok ? '结构齐备' : awaitingScenes(v) ? '待写' : '待补齐'}
+          </strong>
+          {v.total != null && (
+            <small>
+              {v.written}/{v.total} 场已写{v.seconds > 0 && ' · ' + v.seconds + ' 秒'}
+            </small>
+          )}
+        </div>
+        {v.issues?.map((issue, j) => (
+          <div key={j}>
+            {issue.unit && sceneLabel(report, v.check.work, issue.unit) + ' · '}
+            {issue.reason}
+          </div>
+        ))}
+        {!v.issues && v.reason && <div>{v.reason}</div>}
+      </div>
+    ))
+}
+function FilmPreview({ frame, action }) {
+  const scenes = frame.filmScenes?.filter((s) => s.written) ?? []
+  const [open, expand] = useState(false)
+  const [index, select] = useState(0)
+  const [view, display] = useState(null)
+  const { work, unit } = scenes[index] ?? {}
+  useEffect(() => {
+    if (!open || !work || !unit) return
+    let active = true
+    action({ op: 'taskScene', task: frame.task, step: frame.step, work, unit }).then((result) => {
+      if (active) display(result ?? false)
+    })
+    return () => {
+      active = false
+    }
+  }, [open, work, unit, frame.task, frame.step])
+  if (!scenes.length) return null
+  const works = new Set(scenes.map((s) => s.work)).size
+  const title = (s) => s.title + ' · 第 ' + s.number + ' 场'
+  return (
+    <details onToggle={(e) => expand(e.currentTarget.open)}>
+      <summary>阅读这一步的稿件 · {works > 1 ? works + ' 部作品' : scenes.length + ' 场'}</summary>
+      {open && (
+        <div className="dwProduction">
+          <header>
+            {scenes.length === 1 ? (
+              title(scenes[0])
+            ) : (
+              <select
+                aria-label="选择草稿场次"
+                value={index}
+                onChange={(e) => {
+                  display(null)
+                  select(Number(e.target.value))
+                }}
+              >
+                {scenes.map((s, i) => (
+                  <option key={i} value={i}>
+                    {title(s)}
+                  </option>
+                ))}
+              </select>
+            )}
+          </header>
+          {view ? (
+            <div className="dwProdSplit">
+              <div>
+                <WorkText work={view} unit={{ spec: { fps: view.fps } }} rows={view.rows} />
+              </div>
+            </div>
+          ) : (
+            <small role="status">{view === false ? '无法读取本场，请重新展开。' : '读取本场…'}</small>
+          )}
+        </div>
+      )}
+    </details>
+  )
 }
 
 function Replay({ report, action, children }) {
@@ -62,46 +158,56 @@ function Replay({ report, action, children }) {
   return (
     <>
       {steps.length > 1 && (
-        <div className="dwFlex dwReplay">
-          <small>
-            已保存步骤 · {steps[0].step}–{report.step}
-            {loading && '　读取中…'}
-          </small>
-          <button
-            aria-pressed={playing}
-            onClick={() => {
-              if (playing) stop()
-              else if (frame.step === report.step) view(steps[0].step, true)
-              else play(true)
-            }}
-          >
-            {playing ? '暂停回放' : '连续回放'}
-          </button>
-        </div>
+        <>
+          <div className="dwFlex dwReplay">
+            <small>
+              已保存步骤 · {steps[0].step}–{report.step}
+              {loading && '　读取中…'}
+            </small>
+            <button
+              aria-pressed={playing}
+              onClick={() => {
+                if (playing) stop()
+                else if (frame.step === report.step) view(steps[0].step, true)
+                else play(true)
+              }}
+            >
+              {playing ? '暂停回放' : '连续回放'}
+            </button>
+          </div>
+          <div className="dwTaskPath" aria-label="修订进度" ref={strip}>
+            {steps.map((h) => (
+              <button
+                key={h.step}
+                data-phase={h.state}
+                aria-pressed={frame.step === h.step}
+                onClick={() => view(h.step)}
+              >
+                第 {h.step} 步 ·{' '}
+                {h.state === 'validated'
+                  ? '校验通过'
+                  : h.state === 'blocked'
+                    ? '未完成'
+                    : labels[h.state] || h.state}
+              </button>
+            ))}
+          </div>
+        </>
       )}
-      <div className="dwTaskPath" aria-label="修订进度" ref={strip}>
-        {steps.map((h) => (
-          <button
-            key={h.step}
-            data-phase={h.state}
-            aria-pressed={frame.step === h.step}
-            onClick={() => view(h.step)}
-          >
-            第 {h.step} 步 · {h.state === 'validated' ? '校验通过' : labels[h.state] || h.state}
-          </button>
-        ))}
-      </div>
-      <Movement
-        key={frame.step}
-        onSelect={playing ? stop : undefined}
-        movement={frame.movement}
-        caption={
-          (frame.step === 1 ? '基线 v' + report.base : '第 ' + (frame.step - 1) + ' 步') +
-          ' → 第 ' +
-          frame.step +
-          ' 步'
-        }
-      />
+      <React.Fragment key={frame.step}>
+        <FilmChecklist report={frame} />
+        <FilmPreview {...{ frame, action }} />
+        <Movement
+          onSelect={playing ? stop : undefined}
+          movement={frame.movement}
+          caption={
+            (frame.step === 1 ? '基线 v' + report.base : '第 ' + (frame.step - 1) + ' 步') +
+            ' → 第 ' +
+            frame.step +
+            ' 步'
+          }
+        />
+      </React.Fragment>
       {frame.step === report.step ? (
         !loading && children
       ) : (
@@ -122,6 +228,7 @@ export function TaskList({ tasks, base, ask, action, inspect, fail, initial, mem
   const past = list.filter((t) => ['accepted', 'stale'].includes(t.state))
   const items = filter === 'past' ? past : filter === 'current' ? current : [...current, ...past]
   const selected = tasks.find((t) => t.task === expanded)
+  const otherChecks = report?.validation?.results.filter((v) => v.check.kind !== 'work.delivery') ?? []
   useEffect(() => {
     let live = true
     setReport(null)
@@ -187,16 +294,16 @@ export function TaskList({ tasks, base, ask, action, inspect, fail, initial, mem
             {active && (
               <div className="dwTaskReport">
                 <Replay key={report.step + report.status} {...{ report, action }}>
-                  {report.validation.results.length > 0 && (
+                  {otherChecks.length > 0 && (
                     <details>
                       <summary>
-                        验收通过 {report.validation.results.filter((v) => v.ok).length} /{' '}
-                        {report.validation.results.length}
+                        验收通过 {otherChecks.filter((v) => v.ok).length} / {otherChecks.length}
                       </summary>
-                      {report.validation.results.map((v, i) => (
+                      {otherChecks.map((v, i) => (
                         <details key={i}>
                           <summary>
-                            {v.ok ? '通过' : '未通过'} · {v.check.id ?? v.check.key}{' '}
+                            {v.ok ? '通过' : '未通过'} ·{' '}
+                            {v.check.work ?? v.check.id ?? v.check.key ?? v.check.kind}{' '}
                             {v.check.contains ?? String(v.check.equals ?? v.check.state ?? '')}
                           </summary>
                           <pre>{JSON.stringify(v, null, 2)}</pre>

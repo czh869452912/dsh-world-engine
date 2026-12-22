@@ -2,26 +2,40 @@ import type { View } from '../knowledge/graph.js'
 import { scriptIndex, unitSources } from './script.js'
 import { sourceId } from './evidence.js'
 import { material } from './works.js'
+import { assessDelivery } from './delivery.js'
 import { digest } from './digest.js'
 import type { Project } from './model.js'
 
 // Also enforce version identity for raw project proposals and external editors.
 // Publication order and the text of main passages have their own revision rules.
-export function verifyProductionVersions(before: Project, after: Project) {
+export function verifyProductionVersions(before: Project | undefined, after: Project) {
   function check(old: { version: string } | undefined, next: { version: string } | undefined, label: string) {
     if (old && next && old.version === next.version && JSON.stringify(old) !== JSON.stringify(next))
       throw Error('修改内容须更新版本 · ' + label)
   }
-  const beats = new Map(before.beats?.map((b) => [b.id, b]))
+  const beats = new Map(before?.beats?.map((b) => [b.id, b]))
   for (const b of after.beats ?? []) check(beats.get(b.id), b, '剧本 ' + b.id)
-  const works = new Map(before.works?.map((w) => [w.id, w]))
+  const works = new Map(before?.works?.map((w) => [w.id, w]))
   for (const w of after.works ?? []) {
     const prev = works.get(w.id)
-    if (!prev) continue
-    if (prev.module !== w.module || prev.moduleVersion !== w.moduleVersion || !!prev.prose !== !!w.prose)
+    if (
+      prev &&
+      (prev.module !== w.module || prev.moduleVersion !== w.moduleVersion || !!prev.prose !== !!w.prose)
+    )
       throw Error('不能更换已锁定的作品模块，请新建作品 ' + w.id)
-    check(prev.style, w.style, '文风 ' + w.id)
-    const units = new Map(prev.units.map((u) => [u.id, u]))
+    check(prev?.style, w.style, '文风 ' + w.id)
+    const units = new Map(prev?.units.map((u) => [u.id, u]))
+    // Raw proposals (including a first import) do not pass through editTask.
+    // Check only newly written final scenes, leaving historical drafts readable.
+    if (w.module === 'screenplay' || (w.module === 'storyboard' && w.moduleVersion === '2')) {
+      const written = w.units
+        .filter((u) => u.result && !u.result.draft && u.result.version !== units.get(u.id)?.result?.version)
+        .map((u) => u.id)
+      if (written.length) {
+        const issue = assessDelivery(w, { units: written }).issues[0]
+        if (issue) throw Error([w.title, issue.unit, issue.reason].filter(Boolean).join(' · '))
+      }
+    }
     for (const u of w.units) {
       const prevUnit = units.get(u.id)
       if (!prevUnit) continue

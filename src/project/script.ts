@@ -2,6 +2,7 @@ import type { Beat, Project, Unit, Work } from './model.js'
 import type { Blocks } from '../services/outputs.js'
 import type { View } from '../knowledge/graph.js'
 import { eventEvidence, sourceId } from './evidence.js'
+import { assessDelivery } from './delivery.js'
 
 export function checkStructure(p: Project, known: Set<string>) {
   function requireRef(ref: string) {
@@ -28,6 +29,32 @@ export function checkStructure(p: Project, known: Set<string>) {
       if (!u.result) continue
       const { pages: ids, blocks } = u.result
       if (work.id === 'main' ? !ids || blocks : !blocks || ids) throw Error('作品内容格式与载体不符 ' + u.id)
+      if (blocks) {
+        for (const [i, b] of blocks.entries()) {
+          if (work.module === 'screenplay') {
+            const kind = b.part?.type
+            if (
+              !kind ||
+              (kind === 'heading') !== (i === 0) ||
+              (kind === 'end') !== (i === blocks.length - 1) ||
+              b.shot ||
+              b.caption ||
+              b.seconds ||
+              (b.covers && (kind === 'heading' || kind === 'end'))
+            )
+              throw Error('影视剧本需要场头、有序表演和收尾')
+          } else if (
+            b.part ||
+            ((b.shot || b.covers) &&
+              (work.module !== 'storyboard' ||
+                work.moduleVersion !== '2' ||
+                !b.shot ||
+                !b.seconds ||
+                !b.caption))
+          )
+            throw Error('作品内容与镜头格式不符 ' + u.id)
+        }
+      }
       if (u.result.pageVersions && u.result.pageVersions.length !== ids?.length)
         throw Error('成稿版本须与段落逐一对应 ' + u.id)
       for (const id of ids ?? []) {
@@ -55,13 +82,15 @@ export function scriptIndex(v: View, at = v.through) {
   const evidence = eventEvidence(v, at)
   const waiting = new Map(v.waiting.map((w) => [w.id, w]))
   const uses = new Map<string, { work: string; unit: string; ready: boolean }[]>()
-  for (const w of v.project.works ?? [])
+  for (const w of v.project.works ?? []) {
+    const { byUnit } = assessDelivery(w)
     for (const u of w.units)
       for (const id of u.beats) {
         const list = uses.get(id) ?? []
-        list.push({ work: w.id, unit: u.id, ready: !!u.result })
+        list.push({ work: w.id, unit: u.id, ready: !byUnit.has(u.id) })
         uses.set(id, list)
       }
+  }
   function inspect(b: Beat) {
     const eventsInBeat = b.sources.map((ref) => {
       const id = sourceId(ref)

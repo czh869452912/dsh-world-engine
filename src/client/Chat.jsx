@@ -2,7 +2,6 @@ import { Chronology } from './Chronology.jsx'
 import { DeliveryChanges } from './DeliveryChanges.jsx'
 import React, { useEffect, useState } from 'react'
 import { useAppearance } from './Observatory.jsx'
-import { useReviewNote } from './useReviewNote.js'
 import { PlannedActions } from './PlannedActions.jsx'
 import { requestRevision } from './DraftActions.jsx'
 import { describeCall, outcome } from './progress.js'
@@ -72,7 +71,7 @@ export function ToolRow({ label, tool, phase, block, inspect, openWorld, ActiveE
 }
 
 const fields = {
-  beats: '剧本',
+  beats: '剧情节点',
   works: '作品与文风',
   entities: '人物与地点',
   domains: '世界属性',
@@ -86,17 +85,9 @@ const fields = {
   world: '书名',
   branch: '世界线'
 }
-export function Submission({ receipt, sessionId, send, openWorld, subscribe, refresh, ask, reviewScope }) {
+export function Submission({ receipt, sessionId, send, openWorld, subscribe, ask }) {
   const mode = useAppearance()
   const [card, set] = useState(null)
-  const [feedback, respond] = useState(false)
-  const [note, write] = useReviewNote(
-    reviewScope,
-    card?.book,
-    card?.status === 'pending' ? card.request : null
-  )
-  const [confirmLocks, confirm] = useState(false)
-  const [sent, markSent] = useState(false)
   const [busy, saving] = useState(false)
   const [error, fail] = useState('')
   const [retry, reload] = useState(0)
@@ -126,34 +117,12 @@ export function Submission({ receipt, sessionId, send, openWorld, subscribe, ref
     }
   }, [sessionId, receipt.call, retry])
   const revise = async () => {
-    if (busy || sent || !card.revision) return
+    if (busy || !card.revision) return
     saving(true)
     fail('')
     try {
       const action = (a) => send(sessionId, { ...a, book: card.book })
-      if (await requestRevision(card.revision, ask, action)) markSent(true)
-    } catch (e) {
-      fail(String(e))
-      reload((n) => n + 1)
-    } finally {
-      saving(false)
-    }
-  }
-  const decide = async (approve) => {
-    if (busy) return
-    saving(true)
-    fail('')
-    try {
-      await send(sessionId, {
-        op: 'decide',
-        request: card.request,
-        book: card.book,
-        approve,
-        note,
-        confirmLocks
-      })
-      write('')
-      refresh(sessionId)
+      await requestRevision(card.revision, (item) => ask(item, card.book, card.current), action)
     } catch (e) {
       fail(String(e))
       reload((n) => n + 1)
@@ -178,8 +147,6 @@ export function Submission({ receipt, sessionId, send, openWorld, subscribe, ref
   if (card.unavailable) return <small>此稿不在当前会话的世界线上，请切回原世界线查看。</small>
   const pending = card.status === 'pending'
   const stale = pending && card.base !== card.current
-  const locked = card.locks.length > 0 && !confirmLocks
-  const blocked = stale || card.stale > 0 || card.blocked.length > 0 || locked
   const { passages, events, clues } = card
   const chapter =
     new Set(passages.map((p) => p.after?.chapter || p.before?.chapter)).size === 1
@@ -189,6 +156,7 @@ export function Submission({ receipt, sessionId, send, openWorld, subscribe, ref
     .filter(
       (f) =>
         !['entities', 'domains', 'rules', 'goals', 'storyAnchors', 'promises'].includes(f) &&
+        !(card.production && ['beats', 'works'].includes(f)) &&
         (f !== 'actions' || !events.length)
     )
     .map((f) => fields[f])
@@ -217,24 +185,25 @@ export function Submission({ receipt, sessionId, send, openWorld, subscribe, ref
       {chapter && card.label !== chapter && card.label !== '创作草稿' && <small>{card.label}</small>}
       {card.production && (
         <div className="dwProof">
-          <strong>剧本与作品</strong>
-          {card.production.beats.map((b) => (
-            <div key={b.id}>
-              {b.title ?? b.id}　·　{b.state}
-              {b.sources?.map((s) => (
-                <small key={s.id}>
-                  {s.effect && '　' + s.effect}
-                  {s.usedBy && ' → ' + s.usedBy}
-                </small>
-              ))}
-            </div>
-          ))}
+          <strong>{card.production.works.length ? '作品变更' : '剧情节点'}</strong>
           {card.production.works.map((w) => (
             <div key={w.id}>
-              {w.title} · {w.module ?? '移除'}
+              {w.title} · {w.module ? w.written + '/' + w.total + ' 场已写' : '移除'}
+              {w.shots > 0 && ' · ' + w.shots + ' 镜'}
+              {w.seconds !== undefined && ' · ' + w.seconds + ' 秒'}
             </div>
           ))}
-          <small>在「查看详情」中核对各场视角、可见材料与成稿。</small>
+          {card.fields.length === 1 && card.fields[0] === 'works' && <small>正文与世界事件不变</small>}
+          {!!(card.production.totalBeats || card.production.remaining) && (
+            <small>
+              {[
+                card.production.totalBeats > 0 && card.production.totalBeats + ' 个节点有变动',
+                card.production.remaining > 0 && '全作待补 ' + card.production.remaining + ' 场'
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </small>
+          )}
         </div>
       )}
       <Movement
@@ -340,12 +309,12 @@ export function Submission({ receipt, sessionId, send, openWorld, subscribe, ref
             在手稿中读
           </button>
         )}
-        <button onClick={() => openWorld(card.request)}>查看详情</button>
+        {!pending && <button onClick={() => openWorld(card.request)}>查看详情</button>}
       </div>
       {card.feedback && <p>审核意见 · {card.feedback}</p>}
       {card.revision && (
-        <button className="dwExpandText" disabled={busy || sent} onClick={revise}>
-          {sent ? '已发到会话' : busy ? '正在发送…' : '发给 Agent 继续修订'}
+        <button className="dwExpandText" disabled={busy} onClick={revise}>
+          {busy ? '正在引用…' : '引用到对话修订'}
         </button>
       )}
       {!pending && error && <p role="alert">{error}</p>}
@@ -354,42 +323,11 @@ export function Submission({ receipt, sessionId, send, openWorld, subscribe, ref
           {stale && <p role="alert">正史已更新到 v{card.current}，请按新版修订。</p>}
           {card.stale > 0 && <p role="alert">{card.stale} 段正文依据失效，请先修订。</p>}
           {card.blocked.length > 0 && <p role="alert">未满足锁定锚点 · {card.blocked.join('、')}</p>}
-          {card.locks.length > 0 && (
-            <label>
-              <input type="checkbox" checked={confirmLocks} onChange={(e) => confirm(e.target.checked)} />
-              确认更改锁定条件 · {card.locks.join('、')}
-            </label>
-          )}
-          {!feedback && note && (
-            <small className="dwPendingNote" title={note}>
-              将随决定提交的意见 · {note}
-            </small>
-          )}
-          {feedback && (
-            <textarea
-              aria-label="给这份稿件的意见"
-              autoFocus
-              rows={2}
-              maxLength={1000}
-              value={note}
-              placeholder="想保留什么，哪里需要重写？"
-              onChange={(e) => write(e.target.value)}
-            />
-          )}
+          {card.locks.length > 0 && <p>涉及锁定条件 · {card.locks.join('、')}</p>}
           {error && <p role="alert">{error}</p>}
           <footer>
-            <button aria-expanded={feedback} onClick={() => respond(!feedback)}>
-              {feedback ? '收起意见' : note ? '编辑意见' : '写意见'}
-            </button>
-            <button className="dwReject" disabled={busy} onClick={() => decide(false)}>
-              退回修改
-            </button>
-            <button className="dwAccept" disabled={busy || blocked} onClick={() => decide(true)}>
-              {passages.length
-                ? '采纳本稿'
-                : card.fields.includes('works') || card.fields.includes('beats')
-                  ? '采纳剧本与作品'
-                  : '采纳设定'}
+            <button className="dwAccept" onClick={() => openWorld(card.request)}>
+              审阅本稿 ↗
             </button>
           </footer>
         </>

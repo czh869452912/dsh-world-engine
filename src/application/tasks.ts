@@ -1,3 +1,4 @@
+import { bindDeliveries } from './filmDelivery.js'
 import { deliveryChanges } from '../project/deliveries.js'
 import { evolution } from '../project/threads.js'
 import { chronology } from '../project/chronology.js'
@@ -115,7 +116,21 @@ export function editTask(db: Library, book: string, input: unknown, automatic = 
   const objective = old?.objective ?? args.objective,
     checks = old?.checks ?? args.checks ?? (automatic ? [] : undefined)
   if (!objective || !checks) throw Error('首步请指定 objective 和 checks')
-  const view = applyBatch(old?.project ?? head.project, operations, randomUUID(), db.registry)
+  // Once an author explicitly requests a draft, preserve its status through
+  // acceptance and export. A later final delivery rewrites the reviewed scene.
+  const prepared = operations.map((op) => {
+    if (op.op !== 'work.write' || (!op.output && !op.paragraphs)) return op
+    const draft = checks.some(
+      (c) =>
+        c.kind === 'work.delivery' &&
+        c.stage === 'draft' &&
+        c.work === (op.work ?? 'main') &&
+        (!Array.isArray(c.units) || c.units.includes(op.unit))
+    )
+    return draft ? { ...op, draft: true } : op
+  })
+  const view = applyBatch(old?.project ?? head.project, prepared, randomUUID(), db.registry)
+  bindDeliveries(checks, operations, view.project, db.registry, old ? undefined : objective)
   const preserveHistory =
     old?.preserveHistory ||
     operations.some((o) => db.registry.command(o.op).preserveHistory || (o.op === 'beat.put' && !!o.attempt))
@@ -239,6 +254,30 @@ export function review(db: Library, book: string, task: string, step?: number, a
     // Keep the author's full passages and graph out of model tool receipts.
     ...(authorDetails && {
       passageChanges: diff.passages,
+      // Keep film bodies out of the task list. Fetch only the scene opened
+      // by the author, at this exact draft step, via the native remote.
+      ...(production && {
+        filmScenes: current.project.works?.flatMap((work) => {
+          if (work.module !== 'screenplay' && work.module !== 'storyboard') return []
+          const targets = data.checks.filter((c) => c.kind === 'work.delivery' && c.work === work.id)
+          if (!targets.length) return []
+          const all = targets.some((c) => !Array.isArray(c.units))
+          const scope = new Set(targets.flatMap((c) => (Array.isArray(c.units) ? c.units : [])))
+          return work.units.flatMap((u, i) =>
+            all || scope.has(u.id)
+              ? [
+                  {
+                    work: work.id,
+                    title: work.title,
+                    unit: u.id,
+                    number: i + 1,
+                    written: !!u.result
+                  }
+                ]
+              : []
+          )
+        })
+      }),
       movement:
         row.step === 1
           ? reviewMap(original, current, diff)

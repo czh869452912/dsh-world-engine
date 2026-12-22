@@ -1,3 +1,4 @@
+import { reference } from './composer.js'
 import React, { useState, useEffect } from 'react'
 import { Worldlines } from './Worldlines.jsx'
 const options = { guided: '引导', preferred: '偏好', exploratory: '探索', locked: '锁定' }
@@ -12,7 +13,6 @@ export function useSketch({ active, book, line, version, projection, send, ask, 
   const [saved, store] = useState(null),
     [busy, wait] = useState(true),
     [error, fail] = useState(''),
-    [sent, mark] = useState(false),
     [path, show] = useState(0)
   const node = nodes.find((n) => n.key === selected)
   const report = saved?.report
@@ -36,7 +36,6 @@ export function useSketch({ active, book, line, version, projection, send, ask, 
     wait(true)
     fail('')
     show(0)
-    mark(false)
     connect(null)
     boxSelect([])
     remember([])
@@ -69,7 +68,7 @@ export function useSketch({ active, book, line, version, projection, send, ask, 
       cursor = report?.attempt,
       failed = false
     async function poll() {
-      let delay = report ? 1200 : sent ? 95 : 700
+      let delay = report ? 1200 : 700
       try {
         const result = await send({ op: 'sketchWatch', book, source, task: saved.task, cursor })
         if (!live) return
@@ -84,12 +83,10 @@ export function useSketch({ active, book, line, version, projection, send, ask, 
         if (report && !result.unchanged) {
           show(0)
           store({ ...saved, report: null, replay: null })
-          mark(true)
         }
         if (result.failure) {
           receive(null)
           fail(result.failure)
-          enable(true)
           failed = true
           cursor = result.cursor
         }
@@ -111,7 +108,7 @@ export function useSketch({ active, book, line, version, projection, send, ask, 
       live = false
       clearTimeout(timer)
     }
-  }, [active, saved, sent, source, loaded])
+  }, [active, saved, source, loaded])
   const [box, boxSelect] = useState([])
   const subset = new Set(box.filter((k) => nodes.some((n) => n.key === k)))
   // Selecting a dependent event must not silently drop its trigger.
@@ -138,7 +135,6 @@ export function useSketch({ active, book, line, version, projection, send, ask, 
     store(item.saved)
     show(item.path)
     fail('')
-    mark(false)
     connect(null)
   }
   function dirty() {
@@ -148,8 +144,6 @@ export function useSketch({ active, book, line, version, projection, send, ask, 
     store(null)
     receive(null)
     fail('')
-    mark(false)
-    enable(false)
     show(0)
   }
   function change(part, key = selected) {
@@ -191,8 +185,14 @@ export function useSketch({ active, book, line, version, projection, send, ask, 
       const entry = saved ?? (await send({ op: 'sketchCreate', book, plan: { source, intent, nodes } }))
       store(entry)
       if (deliver) {
-        await ask(entry.plan.prompt)
-        mark(true)
+        await ask(
+          reference(
+            '推演草图',
+            nodes.length + ' 个锚点 · 至 T' + entry.plan.until,
+            { sketch: entry.task },
+            '用 world_read({line,base,sketch}) 取草图，按原锚点试演，不改稿、不送审。'
+          )
+        )
       }
     } catch (e) {
       fail(String(e))
@@ -211,18 +211,12 @@ export function useSketch({ active, book, line, version, projection, send, ask, 
         nodes.some((p) => p.key === n.parent && p.at >= n.at)
     )
   const status = report?.paths[path]
-  const [retry, enable] = useState(false)
-  useEffect(() => {
-    if (!sent || report) return
-    const timer = setTimeout(() => enable(true), 30000)
-    return () => clearTimeout(timer)
-  }, [sent, report])
   if (!active) return null
   const editAgain = () => {
     dirty()
     connect(null)
   }
-  const retrying = sent && !report
+  const retrying = !!progress && !report
   const controls = replay?.frames.length ? (
     frameAt ? (
       <div className="dwReplay">
@@ -411,48 +405,12 @@ export function useSketch({ active, book, line, version, projection, send, ask, 
               </div>
             </fieldset>
           )}
-          <label>
-            推演意图
-            <textarea
-              maxLength={1000}
-              rows={2}
-              disabled={busy}
-              aria-label="推演意图"
-              value={intent}
-              placeholder="希望比较哪些可能性？"
-              onChange={(e) => {
-                dirty()
-                brief(e.target.value)
-              }}
-            />
-          </label>
+          {intent && <p>原草图意图 · {intent}</p>}
           {invalid && !busy && <small>请填写事件标题，时刻晚于起点及前置事件。</small>}
           {error && <p role="alert">{error}</p>}
           {stale && <p role="alert">正史已推进，请返回最新版本规划。</p>}
           {saved && (
-            <p role="status">
-              {report
-                ? '已收到推演结果，修改草图将另建草稿。'
-                : sent
-                  ? '已发往对话，等待 Agent 提交候选行动。'
-                  : '已保存独立草稿。'}
-            </p>
-          )}
-          {sent && !report && retry && (
-            <button
-              onClick={() => {
-                mark(false)
-                enable(false)
-              }}
-            >
-              对话未返回结果？允许再次发送
-            </button>
-          )}
-          {saved && (
-            <details>
-              <summary>查看推演请求</summary>
-              <pre>{saved.plan.prompt}</pre>
-            </details>
+            <p role="status">{report ? '已收到推演结果，修改草图将另建草稿。' : '已保存独立草稿。'}</p>
           )}
           <div className="line">
             <button disabled={busy || invalid || !!saved || stale} onClick={() => submit(false)}>
@@ -460,10 +418,10 @@ export function useSketch({ active, book, line, version, projection, send, ask, 
             </button>
             <button
               className="primary"
-              disabled={busy || invalid || sent || !!report || stale}
+              disabled={busy || invalid || !!progress || !!report || stale}
               onClick={() => submit(true)}
             >
-              交给 Agent 推演
+              引用草图到对话
             </button>
           </div>
         </>

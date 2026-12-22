@@ -1,3 +1,4 @@
+import { assessDelivery } from '../project/delivery.js'
 import type { Library } from '../project/store.js'
 import type { View } from '../knowledge/graph.js'
 import { relationPreviews } from '../knowledge/related.js'
@@ -282,14 +283,19 @@ export function authorBrief(db: Library, head: NonNullable<ReturnType<Library['h
   if (active.has('script')) {
     add(
       'works',
-      (p.works ?? []).map((w) => ({
-        id: w.id,
-        title: w.title,
-        module: w.module,
-        guide: w.style && clip(w.style.guide, 120),
-        ready: w.units.filter((u) => u.result).length,
-        next: w.units.find((u) => !u.result)?.id
-      })),
+      (p.works ?? []).map((w) => {
+        const r = assessDelivery(w)
+        return {
+          id: w.id,
+          title: w.title,
+          module: w.module,
+          guide: w.style && clip(w.style.guide, 120),
+          total: r.total,
+          written: r.written,
+          ready: r.ready,
+          next: r.remaining[0]?.id
+        }
+      }),
       4,
       820
     )

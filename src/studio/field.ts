@@ -271,7 +271,7 @@ export function field(
     else draw({ kind: 'event', entry: v })
   }
   if (pin) {
-    const action = btn('指定给 Agent', () => current && pin(current), 'dwAssign')
+    const action = btn('引用到对话', () => current && pin(current), 'dwAssign')
     controls.append(action)
   }
   if (motion?.changes.length) {

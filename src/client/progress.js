@@ -31,7 +31,7 @@ export function describeCall(name, raw) {
       return '查阅世界'
     case 'world_edit':
       if (args.changes?.some?.((c) => c?.op === 'work.write')) return '写入作品草稿'
-      if (args.changes?.some?.((c) => c?.op === 'beat.put')) return '编写剧本'
+      if (args.changes?.some?.((c) => c?.op === 'beat.put')) return '安排剧情节点'
       if (args.changes?.some?.((c) => c?.op === 'work.plan')) return '安排作品视角'
       if (args.changes?.some?.((c) => c?.op === 'work.profile')) return '设定作品文风'
       if (
@@ -103,6 +103,15 @@ function checkpoint(v, totals) {
       : []
   }
 }
+export function awaitingScenes(r) {
+  return (
+    r.check.kind === 'work.delivery' &&
+    !r.ok &&
+    r.total > r.written &&
+    r.issues?.every((i) => i.reason === '待写' || i.reason.startsWith('合计 '))
+  )
+}
+
 export function outcome(name, message, result) {
   if (message.isError) return { state: 'error', detail: issue(message) }
   const v = result === undefined ? resultOf(message) : result
@@ -124,14 +133,16 @@ export function outcome(name, message, result) {
     return { state: 'done', detail: v.blockers + ' 处引用待核对 · 关联 ' + v.relations + ' 条关系' }
   if (name === 'world_edit' || name === 'world_submit') {
     const scenes = v.validation?.results?.find?.((r) => r.check?.kind === 'scenes')
+    const delivery = v.validation?.results?.filter?.((r) => r.check?.kind === 'work.delivery') ?? []
+    const pendingScenes = delivery.filter(awaitingScenes)
     const advancing =
       v.status === 'blocked' &&
-      scenes &&
-      !scenes.ok &&
+      ((scenes && !scenes.ok) || (name === 'world_edit' && pendingScenes.length > 0)) &&
       !v.validation.stale?.length &&
+      !v.validation.production?.length &&
       !v.validation.responses?.length &&
       !v.validation.anchors?.some((a) => a.blocked) &&
-      v.validation.results.every((r) => r.ok || r === scenes)
+      v.validation.results.every((r) => r.ok || r === scenes || pendingScenes.includes(r))
     const blocked = !advancing && (v.status === 'blocked' || v.status === 'stale')
     const clock = v.changes
     const parts = [
@@ -147,7 +158,19 @@ export function outcome(name, message, result) {
       clock?.totalEvents ? clock.totalEvents + ' 个事件' : '',
       clock?.removed?.total ? '移除 ' + clock.removed.total + ' 项' : '',
       clock?.totalIncomplete ? clock.totalIncomplete + ' 份档案有待定项' : '',
-      v.production?.totalBeats ? '剧本 ' + v.production.totalBeats + ' 个节点' : '',
+      v.production?.totalBeats ? '剧情节点 ' + v.production.totalBeats + ' 个' : '',
+      ...delivery
+        .slice(0, 3)
+        .map((r) =>
+          [
+            r.check.module === 'screenplay' ? '剧本' : r.check.module === 'storyboard' ? '分镜' : '作品',
+            r.total != null && r.written + '/' + r.total + ' 场',
+            r.seconds > 0 && r.seconds + ' 秒',
+            !advancing && !r.ok && r.reason
+          ]
+            .filter(Boolean)
+            .join(' ')
+        ),
       v.evolution?.recordedOnly ? '仅记录 ' + v.evolution.recordedOnly + ' 条' : '',
       v.evolution?.threads && v.changes?.to > v.changes?.from
         ? '局面变化 ' + (v.evolution.changedThreads ?? 0) + '/' + v.evolution.threads

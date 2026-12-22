@@ -1,3 +1,4 @@
+import { insertReference } from './composer.js'
 import { storyStyle } from './storyStyle.js'
 import { progress, progressKey, latestTurn } from './progress.js'
 import { RunPanel, RunLabel } from './Progress.jsx'
@@ -94,12 +95,20 @@ export async function apply(ctx) {
       if (data.error) throw Error(data.error)
       return data
     }
-    const ask = async (sessionId, text) => {
+    const ask = async (sessionId, book, base, item) => {
       const scope = ctx.sessions.scope(sessionId)
       if (!scope) throw Error('当前会话不可用，请重新打开对话')
-      const conversation = scope.get('conversation')
-      if (!conversation) throw Error('当前会话尚未就绪')
-      await conversation.send(text)
+      const input = scope.get('conversation')?.input?.for(scope)
+      return insertReference(
+        {
+          input,
+          sidebar: ctx.sidebarRight,
+          book,
+          base,
+          summary: () => send(sessionId, { op: 'summary' })
+        },
+        item
+      )
     }
     // One lightweight watcher per session. Cards do not poll the entire book.
     const watches = new Map()
@@ -255,7 +264,7 @@ export async function apply(ctx) {
                   initialTab={initialTab}
                   followCards={initialTab === 'activity' ? (read) => followCards(sessionId, read) : undefined}
                   data={data}
-                  ask={(text) => ask(sessionId, text)}
+                  ask={(item) => ask(sessionId, data.book, head.base + 1, item)}
                   send={(a) => send(sessionId, a)}
                   run={run}
                   fail={fail}
@@ -343,9 +352,8 @@ export async function apply(ctx) {
             .map((receipt) => (
               <Submission
                 key={sessionId + receipt.call}
-                reviewScope={ctx.sessions.scope(sessionId)}
-                {...{ sessionId, receipt, send, subscribe, refresh }}
-                ask={(text) => ask(sessionId, text)}
+                {...{ sessionId, receipt, send, subscribe }}
+                ask={(item, book, base) => ask(sessionId, book, base, item)}
                 openWorld={(request) => open(sessionId, request)}
               />
             ))}

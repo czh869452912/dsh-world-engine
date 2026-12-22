@@ -1,3 +1,4 @@
+import { reference } from './composer.js'
 import React, { useState } from 'react'
 import { Revisions } from './Revisions.jsx'
 
@@ -6,18 +7,19 @@ export async function requestRevision({ task, step, head, status }, ask, action)
   if (!latest) return
   if (latest.latestStep || latest.status !== status || latest.head !== head)
     throw Error('草稿已变化，请刷新后再继续。')
-  const target = JSON.stringify({ draft: task + '@' + step })
   await ask(
-    '继续修订指定草稿 ' +
-      target +
-      '。先核对这一步和作者意见，保留原任务，在同一草稿上修改后送审。如版本有更新请先告知我。'
+    reference(
+      '修订草稿',
+      latest.objective + ' · 第 ' + step + ' 步',
+      { draft: task + '@' + step },
+      '先用 world_read({line,base,draft}) 核对原稿和作者意见，沿用原草稿。版本已变时先告知作者。'
+    )
   )
   return true
 }
 
 export function DraftActions({ report, ask, action, inspect, fail }) {
   const [busy, setBusy] = useState(false)
-  const [sent, setSent] = useState(false)
   const { task, step, status, writing } = report
   const resume = async (submit) => {
     if (busy) return
@@ -29,7 +31,6 @@ export function DraftActions({ report, ask, action, inspect, fail }) {
         return
       }
       if (!(await requestRevision(report, ask, action))) return
-      setSent(true)
     } catch (error) {
       fail(String(error))
     } finally {
@@ -69,9 +70,9 @@ export function DraftActions({ report, ask, action, inspect, fail }) {
             送审此稿
           </button>
         )}
-        {ask && !report.latestStep && ['rejected', 'blocked'].includes(status) && (
-          <button className="primary" disabled={busy || sent} onClick={() => resume(false)}>
-            {sent ? '已发到会话' : busy ? '正在发送…' : '发给 Agent 继续修订'}
+        {ask && !report.latestStep && ['rejected', 'blocked', 'validated'].includes(status) && (
+          <button disabled={busy} onClick={() => resume(false)}>
+            {busy ? '正在引用…' : '引用到对话修订'}
           </button>
         )}
       </div>

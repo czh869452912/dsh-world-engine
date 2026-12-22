@@ -219,12 +219,12 @@ export function Manuscript({
                         <button onClick={() => edit({ ...page, chapter: chapter.title, base })}>
                           改写本段
                         </button>
-                        <button onClick={() => pin(field.current)}>
-                          {hasRange ? '指定 DSH 选段' : '指定 DSH 整段'}
+                        <button className="primary" onClick={() => pin(field.current)}>
+                          {hasRange ? '引用选段到对话' : '引用整段到对话'}
                         </button>
                         {unit?.beats.map((id) => (
                           <button key={id} onClick={() => go('production', id)}>
-                            剧本 · {p.beats?.find((b) => b.id === id)?.title ?? id} ↗
+                            剧情 · {p.beats?.find((b) => b.id === id)?.title ?? id} ↗
                           </button>
                         ))}
                         {current && (
@@ -246,20 +246,25 @@ export function Manuscript({
               </article>
             )}
             {!page && <p>暂无正文，可从对话或面板起笔。</p>}
+            <details className="dwManuscriptTools">
+              <summary>{page ? '整理章节与导出' : '手动起笔'}</summary>
+              <div className="line">
+                <button onClick={() => edit({ base, text: '', chapter: chapter?.title || '第一章' })}>
+                  追加一段
+                </button>
+                {chapter?.start > 0 && (
+                  <button onClick={() => merge(chapter)} title="仅调整本章的章名，保留正文、段落和场景">
+                    并入上一章送审
+                  </button>
+                )}
+                {p.passages.length > 0 && (
+                  <button onClick={download} title={'当前世界线 v' + base + ' 的全部已采纳正文'}>
+                    导出正文 Markdown
+                  </button>
+                )}
+              </div>
+            </details>
             <div className="line">
-              <button onClick={() => edit({ base, text: '', chapter: chapter?.title || '第一章' })}>
-                追加一段
-              </button>
-              {chapter?.start > 0 && (
-                <button onClick={() => merge(chapter)} title="仅调整本章的章名，保留正文、段落和场景">
-                  并入上一章送审
-                </button>
-              )}
-              {p.passages.length > 0 && (
-                <button onClick={download} title={'当前世界线 v' + base + ' 的全部已采纳正文'}>
-                  导出正文 Markdown
-                </button>
-              )}
               {review.promises.length > 0 && (
                 <button data-return-key="passage-clues" onClick={() => go('promises')}>
                   截至第 {index + 1} 段 · {review.promises.length} 条伏笔

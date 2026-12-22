@@ -108,6 +108,14 @@ const request = z.object({
     z.object({ op: z.literal('bind'), book: id }),
     z.object({ op: z.literal('read'), book: id, request: id }),
     z.object({ op: z.literal('task'), book: id, task: id, step: z.number().int().positive() }),
+    z.object({
+      op: z.literal('taskScene'),
+      book: id,
+      task: id,
+      step: z.number().int().positive(),
+      work: id,
+      unit: id
+    }),
     z.object({ op: z.literal('taskSubmit'), book: id, task: id, step: z.number().int().positive() }),
     z.object({
       op: z.literal('decide'),
@@ -241,7 +249,8 @@ export function dispatch(db: Library, input: unknown) {
     if (a.op === 'workExport') {
       const head = db.head(book)
       if (!head || a.request !== head.request) throw Error('请重新打开最新采纳版本后导出')
-      return { markdown: exportWork(head.project, db.registry, a.work) }
+      const markdown = exportWork(head.project, db.registry, a.work)
+      return { markdown: markdown + '\n\n---\n\n采纳版本 v' + (head.base + 1) + '\n' }
     }
     if (a.op === 'lineRead') return scopedRead(db, book, a.scope)
     if (a.op === 'sketchCreate') return createSketch(db, session, book, a.plan)
@@ -381,6 +390,13 @@ export function dispatch(db: Library, input: unknown) {
       if (issue) throw Error([issue.beat, issue.work, issue.unit, issue.reason].filter(Boolean).join(' · '))
       const saved = db.propose(book, a.base, a.label, v.project, a.request)
       db.record(book, session, '剧本与作品送审', undefined, saved.request, a.base)
+    } else if (a.op === 'taskScene') {
+      const view = candidate(db, book, a.task, a.step)
+      const work = view.project.works?.find((w) => w.id === a.work)
+      const unit = work?.units.find((u) => u.id === a.unit)
+      if (!work || (work.module !== 'screenplay' && work.module !== 'storyboard') || !unit?.result?.blocks)
+        throw Error('这一步还没有对应的影视稿件')
+      return { module: work.module, fps: unit.spec?.fps, rows: unit.result.blocks }
     } else if (a.op === 'task') {
       return {
         ...review(db, book, a.task, a.step, true),

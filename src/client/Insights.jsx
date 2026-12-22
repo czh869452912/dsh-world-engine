@@ -1,3 +1,4 @@
+import { ReferenceButton } from './ReferenceButton.jsx'
 import { Stations } from './DestinationIndex.jsx'
 import { usePageState } from './usePagePosition.js'
 import { Dossier, DossierGrid } from './Dossier.jsx'
@@ -141,6 +142,7 @@ export function Attitudes({ actor, name = (id) => id }) {
 }
 export function Catalog({
   data,
+  ask,
   action,
   open,
   object,
@@ -353,13 +355,14 @@ export function Catalog({
     <>
       {form}
       {isEntityKind(n.type) ? (
-        <Dossier node={n} {...{ head, action, open, go, edit, inspect, memory }} />
+        <Dossier node={n} {...{ head, action, ask, open, go, edit, inspect, memory }} />
       ) : (
         <div className="dwScene">
           <small>
             {names[n.type] || n.type} · T{head.through}
           </small>
           <h2>{n.title}</h2>
+          <ReferenceButton ask={ask} label={names[n.type] || '资料'} title={n.title} refs={[n.ref]} />
           {n.summary && n.type !== 'gap' && <p>{n.summary}</p>}
           {n.type === 'gap' && (
             <div className="dwContrast">
