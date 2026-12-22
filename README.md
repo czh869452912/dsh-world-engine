@@ -4,8 +4,8 @@
 
 <p align="center">
   <a href="#快速开始"><strong>快速开始</strong></a>　·　
-  <a href="https://github.com/czh869452912/dsh-world-engine/releases/tag/v0.1.0-alpha.5">下载 Alpha 5</a>　·　
-  <a href="https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.5/dsh-world-engine-atlas-0.1.0-alpha.5.html">试用离线图谱</a>　·　
+  <a href="https://github.com/czh869452912/dsh-world-engine/releases/tag/v0.1.0-alpha.6">下载 Alpha 6</a>　·　
+  <a href="https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.6/dsh-world-engine-atlas-0.1.0-alpha.6.html">试用离线图谱</a>　·　
   <a href="docs/overview/workbench.md">工作台导览</a>　·　
   <a href="docs/overview/native.md">创作指南</a>　·　
   <a href="docs/overview/guide.md">开发文档</a>
@@ -30,9 +30,11 @@
 
 ## 快速开始
 
-想先体验故事分岔，可以[下载离线图谱「潮汐来信」](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.5/dsh-world-engine-atlas-0.1.0-alpha.5.html)，用浏览器打开。使用源码时也可以在完成 `npm ci` 后运行 `npm run studio`，访问[本地工作台](http://127.0.0.1:4317)。
+想先体验故事分岔，可以[下载离线图谱「潮汐来信」](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.6/dsh-world-engine-atlas-0.1.0-alpha.6.html)，用浏览器打开。使用源码时也可以在完成 `npm ci` 后运行 `npm run studio`，访问[本地工作台](http://127.0.0.1:4317)。
 
-**v0.1.0-alpha.5** 面向单人在本机试用。已在官方 TypeScript 版 DSH Web **0.3.0-rc.1、rc.2、rc.3** 上验证。首次体验建议从样例开始，升级前请停止写入并备份书库。已有书稿可按需补齐档案。
+**v0.1.0-alpha.6** 面向单人在本机试用。已在官方 TypeScript 版 DSH Web **0.3.0-rc.1、rc.2、rc.3** 上验证。首次体验建议从样例开始，升级前请停止写入并备份书库。已有书稿可按需补齐档案。
+
+**Alpha 6 新增**　从「概览」指定场数，连续写作后统一送审。在[关系图谱](docs/overview/relationships.md)里按人物、势力或物品追查联系，跳到时间线核对原文，再按「‹ 返回」回到原来的位置。[工作台导览与日夜界面](docs/overview/workbench.md) · [交互调整记录](docs/progress/interaction-review.md)
 
 <details>
 <summary>从 Alpha 1 升级</summary>
@@ -43,7 +45,7 @@
 
 ### 已有 DSH
 
-[插件安装包](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.5/dsh-world-engine-0.1.0-alpha.5.tgz) · [离线图谱](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.5/dsh-world-engine-atlas-0.1.0-alpha.5.html) · [Alpha 5 美术包](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.5/dsh-world-engine-artwork-0.1.0-alpha.5.zip) · [校验值](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.5/SHA256SUMS)
+[插件安装包](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.6/dsh-world-engine-0.1.0-alpha.6.tgz) · [离线图谱](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.6/dsh-world-engine-atlas-0.1.0-alpha.6.html) · [Alpha 6 美术包](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.6/dsh-world-engine-artwork-0.1.0-alpha.6.zip) · [校验值](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.6/SHA256SUMS)
 
 在「插件 → 实验性插件」启用「自定义插件索引」，进入「发现 → 添加索引源」，粘贴下方地址。添加后关闭「索引源」弹窗，找到「世界引擎」，核对版本和仓库后确认安装。安装完成后点「立即启用」。
 
@@ -51,10 +53,10 @@
 https://raw.githubusercontent.com/czh869452912/dsh-world-engine/main/market/index.json
 ```
 
-也可以用命令行安装[预编译包](https://github.com/czh869452912/dsh-world-engine/releases/tag/v0.1.0-alpha.5)。两种方式任选一种。若 Web 已运行，请在安装后重启该配置。
+也可以用命令行安装[预编译包](https://github.com/czh869452912/dsh-world-engine/releases/tag/v0.1.0-alpha.6)。两种方式任选一种。若 Web 已运行，请在安装后重启该配置。
 
 ```sh
-dsh plugin --profile web add https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.5/dsh-world-engine-0.1.0-alpha.5.tgz
+dsh plugin --profile web add https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.6/dsh-world-engine-0.1.0-alpha.6.tgz
 dsh web
 ```
 

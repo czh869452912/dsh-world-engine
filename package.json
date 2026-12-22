@@ -1,6 +1,6 @@
 {
   "name": "@czh869452912/dsh-world-engine",
-  "version": "0.1.0-alpha.5",
+  "version": "0.1.0-alpha.6",
   "description": "Local world simulation and interactive storytelling for DeepSeek Harness",
   "license": "MIT",
   "repository": {
@@ -51,6 +51,7 @@
     "docs/reference",
     "docs/progress/engine-review.md",
     "docs/progress/interaction-review.md",
+    "docs/progress/relationship-layout.md",
     "docs/progress/images/interaction-320.png",
     "docs/progress/handoff.md",
     "docs/progress/roadmap.md",
