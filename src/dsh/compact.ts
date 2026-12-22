@@ -16,8 +16,8 @@ import type { Library } from '../project/store.js'
 import { query, readNodes } from '../knowledge/query.js'
 import { contextContacts, readRelated } from '../knowledge/related.js'
 import { beliefs, forecast, mind, observe } from '../engine/index.js'
-import { profileGuide } from '../project/dossier.js'
-import { continuationTitle } from '../project/chapters.js'
+import { continuationTitle, passageTimes } from '../project/chapters.js'
+import { writingBrief } from '../project/works.js'
 import { newStory } from './binding.js'
 import { blank, evaluate, scenario } from '../project/schema.js'
 import { compare } from '../project/changes.js'
@@ -104,12 +104,16 @@ function receipt(r: ReturnType<typeof review>, phase: 'read' | 'edit' | 'submit'
       clock.lastPlanned +
       '，尚未发生。'
   const coverage =
-    r.evolution?.remaining && r.evolution.advanced && clock.to > clock.from
-      ? '本轮已推进 ' +
-        r.evolution.progressed +
+    r.evolution?.events.length && r.evolution.threads && clock.to > clock.from
+      ? '本轮有成功记录的故事线 ' +
+        r.evolution.successfulThreads +
         '/' +
         r.evolution.threads +
-        ' 条登记暗线。核对 evolution.candidates 的动机、知情范围和未来安排，有合理进展再补 thread.step，无需凑齐。'
+        '。有实际变化 ' +
+        r.evolution.changedThreads +
+        ' 条，出现后续影响 ' +
+        r.evolution.usedThreads +
+        ' 条。核对动机、知情范围和未来安排。只有记录时想一想，谁接下来多了或失去了什么选择？允许暂缓。'
       : ''
   const next = latestStep
     ? '该步骤已有修订，用 world_read 读取 latestDraft。'
@@ -138,6 +142,13 @@ function receipt(r: ReturnType<typeof review>, phase: 'read' | 'edit' | 'submit'
   if (phase !== 'read' && clock.to === clock.from && !r.evolution?.events.length && !r.evolution?.check)
     delete rest.evolution
   const sent = phase === 'submit' && r.status === 'pending' && !latestStep
+  const target = r.production?.next
+  const prepare =
+    target && !sent && !latestStep && (r.status === 'validated' || r.status === 'blocked')
+      ? (target.reason ??
+        (target.brief ? '按 production.next.brief 的可见材料' : '先 world_read({scene:{work,unit},draft})') +
+          '，用最新 draft 继续 work.write。只写到停笔处。仅需剧本时可以单独送审。')
+      : ''
   const scenes = r.writing?.scenes
   const pace =
     auto &&
@@ -150,6 +161,7 @@ function receipt(r: ReturnType<typeof review>, phase: 'read' | 'edit' | 'submit'
       : ''
   return JSON.stringify({
     ...rest,
+    ...(sent && rest.production && { production: { ...rest.production, next: undefined, beats: undefined } }),
     ...(sent && rest.writing && { writing: { ...rest.writing, ending: undefined } }),
     ...(sent && rest.evolution && { evolution: { ...rest.evolution, candidates: undefined } }),
     draft: encode(task, step),
@@ -157,14 +169,15 @@ function receipt(r: ReturnType<typeof review>, phase: 'read' | 'edit' | 'submit'
     ...(latestStep && { latestDraft: encode(task, latestStep) }),
     next:
       pace +
-      (r.evolution?.check && r.status === 'validated' && !latestStep
-        ? '尚未送审。检查 evolution.candidates 和场外人物。若有进展，用 world_edit({draft,changes:[{op:"thread.step",id,thread,origin,actor,title,detail}]})，origin 用本场 scene-场景ID，同刻推进，勿提前写入正文。若作者限定只写主线或没有合理变化，用 world_submit({draft,pause:"暂缓理由"})。'
-        : clock.earlyQuotes?.length && r.status === 'validated'
-          ? '有段落早于人物收到的消息却出现其中的原句，见 changes.earlyQuotes。核对段落时刻，用 passage.link 将段落关联到正确时刻的事件。若有意倒叙可保留。'
-          : clock.scenes?.some((s) => s.check) && r.status === 'validated' && !latestStep
-            ? '正文有改动，changes.scenes 中 check 是摘要未变的首个改写段号。如情节变化，请用 scene.describe 同步场景摘要。' +
-              next
-            : next)
+      (prepare ||
+        (r.evolution?.check && r.status === 'validated' && !latestStep
+          ? '尚未送审。检查 evolution.candidates 和场外人物。若有进展，用 world_edit({draft,changes:[{op:"thread.step",id,thread,origin,actor,title,detail}]})，origin 用本场 scene-场景ID，同刻推进，勿提前写入正文。若作者限定只写主线或没有合理变化，用 world_submit({draft,pause:"暂缓理由"})。'
+          : clock.earlyQuotes?.length && r.status === 'validated'
+            ? '有段落早于人物收到的消息却出现其中的原句，见 changes.earlyQuotes。核对段落时刻，用 passage.link 将段落关联到正确时刻的事件。若有意倒叙可保留。'
+            : clock.scenes?.some((s) => s.check) && r.status === 'validated' && !latestStep
+              ? '正文有改动，changes.scenes 中 check 是摘要未变的首个改写段号。如情节变化，请用 scene.describe 同步场景摘要。' +
+                next
+              : next))
   })
 }
 export function registerCompact(
@@ -210,14 +223,16 @@ export function registerCompact(
     defineTool({
       name: 'world_read',
       description:
-        '按需读取世界和草稿。' +
-        '写场景或改设定可一次传 related:["character:lin","location:港"] 查这些对象当前生效的关系和相邻档案。查背包用 related:["character:lin"],kind:"object",direction:"out",labels:["携带","装备","持有"]，可选 fields:["用途","使用限制"]。加 followKinds:["lore","location"] 可从命中的全部物品再查一层规则和地点，hop 2 保留原方向。仅作者可见。加 mentions:true 单查待核实提及，或传 unlinked:true 盘点无正式关系的档案。可加 draft、at、base、query、limit(1–40)、offset。按 nextOffset 翻页。' +
-        '空参一次读当前章节末段、已确认事实 facts、人物已知 people、在途消息 scheduled、近期伏笔与草稿。omitted 表示省略，按需查证。传 threads:true 分页读作者暗线和场外记录，可加 draft、query、offset，按 nextOffset 翻页。传 lines:true 查看同源世界线和各版 request。传 request,at,cut（已读段数）,mode（reader、author 或 character，后者必带 actor）回看；加 query 筛选。单传 query 或 draft 加 query 时按作者视角搜索。传 request 和 compareTo 比较两个版本。可单选 selected 选段或星图对象（单独传 true）、passage 指定段、actor 仅人物所知（可加 draft 和 at 核对草稿或旧时刻）、refs 对象、draft 稿件摘要和审核决定（加 passage 读草稿原段）、since 版本变化、capabilities 领域名数组（空数组列出领域，active 表示当前作品正在使用，可按名称读取其他领域）。删误建实体前传 removal:"character:人物ID" 或 removals:[完整引用]（至多40份）核对影响和来源，可带 draft 和 offset。',
+        '空参读作者简报、近期正文和草稿。omitted 为省略数，按需查证。draft 查稿件与审阅反馈。scene:{unit,work?} 只取本场写稿材料，可带 draft。' +
+        'threads:true 查故事线，可带 query、offset、draft。actor 查人物所知，可带 at、draft。selected:true 单独读选段。passage 读原段。' +
+        '按 refs 数组读对象，related 数组查生效关系，可加 kind、labels、direction、fields、followKinds、query、limit、offset、at、draft。unlinked:true 查孤立档案。removal 或 removals 查删除影响。' +
+        'lines:true 查世界线。since 查版本变化。request、at、cut、mode(reader/author/character) 回看，人物加 actor。request 和 compareTo 比较版本。capabilities:[] 列操作，["script"] 查剧本、文风和作品格式。',
       parameters: {
         removal: str,
         removals: strings,
         lines: { type: 'boolean' },
         threads: { type: 'boolean' },
+        scene: { type: 'object', properties: { work: str, unit: str }, additionalProperties: false },
         request: str,
         compareTo: str,
         mode: str,
@@ -247,6 +262,29 @@ export function registerCompact(
       async execute(args, exec) {
         const { actor, passage, selected, base, refs, fields, offset, at, draft, since, capabilities } = args
         const fresh = unbound(exec.agent?.session.id)
+        if (args.scene !== undefined) {
+          if (args.mode === 'reader' || args.mode === 'character') {
+            const { scene, ...rest } = args
+            const { work } = z
+              .object({ work: z.string().min(1) })
+              .strict()
+              .parse(scene)
+            return JSON.stringify(scopedRead(db, resolve(exec), { ...rest, work }))
+          }
+          if (fresh || Object.keys(args).some((k) => !['scene', 'draft', 'base'].includes(k)))
+            throw Error('请只用 scene 和可选的 draft、base 读取本场写稿材料。')
+          const { work, unit } = z
+            .object({ work: z.string().min(1).default('main'), unit: z.string().min(1) })
+            .strict()
+            .parse(args.scene)
+          const book = resolve(exec)
+          const s = source(book, draft, base)
+          if (draft) {
+            const { task, step } = decode(draft)
+            if (db.task(book, task)?.step !== step) throw Error('请用最新草稿步骤读取本场')
+          }
+          return JSON.stringify(writingBrief(s.view, db.registry, work, unit))
+        }
         if (
           ['related', 'unlinked', 'mentions', 'kind', 'labels', 'direction', 'limit', 'followKinds'].some(
             (k) => Object.hasOwn(args, k)
@@ -372,13 +410,16 @@ export function registerCompact(
           const s = source(resolve(exec), draft, base)
           const page = s.view.project.passages.find((p) => p.id === passage)
           if (!page) throw Error('草稿里找不到该段，用 world_read({draft}) 核对 changes.passages 中的段落 id')
-          const scene = s.view.events.find((e) => e.id === page.event && e.status === 'success')
+          const scene = s.view.events.find(
+            (e) => e.id === page.event && e.status === (page.outcome ?? 'success')
+          )
+          const horizon = passageTimes(s.view).get(page.id)
           return JSON.stringify({
             base: s.base,
             draft,
             passage: page,
-            horizon: scene?.at,
-            ...(scene?.actor && contextContacts(db.registry, s.view, ['character:' + scene.actor], scene.at)),
+            horizon,
+            ...(scene?.actor && contextContacts(db.registry, s.view, ['character:' + scene.actor], horizon)),
             stale: s.view.review.stale.includes(passage)
           })
         }
@@ -411,6 +452,15 @@ export function registerCompact(
                 id,
                 nodes: d.nodes,
                 operations: Object.values(d.commands ?? {}).map((c) => c.help),
+                ...(id === 'script' && {
+                  modules: db.registry.workModules.map(({ id, version, help, prose }) => ({
+                    id,
+                    version,
+                    help,
+                    prose
+                  })),
+                  read: 'scene:{work,unit} 读写稿简报。scene:{work} 加 request、mode、cut、at 按读者或人物回看，main 的 cut 数段落，其他作品数已写场次。'
+                }),
                 checks: Object.values(d.checks ?? {}).map((c) => c.help),
                 remove: Object.keys(d.removals ?? {}),
                 ...(d.removals && {
@@ -633,7 +683,7 @@ export function registerCompact(
           ...leads(alternate.events, until),
           ...(!ops.length && {
             guidance:
-              '按当前设定试演，尚未写入。若续写到该时刻，用 chapter.append 可自动保留上述场外进展，无需重复创建这些事件。新行动才用 event.put。'
+              '按当前设定试演，尚未写入。用 advance 推进，beat.put 的 sources 可直接引用已发生事件，避免重复创建。'
           }),
           ...(alternate.project.storyAnchors?.length && { anchors: assessAnchors(alternate) }),
           changed: diff.events.length,
@@ -663,15 +713,11 @@ export function registerCompact(
     defineTool({
       name: 'world_edit',
       description:
-        '保存草稿并校验。首次省略 draft，多世界线带当前 line 和 base。修订只传最新 draft 与非空 changes。每项都要 op。' +
-        profileGuide +
-        '已有档案局部修改 {op:"entity.patch",ref:"character:lin",profile:{身份:"船长"}}，不套 item。' +
-        '六类档案间的明确关系用 {op:"relation.put",item:{id:"r1",from:"character:lin",to:"faction:社",label:"社长",membership:true}}。仅隶属势力时标 membership，可多重归属。变化用新 id 加 event。' +
-        '多条同类联系可用 {op:"relation.batch",id:"pack",from:"character:lin",to:["object:a","object:b"],label:"携带"}，最多 40 项。批量改写加 replaces 原名称，解除用原 label 加 ended:true，均需新批次 id 和成功 event。可执行条件另用事实、needs、sets。' +
-        '续写例 changes:[{op:"chapter.append",id:"c2",scene:"重逢",at:9,actor:"lin",detail:"本场变化",paragraphs:["首段","次段"]}]。省略 chapter 接续末章，另起新章才填。可连写多场，各用新 id，at 从正史之后递增。段号 c2-1、c2-2。' +
-        '同刻暗线放在该场之后 {op:"thread.step",id:"s1",thread:"线索ID",origin:"scene-c2",actor:"乙",title:"转移",detail:"场外进展"}。补叙过去请另建稿并核对 historyChange。' +
-        '改原段用 {op:"passage.write",id,text}，情节有变用 {op:"scene.describe",event:"scene-c2",detail:"新摘要"}。event.put 仅安排事件，实际推进到 T3 需 {op:"advance",to:3}，以 changes.to 为准。' +
-        'checks 仅首步可选，普通续写无需场数验收。删除前用 world_read({removal:ref}) 或 world_read({removals:[ref]}) 核对引用，移除误录用 {op:"remove",type:"entity",id:"character:lin"} 或 type:"relation" 加记录 ID。其他操作见 world_read({capabilities:[]})。',
+        '保存草稿。首次省略 draft，带 line、base，checks 仅首次可选。修订只传最新 draft 和 changes。' +
+        '续写先批量写明暗线，例 {op:"beat.put",id:"b",threads:["正文"],intent:"所求",choice:"压力下的具体行动",stakes:"下一步代价或悬念",attempt:{id:"a",actor:"lin",at:1},scene:{show:["可披露动作"],goal:"读者应感到什么",stop:"停在哪里"}} 和 {op:"advance",to:1}。' +
+        '暗线用登记线 ID，可省 scene。能改变后续选择的条件用 needs、sets 或 messages。既有行动用 sources:["event:a"] 替换 attempt。' +
+        '核对结果后 {op:"work.write",unit:"b",paragraphs:["正文"]}，改原段用 passage.write。按需 world_read({capabilities:["script"]}) 查编排和文风。' +
+        '建档用 entity.put 的 item {kind,id,name,profile}，人物填性别、身份，未知填待定。局部用 entity.patch(ref,profile)。关系用 relation.put 或 relation.batch。其他格式见 world_read({capabilities:[]})。',
       parameters: {
         base: num,
         line: str,

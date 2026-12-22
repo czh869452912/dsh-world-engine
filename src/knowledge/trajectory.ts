@@ -28,7 +28,7 @@ export function trajectory(db: Library, book: string, request: string) {
     .filter((n) => trackable.has(n.type))
     .map(({ ref, type, title }) => ({ ref, type, title }))
   const known = new Set(entities.map((n) => n.ref))
-  const { lane, hidden } = storyTracks(view)
+  const { lane, hidden, beats } = storyTracks(view)
   const happened = new Map(view.events.map((e) => [e.id, e.at]))
   const editable = new Set(view.project.actions.map((a) => a.id))
   const events = view.events.map((e) => {
@@ -38,7 +38,7 @@ export function trajectory(db: Library, book: string, request: string) {
       if (link.kind === 'informs') continue
       const peer = link.from === ref ? link.to : link.from
       if (known.has(peer)) refs.add(peer)
-      if (peer.startsWith('journey:') || peer.startsWith('deal:')) {
+      if (peer.startsWith('journey:') || peer.startsWith('deal:') || peer.startsWith('beat:')) {
         for (const other of g.links.get(peer) ?? []) {
           const next = other.from === peer ? other.to : other.from
           if (known.has(next)) refs.add(next)
@@ -56,8 +56,8 @@ export function trajectory(db: Library, book: string, request: string) {
           : undefined,
       causes: [...new Set([...e.causes, ...e.informedBy])],
       at: e.at,
-      title: e.fragment?.title ?? e.id,
-      detail: e.fragment?.detail,
+      title: beats.get(e.id)?.[0]?.title ?? e.fragment?.title ?? e.id,
+      detail: beats.get(e.id)?.[0]?.choice ?? e.fragment?.detail,
       actor: e.actor,
       status: e.status,
       refs: [...refs],

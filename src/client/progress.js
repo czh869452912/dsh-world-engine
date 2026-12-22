@@ -17,6 +17,7 @@ export function describeCall(name, raw) {
 
   switch (name) {
     case 'world_read':
+      if (args.scene) return '读取写稿材料'
       if (args.unlinked) return '盘点待关联档案'
       if (args.related) return args.mentions ? '核对文字提及' : '核对生效关系'
       if (args.removal || args.removals) return '核对删除影响'
@@ -29,6 +30,10 @@ export function describeCall(name, raw) {
       if (args.draft) return '回看草稿'
       return '查阅世界'
     case 'world_edit':
+      if (args.changes?.some?.((c) => c?.op === 'work.write')) return '写入作品草稿'
+      if (args.changes?.some?.((c) => c?.op === 'beat.put')) return '编写剧本'
+      if (args.changes?.some?.((c) => c?.op === 'work.plan')) return '安排作品视角'
+      if (args.changes?.some?.((c) => c?.op === 'work.profile')) return '设定作品文风'
       if (
         args.changes?.some?.((c) =>
           ['remove', 'message.remove', 'member.remove', 'asset.unlink', 'thread.detach'].includes(c?.op)
@@ -142,9 +147,10 @@ export function outcome(name, message, result) {
       clock?.totalEvents ? clock.totalEvents + ' 个事件' : '',
       clock?.removed?.total ? '移除 ' + clock.removed.total + ' 项' : '',
       clock?.totalIncomplete ? clock.totalIncomplete + ' 份档案有待定项' : '',
-      v.evolution?.advanced ? '场外推进 ' + v.evolution.advanced + ' 项' : '',
+      v.production?.totalBeats ? '剧本 ' + v.production.totalBeats + ' 个节点' : '',
+      v.evolution?.recordedOnly ? '仅记录 ' + v.evolution.recordedOnly + ' 条' : '',
       v.evolution?.threads && v.changes?.to > v.changes?.from
-        ? '登记暗线 ' + (v.evolution.progressed ?? 0) + '/' + v.evolution.threads
+        ? '局面变化 ' + (v.evolution.changedThreads ?? 0) + '/' + v.evolution.threads
         : '',
       v.evolution?.pause ? '场外暂缓' : v.evolution?.check && v.status === 'validated' ? '待核对暗线' : '',
       clock && clock.from !== clock.to ? 'T' + clock.from + ' → T' + clock.to : '',

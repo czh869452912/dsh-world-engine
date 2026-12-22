@@ -2,9 +2,11 @@
 
 默认作者预设提供五个工具。使用哪几个、按什么顺序、何时继续调查由模型结合作者意图决定。讨论可以完全不调用工具。引擎保护版本、权限和正史审批。
 
+新故事和续写优先参照[剧本、编排与作品](script.md)。先用 `beat.put` 安排明暗线的选择，核对结果，用 `work.write` 按本场简报成稿。两步可以共用一份草稿。只创作剧本时可直接送审第一步。
+
 | 入口 | 常见参数 | 返回 |
 | --- | --- | --- |
-| `world_read` | 空参数、`selected`、`actor`、`passage`、`refs`、`related`、`unlinked`、`removal`、`removals`、`since`、`draft` 或 `capabilities` | 当前场景与最近五个任务、选段、角色投影、对象、当前联系、独立档案、删除影响、版本增量、审核状态或能力说明 |
+| `world_read` | 空参数、`scene`、`threads`、`selected`、`actor`、`passage`、`refs`、`related`、`unlinked`、`removal`、`removals`、`since`、`draft` 或 `capabilities` | 当前场景与最近五个任务、作品简报、线索、选段、角色投影、对象、当前联系、独立档案、删除影响、版本增量、审核状态或能力说明 |
 | `world_query` | `query`、`type`、`state`、`from`、`to`、`depth`、`at`、`draft` | 每页最多 20 条，过大的 `limit` 按 20 返回。用 `offset=nextOffset` 继续 |
 | `world_simulate` | `until`、可选 `assumptions` 与 `draft` | 下一次变化，或将假设与原方案推演至同一时刻并比较 |
 | `world_edit` | `changes`，可选 `base`、`draft`，首次可带 `objective`、`checks`，新会话起稿可带 `title` | 草稿引用、验收证据及变化摘要 |
@@ -18,7 +20,7 @@
 
 ## 从新会话开始
 
-未绑定作品时，`world_read()` 返回空的起点和下一步提示，`world_query` 可返回空结果。讨论、查询和读取能力说明不会建书。作者要求创作新故事时，可直接调用 `world_edit({"title":"末班车","changes":[{"op":"passage.write","chapter":"雨夜","text":"最后一位乘客早就下车了。"}]})`。首次编辑与会话绑定一起保存，非法操作会回滚。已有作品的会话请省略 `title`。
+未绑定作品时，`world_read()` 返回空的起点和下一步提示，`world_query` 可返回空结果。讨论、查询和读取能力说明不会建书。作者要求创作新故事时，第一次 `world_edit` 同时给出 `title` 和 `changes`，可按[末班渡船示例](script.md#一份可以从空书执行的示例)建档、写剧本和编排场次。首次编辑与会话绑定一起保存，非法操作会回滚。已有作品的会话请省略 `title`。
 
 首稿以 `base: 0` 起步，校验后使用 `world_submit({draft})` 送审。作者可在对话卡片中采纳或退回。首次采纳前，书库里没有已发布版本，首稿与退回意见可从原会话找回。首次采纳建立 v1，此后可在其他会话绑定该作品。
 
@@ -210,6 +212,8 @@ world_simulate({draft,until:8,assumptions,related:["character:lin"],kind:"object
 服务按原句核对段落并绑定当前版本，明确指定的旧版本不能自动替换。修改旧段后原证据可能进入待复核。先用 `world_read` 检查状态，再按 `refs:["promise:knot"]` 查证。重设伏笔时需完整保留仍有效的证据与回收信息。文字是否真正解释了谜题仍需作者审阅。
 
 ### 开放式续写
+
+现有剧本可直接按 `world_read({scene:{unit:"场次ID"}})` 取写稿材料。若需先推进剧情，用 `beat.put` 的 `scene` 或独立的 `work.plan` 指定可见材料、本场目的与收束。草稿回执中如有 `production.next.brief` 可直接使用。改编或只改文风时保持世界时刻不变。下方 `chapter.append` 用于兼容旧写法。
 
 默认 `world_read()` 是作者摘要。返回当前线、版本、世界时间、已读段数、近文和草稿，按内容补充事实来源、实际接收的信念、在途消息、相关实体、目标、伏笔和近期事件。摘要优先放未回收且即将到期的伏笔和可核对的铺垫。长段保留结尾，`omitted` 列出省略的记录数。可用 `world_read({passage})` 取原段，或用 `world_query` 找到引用再按 `refs` 精读。人物视角与指定选段单独投影。
 

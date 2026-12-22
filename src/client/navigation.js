@@ -9,6 +9,7 @@ export const tabs = {
   activity: [],
   manuscript: [
     ['manuscript', '正文'],
+    ['production', '剧本与作品'],
     ['promises', '伏笔']
   ],
   atlas: [
@@ -81,6 +82,7 @@ export function destinations(data) {
       '创作与资料',
       [
         ['manuscript', '手稿', '分章阅读、选段、编辑与导出'],
+        ['production', '剧本与作品', '核对节点、视角与后果，设置文风，查看分格与镜头'],
         ['promises', '伏笔', '铺垫、回收与逾期'],
         ['catalog', '资料库', '实体档案、人物卡、地点、势力与参考素材'],
         ['people', '人物视角', '认知、信任和收到的消息']
@@ -133,6 +135,7 @@ export function destinations(data) {
 // match in another page's description, even when that group comes first.
 const aliases = {
   manuscript: ['正文', '写作', '指定场数'],
+  production: ['剧本', '改编', '文风', '作品', '漫画', '分镜'],
   network: ['关系沙盘', ...networkViews.map(([, label]) => label)],
   threads: ['暗线'],
   timeline: ['故事轨迹'],

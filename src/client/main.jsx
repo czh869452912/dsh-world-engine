@@ -7,6 +7,7 @@ import { networkStyle } from './networkStyle.js'
 import { dossierStyle } from './dossierStyle.js'
 import { movementStyle } from './movementStyle.js'
 import { threadStyle } from './threadStyle.js'
+import { productionStyle } from './productionStyle.js'
 import { navigationStyle } from './navigationStyle.js'
 import { ToolRow, Submission } from './Chat.jsx'
 import { submissions, turnKey } from './turn.js'
@@ -71,6 +72,7 @@ const style =
   lineStyle +
   networkStyle +
   threadStyle +
+  productionStyle +
   workspaceStyle +
   navigationStyle +
   dossierStyle

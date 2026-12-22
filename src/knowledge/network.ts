@@ -2,6 +2,8 @@ import type { View } from './graph.js'
 import { memberships } from '../plugins/society.js'
 import { affiliation, orderedProfile, type Profile } from '../project/dossier.js'
 import { threadNames } from '../project/threads.js'
+import { beatsBySource } from '../project/evidence.js'
+import { passageTimes } from '../project/chapters.js'
 
 type Party = {
   ref: string
@@ -144,11 +146,12 @@ export function network(view: View, includeMentions = true) {
   }
   const registered = new Set(entities.map((e) => e.kind + ':' + e.id))
   const tracks = threadNames(p)
+  const scripts = beatsBySource(p)
   const current = new Map<string, Pick<RecordEdge, 'from' | 'to' | 'label' | 'layer'>>()
   for (const e of events) {
     const at = e.at,
       event = e.id,
-      source = e.fragment?.title ?? event
+      source = scripts.get(event)?.[0]?.title ?? e.fragment?.title ?? event
     if (at > through) continue
     if (e.actor) ensure(person(e.actor), at)
     // Use committed outcome sets, including actual failure effects. Neither
@@ -175,20 +178,32 @@ export function network(view: View, includeMentions = true) {
       current.set(fact, row)
       add({ ...row, fact, event, source, at })
     }
-    if (e.status !== 'success') continue
-    const thread = tracks.resolve(e.fragment?.track)
-    if (thread && e.actor && registered.has(person(e.actor))) {
-      add({
-        from: person(e.actor),
-        to: 'thread:' + thread,
-        layer: '参与',
-        label: '参与过',
-        at,
-        event,
-        source
-      })
-    }
-    const r = e.fragment?.relation
+    const beats = scripts.get(e.id)
+    const links = beats ? new Set(beats.flatMap((b) => b.threads)) : [tracks.resolve(e.fragment?.track)]
+    for (const thread of links)
+      if (thread && thread !== '正文' && e.actor && registered.has(person(e.actor))) {
+        add({
+          from: person(e.actor),
+          to: 'thread:' + thread,
+          layer: '参与',
+          label: '参与过',
+          at,
+          event,
+          source
+        })
+      }
+    // Extra roles link an entity to a storyline only. They do not create
+    // encounters, acquaintances, possession, presence or knowledge.
+    for (const beat of beats ?? [])
+      for (const t of beat.threads)
+        if (t !== '正文') {
+          for (const part of beat.cast ?? [])
+            if (part.ref !== person(e.actor ?? ''))
+              add({ from: part.ref, to: 'thread:' + t, at, layer: '参与', label: part.role, source, event })
+          if (beat.place)
+            add({ from: beat.place, to: 'thread:' + t, at, layer: '参与', label: '事发地点', source, event })
+        }
+    const r = e.status === 'success' ? e.fragment?.relation : undefined
     if (r)
       add({
         from: person(r[0]),
@@ -200,7 +215,8 @@ export function network(view: View, includeMentions = true) {
         event,
         detail: e.fragment?.detail
       })
-    for (const relation of attached.get(event) ?? []) add({ ...relation, at, layer: '关系', source })
+    if (e.status === 'success')
+      for (const relation of attached.get(event) ?? []) add({ ...relation, at, layer: '关系', source })
     if (includeMentions && e.fragment?.detail)
       mention(e.fragment.detail, source, at, e.actor ? person(e.actor) : undefined, event)
     for (const m of e.messages) {
@@ -228,11 +244,9 @@ export function network(view: View, includeMentions = true) {
   // two explicitly named parties in one sentence and keep a paragraph id.
   // Skip manuscript scans entirely on the common confirmed-only path.
   if (includeMentions && names.size) {
-    const occurred = new Map(
-      events.filter((e) => e.status === 'success' && e.at <= through).map((e) => [e.id, e.at])
-    )
+    const occurred = passageTimes(view)
     p.passages.forEach((page, index) => {
-      const at = occurred.get(page.event)
+      const at = occurred.get(page.id)
       if (at !== undefined)
         mention(page.text, '正文 · 第 ' + (index + 1) + ' 段', at, undefined, page.event, page.id)
     })

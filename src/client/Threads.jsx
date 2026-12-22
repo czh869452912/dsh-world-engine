@@ -73,12 +73,13 @@ export function ThreadReview({ proposal, diff }) {
       </strong>
       {info?.threads > 0 && (
         <span>
-          涉及登记暗线 {info.progressed} / {info.threads}
+          局面变化 {info.changedThreads} / {info.threads} · 有后续影响 {info.usedThreads} · 仅记录{' '}
+          {info.recordedOnly}
         </span>
       )}
       {forward && !!info?.remaining && (
         <small>
-          本轮未推进 · {info.candidates.map((t) => t.name).join('、')}
+          可回看 · {info.candidates.map((t) => t.name).join('、')}
           {info.remaining > 5 ? ' 等 ' + info.remaining + ' 条' : ''}
         </small>
       )}
@@ -108,6 +109,7 @@ function ThreadDetail({
   ask,
   inspect,
   open,
+  go,
   showEvent,
   desk,
   row,
@@ -137,6 +139,26 @@ function ThreadDetail({
         )}
       </div>
       {row.summary && <p>{row.summary}</p>}
+      {row.question && (
+        <p>
+          <b>{row.question}</b>
+          {row.stage && '　· ' + row.stage}
+        </p>
+      )}
+      {row.change ? (
+        <p>
+          最近变化 · T{row.change.at}　{row.change.effect}
+          {row.change.usedBy && '　→ ' + row.change.usedBy}
+        </p>
+      ) : (
+        !!row.events.length && <p>仅有活动记录，尚未核实局面变化。</p>
+      )}
+      {row.stakes && <p>未决　{row.stakes}</p>}
+      {row.signal && (
+        <p>
+          T{row.signal.at}　{name(row.signal.actor)}收到消息 · {row.signal.via}
+        </p>
+      )}
       {event ? (
         <>
           <div className="dwThreadStep">
@@ -173,6 +195,13 @@ function ThreadDetail({
           {event.fragment?.detail && <p>{event.fragment.detail}</p>}
           {!draft && (
             <div className="dwFlex">
+              {head.project.beats
+                ?.filter((b) => b.sources.includes('event:' + event.id))
+                .map((b) => (
+                  <button key={b.id} onClick={() => go('production', b.id)}>
+                    剧本 · {b.title ?? b.id} ↗
+                  </button>
+                ))}
               <button onClick={() => desk({ event: event.id, at: event.at })}>世界线节点 ↗</button>
               <button onClick={() => showEvent(event.id)}>事件详情 ↗</button>
               {origin && <button onClick={() => showEvent(origin.id)}>回看场景 ↗</button>}
@@ -269,7 +298,7 @@ export function ThreadDesk({ data, head: canon, go, memory, ...actions }) {
     if (!query.trim()) return true
     const has = (v) => v?.toLowerCase().includes(query.trim().toLowerCase())
     return (
-      [r.id, r.name, r.summary].some(has) ||
+      [r.id, r.name, r.summary, r.question, r.stage, r.stakes].some(has) ||
       [...r.events, ...r.planned].some((e) => [title(e), e.actor, castName(e.actor)].some(has))
     )
   })
@@ -428,7 +457,7 @@ export function ThreadDesk({ data, head: canon, go, memory, ...actions }) {
             </div>
           </div>
           <ThreadDetail
-            {...{ ...actions, draft, head, row, log, event }}
+            {...{ ...actions, draft, head, row, log, event, go }}
             choose={(e) => select(row, e)}
             key={head.request + row.key}
           />

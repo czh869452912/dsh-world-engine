@@ -1,4 +1,5 @@
 import { describeSelection } from '../knowledge/selection.js'
+import { passageTimes } from '../project/chapters.js'
 import { contextContacts } from '../knowledge/related.js'
 import { mind, observe, inspectWork } from '../engine/index.js'
 import type { Library } from '../project/store.js'
@@ -32,9 +33,11 @@ export function readScene(
   const scene =
     passage === undefined
       ? undefined
-      : head.events.find((e) => e.id === p.passages[cut - 1].event && e.status === 'success')
+      : head.events.find(
+          (e) => e.id === p.passages[cut - 1].event && e.status === (p.passages[cut - 1].outcome ?? 'success')
+        )
   if (passage !== undefined && !scene) throw Error('场景事件不可用')
-  const horizon = scene?.at ?? p.horizon
+  const horizon = passage === undefined ? p.horizon : passageTimes(head).get(passage)!
   const log = { ...head, world: p.world, branch: p.branch }
   if (actor !== undefined)
     return JSON.stringify({

@@ -1,4 +1,7 @@
 import { assessAnchors } from '../project/anchors.js'
+import { scriptIndex } from '../project/script.js'
+import { digest } from '../project/digest.js'
+import { productionIssues } from '../project/productionReview.js'
 import { responseProblems } from '../project/responses.js'
 import { evaluate, type Project } from '../project/schema.js'
 import { defaults } from '../plugins/index.js'
@@ -10,14 +13,26 @@ export const command = defaults.parser('op')
 export const check = defaults.parser('kind')
 export function applyBatch(source: Project, ops: Command[], version: string, registry = defaults) {
   const view = evaluate(editProject(source, ops, version, registry), registry)
+  if (
+    ops.every((o) => o.op.startsWith('work.')) &&
+    source.extensions &&
+    Object.keys(source.extensions).length
+  ) {
+    const baseline = evaluate(source, registry)
+    if (JSON.stringify([baseline.events, baseline.waiting]) !== JSON.stringify([view.events, view.waiting]))
+      throw Error('作品改写影响推演，请先检查推演插件是否依赖正文')
+  }
   verifyRelationBatches(view, ops)
   return view
 }
 export function editProject(source: Project, ops: Command[], version: string, registry = defaults) {
   const p = structuredClone(source)
   const removed = new Set<string>()
+  let index: ReturnType<typeof scriptIndex> | undefined
+  const context = { registry, digest, script: () => (index ??= scriptIndex(evaluate(p, registry))) }
   for (const op of ops) {
-    registry.command(op.op).run(p, op, version)
+    if (op.op !== 'work.write') index = undefined
+    registry.command(op.op).run(p, op, version, context)
     if (op.op === 'remove' && op.type === 'entity') removed.add(String(op.id).trim())
   }
   // Check the final draft, so corrections can be made in either order and a
@@ -46,12 +61,15 @@ export function validate(view: ReturnType<typeof evaluate>, checks: Check[], reg
   const results = checks.map((c) => ({ check: c, ...registry.check(c.kind).run(view, c) }))
   const anchors = assessAnchors(view)
   const problems = responseProblems(view)
+  const production = productionIssues(view)
   return {
+    ...(production.length && { production: production.slice(0, 12), totalProduction: production.length }),
     ...(problems.length && { responses: problems }),
     ...(anchors.length && { anchors }),
     ok:
       !anchors.some((r) => r.blocked) &&
       !problems.length &&
+      !production.length &&
       !view.review.stale.length &&
       results.every((r) => r.ok),
     stale: view.review.stale,

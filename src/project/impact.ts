@@ -2,6 +2,7 @@ import { impact } from '../engine/index.js'
 import { assetTarget } from './media.js'
 import { orderedProfile } from './dossier.js'
 import type { evaluate } from './schema.js'
+import { sourceId } from './evidence.js'
 
 type Snapshot = ReturnType<typeof evaluate>
 type Change = { id: string }
@@ -11,6 +12,11 @@ type Change = { id: string }
 export function revisionImpact(before: Snapshot, after: Snapshot, events: Change[], passages: Change[]) {
   const roots = new Set(events.map((c) => c.id))
   const edited = new Set(passages.map((c) => c.id))
+  const oldBeats = new Map(before.project.beats?.map((b) => [b.id, JSON.stringify(b)]))
+  const newBeats = new Map(after.project.beats?.map((b) => [b.id, JSON.stringify(b)]))
+  const updated = new Set(
+    [...oldBeats.keys(), ...newBeats.keys()].filter((id) => oldBeats.get(id) !== newBeats.get(id))
+  )
   const entities = (v: Snapshot) =>
     new Map(
       (v.project.entities ?? []).map((e) => [
@@ -32,8 +38,19 @@ export function revisionImpact(before: Snapshot, after: Snapshot, events: Change
       view.events.filter((e) => roots.has(e.id)).map((e) => e.id)
     )
     const affected = new Set(graph.affected)
+    const beats = new Set(
+      view.project.beats
+        ?.filter((b) => updated.has(b.id) || b.sources.some((ref) => affected.has(sourceId(ref))))
+        .map((b) => b.id)
+    )
+    const units = (view.project.works ?? []).flatMap((w) =>
+      w.units.flatMap((u) =>
+        u.beats.some((id) => beats.has(id)) ? [{ work: w.id, unit: u.id, pages: u.result?.pages ?? [] }] : []
+      )
+    )
+    const linked = new Set(units.flatMap((u) => u.pages))
     const refs = view.project.passages.flatMap((p, i) => {
-      const evidence = affected.has(p.event)
+      const evidence = affected.has(p.event) || linked.has(p.id)
       return evidence || edited.has(p.id)
         ? [{ passage: p.id, position: i + 1, event: p.event, evidence, edited: edited.has(p.id) }]
         : []
@@ -55,6 +72,11 @@ export function revisionImpact(before: Snapshot, after: Snapshot, events: Change
     })
     const people = new Set<string>(),
       threads = new Set<string>()
+    for (const beat of view.project.beats ?? [])
+      if (beats.has(beat.id)) {
+        for (const t of beat.threads) threads.add(t)
+        for (const c of beat.cast ?? []) if (c.ref.startsWith('character:')) people.add(c.ref.slice(10))
+      }
     for (const e of view.events)
       if (affected.has(e.id)) {
         if (e.fragment) threads.add(e.fragment.track)
@@ -86,7 +108,7 @@ export function revisionImpact(before: Snapshot, after: Snapshot, events: Change
         ? [{ name: asset.name, mediaId: asset.mediaId, revision: asset.revision, links }]
         : []
     })
-    return { ...graph, passages: refs, promises, assets }
+    return { ...graph, passages: refs, promises, assets, ...(beats.size && { beats: [...beats], units }) }
   }
   return { before: scan(before), after: scan(after) }
 }

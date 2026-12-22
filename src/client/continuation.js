@@ -3,7 +3,7 @@
 export function writingRequest({ book, base, through, count, split, direction }) {
   const auto = count > 1
   const pacing = {
-    continue: '接续末章，所有 chapter.append 都省略 chapter。',
+    continue: '接续末章，所有 work.write 都省略 chapter。',
     new: '另起一章，首场填新 chapter，其余场省略 chapter。',
     natural: '先接末章，通常一章约 2500–4000 字，到自然转折再换 chapter。'
   }
@@ -15,7 +15,7 @@ export function writingRequest({ book, base, through, count, split, direction })
     '先 world_read() 核对 line=' + book + '、base=' + base + '、horizon=' + through + '，若已变化请停下。',
     '新稿带上 line、base' +
       (auto ? ' 和 checks:' + JSON.stringify([check]) : '') +
-      '。每场用独立 id 的 chapter.append。分步时沿用最新 draft，完成后一次送审。',
+      '。先用 beat.put 写明暗线选择，advance 核对后果。用 scene 指定可披露材料和停笔处。按写稿简报和作品文风用 work.write 写正文。分步沿用最新 draft，完成后一次送审。',
     direction.trim() && '本轮方向与限制（优先遵循）\n' + direction.trim()
   ]
     .filter(Boolean)

@@ -1,14 +1,14 @@
 import type { compare } from '../project/changes.js'
 import type { View } from '../knowledge/graph.js'
 import { inspectWork } from '../engine/index.js'
-import { countScenes, lastChapter } from '../project/chapters.js'
+import { countScenes, lastChapter, passageTimes } from '../project/chapters.js'
 
 type Pages = ReturnType<typeof compare>['passages']
 const excerpt = (s: string, n: number) => s.slice(0, n).replace(/[\uD800-\uDBFF]$/, '')
 
 function tracked(view: View) {
   const { project: p } = view
-  const clock = new Map(view.events.map((e) => [e.id, e.at]))
+  const clock = passageTimes(view)
   const { checks } = inspectWork({ ...p, id: p.world }, { ...view, world: p.world, branch: p.branch })
   return new Map(
     p.promises.map((q, i) => {
@@ -19,7 +19,7 @@ function tracked(view: View) {
               passage: ref.passage,
               chapter: p.passages[position - 1]?.chapter,
               position,
-              at: clock.get(p.passages[position - 1].event),
+              at: clock.get(p.passages[position - 1].id),
               quote: excerpt(ref.quote, 120),
               ...(ref.quote.length > 120 && { truncated: true })
             }
@@ -71,7 +71,8 @@ export function writingSummary(before: View, after: View, changes: Pages) {
   const added = changes.filter((c) => !c.before).length
   return {
     added,
-    ...(added && after.through > before.through && {
+    ...(added &&
+after.through > before.through && {
       scenes: countScenes(after, before.through),
       currentChapter: lastChapter(after.project.passages)
     }),

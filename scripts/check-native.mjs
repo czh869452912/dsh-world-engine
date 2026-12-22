@@ -131,7 +131,12 @@ try {
     await click('探索')
     await click('资料库')
   }
-  if (process.argv.includes('--continuation')) {
+  if (process.argv.includes('--production')) {
+    const { checkProduction } = await import('./check-production.mjs')
+    await checkProduction(page, env.DSH_WORLD_DB)
+    assert.deepEqual(errors, [])
+    console.log('Official DSH Web passed: script, POV, work modules, style and approval')
+  } else if (process.argv.includes('--continuation')) {
     const { checkContinuation } = await import('./check-continuation.mjs')
     await checkContinuation(page, env.DSH_WORLD_DB)
     assert.deepEqual(errors, [])

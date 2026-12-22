@@ -1,0 +1,149 @@
+import type { Beat, Project, Unit, Work } from './model.js'
+import type { Blocks } from '../services/outputs.js'
+import type { View } from '../knowledge/graph.js'
+import { eventEvidence, sourceId } from './evidence.js'
+
+export function checkStructure(p: Project, known: Set<string>) {
+  function requireRef(ref: string) {
+    if (!known.has(ref)) throw Error('找不到已登记的引用 ' + ref)
+  }
+  for (const b of p.beats ?? []) {
+    if (b.place) requireRef(b.place)
+    for (const t of b.threads) if (t !== '正文') requireRef('thread:' + t)
+    for (const person of b.cast ?? []) requireRef(person.ref)
+  }
+  const pages = new Map(p.passages.map((t) => [t.id, t]))
+  const bound = new Set<string>()
+  for (const work of p.works ?? []) {
+    if (work.id === 'main' && !work.prose) throw Error('main 是主手稿，请为其他作品指定独立 ID')
+    const units = new Set<string>()
+    for (const s of work.style?.voices ?? []) requireRef('character:' + s.actor)
+    for (const u of work.units) {
+      if (units.has(u.id)) throw Error('作品内编排编号重复 ' + u.id)
+      units.add(u.id)
+      for (const b of u.beats) requireRef('beat:' + b)
+      if (u.pov) requireRef('character:' + u.pov)
+      if (!u.show?.length && !u.reports?.length) throw Error('编排须指定可见材料 show 或已送达消息 reports')
+      if (u.reports?.length && !u.pov) throw Error('使用人物消息请指定视角人物 pov')
+      if (!u.result) continue
+      const { pages: ids, blocks } = u.result
+      if (work.id === 'main' ? !ids || blocks : !blocks || ids) throw Error('作品内容格式与载体不符 ' + u.id)
+      if (u.result.pageVersions && u.result.pageVersions.length !== ids?.length)
+        throw Error('成稿版本须与段落逐一对应 ' + u.id)
+      for (const id of ids ?? []) {
+        if (!pages.has(id) || bound.has(id)) throw Error('手稿段落缺失或重复绑定 ' + id)
+        if (pages.get(id)!.reveals.length) throw Error('剧本段落请用 work.write 的 disclosed 标记本场消息')
+        bound.add(id)
+      }
+    }
+  }
+  for (const t of pages.values())
+    if (t.outcome && !bound.has(t.id)) throw Error('失败事件须由已核对的剧本和编排支撑 ' + t.id)
+}
+
+// A partial rewrite can remove the very sentence which disclosed a report.
+// Keep the approved text, but never project its old disclosures onto a different version.
+export function matchesPages(u: Unit, versions: ReadonlyMap<string, string>) {
+  const r = u.result
+  return !r?.pages || r.pages.every((id, i) => versions.get(id) === r.pageVersions?.[i])
+}
+
+export function scriptIndex(v: View, at = v.through) {
+  const beats = new Map(v.project.beats?.map((b) => [b.id, b]))
+  const events = new Map(v.events.filter((e) => e.at <= at).map((e) => [e.id, e]))
+  const actions = new Map(v.project.actions.map((a) => [a.id, a]))
+  const evidence = eventEvidence(v, at)
+  const waiting = new Map(v.waiting.map((w) => [w.id, w]))
+  const uses = new Map<string, { work: string; unit: string; ready: boolean }[]>()
+  for (const w of v.project.works ?? [])
+    for (const u of w.units)
+      for (const id of u.beats) {
+        const list = uses.get(id) ?? []
+        list.push({ work: w.id, unit: u.id, ready: !!u.result })
+        uses.set(id, list)
+      }
+  function inspect(b: Beat) {
+    const eventsInBeat = b.sources.map((ref) => {
+      const id = sourceId(ref)
+      const e = events.get(id)
+      const planned = actions.get(id)
+      const proof = evidence.get(id)
+      const delivered =
+        e?.messages.flatMap((m, i) => {
+          const time = e.at + (m.delay ?? 0)
+          return time <= at ? [{ at: time, to: m.to, via: m.via, index: i }] : []
+        }) ?? []
+      return {
+        id,
+        at: e?.at ?? planned?.at,
+        actor: e?.actor ?? planned?.actor,
+        status: e?.status ?? (waiting.has(id) ? 'waiting' : planned ? 'planned' : 'missing'),
+        issues: e?.issues ?? waiting.get(id)?.issues ?? [],
+        changes: proof?.changes ?? [],
+        uses: proof?.uses ?? [],
+        delivered,
+        causes: e?.causes ?? [],
+        informedBy: e?.informedBy ?? []
+      }
+    })
+    const state = eventsInBeat.some((e) => ['planned', 'waiting', 'missing'].includes(e.status))
+      ? '待决'
+      : eventsInBeat.some((e) => e.uses.length)
+        ? '有后续影响'
+        : eventsInBeat.some((e) => e.changes.length)
+          ? '局面变化'
+          : b.turn
+            ? '叙事判断'
+            : eventsInBeat.some((e) => e.delivered.length)
+              ? '消息已送达'
+              : '仅记录'
+    return { ...b, state, evidence: eventsInBeat, works: uses.get(b.id) ?? [] }
+  }
+  const pageVersions = new Map(v.project.passages.map((p) => [p.id, p.version]))
+  return { beats, events, actions, evidence, inspect, pageVersions }
+}
+export type ScriptIndex = ReturnType<typeof scriptIndex>
+
+export function unitSources(u: Unit, index: ScriptIndex) {
+  const beats = u.beats.map((id) => {
+    const b = index.beats.get(id)
+    if (!b) throw Error('编排引用的剧本不存在 ' + id)
+    return b
+  })
+  const sources = [...new Set(beats.flatMap((b) => b.sources))]
+  const events = sources.map((ref) => {
+    const e = index.events.get(sourceId(ref))
+    if (!e) throw Error('剧本尚未裁决 ' + ref + '，核对条件与 advance 时刻')
+    return e
+  })
+  const anchor = events.reduce((a, b) => (b.at > a.at ? b : a))
+  const at = u.at ?? anchor.at
+  if (at < anchor.at) throw Error('编排早于剧本结果，请按时刻拆分 ' + u.id)
+  const reports = (u.reports ?? []).map((r) => {
+    const event = index.events.get(sourceId(r.source))
+    const m = event?.messages[r.index]
+    if (!event || !m || !sources.includes(r.source) || m.to !== u.pov || event.at + (m.delay ?? 0) > at)
+      throw Error('所选消息须来自本场节点，且在本场时刻已送达视角人物')
+    return {
+      at: event.at + (m.delay ?? 0),
+      via: m.via,
+      believes: m.believes,
+      note: m.memory?.note,
+      detail: m.fragment?.detail
+    }
+  })
+  return { beats, events, anchor, at, reports }
+}
+
+export function unitById(p: Project, workId: string, id: string) {
+  const work = p.works?.find((w) => w.id === workId)
+  const unit = work?.units.find((u) => u.id === id)
+  if (!work || !unit) throw Error('找不到编排，请先用 work.plan 指定剧本和披露材料')
+  return { work, unit }
+}
+
+export function readableBlocks(p: Project, w: Work, u: Unit): Blocks {
+  if (w.id !== 'main') return u.result?.blocks ?? []
+  const ids = new Set(u.result?.pages)
+  return p.passages.filter((t) => ids.has(t.id)).map((t) => ({ text: t.text }))
+}

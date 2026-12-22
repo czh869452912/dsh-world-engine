@@ -207,7 +207,15 @@ const goal = z
   })
   .strict()
 const passage = z
-  .object({ id, version: id, text: z.string(), event: id, reveals: z.array(id), chapter: id.optional() })
+  .object({
+    id,
+    version: id,
+    text: z.string(),
+    event: z.string().trim().min(1).max(1200),
+    reveals: z.array(id),
+    chapter: id.optional(),
+    outcome: z.enum(['failed', 'expired']).optional()
+  })
   .strict()
 const anchor = z.object({ passage: id, version: id, quote: z.string().min(1) }).strict()
 const promise = z
@@ -254,6 +262,130 @@ export const storyAnchor = z
     '事件锚点需要非空时间窗及匹配条件'
   )
 export type StoryAnchor = z.infer<typeof storyAnchor>
+
+// Author decisions and approved writing cues live outside the simulation input.
+const note = z.string().trim().min(1).max(1200)
+const list = (item: z.ZodString, max = 12) =>
+  z
+    .array(item)
+    .min(1)
+    .max(max)
+    .refine((v) => new Set(v).size === v.length, '引用重复')
+export const sources = list(
+  z
+    .string()
+    .trim()
+    .regex(/^event:.+$/s, '用 event:事件ID')
+    .max(1206)
+)
+export const beat = z
+  .object({
+    id,
+    version: id,
+    title: id.optional(),
+    threads: list(id, 8),
+    intent: note,
+    choice: note,
+    stakes: note,
+    trigger: note.optional(),
+    place: z
+      .string()
+      .regex(/^location:.+$/s)
+      .max(209)
+      .optional(),
+    cast: z
+      .array(z.object({ ref: party, role: id }).strict())
+      .max(20)
+      .optional(),
+    turn: z
+      .object({ before: note, evidence: note, after: note })
+      .strict()
+      .refine((v) => v.before !== v.after, '请写出有依据的立场变化')
+      .optional(),
+    sources
+  })
+  .strict()
+export type Beat = z.infer<typeof beat>
+export const style = z
+  .object({
+    guide: note,
+    examples: z.array(note).max(4).optional(),
+    avoid: z.array(id).max(12).optional(),
+    voices: z
+      .array(z.object({ actor: id, voice: note }).strict())
+      .max(100)
+      .refine((v) => new Set(v.map((s) => s.actor)).size === v.length, '人物声线重复')
+      .optional()
+  })
+  .strict()
+export const arrangement = z
+  .object({
+    beats: list(id),
+    pov: id.optional(),
+    at: time.optional(),
+    entry: note.optional(),
+    show: z.array(note).max(12).optional(),
+    reports: z
+      .array(
+        z
+          .object({
+            source: z
+              .string()
+              .regex(/^event:.+$/s)
+              .max(1206),
+            index: z.number().int().nonnegative()
+          })
+          .strict()
+      )
+      .max(8)
+      .refine(
+        (rows) => new Set(rows.map((r) => JSON.stringify([r.source, r.index]))).size === rows.length,
+        '消息引用重复'
+      )
+      .optional(),
+    goal: note,
+    stop: note,
+    direction: note.optional()
+  })
+  .strict()
+export const block = z
+  .object({
+    text: z.string().trim().min(1).max(20000),
+    caption: note.optional(),
+    seconds: z.number().finite().positive().max(3600).optional()
+  })
+  .strict()
+export const blocks = z.array(block).min(1).max(100)
+const result = z
+  .object({
+    version: id,
+    styleVersion: id.optional(),
+    disclosed: z
+      .array(z.number().int().nonnegative())
+      .max(8)
+      .refine((rows) => new Set(rows).size === rows.length, '披露序号重复')
+      .optional(),
+    pageVersions: z.array(id).min(1).max(100).optional(),
+    basis: z.string().regex(/^[0-9a-f]{64}$/),
+    pages: list(id, 100).optional(),
+    blocks: blocks.optional(),
+    notes: z.array(note).max(12).optional()
+  })
+  .strict()
+export const unit = arrangement.extend({ id, version: id, result: result.optional() })
+export const work = z
+  .object({
+    id,
+    title: id,
+    module: id,
+    moduleVersion: id,
+    prose: z.boolean().optional(),
+    style: style.extend({ version: id }).optional(),
+    units: z.array(unit).max(5000)
+  })
+  .strict()
+export type Work = z.infer<typeof work>
+export type Unit = Work['units'][number]
 export const schema = z
   .object({
     world: id,
@@ -264,6 +396,8 @@ export const schema = z
       .refine((list) => new Set(list.map((a) => a.id)).size === list.length, '锚点 ID 重复')
       .optional(),
     horizon: time,
+    beats: z.array(beat).max(5000).optional(),
+    works: z.array(work).max(100).optional(),
     relations: z.array(relation).max(5000).optional(),
     extensions: z
       .record(z.string().regex(/^[a-z][a-z0-9.-]*$/), z.object({ version: id, data: z.unknown() }).strict())

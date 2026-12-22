@@ -253,6 +253,7 @@ export const narrative: Domain = {
             text: op.text,
             chapter: op.chapter,
             event,
+            ...(old?.event === event && old.outcome && { outcome: old.outcome }),
             reveals: op.reveals ?? old?.reveals ?? []
           },
           byId
@@ -265,14 +266,14 @@ export const narrative: Domain = {
       z
         .object({ kind: z.literal('scenes'), after: fields.horizon, count: z.number().int().min(1).max(8) })
         .strict(),
-      'scenes(after,count) 仅用于约定最低场数时的验收。after 填起稿时正史 horizon，按此后已有正文的成功主场景计数。多段仍算一场，不计场外行动。',
+      'scenes(after,count) 约定最低场数时使用。after 填起稿时正史 horizon，按此后主手稿已写场次计数，含剧本中有依据的失败场次。多段仍算一场，不计无正文的场外行动。',
       (view, c) => {
         const actual = countScenes(view, c.after)
         return {
           ok: actual >= c.count,
           actual,
           ...(actual < c.count && {
-            reason: '还差 ' + (c.count - actual) + ' 场正文。用最新 draft 继续 chapter.append，无需中途送审。'
+            reason: '还差 ' + (c.count - actual) + ' 场正文。用最新 draft 继续写作，无需中途送审。'
           })
         }
       }

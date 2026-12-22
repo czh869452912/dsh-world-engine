@@ -36,6 +36,7 @@ export function Manuscript({
     setTimeout(() => URL.revokeObjectURL(href), 1000)
   }
   const [term, find] = usePageState(memory, 'term', '')
+  const unit = p.works?.find((w) => w.id === 'main')?.units.find((u) => u.result?.pages?.includes(page?.id))
   const [hasRange, setRange] = useState(false)
   const field = useRef(),
     currentRow = useRef()
@@ -221,6 +222,11 @@ export function Manuscript({
                         <button onClick={() => pin(field.current)}>
                           {hasRange ? '指定 DSH 选段' : '指定 DSH 整段'}
                         </button>
+                        {unit?.beats.map((id) => (
+                          <button key={id} onClick={() => go('production', id)}>
+                            剧本 · {p.beats?.find((b) => b.id === id)?.title ?? id} ↗
+                          </button>
+                        ))}
                         {current && (
                           <button
                             data-return-key={'passage-event:' + t.id}

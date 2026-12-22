@@ -2,7 +2,7 @@ import type { Library } from '../project/store.js'
 import type { View } from '../knowledge/graph.js'
 import { relationPreviews } from '../knowledge/related.js'
 import { lastChapter } from '../project/chapters.js'
-import { threads } from '../project/threads.js'
+import { storyTracks, threads } from '../project/threads.js'
 import { bookFields, kinds, unknownField, templates } from '../project/dossier.js'
 import { assessAnchors } from '../project/anchors.js'
 import { highlights } from '../plugins/responses.js'
@@ -129,13 +129,13 @@ function eventRow(e: Outcome) {
 function promises(view: View) {
   const { project: p, review } = view
   const pages = new Map(p.passages.map((page) => [page.id, page]))
-  const success = new Set(view.events.filter((e) => e.status === 'success').map((e) => e.id))
+  const stale = new Set(view.review.stale)
   return review.promises
     .map((r, i) => {
       const q = p.promises[i]
       const page = pages.get(q.seed.passage)
       const verified =
-        page && success.has(page.event) && q.seed.version === page.version && page.text.includes(q.seed.quote)
+        page && !stale.has(page.id) && q.seed.version === page.version && page.text.includes(q.seed.quote)
       return {
         id: q.id ?? '@' + i,
         title: r.title,
@@ -156,6 +156,47 @@ function promises(view: View) {
       }
     })
     .sort((a, b) => Number(a.state === '已回收') - Number(b.state === '已回收') || a.due - b.due)
+}
+
+function priorityThreads(v: View) {
+  const tracks = storyTracks(v)
+  const focus = new Set(
+    v.project.storyAnchors?.filter((a) => a.strength === 'locked').flatMap((a) => a.tracks ?? [])
+  )
+  const due = new Map<string, number>()
+  const actors = new Map<string, string>()
+  const latest = new Map<string, string>()
+  for (const g of v.project.goals)
+    if (g.motive && !g.paused && g.until >= v.through) {
+      const t = tracks.resolve(g.motive.thread)
+      if (t && g.until < (due.get(t) ?? Infinity)) {
+        due.set(t, g.until)
+        actors.set(t, g.actor)
+      }
+    }
+  for (const e of v.events)
+    for (const id of tracks.linked(e)) {
+      const b = tracks.beats.get(e.id)?.find((b) => b.threads.includes(id))
+      latest.set(id, b ? 'beat:' + b.id : 'event:' + e.id)
+      if (e.actor && !due.has(id)) actors.set(id, e.actor)
+    }
+  return threads(v, tracks)
+    .map((row) => {
+      const deadline = due.get(row.id)
+      const why = focus.has(row.id)
+        ? '锁定锚点关联'
+        : deadline !== undefined && deadline <= v.through + 2
+          ? '目标到期 T' + deadline
+          : row.next !== undefined && row.next <= v.through + 2
+            ? '已安排 T' + row.next
+            : row.signal?.at === v.through
+              ? '本刻收到消息'
+              : row.change?.at === v.through
+                ? '本刻有变化'
+                : undefined
+      return { ...row, why, actor: actors.get(row.id), ref: latest.get(row.id) }
+    })
+    .sort((a, b) => Number(!!b.why) - Number(!!a.why))
 }
 
 export function authorBrief(db: Library, head: NonNullable<ReturnType<Library['head']>>) {
@@ -237,7 +278,39 @@ export function authorBrief(db: Library, head: NonNullable<ReturnType<Library['h
   )
   add('anchors', anchors, 6, 1450)
   if (active.has('storylines') && p.entities?.some((e) => e.kind === 'thread'))
-    add('threads', threads(head), 6, 1000)
+    add('threads', priorityThreads(head), 6, 1600)
+  if (active.has('script')) {
+    add(
+      'works',
+      (p.works ?? []).map((w) => ({
+        id: w.id,
+        title: w.title,
+        module: w.module,
+        guide: w.style && clip(w.style.guide, 120),
+        ready: w.units.filter((u) => u.result).length,
+        next: w.units.find((u) => !u.result)?.id
+      })),
+      4,
+      820
+    )
+    add(
+      'beats',
+      (p.beats ?? [])
+        .slice(-6)
+        .reverse()
+        .map((b) => ({
+          id: b.id,
+          threads: b.threads,
+          title: b.title,
+          choice: clip(b.choice, 90),
+          stakes: clip(b.stakes, 80)
+        })),
+      3,
+      760,
+      true,
+      p.beats?.length
+    )
+  }
   if (focus.size)
     add(
       'lineAnchors',

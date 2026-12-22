@@ -1,9 +1,11 @@
 import { observe } from '../engine/index.js'
 import { neighborhood, type Target, type Entry } from './neighborhood.js'
 import type { View } from './graph.js'
+import { beatsBySource } from '../project/evidence.js'
 
 export type NodeFocus = { base: number; time: number; viewer: string; kind: Target['kind']; key: string }
 export function visibleEntries(view: View, time: number, viewer: string): Entry[] {
+  const beats = viewer ? undefined : beatsBySource(view.project)
   const log = { ...view, world: view.project.world, branch: view.project.branch }
   return viewer
     ? observe(log, viewer, time).map((o) => ({
@@ -18,9 +20,9 @@ export function visibleEntries(view: View, time: number, viewer: string): Entry[
         .filter((e) => e.at <= time)
         .map((e) => ({
           at: e.at,
-          name: e.fragment?.title ?? e.decision?.rule ?? e.id,
-          track: e.fragment?.track ?? e.goal ?? e.actor ?? '世界',
-          text: e.fragment?.detail ?? '',
+          name: beats?.get(e.id)?.[0]?.title ?? e.fragment?.title ?? e.decision?.rule ?? e.id,
+          track: beats?.get(e.id)?.[0]?.threads[0] ?? e.fragment?.track ?? e.goal ?? e.actor ?? '世界',
+          text: beats?.get(e.id)?.[0]?.choice ?? e.fragment?.detail ?? '',
           relation: e.fragment?.relation,
           recipients: [...new Set(e.messages.filter((m) => e.at + (m.delay ?? 0) <= time).map((m) => m.to))],
           event: e

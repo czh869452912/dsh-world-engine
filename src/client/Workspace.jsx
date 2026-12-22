@@ -20,6 +20,8 @@ import { AnchorReview } from './Worldlines.jsx'
 import { assessAnchors, changedLocks } from '../project/anchors.ts'
 import { Tracks } from './Tracks.jsx'
 import { ThreadDesk, ThreadReview } from './Threads.jsx'
+import { Production, ProductionReview } from './Production.jsx'
+import { beatsBySource } from '../project/evidence.ts'
 import { Masthead } from './Observatory.jsx'
 import { Clues, ClueWarnings } from './Pulse.jsx'
 import { Revisions, ReviewTrail } from './Revisions.jsx'
@@ -138,6 +140,7 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
     name = cast(p),
     base = head.base + 1
   const trackTitle = trackNames(p)
+  const scripts = useMemo(() => beatsBySource(p), [p])
   const [stack, route] = useState([{ id: landingPage(initialTab, head.events.length), memory: {} }])
   const screen = stack.at(-1)
   const { id: tab, object } = screen
@@ -574,6 +577,14 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
         />
       )}
       {active?.rows && <Topic panel={active} {...{ events, open, showEvent }} />}
+      {tab === 'production' && (
+        <Production
+          key={head.request}
+          memory={screen.memory}
+          initial={object}
+          {...{ data, run, action, inspect, ask, open, go, openPassage, showEvent }}
+        />
+      )}
       {tab === 'threads' && (
         <ThreadDesk
           data={data}
@@ -702,11 +713,16 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
                       requestAnimationFrame(() => reveal(row))
                     }}
                   >
-                    {label(e)}
+                    {scripts.get(e.id)?.[0].title ?? label(e)}
                   </button>
                 </div>
                 {selected === e.id && (
                   <div className="dwEventJump">
+                    {scripts.get(e.id)?.map((b) => (
+                      <button key={b.id} onClick={() => go('production', b.id)}>
+                        剧本 · {b.title ?? b.id} ↗
+                      </button>
+                    ))}
                     <button
                       data-return-key={'network:' + e.id}
                       onClick={() =>
@@ -727,7 +743,7 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
                 {e.status === 'success'
                   ? e.decision?.pursuit && e.fragment?.detail === e.goal
                     ? null
-                    : e.fragment?.detail
+                    : (scripts.get(e.id)?.[0].choice ?? e.fragment?.detail)
                   : e.issues
                       .map(
                         (x) =>
@@ -919,6 +935,12 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
                 memory={screen.memory}
               />
               <MediaReview {...{ proposal, action }} />
+              {diff && <ProductionReview {...{ proposal, diff }} />}
+              {proposal.productionIssues?.map((item, i) => (
+                <p className="dwWarnings" role="alert" key={i}>
+                  {[item.beat, item.work, item.unit, item.reason].filter(Boolean).join(' · ')}
+                </p>
+              ))}
               {diff && <ThreadReview {...{ proposal, diff }} />}
               {proposal.project.entities?.length || original?.entities?.length ? (
                 <ReviewNetwork {...{ proposal, book, send }} />
@@ -1082,6 +1104,7 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
                     disabled={
                       proposal.base !== base ||
                       proposal.review.stale.length > 0 ||
+                      !!proposal.productionIssues?.length ||
                       assessAnchors(proposal).some((a) => a.blocked) ||
                       (changedLocks(original, proposal.project).length > 0 && lockId !== proposal.request)
                     }

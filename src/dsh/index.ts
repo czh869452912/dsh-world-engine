@@ -1,6 +1,7 @@
 import { readScene } from './scene.js'
 import { modeGuide } from '../project/preferences.js'
 import { registerCompact } from './compact.js'
+import { registerWriter, type WriterBinding } from './writer.js'
 import { authorContext } from '../services/context.js'
 import { registerAgent } from './agent.js'
 import { WorldRemote } from './remote.js'
@@ -25,8 +26,27 @@ export async function apply(
     database?: string
     book?: string
     viewer?: string
+    writer?: WriterBinding
   } = {}
 ) {
+  if (config.writer !== undefined) {
+    if (
+      !config.writer ||
+      !config.book ||
+      !config.database ||
+      config.host ||
+      config.sessions ||
+      config.viewer ||
+      process.env.DSH_WORLD_VIEWER ||
+      config.legacyTools
+    )
+      throw Error('独立写稿需要专用会话、固定书库与作品绑定，不能混用作者或人物配置')
+    await mountWorld(ctx, config.database, selectDomains(config.disabledDomains))
+    ctx.inject(['worldProject'], (ctx) =>
+      registerWriter(ctx, ctx.worldProject.db, config.book!, config.writer!)
+    )
+    return
+  }
   if (config.host) {
     await mountWorld(ctx, config.database ?? database(), selectDomains(config.disabledDomains))
     await ctx.plugin(WorldRemote)

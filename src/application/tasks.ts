@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto'
 import type { Library } from '../project/store.js'
 import { id, evaluate, type Project } from '../project/schema.js'
 import { writingSummary } from './manuscript.js'
+import { productionSummary } from './production.js'
 import { compare } from '../project/changes.js'
 import { assetId } from '../project/model.js'
 import { pendingFields } from '../project/dossier.js'
@@ -50,6 +51,8 @@ function removedReferences(before: Project, after: Project) {
       ...p.actions.map((a) => 'action:' + a.id),
       ...p.goals.map((g) => 'goal:' + g.id),
       ...p.rules.map((r) => 'rule:' + r.id),
+      ...(p.beats ?? []).map((b) => 'beat:' + b.id),
+      ...(p.works ?? []).map((w) => 'work:' + w.id),
       ...(p.storyAnchors ?? []).map((a) => 'anchor:' + a.id)
     ]
   }
@@ -114,7 +117,8 @@ export function editTask(db: Library, book: string, input: unknown, automatic = 
   if (!objective || !checks) throw Error('首步请指定 objective 和 checks')
   const view = applyBatch(old?.project ?? head.project, operations, randomUUID(), db.registry)
   const preserveHistory =
-    old?.preserveHistory || operations.some((o) => db.registry.command(o.op).preserveHistory)
+    old?.preserveHistory ||
+    operations.some((o) => db.registry.command(o.op).preserveHistory || (o.op === 'beat.put' && !!o.attempt))
   if (preserveHistory) protectPast(head, view)
   const test = validate(view, checks, db.registry)
   db.saveStep(
@@ -199,8 +203,14 @@ export function review(db: Library, book: string, task: string, step?: number, a
     current,
     diff.events.flatMap((e) => (e.after ? [e.after] : [])),
     diff.passages.some((p) => !p.before && p.after) && current.through > original.through,
-    original.through
+    original.through,
+    !!current.project.works
+      ?.find((w) => w.id === 'main')
+      ?.units.some((u) =>
+        u.result?.pages?.some((id) => diff.passages.some((p) => p.id === id && !p.before && !!p.after))
+      )
   )
+  const production = productionSummary(original, current, db.registry)
   return {
     task,
     ...(latestStep > row.step && { latestStep }),
@@ -223,6 +233,7 @@ export function review(db: Library, book: string, task: string, step?: number, a
       } as Record<string, string>
     )[status],
     validation,
+    ...(production && { production }),
     ...(activity && { evolution: { ...activity, pause: data.pause } }),
     writing: writingSummary(original, current, diff.passages),
     // Keep the author's full passages and graph out of model tool receipts.

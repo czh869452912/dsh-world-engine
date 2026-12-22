@@ -55,6 +55,7 @@
     "docs/progress/images/interaction-320.png",
     "docs/progress/handoff.md",
     "docs/progress/roadmap.md",
+    "docs/progress/script-and-works.md",
     "docs/progress/studio-design.md",
     "docs/progress/studio-research.md",
     "docs/progress/worldline-design.md",
@@ -100,7 +101,8 @@
     "test:agent:live": "npm run build && node scripts/check-native.mjs --live",
     "test:dossiers": "npm run build && node scripts/check-native.mjs --dossiers",
     "test:navigation": "npm run build && node scripts/check-native.mjs --navigation",
-    "test:native": "npm run test:navigation && node scripts/check-native.mjs --dossiers && node scripts/check-native.mjs --network && node scripts/check-native.mjs --continuation && node scripts/check-native.mjs --first-story && node scripts/check-native.mjs && node scripts/check-native.mjs --tide && node scripts/check-native.mjs --pact && node scripts/check-native.mjs --campus && node scripts/check-native.mjs --open-writing && node scripts/check-native.mjs --open-campus && node scripts/check-native.mjs --resume",
+    "test:production": "npm run build && node scripts/check-native.mjs --production",
+    "test:native": "npm run test:navigation && node scripts/check-native.mjs --production && node scripts/check-native.mjs --dossiers && node scripts/check-native.mjs --network && node scripts/check-native.mjs --continuation && node scripts/check-native.mjs --first-story && node scripts/check-native.mjs && node scripts/check-native.mjs --tide && node scripts/check-native.mjs --pact && node scripts/check-native.mjs --campus && node scripts/check-native.mjs --open-writing && node scripts/check-native.mjs --open-campus && node scripts/check-native.mjs --resume",
     "test:studio": "npm run build && node scripts/check-studio.mjs && node scripts/measure-studio.mjs"
   },
   "peerDependencies": {

@@ -1,4 +1,8 @@
 import { chronology } from '../project/chronology.js'
+import { exportWork } from '../project/works.js'
+import { applyBatch } from '../application/operations.js'
+import { productionIssues } from '../project/productionReview.js'
+import { productionSummary } from '../application/production.js'
 import { modeIds } from '../project/preferences.js'
 import { importMedia, previewMedia, proposeMedia, readMedia } from './media.js'
 import { deliveryChanges } from '../project/deliveries.js'
@@ -47,6 +51,17 @@ const request = z.object({
     z.object({ op: z.literal('movement'), book: id, base: z.number().int().nonnegative() }),
     z.object({ op: z.literal('reviewNetwork'), book: id, request: id }),
     z.object({ op: z.literal('threads'), book: id, base: z.number().int().nonnegative() }),
+    z.object({ op: z.literal('workExport'), book: id, request: id, work: id }).strict(),
+    z
+      .object({
+        op: z.literal('production'),
+        book: id,
+        base: z.number().int().positive(),
+        request: id,
+        label: id,
+        changes: z.array(z.unknown()).min(1).max(20)
+      })
+      .strict(),
     attachment.extend({ op: z.literal('attachStory'), book: id, request: id }),
     z.object({
       op: z.literal('attachStories'),
@@ -138,6 +153,7 @@ export function dispatch(db: Library, input: unknown) {
     if (item.book !== book) return { unavailable: true }
     const original = db.baseline(item)
     const diff = compare(original, item)
+    const production = productionSummary(original, item, db.registry)
     const settings = settingChanges(original.project, item.project)
     const people = new Map(
       item.project.entities?.filter((e) => e.kind === 'character').map((e) => [e.id, e.name])
@@ -181,6 +197,7 @@ export function dispatch(db: Library, input: unknown) {
         change: !before ? '新增' : !after ? '移除' : '改写'
       })),
       settings,
+      ...(production && { production: { ...production, next: undefined } }),
       movement: reviewMap(original, item, diff, settings),
       fields: diff.fields,
       clues: promiseChanges(original, item),
@@ -221,6 +238,11 @@ export function dispatch(db: Library, input: unknown) {
     if (a.book !== book) throw Error('会话绑定已更新，请刷新')
     if (a.op === 'importMedia') return proposeMedia(db, session, a)
     if (a.op === 'previewMedia') return readMedia(db, a)
+    if (a.op === 'workExport') {
+      const head = db.head(book)
+      if (!head || a.request !== head.request) throw Error('请重新打开最新采纳版本后导出')
+      return { markdown: exportWork(head.project, db.registry, a.work) }
+    }
     if (a.op === 'lineRead') return scopedRead(db, book, a.scope)
     if (a.op === 'sketchCreate') return createSketch(db, session, book, a.plan)
     if (a.op === 'sketchWatch') return db.sketchProgress(session, book, a.source, a.task, a.cursor)
@@ -343,6 +365,22 @@ export function dispatch(db: Library, input: unknown) {
       const offset = a.offset ?? 0
       const related = [...links.values()]
       return { node, related: related.slice(offset, offset + 40), total: related.length }
+    } else if (a.op === 'production') {
+      const head = db.head(book)
+      if (!head || head.base + 1 !== a.base) throw Error('正史已更新，请重新核对剧本和作品')
+      const changes = z.array(db.registry.parser('op')).parse(a.changes)
+      if (
+        changes.some(
+          (c) =>
+            !['work.profile', 'work.plan', 'work.write', 'work.order', 'beat.put'].includes(c.op) || c.attempt
+        )
+      )
+        throw Error('此处仅可引用已有事件编写剧本和作品')
+      const v = applyBatch(head.project, changes, a.request, db.registry)
+      const issue = productionIssues(v)[0]
+      if (issue) throw Error([issue.beat, issue.work, issue.unit, issue.reason].filter(Boolean).join(' · '))
+      const saved = db.propose(book, a.base, a.label, v.project, a.request)
+      db.record(book, session, '剧本与作品送审', undefined, saved.request, a.base)
     } else if (a.op === 'task') {
       return {
         ...review(db, book, a.task, a.step, true),
@@ -368,6 +406,7 @@ export function dispatch(db: Library, input: unknown) {
         const diff = baseline && compare(baseline, item)
         return {
           ...item,
+          productionIssues: productionIssues(item),
           movement: baseline && diff && reviewMap(baseline, item, diff),
           pause: db.pauseReason(item.request),
           feedback: db.feedback(item.request),
@@ -440,6 +479,7 @@ export function dispatch(db: Library, input: unknown) {
     library,
     book,
     head,
+    workModules: db.registry.workModules.map(({ id, version, prose }) => ({ id, version, prose })),
     panels,
     pending,
     trace,

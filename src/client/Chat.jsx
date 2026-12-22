@@ -72,6 +72,8 @@ export function ToolRow({ label, tool, phase, block, inspect, openWorld, ActiveE
 }
 
 const fields = {
+  beats: '剧本',
+  works: '作品与文风',
   entities: '人物与地点',
   domains: '世界属性',
   actions: '行动',
@@ -213,6 +215,28 @@ export function Submission({ receipt, sessionId, send, openWorld, subscribe, ref
       </header>
       <h3>{chapter || card.label}</h3>
       {chapter && card.label !== chapter && card.label !== '创作草稿' && <small>{card.label}</small>}
+      {card.production && (
+        <div className="dwProof">
+          <strong>剧本与作品</strong>
+          {card.production.beats.map((b) => (
+            <div key={b.id}>
+              {b.title ?? b.id}　·　{b.state}
+              {b.sources?.map((s) => (
+                <small key={s.id}>
+                  {s.effect && '　' + s.effect}
+                  {s.usedBy && ' → ' + s.usedBy}
+                </small>
+              ))}
+            </div>
+          ))}
+          {card.production.works.map((w) => (
+            <div key={w.id}>
+              {w.title} · {w.module ?? '移除'}
+            </div>
+          ))}
+          <small>在「查看详情」中核对各场视角、可见材料与成稿。</small>
+        </div>
+      )}
       <Movement
         movement={card.movement}
         caption="提案变化"
@@ -361,7 +385,11 @@ export function Submission({ receipt, sessionId, send, openWorld, subscribe, ref
               退回修改
             </button>
             <button className="dwAccept" disabled={busy || blocked} onClick={() => decide(true)}>
-              {passages.length ? '采纳本稿' : '采纳设定'}
+              {passages.length
+                ? '采纳本稿'
+                : card.fields.includes('works') || card.fields.includes('beats')
+                  ? '采纳剧本与作品'
+                  : '采纳设定'}
             </button>
           </footer>
         </>

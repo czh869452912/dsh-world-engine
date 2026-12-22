@@ -222,7 +222,7 @@ export const storylines: Domain = {
             text:
               '已有 ' +
               open.length +
-              ' 条故事线。按动机推进场外事件，用 thread.step 同刻关联。仅 evolution.check 为真且无合理进展时填 pause。'
+              ' 条故事线。检查核心问题、谁能行动和实际后果。同期可各自等待。仅旧稿 evolution.check 为真且无合理进展时填 pause。'
           }
         ]
       : []

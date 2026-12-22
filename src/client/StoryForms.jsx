@@ -31,11 +31,11 @@ export function Backfill({ event, ask, book, current, close, thread }) {
                 event.id +
                 ' 在 T' +
                 event.at +
-                '。先 world_read 核对基线与事件，若有变化请停下。独立新建 world_edit 草稿，不用 chapter.append 或 advance。同期暗线用 thread.step 的 origin 关联该场景，若是修正则先读取 action 再修改。保留无关内容，核对 historyChange、后续影响和正文，提交审阅。我的要求如下。\n' +
+                '。先 world_read 核对基线与事件，若有变化请停下。独立新建 world_edit 历史修订稿，保持时刻。同期新行动用 event.put，确属同场可用 origin。再用 beat.put 的 sources 引用实际行动，明确选择和后果。若是修正先读取 action 再修改。核对 historyChange、后续影响和正文，提交审阅。\n' +
                 (thread
                   ? '补叙已登记暗线「' +
                     thread.name +
-                    '」，thread 用 ' +
+                    '」，threads 包含 ' +
                     thread.id +
                     '。保持当前时刻和原正文。'
                   : '') +

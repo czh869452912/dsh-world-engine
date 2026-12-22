@@ -1,0 +1,153 @@
+# 剧本、编排与作品
+
+作者用同一条世界线推演多种作品。在 DSH 的「手稿 → 剧本与作品」中，左侧核对人物的选择、世界裁决和后续影响，右侧查看本作允许披露的材料、风格与成稿。窄栏改为上下排列。操作都经过草稿或提案，采纳之前保持原版本。
+
+## 先写清谁改变了什么
+
+故事线档案保留「核心问题」和「阶段」。每个 `beat.put` 记录一项选择，既可用于正文，也可用于尚未向读者展示的场外行动。
+
+| 字段 | 写法 |
+| --- | --- |
+| `id`、`threads` | 稳定的节点编号，所属登记线 ID 数组。未单独登记的主场用 `["正文"]`。同一节点最多涉及 8 条线 |
+| `intent`、`choice`、`stakes` | 想做什么，在什么压力下采取什么行动，还有谁要面对怎样的选择或代价 |
+| `attempt` 或 `sources` | 给一个新的行动定义，或引用已有行动与实际结果，如 `["event:check"]`。两者只选其一。节点中只保存引用 |
+| `title`、`place`、`cast` | 按需补标题、已登记地点、参与或受影响的实体及角色。行动者从行动取，额外角色用 `{ref,role}`。无行动者的外力事件写 `trigger` 和受影响的 `cast` |
+| `turn` | 叙事转折可写 `{before,evidence,after}`，例如原先同意担保、当场退回签字页、以后拒绝再签。它会显示为作者判断。需要改变推演时，另用行动、关系或消息建模 |
+| `scene` | 在同批创建作品编排，默认主手稿，场次 ID 与剧本节点相同。幕后节点可以省略 |
+
+一次尝试可能成功、失败、过期、等待条件或尚未开始。板上的变化来自实际生效的值。重复赋同值、单独标记同刻、`origin`、仅写 `after` 以及纯文字提及都不足以证明后续选择改变。消息分开发出、送达、形成信念和被行动使用。收到消息可以保持怀疑。
+
+### 一份可以从空书执行的示例
+
+在「世界创作」新会话中，可直接说「写一份取印和验印的剧本。只让沈澄看到红旗。按白描写正文，另编一版漫画，一起送审。」下面展示对应的工具参数。引号中的 `DRAFT_1`、`DRAFT_2` 要换成上一步原样返回的 `draft`。只讨论时无需建稿。
+
+第一步调用 `world_edit`。这份示例把建立初始持有状态放在 T1，取印在 T2，验印在 T3，塔上 T4 看清旗讯。
+
+```json
+{
+  "title": "末班渡船",
+  "objective": "判断取印能否阻止签放，按沈澄视角写作",
+  "checks": [
+    { "kind": "thread.change", "thread": "permit", "after": 1, "key": "持有/seal", "used": true }
+  ],
+  "changes": [
+    { "op": "entity.put", "item": { "kind": "character", "id": "lu", "name": "陆七", "profile": { "性别": "男", "身份": "学徒" } } },
+    { "op": "entity.put", "item": { "kind": "character", "id": "lan", "name": "罗岚", "profile": { "性别": "女", "身份": "签放员" } } },
+    { "op": "entity.put", "item": { "kind": "character", "id": "shen", "name": "沈澄", "profile": { "性别": "女", "身份": "守塔人" } } },
+    { "op": "entity.put", "item": { "kind": "object", "id": "seal", "name": "关印", "profile": { "类别": "印章", "用途": "签放" } } },
+    { "op": "entity.put", "item": { "kind": "thread", "id": "permit", "name": "拦船线", "profile": { "核心问题": "陆七能拦下去作证的妹妹吗？", "阶段": "签放前" } } },
+    { "op": "domain.set", "key": "持有/seal", "values": ["lan","lu"] },
+    { "op": "event.put", "item": { "id": "store", "at": 1, "sets": { "持有/seal": "lan" } } },
+    {
+      "op": "beat.put", "id": "take", "title": "暗中取印", "threads": ["permit"],
+      "intent": "拦下要乘末班船作证的妹妹。",
+      "choice": "陆七不愿让妹妹发现自己在跟踪她，等师父离开才从匣中取印。",
+      "stakes": "若罗岚因此受查，他肯把印交回来吗？",
+      "cast": [{ "ref": "object:seal", "role": "争夺物" }],
+      "attempt": { "id": "lift", "at": 2, "actor": "lu", "needs": { "持有/seal": "lan" }, "sets": { "持有/seal": "lu" } }
+    },
+    {
+      "op": "beat.put", "id": "flag", "title": "开匣验印", "threads": ["正文"],
+      "intent": "赶在起雾前签放。",
+      "choice": "罗岚按例开匣，若找不到印就升红旗。",
+      "stakes": "沈澄会冒失去差事的风险改灯号吗？",
+      "attempt": {
+        "id": "check", "at": 3, "actor": "lan", "needs": { "持有/seal": "lan" },
+        "onFailure": { "messages": [{ "to": "shen", "via": "雾隙", "delay": 1, "memory": { "note": "红旗升起。" } }] }
+      },
+      "scene": {
+        "at": 4, "pov": "shen", "reports": [{ "source": "event:check", "index": 0 }],
+        "show": ["她摸到腰间的塔钥匙，按下灯闸。"], "goal": "让人感到她在冒险。", "stop": "第三次按闸。"
+      }
+    },
+    { "op": "work.profile", "style": { "guide": "白描，短句。", "voices": [{ "actor": "shen", "voice": "习惯数灯号。" }] } },
+    { "op": "work.profile", "work": "ink", "title": "渡口连环画", "module": "comic" },
+    { "op": "work.plan", "work": "ink", "unit": "panel", "beats": ["flag"], "pov": "shen", "at": 4, "show": ["雾隙里露出红旗。"], "goal": "交代塔与栈桥的距离。", "stop": "雾合拢。" },
+    { "op": "advance", "to": 4 }
+  ]
+}
+```
+
+先核对 `production.beats` 和 `evolution`。本例 `lift` 成功，持有人由罗岚换为陆七。`check` 因此失败，真实生效的是 `onFailure` 的旗讯。把 `lift.sets` 删掉或重复设为 `lan`，签放会成功，原来的报告和验收就无法成立。
+
+第二步仍用 `world_edit`，沿用最新草稿。首场的可见材料通常已在 `production.next.brief` 内，缺少时读 `world_read({draft,scene:{unit:"flag"}})`。另一部作品按 `world_read({draft,scene:{work:"ink",unit:"panel"}})` 取材料。已有编排时可直接进入这一步。
+
+```json
+{
+  "draft": "DRAFT_1",
+  "changes": [
+    { "op": "work.write", "unit": "flag", "paragraphs": ["雾开了一线。红旗。", "沈澄摸到腰间的塔钥匙，扳了两下灯闸。第三下，她按住了。"], "disclosed": [0] },
+    { "op": "work.write", "work": "ink", "unit": "panel", "output": [{ "image": "从塔窗望出去，栈桥只剩一抹红。" }, { "image": "雾重新合拢。" }] }
+  ]
+}
+```
+
+最后调用 `world_submit`，只送审一次。作者也可要求在第一步只提交剧本与编排。
+
+```json
+{ "draft": "DRAFT_2" }
+```
+
+## 作者读什么，写稿者读什么
+
+- `world_read()` 提供核心问题、阶段、最近变化、已到达的消息、未决选择和引用。`omitted` 表示有省略。`world_read({threads:true,query:"拦船"})` 可以直接按名称、阶段或问题搜索。`world_read({refs:["beat:take"]})` 可读依据，`world_query({type:"beat"})` 可找节点。草稿查询加 `draft`。
+- `evolution.changedThreads` 统计有可验证变化的登记线，`usedThreads` 统计发生后续使用的线，`recordedOnly` 统计仅有活动记录的线。`events[].usedBy` 给出实际的后继，`successfulThreads` 仅表示成功记录数。旧书保留 `progressed`、`advanced` 的旧计数，判断推进时使用前三项。同一行动可影响两条线，按行动计只发生一次。
+- `thread.change` 是首步可选验收，可限定 `thread`、严格晚于 `after`、具体 `key` 和 `used:true`。不同线或不同属性的变化不能代替。未要求转折的场次可安静等待。变化的重要性、台词分寸和文风仍由作者判断。
+- `work.plan` 给编排指定 `work`、`unit`、`beats`、`goal`、`stop` 和正面的 `show` 或 `reports`。可选 `pov` 为已登记人物 ID，`at` 默认为最后一个来源时刻，`entry` 交代入场状态，`direction` 调节本场。编排可跨多个剧本节点。同一节点可拆场、换视角。`work.order` 将 `unit` 移到 `before` 之前，省略目标时移到末尾。留意伏笔位置与时间线。
+- `reports` 中每项给出所属节点的事件引用与该事件实际消息的下标，从 0 起。服务检查收件人和送达时刻。`disclosed` 则是本场简报 `reports` 数组里实际写出来的消息下标。默认空。主手稿须读完整场，其他作品按成稿场次数回看。单独改动原段后，该场披露暂停。在[工作台](../overview/native.md#剧本与作品)核对勾选，也可用 `{op:"work.write",unit:"flag",disclosed:[0]}` 单独确认，用 `disclosed:[]` 撤回标记。未绑定剧本的旧段落仍按 `reveals` 回看。
+- 读者回看用 `world_read({request,mode:"reader",at:4,cut:1,scene:{work:"ink"}})`。人物回看改为 `mode:"character"` 并传 `actor`。主稿 `main` 可省略 `scene`。`cut` 按指定作品的发表顺序截取，再按时刻过滤。新稿中的隐秘意图、未披露报告、图边和风格档案不进入读者结果。
+
+作者简报和单场写稿简报各自上限为 12,288 个 JSON 字符。草稿回执的 `production` 部分上限为 6,144 个字符，优先给下一场的编号。简报在 2,300 字符以内时随回执给出。`production.omitted` 列出省略的剧本、作品、场次数。可用 `world_query` 找编号，再给 `world_read` 传 `refs` 和 `fields` 取指定字段。整场过长时缩短提示或拆场。
+
+## 文风与改编
+
+`work.profile` 保存作品级设置。默认 `work:"main"`、`module:"novel"`。`style` 含 `guide`，可有 `examples`、`avoid`、`voices:[{actor,voice}]`。简报最多带两段示例和当前人物的声线。`styleFrom` 可复制本书另一部作品的文风。设置 `style:null` 恢复默认。更改风格只影响新写出的稿件。示例、目标、方向和可见材料均由作者授权，填写时请去掉可能暴露暗线的名字或反面提示。
+
+| 模块 | `work.write` 的输入 | 产物 |
+| --- | --- | --- |
+| `novel` | `paragraphs` 字符串数组，主手稿可传 `chapter` | 主手稿直接使用原段落，其他小说独立保存 |
+| `comic` | `output:[{image,dialogue?}]` | 按格排列的画面说明与对白 |
+| `storyboard` | `output:[{shot,seconds,sound?}]` | 带时长的镜头与声音清单 |
+
+每个产物记录所依据的节点、编排、实际结果、模块和文风版本。上游依据发生变化时保留原稿并列入 `validation.production`，用 `work.write` 核对后重新提交。仅改主手稿中的一段可用 `passage.write` 指定已有段号。正文引用仍按段落版本校验。旧书无需迁移，从「从已有事件补写剧本」开始即可。主手稿中的旧段落不会自动归入新编排。
+
+### 增加作品模块
+
+作品自己的文风可直接在面板里设置。如果想在多本书里复用一套写法、检查习惯或输出格式，可以编写一个模块。下面是一份可装到同一 Cordis 宿主的小说模块，依赖本包的 `/services` 入口和 Zod 3。
+
+```ts
+import { domainPlugin, type WorkModule } from '@czh869452912/dsh-world-engine/services'
+import { z } from 'zod'
+
+const harbor: WorkModule = {
+  id: 'harbor-voice',
+  version: '1',
+  prose: true,
+  help: '用 paragraphs 返回自然段数组。',
+  prepare(scene) {
+    const voice = scene.style?.voice ?? '叙述者贴近当下的感官。'
+    return [scene.style?.guide ?? '先写可听见的动静，再写人物的选择。', voice, '收在具体动作上。'].join(' ')
+  },
+  output: z.array(z.string().trim().min(1)).min(1).transform(rows => rows.map(text => ({ text }))),
+  review(_scene, rows) {
+    return rows.some(row => row.text.includes('显然')) ? ['核对「显然」是否替人物下了判断。'] : []
+  },
+  export: rows => rows.map(row => row.text).join('\n\n')
+}
+
+export default domainPlugin({ id: 'harbor-voice', workModules: [harbor] })
+```
+
+在已加载世界服务的宿主上用 `await ctx.plugin(harborPlugin)` 加载上面的默认导出。`world_read({capabilities:["script"]})` 会列出可用模块。初建主手稿时，先于第一次编排调用 `{op:"work.profile",module:"harbor-voice"}`。已有主稿可另建 `{op:"work.profile",work:"alt",title:"听潮版",module:"harbor-voice"}`。单独配置的写稿宿主也要安装对应模块。
+
+`id` 和 `version` 锁定模块。自定义小说模块标记 `prose:true`。`prepare` 收到可见材料的副本，`output` 将输入验证并转成通用块 `{text,caption?,seconds?}[]`。`review` 可返回提示，`export` 把已保存内容转成文本。主手稿的 Markdown 导出保留全书原有的分章结构。源码版另有[内置模块](../../src/plugins/works.ts)与[广播剧测试](../../tests/script-works.test.mjs)。
+
+仅注册受信任代码。模块与模拟规则分开加载，卸载后仍可重放、读旧稿和导出保存的文本。模块缺失或版本不符时暂停新写入。宿主负责请求模型。漫画和视频目前输出制作脚本，未接制图或视频渲染服务。
+
+### 独立写稿会话
+
+日常作者会话可分阶段工作。作者之前见过的秘密仍可能留在聊天或压缩摘要里。需要隔离时由宿主在干净的专用 DSH 上下文中固定插件配置，传入 `database`、`book` 与 `writer:{session,request,work,unit,draft?}`。`request` 必须是该书最新采纳版本，`draft` 可指定 `{task,step}`。书名、编号和路径由可信配置提供。
+
+该模式只注册无参 `world_read` 和只接收 `paragraphs` 或 `output` 的 `world_edit`。保存返回 `saved:true`，不开放查询、换视角、更改目标、送审或采纳。已有作者绑定的会话、旧步骤、越权参数和过期基线都会被拒绝。宿主要确保专用上下文没有作者历史、原始工具轨迹、文件读取或其他越权工具。服务无法从任意自由文本自动判定剧透，仍需作者检查可见材料和成稿。
+
+[工具总览](agent.md) · [设计与取印对照实验](../progress/script-and-works.md)

@@ -1,4 +1,5 @@
 import { defaults } from '../plugins/index.js'
+import { checkStructure } from './script.js'
 import type { Project } from './model.js'
 import { schema, compiledActions, assetId } from './model.js'
 export * from './model.js'
@@ -13,6 +14,8 @@ export function scenario(project: Project, registry = defaults) {
       if (!provider || provider.version !== pin.version)
         throw Error('缺少推演插件或版本不符 ' + key + '@' + pin.version)
       const copy = structuredClone(project)
+      delete copy.works
+      delete copy.beats
       const additions = compiledActions.parse(provider.compile(copy.extensions![key].data, copy))
       for (const action of additions)
         if (!action.id.startsWith(key + ':')) throw Error('推演行动缺少插件前缀 ' + key)
@@ -29,6 +32,8 @@ export function parseProject(input: unknown) {
   const project = schema.parse(input)
   const { promises } = project
   const refs = [
+    ...(project.beats ?? []).map((b) => 'beat:' + b.id),
+    ...(project.works ?? []).map((w) => 'work:' + w.id),
     ...(project.relations ?? []).map((r) => 'relation:' + r.id),
     ...(project.entities ?? []).map((e) => e.kind + ':' + e.id),
     ...promises.map((q, i) => 'promise:' + (q.id ?? '@' + i)),
@@ -36,6 +41,7 @@ export function parseProject(input: unknown) {
   ]
   if (new Set(refs).size !== refs.length) throw Error('对象引用重复')
   const known = new Set(refs)
+  checkStructure(project, known)
   const actions = new Map(project.actions.map((a) => [a.id, a]))
   for (const r of project.relations ?? []) {
     if (!known.has(r.from) || !known.has(r.to) || r.from === r.to)

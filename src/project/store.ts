@@ -1,6 +1,7 @@
 import { assessAnchors, changedLocks } from './anchors.js'
 import { describeSelection, type NodeFocus } from '../knowledge/selection.js'
 import { responseProblems } from './responses.js'
+import { productionIssues, verifyProductionVersions } from './productionReview.js'
 import { Registry } from '../services/registry.js'
 import { builtin } from '../plugins/index.js'
 import { DatabaseSync } from 'node:sqlite'
@@ -282,7 +283,7 @@ export class Library {
       CASE WHEN json_extract(t.payload,'$.objective')='创作草稿'
         THEN (SELECT json_extract(o.value,'$.chapter') FROM creative_tasks initial, json_each(initial.payload,'$.operations') o
           WHERE initial.book=t.book AND initial.task=t.task AND initial.step=1
-          AND json_extract(o.value,'$.op') IN ('chapter.append','passage.write') LIMIT 1)
+          AND json_extract(o.value,'$.op') IN ('chapter.append','passage.write','work.write') LIMIT 1)
       END caption
       FROM creative_tasks t LEFT JOIN entries e ON t.proposal=e.request
       WHERE t.book=? AND t.step=(SELECT MAX(step) FROM creative_tasks WHERE book=t.book AND task=t.task)
@@ -655,6 +656,7 @@ export class Library {
       const last = this.head(book)
       if (base !== (last ? last.base + 1 : 0)) throw Error('版本已过期，请重新载入')
       if (last) {
+        verifyProductionVersions(last.project, result.project)
         for (const [key, pin] of Object.entries(last.project.extensions ?? {})) {
           if (result.project.extensions?.[key]?.version !== pin.version)
             throw Error('不能移除或更换已锁定的推演插件 ' + key)
@@ -698,6 +700,8 @@ export class Library {
           throw Error('请作者单独确认已锁定锚点的更改')
         if (assessAnchors(replay).some((r) => r.blocked)) throw Error('违反已锁定的故事锚点，请先修订')
         if (responseProblems(replay).length) throw Error('人物回应的依据或行动未成立，请先复核')
+        const issue = productionIssues(replay)[0]
+        if (issue) throw Error([issue.beat, issue.work, issue.unit, issue.reason].filter(Boolean).join(' · '))
         if (replay.review.stale.length)
           throw Error('正文引用缺失或未成功的事件 ' + replay.review.stale.join('、'))
       }
