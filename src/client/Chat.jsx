@@ -73,6 +73,7 @@ export function ToolRow({ label, tool, phase, block, inspect, openWorld, ActiveE
 
 const fields = {
   beats: '剧情节点',
+  scriptDecisions: '补建核对',
   works: '作品与文风',
   entities: '人物与地点',
   domains: '世界属性',
@@ -214,9 +215,13 @@ export function Submission({ receipt, sessionId, send, openWorld, subscribe, ask
             <details key={b.id} className="dwScriptChange">
               <summary>
                 剧本 · {b.title ?? b.id} · {b.state}
+                {b.history && ' · ' + b.history.state}
               </summary>
               {b.threads?.length > 0 && <small>{b.threads.join(' / ')}</small>}
               {b.story && <p>{b.story}</p>}
+              {b.history?.gaps?.map((gap, i) => (
+                <small key={i}>{gap}</small>
+              ))}
               {b.intent && <small>意图 · {b.intent}</small>}
               {b.choice && b.choice !== b.story && <small>选择 · {b.choice}</small>}
               {b.stakes && <small>未决 · {b.stakes}</small>}

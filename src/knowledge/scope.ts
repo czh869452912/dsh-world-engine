@@ -7,6 +7,35 @@ import { visibleEntries } from './selection.js'
 import { passageTimes } from '../project/chapters.js'
 import { sourceId } from '../project/evidence.js'
 import { matchesPages } from '../project/script.js'
+import { usageEvidence } from '../project/historyReview.js'
+import { stepsOf } from '../project/history.js'
+
+function disclosedFacets(
+  v: View,
+  workId: string,
+  actor: string,
+  units: Unit[],
+  query: string,
+  shown?: Set<string>
+) {
+  const work = v.project.works?.find((w) => w.id === workId)
+  if (!work) return {}
+  const beats = new Map(v.project.beats?.map((b) => [b.id, b]))
+  const pages = new Map(v.project.passages.map((p) => [p.id, p]))
+  const facets = units.flatMap((u) => {
+    if (u.pov !== actor || !u.result?.uses?.length) return []
+    return usageEvidence(v.project, work, u, pages).flatMap(({ reference, active, page, link }) => {
+      if (!active || !reference || (shown && (!page || !shown.has(page)))) return []
+      const b = beats.get(reference.beat)
+      if (!b || b.history?.stage) return []
+      const f = stepsOf(b)
+        .find((s) => s.id === reference.step)
+        ?.facets?.find((f) => f.id === reference.facet)
+      return f?.viewer === actor && link.quote.includes(query) ? [{ via: f.via, text: link.quote }] : []
+    })
+  })
+  return facets.length ? { facets } : {}
+}
 
 export const observation = z
   .object({
@@ -59,11 +88,12 @@ export function scopedRead(db: Library, book: string, input: unknown) {
     if (mode === 'author') throw Error('其他作品只支持读者或人物回看')
     if (mode === 'character' && !actor) throw Error('请指定人物')
     const work = p.works?.find((w) => w.id === scope.work)
-    const published = work?.units.filter((u) => u.result)
+    const published = work?.units.filter((u) => u.result && !u.result.draft)
     if (!work || !published || cut > published.length) throw Error('超出作品范围')
     const beats = new Map(p.beats?.map((b) => [b.id, b]))
     const units = published.slice(0, cut).flatMap((u, i) => {
       const when =
+        u.tellingAt ??
         u.at ??
         Math.max(
           ...u.beats.flatMap((id) =>
@@ -113,12 +143,26 @@ export function scopedRead(db: Library, book: string, input: unknown) {
       ...stamp,
       actor,
       mind: mind(log, actor!, at),
+      ...disclosedFacets(
+        v,
+        work.id,
+        actor!,
+        units.map((i) => i.u),
+        query
+      ),
       observations: observe(log, actor!, at).filter((o) => JSON.stringify(o).includes(query))
     }
   }
-  if (cut > p.passages.length) throw Error('超出版本范围')
+  const drafts = new Set(
+    p.works
+      ?.find((w) => w.id === 'main')
+      ?.units.flatMap((u) => (u.result?.draft ? (u.result.pages ?? []) : []))
+  )
+  const published =
+    mode === 'author' || !drafts.size ? p.passages : p.passages.filter((t) => !drafts.has(t.id))
+  if (cut > published.length) throw Error('超出版本范围')
   const times = passageTimes(v)
-  const prefix = p.passages.slice(0, cut)
+  const prefix = published.slice(0, cut)
   // Disclosure order is independent of event order. Never index the unseen suffix.
   const visible = prefix.filter((t) => (times.get(t.id) ?? Infinity) <= at)
   const passages = prefix.flatMap((t, i) => {
@@ -141,6 +185,14 @@ export function scopedRead(db: Library, book: string, input: unknown) {
       ...stamp,
       actor,
       mind: mind(limited, actor, at),
+      ...disclosedFacets(
+        v,
+        'main',
+        actor,
+        p.works?.find((w) => w.id === 'main')?.units ?? [],
+        query,
+        new Set(shown.keys())
+      ),
       observations: observe(limited, actor, at).filter((o) => JSON.stringify(o).includes(query))
     }
   }

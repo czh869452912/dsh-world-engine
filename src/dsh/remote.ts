@@ -1,5 +1,10 @@
 import { chronology } from '../project/chronology.js'
+import { observe } from '../engine/index.js'
+import { previewSample, keepSample, sampleHistory, sampleSource } from '../application/samples.js'
 import { exportWork } from '../project/works.js'
+import { approveWriting, previewWriting, writingSource } from '../application/authorization.js'
+import { historyLens } from '../project/history.js'
+import { scriptIndex } from '../project/script.js'
 import { applyBatch } from '../application/operations.js'
 import { productionIssues } from '../project/productionReview.js'
 import { productionSummary } from '../application/production.js'
@@ -10,7 +15,7 @@ import { createSketch, sketchInput } from '../application/sketch.js'
 import { trajectory } from '../knowledge/trajectory.js'
 import { network } from '../knowledge/network.js'
 import { reviewMap } from '../knowledge/reviewMap.js'
-import { candidate, editTask } from '../application/tasks.js'
+import { candidate, editTask, reaffirmTask } from '../application/tasks.js'
 import { randomUUID } from 'node:crypto'
 import { storyTracks, threadPreview } from '../project/threads.js'
 import { contrast, lineDetails, planLines, recipe } from '../application/lineage.js'
@@ -52,6 +57,61 @@ const request = z.object({
     z.object({ op: z.literal('reviewNetwork'), book: id, request: id }),
     z.object({ op: z.literal('threads'), book: id, base: z.number().int().nonnegative() }),
     z.object({ op: z.literal('workExport'), book: id, request: id, work: id }).strict(),
+    z.object({ op: z.literal('previewWriting'), book: id, target: writingSource }).strict(),
+    z.object({ op: z.literal('previewSample'), book: id, target: sampleSource }).strict(),
+    z
+      .object({
+        op: z.literal('saveSample'),
+        book: id,
+        target: sampleSource,
+        token: id,
+        simulation: z.string().trim().min(1).max(2000).optional()
+      })
+      .strict(),
+    z
+      .object({
+        op: z.literal('samples'),
+        book: id,
+        work: id,
+        unit: id,
+        offset: z.number().int().nonnegative().default(0)
+      })
+      .strict(),
+    z
+      .object({
+        op: z.literal('reaffirmTask'),
+        book: id,
+        task: id,
+        step: z.number().int().positive(),
+        token: id
+      })
+      .strict(),
+    z
+      .object({
+        op: z.literal('approveWriting'),
+        book: id,
+        target: writingSource,
+        token: id,
+        allow: z.boolean()
+      })
+      .strict(),
+    z
+      .object({
+        op: z.literal('requireScene'),
+        book: id,
+        base: z.number().int().nonnegative(),
+        enabled: z.boolean()
+      })
+      .strict(),
+    z
+      .object({
+        op: z.literal('historyLens'),
+        book: id,
+        request: id,
+        actor: id,
+        at: z.number().int().nonnegative()
+      })
+      .strict(),
     z
       .object({
         op: z.literal('production'),
@@ -247,6 +307,35 @@ export function dispatch(db: Library, input: unknown) {
     if (a.book !== book) throw Error('会话绑定已更新，请刷新')
     if (a.op === 'importMedia') return proposeMedia(db, session, a)
     if (a.op === 'previewMedia') return readMedia(db, a)
+    if (a.op === 'previewWriting') return previewWriting(db, book, a.target)
+    if (a.op === 'previewSample') return previewSample(db, book, a.target)
+    if (a.op === 'saveSample') return keepSample(db, session, book, a.target, a.token, a.simulation)
+    if (a.op === 'samples') return sampleHistory(db, book, a.work, a.unit, a.offset)
+    if (a.op === 'reaffirmTask') return reaffirmTask(db, session, book, a.task, a.step, a.token)
+    if (a.op === 'approveWriting') return approveWriting(db, session, book, a.target, a.token, a.allow)
+    if (a.op === 'requireScene') {
+      db.requireScene(session, book, a.base, a.enabled)
+      return { required: a.enabled }
+    }
+    if (a.op === 'historyLens') {
+      const head = db.head(book)
+      if (!head || head.request !== a.request || a.at > head.through)
+        throw Error('请核对世界线、已采纳版本和时刻')
+      const received = observe(
+        { ...head, world: head.project.world, branch: head.project.branch },
+        a.actor,
+        a.at
+      ).map((m) => ({
+        at: m.at,
+        via: '消息 · ' + m.via,
+        text: m.memory?.note ?? m.fragment?.detail ?? JSON.stringify(m.beliefs)
+      }))
+      return {
+        rows: historyLens(scriptIndex(head), a.actor, a.at)
+          .concat(received)
+          .sort((x, y) => x.at - y.at)
+      }
+    }
     if (a.op === 'workExport') {
       const head = db.head(book)
       if (!head || a.request !== head.request) throw Error('请重新打开最新采纳版本后导出')
@@ -382,9 +471,15 @@ export function dispatch(db: Library, input: unknown) {
       if (
         changes.some(
           (c) =>
-            !['work.profile', 'work.plan', 'work.write', 'work.bind', 'work.order', 'beat.put'].includes(
-              c.op
-            ) || c.attempt
+            ![
+              'work.profile',
+              'work.plan',
+              'work.write',
+              'work.bind',
+              'work.order',
+              'beat.put',
+              'beat.step'
+            ].includes(c.op) || c.attempt
         )
       )
         throw Error('此处仅可引用已有事件编写剧本和作品')
@@ -519,6 +614,7 @@ export function dispatch(db: Library, input: unknown) {
     library,
     book,
     head,
+    requireScene: !!(head && book && db.sceneRequired(session, book, head.base + 1)),
     workModules: db.registry.workModules.map(({ id, version, prose }) => ({ id, version, prose })),
     panels,
     scriptEnabled: db.registry.domains.some((d) => d.id === 'script'),

@@ -4,6 +4,8 @@
 
 新故事和续写优先参照[剧本、编排与作品](script.md)。设计剧情、编排故事和写剧本默认用 `beat.put` 记录作者视角的世界历史，`advance` 推演到指定时刻，确认后送审。仅在作者要求小说或其他作品时，再做场次编排和 `work.write`。要求影视剧本或分镜时按[影视交付](film.md)给出正式稿，首步声明 `work.delivery`。
 
+明确要求写完整现场时，读取 `world_read({capabilities:["script"]})` 中的 `historyExample`，使用 `history` 与 `history.delivery`。精读用 `world_read({script:true,beat,step})`，局部修订用 `beat.step`。盘点旧稿用 `script:true` 配 `coverage` 或 `event`。选材和原句证据分别用 `work.plan.picks` 与 `work.write.uses`。[取信示例](history.md)给出从空书开始的参数、错位修复与复核方式。
+
 | 入口 | 常见参数 | 返回 |
 | --- | --- | --- |
 | `world_read` | 空参数、`line`、`base`、`focus`、`sketch`、`manuscript`、`shot`、`scene`、`script`、`thread`、`threads`、`selected`、`actor`、`passage`、`refs`、`related`、`unlinked`、`removal`、`removals`、`since`、`draft` 或 `capabilities` | 当前场景与最近五个任务、作品简报、线索、选段、角色投影、对象、当前联系、独立档案、删除影响、版本增量、审核状态或能力说明 |

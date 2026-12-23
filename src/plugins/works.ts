@@ -1,11 +1,22 @@
 import { z } from 'zod'
-import { arrangement, blocks, id, slate, style, unit, type Project, type Work } from '../project/model.js'
+import {
+  arrangement,
+  blocks,
+  id,
+  slate,
+  style,
+  unit,
+  uses,
+  type Project,
+  type Work
+} from '../project/model.js'
 import { continuationTitle } from '../project/chapters.js'
 import { material, visibleScene } from '../project/works.js'
 import { placeholder } from '../project/delivery.js'
-import { mainPageId, matchesPages, unitById } from '../project/script.js'
+import { usageEvidence } from '../project/historyReview.js'
+import { mainPageId, matchesPages, pinSelection, unitById, unitSources } from '../project/script.js'
 import type { WorkModule } from '../services/outputs.js'
-import { operation, type Registry } from '../services/registry.js'
+import { operation, type Registry, type EditContext } from '../services/registry.js'
 import { put, byId } from './shared.js'
 
 const text = z.string().trim().min(1).max(20000)
@@ -97,9 +108,9 @@ const plan = arrangement.extend({
   before: id.optional()
 })
 export const scene = plan.omit({ beats: true, unit: true }).extend({ unit: id.optional() })
-export function arrange(p: Project, input: z.infer<typeof plan>, version: string, registry: Registry) {
+export function arrange(p: Project, input: z.infer<typeof plan>, version: string, ctx: EditContext) {
   const { work: workId = 'main', unit: key, before, ...rest } = input
-  const work = ensureWork(p, registry, workId)
+  const work = ensureWork(p, ctx.registry, workId)
   if (rest.spec && !['screenplay', 'storyboard'].includes(work.module))
     throw Error('spec 仅用于影视剧本与分镜')
   if (work.module !== 'storyboard' && (rest.spec?.seconds || rest.spec?.fps || rest.spec?.keyPoses))
@@ -107,6 +118,22 @@ export function arrange(p: Project, input: z.infer<typeof plan>, version: string
   if (rest.spec?.keyPoses && !rest.spec.fps) throw Error('关键姿势请指定本场帧率 spec.fps')
   const old = work.units.find((u) => u.id === key)
   const next = unit.parse({ ...rest, id: key, version, result: old?.result })
+  if (old && (!before || work.units[work.units.indexOf(old) + 1]?.id === before)) {
+    const { selection, version: _, ...previous } = old
+    const { version: __, ...proposed } = next
+    if (JSON.stringify(previous) === JSON.stringify(proposed)) {
+      if (!old.reports?.length && !old.picks?.length) return
+      // An explicit re-plan of the same indices adopts the latest selection
+      // only if its content changed. Ordinary retries keep the old basis.
+      if (selection)
+        try {
+          unitSources(old, ctx.script())
+          return
+        } catch {
+          /* Defer pinning and validation to the completed batch. */
+        }
+    }
+  }
   put(work.units, next, byId)
   if (before) {
     if (key === before || (work.id === 'main' && old?.result)) throw Error('已有成稿改顺序请用 work.order')
@@ -167,15 +194,16 @@ export const workCommands = {
   ),
   'work.plan': operation(
     plan.extend({ op: z.literal('work.plan') }),
-    'work.plan(work?,unit,beats:[剧情节点ID],pov?,at?,entry?,show?:string[],reports?:[{source:"event:事件ID",index:0}],goal,stop,direction?,before?,spec?) 影视可选 spec={speech?:"silent"|"dialogue",cues?:[指定动作]，分镜另可填 seconds、fps、keyPoses:true}。用正面可披露提示，消息须在所选时刻送达 pov 人物。缺省时刻取最后的来源。一个节点可编多场。',
-    (p, { op, ...item }, version, ctx) => arrange(p, item, version, ctx!.registry)
+    'work.plan(work?,unit,beats:[剧情节点ID],pov?,view?,at?,tellingAt?,entry?,picks?:[{beat,step,facet}],show?:string[],reports?:[{source:"event:事件ID",index:0}],requires?:[{unit,beat,step,facet}],goal,stop,direction?,before?,spec?) 现场选人物 pov 或 view:narrator/external。按视角选 picks，或选已送达本人的 reports，show 只补正面要求。缺省时刻取最后来源。事后转述另给 tellingAt，不能把证词写成亲历。requires 指本作前场实际披露。影视可选 spec={speech?:"silent"|"dialogue",cues?:[指定动作]，分镜另可填 seconds、fps、keyPoses:true}。',
+    (p, { op, ...item }, version, ctx) => arrange(p, item, version, ctx!)
   ),
   'work.bind': operation(
     z.object({ op: z.literal('work.bind'), unit: id, event: id }).strict(),
     'work.bind(unit,event) 仅用于旧手稿。先按原事件用 beat.put 的 sources 和 scene 或 work.plan 建好主手稿编排，再用原事件 ID 关联该场连续的全部原段落。保留原文、顺序、段号和版本，不重演事件。',
     (p, c, version, ctx) => {
       const { work, unit } = unitById(p, 'main', c.unit)
-      if (work.module !== 'novel' || unit.result) throw Error('只能把旧正文关联到尚未写稿的主手稿小说场次')
+      if (work.module !== 'novel') throw Error('只能把旧正文关联到主手稿小说场次')
+      if (unit.version === version) pinSelection(unit, ctx!.script())
       const source = material(work, unit, ctx!.script(), p.horizon)
       if (source.anchor.id !== c.event || source.anchor.status !== 'success')
         throw Error('请引用本场已经成功发生的原手稿事件 ' + source.anchor.id)
@@ -185,6 +213,18 @@ export const workCommands = {
         throw Error('该事件须有连续的 1–100 段旧正文')
       if (pages.some((page) => page.reveals.length || page.outcome))
         throw Error('含原有披露或特殊结果的段落须先逐段复核，不能直接关联')
+      if (unit.result) {
+        if (
+          unit.result.version !== version &&
+          unit.result.basis === ctx!.digest(source.basis) &&
+          unit.result.pages?.length === pages.length &&
+          pages.every(
+            (page, i) => unit.result!.pages![i] === page.id && unit.result!.pageVersions?.[i] === page.version
+          )
+        )
+          return
+        throw Error('只能把旧正文关联到尚未写稿的主手稿小说场次，已有绑定请核对版本与原段')
+      }
       const positions = new Map(p.passages.map((page, i) => [page.id, i]))
       const target = work.units.indexOf(unit)
       for (const [i, u] of work.units.entries()) {
@@ -198,6 +238,9 @@ export const workCommands = {
       unit.result = {
         version,
         basis: ctx!.digest(source.basis),
+        ...(source.basis.beats.some((b) => b.history) && {
+          sources: source.basis.beats.map(({ id, version }) => ({ beat: id, version }))
+        }),
         styleVersion: work.style?.version,
         pages: pages.map((page) => page.id),
         pageVersions: pages.map((page) => page.version)
@@ -215,6 +258,7 @@ export const workCommands = {
         append: z.literal(true).optional(),
         replaceShot: slate.optional(),
         draft: z.literal(true).optional(),
+        uses: uses.optional(),
         output: z.unknown().optional(),
         disclosed: z.array(z.number().int().nonnegative()).max(8).optional()
       })
@@ -222,15 +266,19 @@ export const workCommands = {
       .refine(
         (c) =>
           (c.paragraphs !== undefined) !== (c.output !== undefined) ||
-          (c.paragraphs === undefined && c.output === undefined && c.disclosed !== undefined && !c.chapter),
-        '仅填写 paragraphs 或 output。已有成稿可单独更新 disclosed'
+          (c.paragraphs === undefined &&
+            c.output === undefined &&
+            (c.disclosed !== undefined || c.uses !== undefined) &&
+            !c.chapter),
+        '仅填写 paragraphs 或 output。已有成稿可单独更新 disclosed 或 uses'
       ),
-    'work.write(unit,work?,paragraphs?,chapter?,append?,output?,disclosed?,replaceShot?) 小说给完整段落数组。仅给主手稿同一场次追加段落时传 append:true。其他媒介按 world_read({scene:{work,unit},draft}) 给 output。替换单镜传 replaceShot:镜号 和 output:[完整同号镜头]，保留其余镜头和披露。disclosed 按简报 reports 下标从 0 计。缺省不披露。可单独更新 disclosed。',
+    'work.write(unit,work?,paragraphs?,chapter?,append?,output?,disclosed?,uses?,replaceShot?) 小说给完整段落数组。仅给主手稿本场追加用 append:true。其他媒介按 world_read({scene:{work,unit},draft}) 给 output。单镜传 replaceShot:镜号 和 output:[完整同号镜头]。disclosed 按简报 reports 下标从 0 计。uses:[{pick:0,row:1,quote:"成稿原句",shot?:镜号}] 按 picks 从 0 计，段、行或格从 1 计，分镜另给镜号。只记实际使用，缺省不披露。可单独更新 disclosed 或 uses。',
     (p, c, version, ctx) => {
       const { work, unit } = unitById(p, c.work ?? 'main', c.unit)
       const adapter = ctx!.registry.workModule(work.module, work.moduleVersion)
       if (!adapter.prose && (c.chapter || c.paragraphs)) throw Error('此媒介请按作品格式提供 output')
       if (work.id !== 'main' && c.chapter) throw Error('chapter 仅用于主手稿')
+      if (unit.version === version) pinSelection(unit, ctx!.script())
       const source = material(work, unit, ctx!.script(), p.horizon)
       if (c.disclosed?.some((i) => !unit.reports?.[i])) throw Error('披露序号须对应简报 reports 中的消息')
       const basis = ctx!.digest(source.basis)
@@ -257,11 +305,21 @@ export const workCommands = {
         if (!unit.result || unit.result.basis !== basis)
           throw Error('请先按当前剧本和编排核对成稿，再确认披露')
         const versions = new Map(p.passages.map((page) => [page.id, page.version]))
-        if (!matchesPages(unit, versions)) delete unit.result.notes
+        const current = matchesPages(unit, versions)
+        if (!current) delete unit.result.notes
+        // Updating report disclosure cannot discard the still-valid links on
+        // untouched pages, nor can it renew a quote from a changed page.
+        const stillUsed =
+          current || !unit.result.uses
+            ? unit.result.uses
+            : usageEvidence(p, work, unit)
+                .filter((e) => e.located && !e.expired)
+                .map((e) => e.link)
         unit.result = {
           ...unit.result,
           version,
-          disclosed: c.disclosed,
+          disclosed: c.disclosed ?? (current ? unit.result.disclosed : undefined),
+          uses: c.uses ?? stillUsed,
           pageVersions: unit.result.pages?.map((id) => versions.get(id)!)
         }
         return
@@ -295,6 +353,10 @@ export const workCommands = {
       const result = {
         version,
         basis,
+        ...(source.basis.beats.some((b) => b.history) && {
+          sources: source.basis.beats.map(({ id, version }) => ({ beat: id, version }))
+        }),
+        uses: c.uses ?? (c.replaceShot || c.append ? unit.result?.uses : undefined),
         styleVersion: work.style?.version,
         disclosed: c.disclosed ?? (c.replaceShot || c.append ? unit.result?.disclosed : undefined),
         ...(c.draft && { draft: c.draft }),

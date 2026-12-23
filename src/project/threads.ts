@@ -1,6 +1,7 @@
 import type { View } from '../knowledge/graph.js'
 import type { Outcome } from '../engine/index.js'
 import { beatsBySource, describeChange, eventEvidence } from './evidence.js'
+import { storyText } from './history.js'
 
 export function threadNames(project: View['project']) {
   const declarations = (project.entities ?? []).filter((e) => e.kind === 'thread')
@@ -136,7 +137,7 @@ export function threadLedger(v: View) {
     const b = tracks.beats.get(event.id)!.find((beat) => beat.threads.includes(id))!
     return {
       ...event,
-      fragment: { ...event.fragment, track: id, title: b.title ?? b.id, detail: b.story ?? b.choice }
+      fragment: { ...event.fragment, track: id, title: b.title ?? b.id, detail: storyText(b).slice(0, 4000) }
     }
   }
   for (const b of v.project.beats ?? []) {

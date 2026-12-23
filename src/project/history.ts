@@ -1,0 +1,198 @@
+import type { Beat, HistoryStep, Project, Unit } from './model.js'
+import type { ScriptIndex } from './script.js'
+import { sourceId } from './evidence.js'
+import { placeholder, summaryOnly } from './delivery.js'
+
+export const stepsOf = (b: Beat) => (b.history?.kind === 'scene' ? (b.history.steps ?? []) : [])
+export function storyText(b: Beat) {
+  const h = b.history
+  if (!h) return b.story ?? b.choice
+  if (h.kind === 'note') return h.text ?? ''
+  return [h.heading, h.start, ...stepsOf(b).map((s) => s.text), h.end].filter(Boolean).join('\n')
+}
+export const pickKey = (p: NonNullable<Unit['picks']>[number]) => JSON.stringify([p.beat, p.step, p.facet])
+export const stepSource = (b: Beat, s: HistoryStep) =>
+  s.source ?? (b.sources.length === 1 ? b.sources[0] : undefined)
+
+function unique(ids: string[], label: string) {
+  if (new Set(ids).size !== ids.length) throw Error(label + ' 编号重复')
+}
+
+// Reject impossible references even in a partial draft. Fields which can be
+// completed on a later edit are reported separately by historyGaps.
+export function checkHistory(p: Project, requireRef: (ref: string) => void) {
+  const beats = new Map(p.beats?.map((b) => [b.id, b]))
+  const order = new Set<string>()
+  for (const b of beats.values()) {
+    const h = b.history
+    if (!h) continue
+    if (h.act && h.order !== undefined) {
+      const pos = JSON.stringify([h.act, h.order])
+      if (order.has(pos)) throw Error('同幕 order 重复 · ' + b.id)
+      order.add(pos)
+    }
+    if (h.kind === 'note') continue
+    const present = h.present ?? []
+    unique(present, b.id + ' 在场者')
+    for (const person of present) requireRef('character:' + person)
+    const person = (id: string, step: string) => {
+      requireRef('character:' + id)
+      if (h.present && !present.includes(id))
+        throw Error(b.id + ' / ' + step + ' · 人物未在 present 登记 ' + id)
+    }
+    const steps = stepsOf(b)
+    unique(
+      steps.map((s) => s.id),
+      b.id + ' 步骤'
+    )
+    for (const s of steps) {
+      const label = b.id + ' / ' + s.id
+      if (s.actor) person(s.actor, s.id)
+      if (s.source && !b.sources.includes(s.source)) throw Error(label + ' · 步骤来源须属于本节点 sources')
+      unique(
+        (s.facets ?? []).map((f) => f.id),
+        label + ' 片段'
+      )
+      for (const f of s.facets ?? []) {
+        if (f.viewer) person(f.viewer, s.id)
+        if (f.verbatim && (s.kind !== 'dialogue' || f.text !== s.text))
+          throw Error(label + ' · 逐字片段须使用整句台词原话')
+      }
+    }
+  }
+  for (const w of p.works ?? [])
+    for (const u of w.units) {
+      if (u.pov && u.view) throw Error('人物视角 pov 和叙述范围 view 只能选一个')
+      if (u.tellingAt !== undefined && (!u.pov || u.at === undefined || u.tellingAt < u.at))
+        throw Error('回忆需指定 pov、当时的 at 与不早于当时的 tellingAt')
+      if (u.picks) unique(u.picks.map(pickKey), '取材')
+      for (const item of u.picks ?? []) {
+        if (!u.beats.includes(item.beat)) throw Error('取材须属于本场节点 ' + item.beat)
+        const beat = beats.get(item.beat)
+        const step = beat && stepsOf(beat).find((s) => s.id === item.step)
+        if (!step?.facets?.some((f) => f.id === item.facet))
+          throw Error('找不到取材步骤或片段 ' + [item.beat, item.step, item.facet].join(' / '))
+      }
+    }
+}
+
+export function historyGaps(b: Beat, index: ScriptIndex) {
+  const h = b.history
+  if (!h) return ['旧节点尚无现场正文']
+  const gaps: string[] = []
+  const add = (s: string) => {
+    if (gaps.length < 10) gaps.push(s)
+  }
+  const missing = (s?: string) => !s || placeholder(s)
+  for (const source of b.sources) {
+    const id = sourceId(source)
+    if (!index.events.has(id)) add('来源待决或未裁决 ' + source)
+  }
+  if (h.kind === 'note') {
+    if (missing(h.text)) add('简记缺少经过')
+    return gaps
+  }
+  if (!h.act) add('缺少幕标识 act')
+  if (missing(h.heading)) add('缺少场头 heading')
+  if (!h.present) add('缺少在场者 present，空景可填 []')
+  if (missing(h.start)) add('缺少初态 start')
+  const steps = stepsOf(b)
+  const spoken = steps.some((s) => s.kind === 'dialogue')
+  if (h.silent === undefined || h.silent === spoken) add('请核对台词与无对白声明 silent')
+  if (missing(h.end)) add('缺少收场 end')
+  if (!steps.some((s) => s.kind !== 'dialogue' && !placeholder(s.text) && !summaryOnly(s.text)))
+    add('缺少可观察的动作、声响或环境步骤')
+  let previous = -1
+  for (const step of steps) {
+    const problem = (reason: string) => add('步骤 ' + step.id + ' · ' + reason)
+    if (missing(step.text)) problem('不能使用占位内容')
+    if ((step.kind === 'action' || step.kind === 'dialogue') && !step.actor)
+      problem(step.kind === 'dialogue' ? '请指定说话者 actor' : '请指定行动者 actor')
+    const ref = stepSource(b, step)
+    if (!ref) {
+      problem('多来源请指定 source')
+      continue
+    }
+    const event = index.events.get(sourceId(ref))
+    if (!event) continue
+    if (event.at < previous) problem('步骤次序早于上一来源，请按实际时刻排列')
+    previous = event.at
+    if (step.outcome && event.status !== step.outcome)
+      problem('要求 ' + step.outcome + '，实际结果 ' + event.status)
+    for (const change of step.changes ?? []) {
+      const found = index.evidence
+        .get(event.id)
+        ?.changes.some(
+          (d) =>
+            d.kind === 'fact' &&
+            d.key === change.key &&
+            d.after === change.to &&
+            (change.from === undefined || d.before === change.from)
+        )
+      if (!found) problem('未发生指定变化 ' + change.key + ' → ' + change.to)
+    }
+    for (const fact of step.facts ?? []) {
+      if (index.factAt(fact.key, event.at) !== fact.equals) problem('该时刻的结果不符 ' + fact.key)
+    }
+  }
+  return gaps
+}
+
+export function historyState(b: Beat, index: ScriptIndex) {
+  if (!b.history) return undefined
+  const gaps = historyGaps(b, index)
+  return {
+    kind: b.history.kind,
+    act: b.history.act,
+    order: b.history.order,
+    state:
+      b.history.stage === 'draft'
+        ? '阶段稿'
+        : gaps.length
+          ? '待核对'
+          : b.history.kind === 'note'
+            ? '简记'
+            : '结构齐备',
+    gaps
+  }
+}
+
+// Only a self-contained facet may leave the author view. Narrative rights do not
+// give a character a memory, and a sound never conveys the action behind it.
+export function selectedFacets(u: Unit, beats: Beat[], index: ScriptIndex, at: number) {
+  const hasHistory = beats.some((b) => b.history)
+  if (hasHistory && !u.pov && !u.view) throw Error('请指定人物视角 pov 或明确的叙述范围 view')
+  if (beats.some((b) => b.history?.kind === 'scene') && !u.picks?.length && !u.reports?.length)
+    throw Error('使用现场须选取允许的片段 picks 或已送达消息 reports，不能只写 show')
+  for (const b of beats) {
+    if (!b.history) continue
+    if (b.history.stage === 'draft') throw Error('阶段稿不可取材 ' + b.id)
+    const issue = historyGaps(b, index)[0]
+    if (issue) throw Error('历史待核对 ' + b.id + ' · ' + issue)
+  }
+  return (u.picks ?? []).map((pick) => {
+    const beat = index.beats.get(pick.beat)!
+    const step = stepsOf(beat).find((s) => s.id === pick.step)!
+    const facet = step.facets!.find((f) => f.id === pick.facet)!
+    const source = stepSource(beat, step)!
+    const when = index.events.get(sourceId(source))!.at
+    if (when > at || !(u.pov ? facet.viewer === u.pov : !!u.view && facet.scope === u.view))
+      throw Error('片段不属于本场视角或时刻 ' + pick.facet)
+    return { source, at: when, facet }
+  })
+}
+
+export function historyLens(index: ScriptIndex, viewer: string, at: number) {
+  // Filter *before* grouping/ordering. Hidden rows cannot shift public positions.
+  const rows: { at: number; via: string; text: string }[] = []
+  for (const b of index.beats.values()) {
+    if (!b.history || b.history.stage || historyGaps(b, index).length) continue
+    for (const s of stepsOf(b)) {
+      const when = index.events.get(sourceId(stepSource(b, s)!))!.at
+      if (when > at) continue
+      for (const f of s.facets ?? [])
+        if (f.viewer === viewer) rows.push({ at: when, via: f.via!, text: f.text })
+    }
+  }
+  return rows.sort((a, b) => a.at - b.at)
+}

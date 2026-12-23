@@ -1,6 +1,7 @@
 import type { View } from '../knowledge/graph.js'
 import type { Registry } from '../services/registry.js'
 import { scriptIndex } from '../project/script.js'
+import { storyText, historyState } from '../project/history.js'
 import { describeChange } from '../project/evidence.js'
 import { writingBrief } from '../project/works.js'
 import { assessDelivery } from '../project/delivery.js'
@@ -120,7 +121,8 @@ export function productionSummary(
         id,
         title: b.title,
         threads: card ? b.threads.map((id) => (id === '正文' ? '明线' : (labels.get(id) ?? id))) : b.threads,
-        story: card ? (b.story ?? b.choice) : (b.story ?? b.choice).slice(0, 150),
+        story: storyText(b).slice(0, card ? 4000 : 150),
+        ...(b.history && { history: historyState(b, index) }),
         ...(card && { intent: b.intent, choice: b.choice }),
         state,
         stakes: card ? b.stakes : b.stakes.slice(0, 100),

@@ -4,7 +4,7 @@ import { duration, lineLabel, shotRanges } from '../project/film.ts'
 export const medium = (id) =>
   ({ novel: '小说', screenplay: '影视剧本', comic: '漫画分格', storyboard: '文字分镜' })[id] ?? id
 
-function Performance({ rows }) {
+function Performance({ rows, row }) {
   return (
     <div className="dwWorkText dwPerformance">
       {rows.map(({ part, text }, i) => {
@@ -21,7 +21,7 @@ function Performance({ rows }) {
             )
           case 'dialogue':
             return (
-              <div key={i} className="dwLine" data-row={i}>
+              <div key={i} className="dwLine" data-row={i} data-linked={row === i + 1}>
                 <strong>{lineLabel(part)}</strong>
                 {text}
               </div>
@@ -29,14 +29,19 @@ function Performance({ rows }) {
           case 'sound':
           case 'end':
             return (
-              <div key={i} className="dwStage" data-row={part.type === 'sound' ? i : undefined}>
+              <div
+                key={i}
+                className="dwStage"
+                data-row={part.type === 'sound' ? i : undefined}
+                data-linked={row === i + 1}
+              >
                 <b>{part.type === 'sound' ? '声音' : '收尾'}</b>
                 {text}
               </div>
             )
           default:
             return (
-              <div key={i} data-row={i}>
+              <div key={i} data-row={i} data-linked={row === i + 1}>
                 {text}
               </div>
             )
@@ -134,14 +139,14 @@ function Board({ rows, fps, selected }) {
   )
 }
 
-export function WorkText({ work, unit, rows, selected }) {
+export function WorkText({ work, unit, rows, selected, row }) {
   if (!rows.length) return null
-  if (work.module === 'screenplay') return <Performance rows={rows} />
+  if (work.module === 'screenplay') return <Performance rows={rows} row={row} />
   if (work.module === 'storyboard') return <Board rows={rows} fps={unit.spec?.fps} selected={selected} />
   return (
     <div className="dwWorkText">
       {rows.map((b, i) => (
-        <div key={i}>
+        <div key={i} data-linked={row === i + 1}>
           {!work.prose && (
             <small>
               {work.module === 'comic' ? '第 ' + (i + 1) + ' 格' : i + 1}

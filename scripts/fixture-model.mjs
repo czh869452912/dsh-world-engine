@@ -2,6 +2,7 @@ import { createServer } from 'node:http'
 import { inventoryFixture } from './fixture-inventory.mjs'
 import { filmFixture, shotFixture } from './fixture-film.mjs'
 import { productionFixture } from './fixture-production.mjs'
+import { letterFixture } from './fixture-history.mjs'
 import { scriptedScene } from './fixture-scene.mjs'
 export const model = createServer(async (req, res) => {
   const chunks = []
@@ -34,7 +35,7 @@ export const model = createServer(async (req, res) => {
       messages.findLastIndex(
         (m) =>
           m.role === 'user' &&
-          /新建故事《末班车》|补充人物和车站|细写发现车票|删除误建的周临|编排车站的明暗线|让沈澄在灯塔修灯|沿用前文|请推演世界线草图|保留纸条误会|核对星图选中对象|继续修订指定草稿|自动推进故事，共写|"续写"|核对本场道具|试写关印剧本|只改第三镜的机位|旗讯.*12 ?秒|修订草稿 · |推演草图 · /.test(
+          /新建故事《末班车》|补充人物和车站|细写发现车票|删除误建的周临|编排车站的明暗线|让沈澄在灯塔修灯|沿用前文|请推演世界线草图|保留纸条误会|核对星图选中对象|继续修订指定草稿|自动推进故事，共写|"续写"|核对本场道具|试写关印剧本|演练渡口取信|修订取信的木响|演绎取信两版|只调整周叔动机|只改第三镜的机位|旗讯.*12 ?秒|修订草稿 · |推演草图 · /.test(
             JSON.stringify(m.content)
           )
       ) + 1
@@ -214,9 +215,10 @@ export const model = createServer(async (req, res) => {
   const kit = inventory ? inventoryFixture(read, base) : null
   const film = messages.some((m) => m.role === 'user' && /旗讯.*12 ?秒/.test(JSON.stringify(m.content)))
   const camera = userText.some((s) => s.includes('只改第三镜的机位'))
-  const production = camera ? shotFixture(read,refs.findLast((r) => r.shot)) : film ? filmFixture(read,base) : messages.some((m) => m.role === 'user' && JSON.stringify(m.content).includes('试写关印剧本'))
+  const letter = letterFixture(read,base,userText,resume)
+  const production = letter ?? (camera ? shotFixture(read,refs.findLast((r) => r.shot)) : film ? filmFixture(read,base) : messages.some((m) => m.role === 'user' && JSON.stringify(m.content).includes('试写关印剧本'))
     ? productionFixture(read, base, messages)
-    : null
+    : null)
   const history = userText.some((s) => s.includes('编排车站的明暗线'))
   const steps = history ? [
     ['world_read',{}],
@@ -535,7 +537,7 @@ export const model = createServer(async (req, res) => {
         role: 'assistant',
         content: enabled
           ? ok
-            ? camera ? '已送审第三镜的低机位版本，其余三镜保留。' : film ? '《旗讯》剧本和分镜已合并送审。四镜共 12 秒，24 帧每秒。' : production ? '剧本与两份作品已送审。' : inventory ? '草稿中有二十件，试演卸下一件后余十九件。' : discuss ? '本轮只讨论，不改稿。' : spontaneous ? '已接续末章。' : sketch
+            ? letter ? letter.message : camera ? '已送审第三镜的低机位版本，其余三镜保留。' : film ? '《旗讯》剧本和分镜已合并送审。四镜共 12 秒，24 帧每秒。' : production ? '剧本与两份作品已送审。' : inventory ? '草稿中有二十件，试演卸下一件后余十九件。' : discuss ? '本轮只讨论，不改稿。' : spontaneous ? '已接续末章。' : sketch
               ? '两条候选已试演。'
               : pinned
                 ? '已核对沈澄在 T9 的关联。'

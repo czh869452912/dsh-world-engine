@@ -6,6 +6,7 @@ export type Blocks = z.infer<typeof blocks>
 /** A copy of the approved writing material. No internal IDs, action, graph or project. */
 export interface VisibleScene {
   at: number
+  tellingAt?: number
   pov?: string
   entry?: string
   visible: string[]

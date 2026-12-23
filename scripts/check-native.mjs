@@ -98,6 +98,8 @@ try {
   const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1480, height: 900 } })
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
+  const historyTest=process.argv.includes('--history')
+  if(historyTest)page.on('console',m=>{if(m.type()==='error')errors.push(m.text().replace(/token=[^\s]+/g,'token=…'))})
   page.setDefaultTimeout(12000)
   const click = (t) => page.getByText(t, { exact: true }).first().click()
   const wait = (t) => page.getByText(t, { exact: true }).first().waitFor()
@@ -134,7 +136,12 @@ try {
     await click('探索')
     await click('资料库')
   }
-  if (process.argv.includes('--production')) {
+  if (historyTest) {
+    const { checkHistory } = await import('./check-history.mjs')
+    await checkHistory(page, env.DSH_WORLD_DB)
+    assert.deepEqual(errors, [])
+    console.log('Official DSH Web passed: full history, returned draft, POV, citations, approval and revalidation')
+  } else if (process.argv.includes('--production')) {
     const { checkProduction } = await import('./check-production.mjs')
     await checkProduction(page, env.DSH_WORLD_DB)
     assert.deepEqual(errors, [])

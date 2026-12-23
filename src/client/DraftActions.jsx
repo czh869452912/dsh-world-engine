@@ -1,6 +1,7 @@
 import { reference } from './composer.js'
 import React, { useState } from 'react'
 import { Revisions } from './Revisions.jsx'
+import { DraftMaterials } from './WritingPreview.jsx'
 
 export async function requestRevision({ task, step, head, status, request }, ask, action) {
   const latest = await action({ op: 'task', task, step })
@@ -105,6 +106,50 @@ export function DraftActions({ report, ask, action, inspect, fail }) {
         </p>
       )}
       {report.feedback && <p>作者意见 · {report.feedback}</p>}
+      {report.requireScene && <small>本任务要求完整现场</small>}
+      {report.validation.production?.map(({ work, unit, beat, reason }, i) => (
+        <p key={i}>{[work, unit, beat, reason].filter(Boolean).join(' · ')}</p>
+      ))}
+      {report.confirmation && (
+        <div className="dwProof">
+          <strong>复核后保留原稿</strong>
+          <p>历史有调整，以下场次的结果、可见材料和原文一致。确认后将另存一步，供你再审。</p>
+          {report.confirmation.changes?.map(({ id, title, fields }) => (
+            <details key={id}>
+              <summary>{title}</summary>
+              {fields.map(({ label, before, after }) => (
+                <div key={label}>
+                  <b>{label}</b>
+                  <p>原　{before}</p>
+                  <p>现　{after}</p>
+                </div>
+              ))}
+            </details>
+          ))}
+          <ul>
+            {report.confirmation.units.map(({ work, unit, title, number }) => (
+              <li key={JSON.stringify([work, unit])}>
+                {title ?? work} · 第 {number} 场
+              </li>
+            ))}
+          </ul>
+          <button
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true)
+              try {
+                await action({ op: 'reaffirmTask', task, step, token: report.confirmation.token })
+              } finally {
+                setBusy(false)
+              }
+            }}
+          >
+            确认 {report.confirmation.units.length} 场沿用原稿
+          </button>
+        </div>
+      )}
+      {!!report.confirmed?.length && <p>作者已确认沿用 {report.confirmed.length} 场原稿。</p>}
+      <DraftMaterials {...{ report, action }} />
       <div className="line">
         {report.request && (
           <button data-return-key={'task:' + task} onClick={() => inspect(report.request)}>

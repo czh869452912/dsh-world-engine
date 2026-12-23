@@ -24,7 +24,13 @@ export function placeholder(text?: string) {
 
 // Catch a bare emotional summary. Dramatic intent, eyelines and continuity
 // still need a person to read the scene. No minimum character or shot count.
-function summaryOnly(text: string) {
+export function summaryOnly(text: string) {
+  if (
+    /^(?:[\p{L}·]{0,8})?(?:权衡再三|思来想去|犹豫再三)[，, ]*(?:终于|最终)?(?:做出|作出|下定)(?:了)?(?:决定|决心)[。！.!]?$/u.test(
+      text.trim()
+    )
+  )
+    return true
   const phrases = text
     .split(/[，。；、,;！!？?\n]+/u)
     .map((s) => s.trim())

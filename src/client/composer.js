@@ -46,6 +46,13 @@ export function passageReference(page, start, end) {
 }
 
 export function productionReference(work, unit, beat, shot, view) {
+  if (!unit && beat?.history)
+    return reference(
+      '世界剧本',
+      beat.title ?? beat.id,
+      { script: true, beat: beat.id },
+      '用 world_read({line,base,script:true,beat}) 按 nextOffset 读完节点和步骤。局部修改用 beat.step，按原节点版本和步骤 ID 定位。改编按视角选择 picks，保留未选材料。'
+    )
   if (!unit)
     return reference(
       '剧情节点',

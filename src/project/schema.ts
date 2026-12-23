@@ -16,6 +16,7 @@ export function scenario(project: Project, registry = defaults) {
       const copy = structuredClone(project)
       delete copy.works
       delete copy.beats
+      delete copy.scriptDecisions
       const additions = compiledActions.parse(provider.compile(copy.extensions![key].data, copy))
       for (const action of additions)
         if (!action.id.startsWith(key + ':')) throw Error('推演行动缺少插件前缀 ' + key)

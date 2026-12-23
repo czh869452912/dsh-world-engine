@@ -300,3 +300,92 @@ test('old prose is linked in place only after an explicit script and a matching 
   assert.equal((await read({ script: true })).unbound, undefined)
   assert.deepEqual(current.project.works[0].units[0].result.pages, ['old-1', 'old-2'])
 })
+
+test('explicit scene capability example is runnable, paged, revisable and approved as a single author draft', async (t) => {
+  const { read, edit, accept, submit, book, db } = fixture(t, blank('来信'))
+  const [{ historyExample: example, operations }] = await read({ capabilities: ['script'] })
+  assert.match(operations.join(' '), /beat.step/)
+  assert.match(operations.join(' '), /picks/)
+  const records = [
+    ['lan', '林岚'],
+    ['zhou', '周叔'],
+    ['gate', '渡口']
+  ].map(([id, name]) => ({
+    op: 'entity.put',
+    kind: id === 'gate' ? 'location' : 'character',
+    id,
+    name
+  }))
+  const first = await edit([...records, example.beat, example.advance], {
+    objective: '写完整现场',
+    checks: [example.check]
+  })
+  assert.equal(first.status, 'validated')
+  const source = { line: book(), base: 1, draft: first.draft, script: true }
+  const page = await read({ ...source, beat: 'window' })
+  assert.equal(page.rows.find((r) => r.intent).intent, example.beat.intent)
+  assert.equal(page.summary.state, '结构齐备')
+  const detail = await read({ ...source, beat: 'window', step: 'drawer' })
+  assert.equal(detail.source, 'event:close')
+  assert.equal(detail.uses.total, 0)
+  const heard = await read({ draft: first.draft, actor: 'lan', at: 8 })
+  assert.deepEqual(heard.facets, [{ at: 8, via: 'hearing', text: '窗里咚的一声。' }])
+  assert.doesNotMatch(JSON.stringify(heard), /drawer|抽屉|膝盖|knee/)
+  assert.equal((await read({ draft: first.draft, actor: 'lan', at: 7 })).facets, undefined)
+  assert.equal((await read({ ...source, coverage: 'missing' })).total, 0)
+  await assert.rejects(read({ ...source, step: 'drawer' }), /beat/)
+  await assert.rejects(read({ ...source, actor: 'lan', beat: 'window' }), /作者/)
+  const next = await edit(
+    [
+      {
+        op: 'beat.step',
+        id: 'window',
+        version: detail.version,
+        step: 'drawer',
+        replace: { ...detail.step, text: '膝盖一顶，抽屉关上了。木头磕响。' }
+      },
+      example.adaptation
+    ],
+    { draft: first.draft }
+  )
+  const brief = await read({ scene: { unit: 'hear' }, draft: next.draft })
+  assert.doesNotMatch(JSON.stringify(brief), /抽屉|膝盖|drawer/)
+  const done = await edit([example.manuscript], { draft: next.draft })
+  assert.equal(done.status, 'validated')
+  const check = await read({ ...source, draft: done.draft, beat: 'window', step: 'drawer' })
+  assert.equal(check.uses.rows[0].page, 'hear-1')
+  assert.equal(db.head(book()).through, 0)
+  const pending = await submit(done.draft, 'example-submit')
+  accept(pending.request, 'example-submit')
+  const head = db.head(book())
+  assert.equal(head.project.works.length, 1)
+  assert.deepEqual((await read({ actor: 'lan' })).facets, heard.facets)
+  const original = await read({ line: book(), base: 2, script: true, event: 'close' })
+  assert.equal(original.rows[0].text, example.manuscript.paragraphs[0])
+  await assert.rejects(read({ line: book(), base: 1, script: true, beat: 'window' }), /正史已更新/)
+})
+
+test('the full-scene guide runs from an unbound session through separate history and adaptation approvals', async (t) => {
+  const { readFile } = await import('node:fs/promises')
+  const doc = await readFile(new URL('../docs/reference/history.md', import.meta.url), 'utf8')
+  const [first, [plan, write]] = [...doc.matchAll(/```json\s*([\s\S]*?)```/g)].map((m) => JSON.parse(m[1]))
+  const { db, book, read, edit, submit, accept } = fixture(t)
+  const initial = await edit(first.changes, {
+    objective: first.objective,
+    title: first.title,
+    checks: first.checks
+  })
+  assert.equal(initial.status, 'validated')
+  assert.equal(initial.requireScene, true)
+  const pending = await submit(initial.draft, 'first-pending')
+  accept(pending.request, 'first-pending')
+  assert.equal(db.head(book()).project.works, undefined)
+  const arranged = await edit([plan], { base: 1, objective: '把取信一幕写成限知小说' })
+  const scene = await read({ scene: { unit: plan.unit }, draft: arranged.draft })
+  assert.deepEqual(scene.scene.visible, ['窗里咚的一声。'])
+  const result = await edit([write], { draft: arranged.draft })
+  assert.equal(result.status, 'validated')
+  const written = await submit(result.draft, 'second-pending')
+  accept(written.request, 'second-pending')
+  assert.equal(db.head(book()).project.passages[0].text, write.paragraphs[0])
+})

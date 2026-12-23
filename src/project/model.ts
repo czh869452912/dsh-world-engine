@@ -268,13 +268,73 @@ const list = (item: z.ZodString, max = 12) =>
     .min(1)
     .max(max)
     .refine((v) => new Set(v).size === v.length, '引用重复')
-export const sources = list(
+const eventRef = z
+  .string()
+  .trim()
+  .regex(/^event:.+$/s, '用 event:事件ID')
+  .max(1206)
+export const sources = list(eventRef)
+// A scene describes an event, it never creates one. Only an explicitly
+// selected facet is eligible to leave the author workspace.
+const perception = z
+  .object({
+    id,
+    text: note,
+    viewer: id.optional(),
+    via: z.enum(['sight', 'hearing', 'touch', 'smell', 'taste']).optional(),
+    scope: z.enum(['narrator', 'external']).optional(),
+    verbatim: z.literal(true).optional()
+  })
+  .strict()
+  .refine(
+    (f) => (f.viewer ? !!f.via && !f.scope : !!f.scope && !f.via),
+    '片段请给 viewer 和感官 via，或单独指定 scope'
+  )
+export const historyStep = z
+  .object({
+    id,
+    kind: z.enum(['action', 'dialogue', 'sound', 'environment']),
+    actor: id.optional(),
+    text: note,
+    source: eventRef.optional(),
+    outcome: z.enum(['success', 'failed', 'expired']).optional(),
+    changes: z
+      .array(z.object({ key: id, from: value.optional(), to: value }).strict())
+      .min(1)
+      .max(12)
+      .optional(),
+    facts: z
+      .array(z.object({ key: id, equals: value }).strict())
+      .min(1)
+      .max(12)
+      .optional(),
+    facets: z.array(perception).max(16).optional()
+  })
+  .strict()
+  .refine((s) => JSON.stringify(s).length <= 8000, '单步超过 8000 个 JSON 字符，请按行动分步')
+const historyBase = {
+  format: z.literal(1),
+  stage: z.literal('draft').optional(),
+  act: id.optional(),
+  order: time.optional()
+}
+export const history = z.discriminatedUnion('kind', [
   z
-    .string()
-    .trim()
-    .regex(/^event:.+$/s, '用 event:事件ID')
-    .max(1206)
-)
+    .object({
+      ...historyBase,
+      kind: z.literal('scene'),
+      heading: note.optional(),
+      present: z.array(id).max(80).optional(),
+      start: note.optional(),
+      silent: z.boolean().optional(),
+      steps: z.array(historyStep).max(256).optional(),
+      end: note.optional()
+    })
+    .strict(),
+  z.object({ ...historyBase, kind: z.literal('note'), text: note.optional() }).strict()
+])
+export type HistoryStep = z.infer<typeof historyStep>
+export type History = z.infer<typeof history>
 export const beat = z
   .object({
     id,
@@ -282,6 +342,7 @@ export const beat = z
     title: id.optional(),
     threads: list(id, 8),
     story: z.string().trim().min(1).max(4000).optional(),
+    history: history.optional(),
     intent: note,
     choice: note,
     stakes: note,
@@ -336,10 +397,31 @@ export const sceneSpec = z
     '场次时长必须落在指定帧率的整帧上'
   )
 export type SceneSpec = z.infer<typeof sceneSpec>
+const pick = z.object({ beat: id, step: id, facet: id }).strict()
+export const uses = z
+  .array(
+    z
+      .object({
+        pick: z.number().int().min(0).max(63),
+        row: z.number().int().min(1).max(100),
+        quote: note,
+        shot: id.optional()
+      })
+      .strict()
+  )
+  .max(128)
 export const arrangement = z
   .object({
     beats: list(id),
     pov: id.optional(),
+    view: z.enum(['narrator', 'external']).optional(),
+    picks: z.array(pick).min(1).max(64).optional(),
+    requires: z
+      .array(pick.extend({ unit: id }))
+      .min(1)
+      .max(16)
+      .optional(),
+    tellingAt: time.optional(),
     at: time.optional(),
     entry: note.optional(),
     show: z.array(note).max(12).optional(),
@@ -428,6 +510,11 @@ export const blocks = z.array(block).min(1).max(100)
 const result = z
   .object({
     version: id,
+    uses: uses.optional(),
+    sources: z
+      .array(z.object({ beat: id, version: id }).strict())
+      .max(12)
+      .optional(),
     styleVersion: id.optional(),
     disclosed: z
       .array(z.number().int().nonnegative())
@@ -442,7 +529,13 @@ const result = z
     notes: z.array(note).max(12).optional()
   })
   .strict()
-export const unit = arrangement.extend({ id, version: id, result: result.optional() })
+export const unit = arrangement.extend({
+  id,
+  version: id,
+  result: result.optional(),
+  // Internal snapshot of selected evidence. Never accepted as work.plan input.
+  selection: z.string().min(1).max(131072).optional()
+})
 export const work = z
   .object({
     id,
@@ -456,6 +549,9 @@ export const work = z
   .strict()
 export type Work = z.infer<typeof work>
 export type Unit = Work['units'][number]
+export const scriptDecision = z
+  .object({ event: id, status: z.enum(['deferred', 'uncertain', 'archived']), reason: note })
+  .strict()
 export const schema = z
   .object({
     world: id,
@@ -467,6 +563,7 @@ export const schema = z
       .optional(),
     horizon: time,
     beats: z.array(beat).max(5000).optional(),
+    scriptDecisions: z.array(scriptDecision).max(5000).optional(),
     works: z.array(work).max(100).optional(),
     relations: z.array(relation).max(5000).optional(),
     extensions: z

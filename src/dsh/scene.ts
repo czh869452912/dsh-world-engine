@@ -3,6 +3,22 @@ import { passageTimes } from '../project/chapters.js'
 import { contextContacts } from '../knowledge/related.js'
 import { mind, observe, inspectWork } from '../engine/index.js'
 import type { Library } from '../project/store.js'
+import type { View } from '../knowledge/graph.js'
+import { scriptIndex } from '../project/script.js'
+import { historyLens } from '../project/history.js'
+
+// Candidate perceptions describe experience. Only messages affect mind().
+export function actorScene(v: View, base: number, actor: string, horizon: number) {
+  const log = { ...v, world: v.project.world, branch: v.project.branch }
+  const facets = v.project.beats?.some((b) => b.history) ? historyLens(scriptIndex(v), actor, horizon) : []
+  return JSON.stringify({
+    base,
+    horizon,
+    mind: mind(log, actor, horizon),
+    observations: observe(log, actor, horizon),
+    ...(facets.length && { facets })
+  })
+}
 export function readScene(
   db: Library,
   book: string,
@@ -39,13 +55,7 @@ export function readScene(
   if (passage !== undefined && !scene) throw Error('场景事件不可用')
   const horizon = passage === undefined ? p.horizon : passageTimes(head).get(passage)!
   const log = { ...head, world: p.world, branch: p.branch }
-  if (actor !== undefined)
-    return JSON.stringify({
-      base: head.base + 1,
-      horizon,
-      mind: mind(log, actor, horizon),
-      observations: observe(log, actor, horizon)
-    })
+  if (actor !== undefined) return actorScene(head, head.base + 1, actor, horizon)
   const { review, checks } = inspectWork({ ...p, id: p.world }, log, cut)
   return JSON.stringify({
     world: p.world,

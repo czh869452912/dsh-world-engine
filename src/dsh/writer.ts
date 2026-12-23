@@ -4,18 +4,10 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { Library } from '../project/store.js'
 import { id } from '../project/model.js'
 import { digest } from '../project/digest.js'
-import { writingBrief } from '../project/works.js'
-import { candidate, editTask } from '../application/tasks.js'
+import { previewWriting, writingScope, writingSource } from '../application/authorization.js'
+import { editTask } from '../application/tasks.js'
 
-const binding = z
-  .object({
-    session: id,
-    request: id,
-    work: id.default('main'),
-    unit: id,
-    draft: z.object({ task: id, step: z.number().int().positive() }).strict().optional()
-  })
-  .strict()
+const binding = writingSource.extend({ session: id })
 export type WriterBinding = z.input<typeof binding>
 const output = {
   schema: { type: 'string' as const },
@@ -30,13 +22,10 @@ export function registerWriter(ctx: Context, db: Library, book: string, config: 
   const task = pin.draft?.task ?? 'writer-' + digest([book, pin])
   function source(session?: string) {
     if (session !== pin.session || db.bound(pin.session)) throw unavailable()
-    const head = db.head(book)
-    if (!head || head.request !== pin.request) throw unavailable()
-    const row = pin.draft && db.task(book, task)
-    if (pin.draft && (!row || row.base !== head.base + 1 || row.proposal || row.step !== pin.draft.step))
-      throw unavailable()
-    const view = pin.draft ? candidate(db, book, task, pin.draft.step) : head
-    return { base: head.base + 1, brief: writingBrief(view, db.registry, pin.work, pin.unit) }
+    if (!db.approvedBrief(writingScope(book, pin))) throw unavailable()
+    const { allowed, base, brief } = previewWriting(db, book, pin)
+    if (!allowed) throw unavailable()
+    return { base, brief }
   }
   ctx.tools.register(
     defineTool({

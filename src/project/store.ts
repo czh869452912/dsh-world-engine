@@ -2,6 +2,8 @@ import { assessAnchors, changedLocks } from './anchors.js'
 import { describeSelection, type NodeFocus } from '../knowledge/selection.js'
 import { responseProblems } from './responses.js'
 import { productionIssues, verifyProductionVersions } from './productionReview.js'
+import { completeHistory, requestedHistory, repeatedOutcome, idsOf } from './historyReview.js'
+import { digest } from './digest.js'
 import { Registry } from '../services/registry.js'
 import { builtin } from '../plugins/index.js'
 import { DatabaseSync } from 'node:sqlite'
@@ -78,6 +80,24 @@ export class Library {
       book TEXT PRIMARY KEY, base INTEGER NOT NULL, passage TEXT NOT NULL, actor TEXT, start INTEGER NOT NULL, end INTEGER NOT NULL
     );
     CREATE UNIQUE INDEX IF NOT EXISTS one_commit ON entries(book,base) WHERE status='accepted';
+    CREATE TABLE IF NOT EXISTS script_versions(
+      book TEXT NOT NULL, beat TEXT NOT NULL, version TEXT NOT NULL, fingerprint TEXT NOT NULL,
+      PRIMARY KEY(book,beat,version)
+    );
+    CREATE TABLE IF NOT EXISTS script_retired(
+      book TEXT NOT NULL, beat TEXT NOT NULL, part TEXT NOT NULL, PRIMARY KEY(book,beat,part)
+    );
+    CREATE TABLE IF NOT EXISTS writing_approvals(
+      scope TEXT PRIMARY KEY, preview TEXT NOT NULL, session TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS scene_requests(
+      session TEXT PRIMARY KEY, book TEXT NOT NULL, base INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS local_samples(
+      book TEXT NOT NULL, work TEXT NOT NULL, unit TEXT NOT NULL, id TEXT NOT NULL,
+      payload TEXT NOT NULL, PRIMARY KEY(book,id)
+    );
+    CREATE INDEX IF NOT EXISTS samples_by_scene ON local_samples(book,work,unit);
    `)
   }
   // data_version tracks commits on other connections. total_changes covers
@@ -90,6 +110,62 @@ export class Library {
   }
   close() {
     this.db.close()
+  }
+  approvedBrief(scope: string) {
+    return this.db.prepare('SELECT preview FROM writing_approvals WHERE scope=?').get(scope)?.preview as
+      | string
+      | undefined
+  }
+  decideBrief(session: string, book: string, scope: string, preview: string, allow: boolean) {
+    if (this.bound(session) !== book) throw Error('请切回原书后核对取材')
+    if (allow)
+      this.db.prepare('INSERT OR REPLACE INTO writing_approvals VALUES(?,?,?)').run(scope, preview, session)
+    else this.db.prepare('DELETE FROM writing_approvals WHERE scope=?').run(scope)
+  }
+  requireScene(session: string, book: string, base: number, enabled: boolean) {
+    if (this.bound(session) !== book || this.workingHead(book)?.base !== base - 1)
+      throw Error('版本已变，请重新核对')
+    if (enabled)
+      this.db.prepare('INSERT OR REPLACE INTO scene_requests VALUES(?,?,?)').run(session, book, base)
+    else this.db.prepare('DELETE FROM scene_requests WHERE session=? AND book=?').run(session, book)
+    this.record(book, session, enabled ? '指定完整现场' : '取消完整现场要求', undefined, undefined, base)
+  }
+  sceneRequired(session: string, book: string, base?: number) {
+    if (base === undefined)
+      return !!this.db
+        .prepare(
+          "SELECT 1 FROM scene_requests r WHERE session=? AND book=? AND base=(SELECT COALESCE(MAX(e.base)+1,0) FROM entries e WHERE e.book=r.book AND e.status='accepted')"
+        )
+        .get(session, book)
+    return !!this.db
+      .prepare('SELECT 1 FROM scene_requests WHERE session=? AND book=? AND base=?')
+      .get(session, book, base)
+  }
+  // Offline production notes cannot publish a passage, change a grant, or
+  // enqueue a provider request. Preserve the exact input across upgrades.
+  saveSample(
+    session: string,
+    book: string,
+    source: { request: string; work: string; unit: string },
+    payload: string
+  ) {
+    return this.tx(() => {
+      if (this.bound(session) !== book || this.head(book)?.request !== source.request)
+        throw Error('请核对已采纳版本和本场材料')
+      const id = digest([book, payload])
+      const saved = this.db
+        .prepare('INSERT OR IGNORE INTO local_samples VALUES(?,?,?,?,?)')
+        .run(book, source.work, source.unit, id, payload)
+      if (saved.changes) this.record(book, session, '保留本地试样', undefined, source.request)
+      return id
+    })
+  }
+  samples(book: string, work: string, unit: string, offset: number) {
+    return this.db
+      .prepare(
+        'SELECT id,payload FROM local_samples WHERE book=? AND work=? AND unit=? ORDER BY rowid DESC LIMIT 11 OFFSET ?'
+      )
+      .all(book, work, unit, offset) as { id: string; payload: string }[]
   }
   private tx<T>(fn: () => T) {
     if (this.db.isTransaction) return fn()
@@ -497,6 +573,7 @@ export class Library {
         if (!parents.length || (parents[0].book !== book && origin.kind !== 'parallel'))
           throw Error('来源版本不匹配')
         if (changedLocks(parents[0].project, project).length) throw Error('不能在分岔时更改锁定条件')
+        if (origin.kind === 'fork') verifyProductionVersions(parents[0].project, project)
         const child = randomUUID()
         const first = this.propose(child, 0, name, { ...project, branch: name })
         this.decide(first.request, true)
@@ -511,7 +588,8 @@ export class Library {
   }
   bound(session: string) {
     return this.db.prepare('SELECT book FROM world_sessions WHERE session=?').get(session)?.book as
-      string | undefined
+      | string
+      | undefined
   }
   createBound(session: string, project: unknown) {
     return this.tx(() => {
@@ -604,7 +682,8 @@ export class Library {
         ? this.db.prepare(fields + 'writing_focus WHERE book=?').get(book)
         : this.db.prepare(fields + 'session_focus WHERE book=? AND session=?').get(book, session)
     return row as
-      { base: number; passage: string; actor: string | null; start: number; end: number } | undefined
+      | { base: number; passage: string; actor: string | null; start: number; end: number }
+      | undefined
   }
   setFocus(
     book: string,
@@ -646,6 +725,55 @@ export class Library {
       return this.focus(book, session)
     })
   }
+  private scriptIdentities(
+    book: string,
+    previous: ReturnType<Library['head']>,
+    v: ReturnType<typeof evaluate>,
+    commit: boolean
+  ) {
+    if (!previous?.project.beats?.length && !v.project.beats?.length) return
+    const earlier = new Map(previous?.project.beats?.map((b) => [b.id, b]))
+    const proposed = new Map(v.project.beats?.map((b) => [b.id, b]))
+    if (
+      earlier.size === proposed.size &&
+      [...earlier].every(([id, b]) => proposed.get(id)?.version === b.version)
+    )
+      return
+    const version = this.db.prepare(
+      'SELECT fingerprint FROM script_versions WHERE book=? AND beat=? AND version=?'
+    )
+    const retired = this.db.prepare('SELECT 1 FROM script_retired WHERE book=? AND beat=? AND part=?')
+    const record = this.db.prepare('INSERT OR IGNORE INTO script_versions VALUES(?,?,?,?)')
+    const retire = this.db.prepare('INSERT OR IGNORE INTO script_retired VALUES(?,?,?)')
+    // A library created before history support has no identity index. Only
+    // on its first script change, recover this line's accepted versions in
+    // the write transaction. Never touch a stored snapshot or a read path.
+    if (previous && !this.db.prepare('SELECT 1 FROM script_versions WHERE book=?').get(book)) {
+      const originals = this.db.prepare(`
+        SELECT DISTINCT beat.value AS payload FROM entries e, json_each(e.payload,'$.project.beats') beat
+        WHERE e.book=? AND e.status='accepted' ORDER BY e.base
+      `)
+      for (const row of originals.iterate(book)) {
+        const b = JSON.parse(String(row.payload))
+        record.run(book, id.parse(b.id), id.parse(b.version), digest(b))
+      }
+    }
+    for (const id of new Set([...earlier.keys(), ...proposed.keys()])) {
+      const a = earlier.get(id),
+        b = proposed.get(id)
+      if (a && a.version === b?.version) continue
+      const parts = new Set(b ? idsOf(b) : [])
+      if (b) {
+        const prior = version.get(book, id, b.version)
+        if (prior && prior.fingerprint !== digest(b)) throw Error('剧本旧版本号已用于其他内容 ' + id)
+        for (const part of parts)
+          if (retired.get(book, id, part)) throw Error('已删除的步骤或片段编号不能复用 ' + id + ' / ' + part)
+      }
+      if (!commit) continue
+      for (const item of [a, b]) if (item) record.run(book, id, item.version, digest(item))
+      if (a) for (const part of idsOf(a)) if (!parts.has(part)) retire.run(book, id, part)
+    }
+  }
   propose(book: string, base: number, label: string, input: unknown, request: string = randomUUID()) {
     book = id.parse(book)
     request = id.parse(request)
@@ -667,6 +795,19 @@ export class Library {
       const last = this.head(book)
       if (base !== (last ? last.base + 1 : 0)) throw Error('版本已过期，请重新载入')
       verifyProductionVersions(last?.project, result.project)
+      this.scriptIdentities(book, last, result, false)
+      if (requestedHistory(label)) {
+        const issue = completeHistory(last?.project, result)
+        if (issue) throw Error(issue)
+      }
+      if (result.project.beats?.some((b) => b.history)) {
+        const issue = productionIssues(result)[0]
+        if (issue) throw Error([issue.beat, issue.work, issue.unit, issue.reason].filter(Boolean).join(' · '))
+      }
+      if (last) {
+        const conflict = repeatedOutcome(last, result)[0]
+        if (conflict) throw Error(conflict.reason)
+      }
       if (last) {
         for (const [key, pin] of Object.entries(last.project.extensions ?? {})) {
           if (result.project.extensions?.[key]?.version !== pin.version)
@@ -689,7 +830,8 @@ export class Library {
   }
   feedback(request: string) {
     return this.db.prepare('SELECT note FROM review_notes WHERE request=?').get(request)?.note as
-      string | undefined
+      | string
+      | undefined
   }
   decide(request: string, approve: boolean, note?: string, confirmLocks = false) {
     return this.tx(() => {
@@ -701,6 +843,15 @@ export class Library {
         const head = this.head(row.book)
         if (row.base !== (head ? head.base + 1 : 0)) throw Error('版本已过期，请重新载入')
         const replay = evaluate(row.project, this.registry)
+        const needsScene = this.db
+          .prepare(
+            "SELECT 1 FROM creative_tasks WHERE book=? AND proposal=? AND json_extract(payload,'$.requireScene')=1"
+          )
+          .get(row.book, row.request)
+        if (needsScene) {
+          const gap = completeHistory(head?.project, replay)
+          if (gap) throw Error(gap)
+        }
         if (
           (['events', 'waiting', 'through', 'review'] as const).some(
             (k) => JSON.stringify(replay[k]) !== JSON.stringify(row[k])
@@ -711,10 +862,11 @@ export class Library {
           throw Error('请作者单独确认已锁定锚点的更改')
         if (assessAnchors(replay).some((r) => r.blocked)) throw Error('违反已锁定的故事锚点，请先修订')
         if (responseProblems(replay).length) throw Error('人物回应的依据或行动未成立，请先复核')
-        const issue = productionIssues(replay)[0]
+        const issue = productionIssues(replay)[0] ?? (head ? repeatedOutcome(head, replay)[0] : undefined)
         if (issue) throw Error([issue.beat, issue.work, issue.unit, issue.reason].filter(Boolean).join(' · '))
         if (replay.review.stale.length)
           throw Error('正文引用缺失或未成功的事件 ' + replay.review.stale.join('、'))
+        this.scriptIdentities(row.book, head, replay, true)
       }
       if (note?.trim())
         this.db.prepare('INSERT INTO review_notes(request,note) VALUES(?,?)').run(request, note.trim())

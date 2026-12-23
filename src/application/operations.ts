@@ -1,5 +1,5 @@
 import { assessAnchors } from '../project/anchors.js'
-import { scriptIndex } from '../project/script.js'
+import { pinSelection, scriptIndex } from '../project/script.js'
 import { digest } from '../project/digest.js'
 import { productionIssues } from '../project/productionReview.js'
 import { responseProblems } from '../project/responses.js'
@@ -55,6 +55,22 @@ export function editProject(source: Project, ops: Command[], version: string, re
       )
     }
   }
+  // Freeze new evidence only on a write, never by loading old projects.
+  for (const work of p.works ?? [])
+    for (const unit of work.units) {
+      if (
+        unit.version !== version ||
+        unit.selection !== undefined ||
+        (!unit.reports?.length && !unit.picks?.length)
+      )
+        continue
+      const current = context.script()
+      try {
+        pinSelection(unit, current)
+      } catch {
+        /* A partial plan is saved with a concrete production issue below. */
+      }
+    }
   return p
 }
 export function validate(view: ReturnType<typeof evaluate>, checks: Check[], registry = defaults) {

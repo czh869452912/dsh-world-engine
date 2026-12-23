@@ -13,6 +13,9 @@ export function sessionContext(db: Library, session: string) {
   const focus = book && (db.nodeFocus(book, session) ?? db.focus(book, session))
   return [
     mode,
+    book &&
+      db.sceneRequired(session, book) &&
+      '作者要求本版本新任务交付完整现场。用 world_read({capabilities:["script"]}) 核对 historyExample，写连续步骤和结果依据，简记或阶段稿不能交付。',
     book && db.hasBranches(book) && '当前世界线 ' + book + '。切线后先 world_read() 核对 line、base。',
     focus && '作者曾选中资料，使用前以 world_read({selected:true}) 核对版本和视角。'
   ]
@@ -22,7 +25,66 @@ export function sessionContext(db: Library, session: string) {
 
 export const scriptGuide =
   '剧情设计、编排、写剧情或剧本，默认只写世界剧本，用 beat.put 记录明暗线与多线交汇，advance 核对结果。' +
+  '明确要完整现场时用 history，查 capabilities:["script"]。有 history 不必重写 story。' +
   '作者明确要小说、续写正文或改编时，才按剧本编排 scene 或 work.plan，再用 work.write 写作品。'
+
+// Explicitly requested full-scene path. Keep this out of recurring reminders.
+export const historyExample = {
+  setup:
+    '先登记 character:lan、character:zhou、location:gate。以下只示范无对白的一步。实际交付须逐步写清经过。',
+  beat: {
+    op: 'beat.put',
+    id: 'window',
+    threads: ['正文'],
+    place: 'location:gate',
+    cast: [{ ref: 'character:lan', role: '取件人' }],
+    intent: '藏好原信',
+    choice: '周叔合上抽屉',
+    stakes: '声响引起注意',
+    attempt: { id: 'close', actor: 'zhou', at: 8 },
+    history: {
+      format: 1,
+      kind: 'scene',
+      act: 'letter',
+      order: 2,
+      heading: '夜 · 取件窗',
+      present: ['lan', 'zhou'],
+      start: '玻璃隔着两人，抽屉半开。',
+      silent: true,
+      steps: [
+        {
+          id: 'drawer',
+          kind: 'action',
+          actor: 'zhou',
+          text: '周叔用膝盖顶回抽屉。木头磕响。',
+          facets: [
+            { id: 'knock', viewer: 'lan', via: 'hearing', text: '窗里咚的一声。' },
+            { id: 'knee', scope: 'narrator', text: '周叔用膝盖合上抽屉。' }
+          ]
+        }
+      ],
+      end: '抽屉关紧，两人仍在窗前。'
+    }
+  },
+  advance: { op: 'advance', to: 8 },
+  check: { kind: 'history.delivery', beats: ['window'] },
+  adaptation: {
+    op: 'work.plan',
+    unit: 'hear',
+    beats: ['window'],
+    pov: 'lan',
+    at: 8,
+    picks: [{ beat: 'window', step: 'drawer', facet: 'knock' }],
+    goal: '写意外听见的响声',
+    stop: '声响落下'
+  },
+  manuscript: {
+    op: 'work.write',
+    unit: 'hear',
+    paragraphs: ['窗里咚的一声。'],
+    uses: [{ pick: 0, row: 1, quote: '咚的一声' }]
+  }
+}
 
 export const beatExample =
   '{op:"beat.put",id:"gate",threads:["正文"],story:"船将离岸，林岚以通行证换取登船机会。",intent:"赶上末班船",choice:"林岚交出通行证",stakes:"返程将无法过关",attempt:{id:"pass",actor:"lin",at:1}}'
@@ -128,7 +190,7 @@ export function checkScriptInput(changes: Change[], project: Project) {
 export function draftObjective(operations: Change[], prose: boolean) {
   const has = (...ops: string[]) => operations.some((o) => ops.includes(String(o.op)))
   if (has('remove', 'message.remove', 'member.remove', 'asset.unlink', 'thread.detach')) return '移除与修订'
-  if (!prose && has('beat.put')) return '剧本创作'
+  if (!prose && has('beat.put', 'beat.step', 'script.defer')) return '剧本创作'
   if (!prose && has('thread.step')) return '暗线推进'
   if (
     operations.every((o) =>

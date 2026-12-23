@@ -84,6 +84,33 @@ export const productionStyle = `
 .dwProduction .dwActionMap li[data-focus=true]{border-color:var(--flare);background:var(--tint)}
 .dwProduction .dwActionMap>small{font-size:12px}
 .dwProduction .dwChangedWork .dwActionMap ol{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr));gap:4px}
+.dwProduction .dwHistory{margin:12px 0;background:var(--plot);padding:12px clamp(10px,3cqw,28px);border-top:2px solid var(--rule)}
+.dwProduction .dwHistoryHeading{display:flex;gap:4px 14px;flex-wrap:wrap;align-items:baseline;padding-bottom:10px;border-bottom:1px solid var(--edge)}
+.dwProduction .dwHistoryHeading>strong{font-size:16px}
+.dwProduction .dwHistory .dwHistoryBoundary{font:14px/1.8 system-ui;margin:10px 0;color:var(--mute)}
+.dwProduction .dwHistoryRow{display:grid;grid-template-columns:26px minmax(0,1fr);margin:10px 0}
+.dwProduction .dwHistoryNo{font:12px/2.5 var(--mono);color:var(--mute)}
+.dwProduction .dwHistoryRow>div>p{margin:0;font:16px/1.95 Georgia,SimSun,serif}
+.dwProduction .dwHistoryRow[data-kind=dialogue]>div{padding-inline-start:clamp(0px,6cqw,65px)}
+.dwProduction .dwHistoryRow>div>strong{color:var(--mark);font-size:13px}
+.dwProduction .dwHistoryRow details{border:0;padding:1px 0}
+.dwProduction .dwHistoryRow summary{font-size:12px;color:var(--mute)}
+.dwProduction .dwHistoryRow summary:hover,.dwProduction .dwHistoryRow details[open] summary{color:var(--mark)}
+.dwProduction .dwHistoryRow .dwProdLinks{margin-top:8px}
+.dwProduction .dwWorkText>[data-linked=true]{border-left:2px solid var(--flare);background:var(--tint);padding-inline:10px}
+.dwProduction .dwLens,.dwProduction .dwCoverage{margin-bottom:12px}
+.dwProduction .dwLens .dwWorkText{margin:12px 0}
+.dwTerminal .dwProduction .dwLens input{width:6em;display:inline-block}
+.dwProduction .dwLens .dwSceneNav{margin-bottom:6px}
+.dwTerminal .dwGrant{min-width:0;overflow-wrap:anywhere}
+.dwTerminal .dwGrant select{max-width:100%}
+.dwTerminal .dwGrant summary{cursor:pointer;color:var(--mark)}
+.dwTerminal .dwGrant dl{margin:6px 0}
+.dwTerminal .dwGrant dt{font-size:12px;font-weight:600;color:var(--mark)}
+.dwTerminal .dwGrant dd{margin:2px 0 6px;padding-left:9px;border-left:1px solid var(--edge);white-space:pre-wrap;font:14px/1.65 system-ui}
+.dwTerminal .dwGrant ol{margin:2px 0;padding-inline-start:22px}
+.dwTerminal .dwGrant pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflow:auto}
+.dwTerminal .dwGrant button{margin-block:8px}
 @container (min-width:760px){
  .dwProduction .dwProdSplit:not(.dwNodeReader){grid-template-columns:minmax(0,2.3fr) minmax(240px,1fr)}
  .dwProduction .dwProdSplit>div+div{border:0;border-left:1px solid var(--edge)}

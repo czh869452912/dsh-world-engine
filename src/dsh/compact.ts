@@ -1,6 +1,14 @@
 import { authorBrief, deliverySummary } from '../application/brief.js'
-import { beatExample, checkScriptInput, draftObjective, normalizeRecord, scriptGuide } from './authoring.js'
+import {
+  beatExample,
+  checkScriptInput,
+  draftObjective,
+  normalizeRecord,
+  scriptGuide,
+  historyExample
+} from './authoring.js'
 import { mainPageId, scriptPage } from '../project/script.js'
+import { scriptReading } from '../project/scriptReading.js'
 import { digest } from '../project/digest.js'
 import { blockers } from '../application/blockers.js'
 import { streamSketch } from '../application/live.js'
@@ -18,14 +26,14 @@ import { candidate, review, editTask, submit, changesSince } from '../applicatio
 import type { Library } from '../project/store.js'
 import { query, readNodes } from '../knowledge/query.js'
 import { contextContacts, readRelated } from '../knowledge/related.js'
-import { beliefs, forecast, mind, observe } from '../engine/index.js'
+import { beliefs, forecast } from '../engine/index.js'
 import { continuationTitle, passageTimes } from '../project/chapters.js'
 import { writingBrief, authorManuscript } from '../project/works.js'
 import { newStory } from './binding.js'
 import { blank, evaluate, scenario } from '../project/schema.js'
 import { compare } from '../project/changes.js'
 import { threadPage } from '../project/threads.js'
-import { readScene } from './scene.js'
+import { actorScene, readScene } from './scene.js'
 import { describeSelection } from '../knowledge/selection.js'
 import { removalPreview, removalsPreview } from '../project/removal.js'
 
@@ -60,6 +68,14 @@ function editError(error: unknown, draft?: string) {
         .join(' / ') + '。操作格式见 world_read({capabilities:[]}) 及对应领域。'
   }
   const hints: string[] = []
+  if (/\.history\b|\.facets\b|\.picks\b|\.place\b|\.cast\b|\.pov\b|找不到已登记的引用/.test(reason))
+    hints.push(
+      '用 world_read({capabilities:["script"]}) 的 historyExample 核对字段。place:"location:gate"，cast:[{ref:"character:lan",role:"取件人"}]，pov:"lan"。先核对登记 ID。'
+    )
+  if (/步骤|片段|前置披露|\.uses\b/.test(reason))
+    hints.push(
+      '用 world_read({script:true,beat,step,draft}) 核对原步骤和版本。编排重选用 work.plan，成稿检查 uses 的 pick、row 和 quote。'
+    )
   if (/找不到档案/.test(reason))
     hints.push(
       '。请用 world_query({query:"名称",draft}) 查 ref。若对象只在已退回稿中，先用 world_read() 找原 draft，读取并修订该稿，不要从正史另建。'
@@ -141,7 +157,11 @@ function receipt(r: ReturnType<typeof review>, phase: 'read' | 'edit' | 'submit'
             '请区分推演结果和未来安排。',
           rejected:
             '此稿已解锁。按作者要求和 feedback 用 world_edit({draft,changes}) 修订同一草稿，完成后用最新 draft 重新 world_submit。',
-          blocked: '按 validation 用 world_edit({draft,changes}) 修订同一草稿。',
+          blocked:
+            '按 validation 用 world_edit({draft,changes}) 修订同一草稿。' +
+            (r.validation.production?.length
+              ? '用 world_read({script:true,beat,draft}) 查步骤和版本。若仅调整幕后信息，请作者在任务中复核原稿。'
+              : ''),
           stale: '正史已更新。用 world_read({since:base}) 核对后另建草稿。'
         } as Record<string, string>
       )[r.status] ?? legacyNext)
@@ -240,7 +260,7 @@ export function registerCompact(
     defineTool({
       name: 'world_read',
       description:
-        '空参读当前版本、剧本、作品和 drafts。script:true 按时间读剧本，可加 thread、query、offset、draft。引用带 line、base 核对版本。draft 查稿件与审阅反馈。scene:{unit,work?} 只取本场写稿材料，可带 draft。' +
+        '空参读当前版本、剧本、作品和 drafts。script:true 按时间读剧本，可加 thread、query、offset、draft。精读用 beat 和可选 step，原段按 event，补建按 coverage。引用带 line、base 核对版本。draft 查稿件与审阅反馈。scene:{unit,work?} 取作者侧本场写稿预览，可带 draft。' +
         'threads:true 查故事线。actor 查人物所知，可带 at、draft。selected:true 读旧选段。passage 读原段。focus、sketch 分别单独读星图或草图引用。查作者原稿用 scene 加 manuscript:true，可传 shot 镜号或 offset。' +
         '按 refs 数组读对象，related 数组查生效关系，可加 kind、labels、direction、fields、followKinds、query、limit、offset、at、draft。unlinked:true 查孤立档案。removal 或 removals 查删除影响。' +
         'lines:true 查世界线。since 查版本变化。request、at、cut、mode(reader/author/character) 回看，人物加 actor。request 和 compareTo 比较版本。capabilities:[] 列操作，["script"] 或 ["beat.put"] 等领域或操作名查格式。',
@@ -251,6 +271,14 @@ export function registerCompact(
         lines: { type: 'boolean' },
         threads: { type: 'boolean' },
         script: { type: 'boolean' },
+        beat: { ...str, description: '与 script:true 搭配，按节点 ID 精读现场。按 nextOffset 续读。' },
+        step: { ...str, description: '与 script:true,beat 搭配，按步骤 ID 核对原文与成稿引用。' },
+        event: { ...str, description: '与 script:true 搭配，按原事件 ID 查连续原段、关联线和已建节点。' },
+        coverage: {
+          ...str,
+          description:
+            '与 script:true 搭配。missing 缺节点、unbound 未关联原稿、summaries 待展开、deferred 暂缓等决定。'
+        },
         thread: { ...str, description: '只与 script:true 搭配，用登记线 ID 或“正文”筛选。' },
         scene: { type: 'object', properties: { work: str, unit: str }, additionalProperties: false },
         manuscript: { type: 'boolean' },
@@ -295,20 +323,51 @@ export function registerCompact(
           if (base !== undefined) current(line, base)
         }
         if (line !== undefined && (args.focus !== undefined || args.sketch !== undefined)) delete args.base
-        if (args.script !== undefined || args.thread !== undefined) {
+        if (
+          args.script !== undefined ||
+          args.thread !== undefined ||
+          args.beat !== undefined ||
+          args.event !== undefined ||
+          args.coverage !== undefined ||
+          args.step !== undefined
+        ) {
           if (
             !args.script ||
             !scriptEnabled() ||
             Object.keys(args).some(
-              (k) => !['script', 'thread', 'draft', 'base', 'query', 'offset'].includes(k)
+              (k) =>
+                ![
+                  'script',
+                  'thread',
+                  'draft',
+                  'base',
+                  'query',
+                  'offset',
+                  'beat',
+                  'step',
+                  'event',
+                  'coverage'
+                ].includes(k)
             )
           )
-            throw Error('剧本仅供作者查看，请单独使用 script:true，可加 thread、draft、base、query、offset。')
+            throw Error(
+              '剧本仅供作者查看，请用 script:true 加 thread、query 或 beat、event、coverage 之一。可带 draft、base、offset。'
+            )
           if (fresh) {
             if (draft || base) throw Error('此会话尚未绑定世界。')
             return JSON.stringify({ base: 0, beats: [], total: 0, next: scriptGuide })
           }
           const s = source(resolve(exec), draft, base)
+          if (
+            args.beat !== undefined ||
+            args.event !== undefined ||
+            args.coverage !== undefined ||
+            args.step !== undefined
+          ) {
+            if (args.thread !== undefined || args.query !== undefined)
+              throw Error('精读请单独指定 beat、event 或 coverage')
+            return JSON.stringify({ base: s.base, draft, ...scriptReading(s.view, args) })
+          }
           return JSON.stringify({ base: s.base, draft, ...scriptPage(s.view, args) })
         }
         if (args.focus !== undefined) {
@@ -482,14 +541,7 @@ export function registerCompact(
             if (passage !== undefined || selected) throw Error('请单独选择时刻或段落')
             const s = source(resolve(exec), draft, base)
             if (base !== undefined && base !== s.base) throw Error('正史已更新，请重新读取')
-            const log = { ...s.view, world: s.view.project.world, branch: s.view.project.branch }
-            const horizon = at ?? s.view.through
-            return JSON.stringify({
-              base: s.base,
-              horizon,
-              mind: mind(log, actor, horizon),
-              observations: observe(log, actor, horizon)
-            })
+            return actorScene(s.view, s.base, actor, at ?? s.view.through)
           }
         }
         if (passage !== undefined && draft !== undefined) {
@@ -572,6 +624,9 @@ export function registerCompact(
                   ),
                 ...(id === 'script' && {
                   workflow: scriptGuide,
+                  ...((wanted('beat.put') || wanted('beat.step') || wanted('history.delivery')) && {
+                    historyExample
+                  }),
                   modules:
                     all || capabilities.some((op) => op.startsWith('work.'))
                       ? db.registry.currentWorkModules.map(({ id, version, help, prose }) => ({
@@ -581,7 +636,7 @@ export function registerCompact(
                           prose
                         }))
                       : undefined,
-                  read: 'scene:{work,unit} 读写稿简报。scene:{work} 加 request、mode、cut、at 按读者或人物回看，main 的 cut 数段落，其他作品数已写场次。'
+                  read: 'script:true 按 beat 精读，step 查使用位置，event 读原文，coverage 查 missing、unbound、summaries 或 deferred。可用 offset 续读、draft 读最新稿。scene:{work,unit} 预览简报，独立写稿需作者授权。scene:{work} 加 request、mode、cut、at 按读者或人物回看，main 数段落，其他作品数场次，忽略阶段稿。'
                 }),
                 checks: Object.entries(d.checks ?? {})
                   .filter(([key]) => wanted(key))

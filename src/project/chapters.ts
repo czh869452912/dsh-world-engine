@@ -38,7 +38,8 @@ export function passageTimes(view: View) {
   }
   for (const u of view.project.works?.find((w) => w.id === 'main')?.units ?? [])
     if (u.at !== undefined)
-      for (const id of u.result?.pages ?? []) if (times.has(id)) times.set(id, Math.max(times.get(id)!, u.at))
+      for (const id of u.result?.pages ?? [])
+        if (times.has(id)) times.set(id, Math.max(times.get(id)!, u.tellingAt ?? u.at))
   return times
 }
 

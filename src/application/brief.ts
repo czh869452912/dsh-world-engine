@@ -1,5 +1,7 @@
 import { assessDelivery } from '../project/delivery.js'
-import { scriptIndex, scriptTimeline, unboundScenes } from '../project/script.js'
+import { scriptIndex, scriptTimeline } from '../project/script.js'
+import { coverageCounts } from '../project/coverage.js'
+import { storyText } from '../project/history.js'
 import type { Library } from '../project/store.js'
 import type { View } from '../knowledge/graph.js'
 import { relationPreviews } from '../knowledge/related.js'
@@ -204,6 +206,7 @@ function priorityThreads(v: View) {
 export function authorBrief(db: Library, head: NonNullable<ReturnType<Library['head']>>) {
   const { book, project: p, through } = head
   const base = head.base + 1
+  const coverage = coverageCounts(head)
   const active = new Set(db.registry.forView(head).map((d) => d.id))
   const focus = new Set(db.origin(book)?.anchors ?? [])
   const omitted: Record<string, number> = {}
@@ -217,7 +220,8 @@ export function authorBrief(db: Library, head: NonNullable<ReturnType<Library['h
     ...(db.registry.domains.some((d) => d.id === 'script') && {
       script: {
         count: p.beats?.length ?? 0,
-        unboundScenes: unboundScenes(p).length,
+        unboundScenes: coverage.unbound,
+        coverage,
         next: '用 world_read({script:true}) 查剧本，beat.put 写剧情。仅按作者要求用 work.plan、work.write 演绎作品。'
       }
     }),
@@ -323,7 +327,7 @@ export function authorBrief(db: Library, head: NonNullable<ReturnType<Library['h
         state: index.inspect(b).state,
         threads: b.threads,
         title: b.title,
-        ...(b.story && { story: clip(b.story, 120) }),
+        ...((b.story || b.history) && { story: clip(storyText(b), 120) }),
         choice: clip(b.choice, 90),
         stakes: clip(b.stakes, 80)
       })),

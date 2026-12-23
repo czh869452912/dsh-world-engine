@@ -1,5 +1,6 @@
 import { z } from 'zod'
-import { beat, id, schema, sources } from '../project/model.js'
+import { beat, historyStep, id, schema, sources, scriptDecision } from '../project/model.js'
+import { historyGaps, storyText } from '../project/history.js'
 import { condition, operation, type Domain } from '../services/registry.js'
 import { arrange, scene, workCommands } from './works.js'
 import { byId, put, removeById } from './shared.js'
@@ -24,25 +25,83 @@ export const script: Domain = {
   commands: {
     'beat.put': operation(
       putBeat,
-      'beat.put(id,threads:[登记线ID或“正文”],story?,intent,choice,stakes,attempt?|sources?,title?,place?,cast?:[{ref,role}],trigger?,turn?:{before,evidence,after},scene?) story 写作者可见的剧本正文，交代经过与冲突。实际结果看推演。新行动 attempt={id,at,actor,needs?,sets?,messages?,onFailure?}，已有用 sources:["event:事件ID"]。同批 advance。仅制作作品时加 scene:{pov?,show:[可披露场面],goal,stop}，编排编号默认同剧本。',
+      'beat.put(id,threads:[登记线ID或“正文”],intent,choice,stakes,story?,history?,attempt?|sources?,title?,place?,cast?:[{ref,role}],trigger?,turn?:{before,evidence,after},scene?) 整体替换。新行动 attempt={id,at,actor,needs?,sets?,messages?,onFailure?}，已有用 sources:["event:事件ID"]。同批 advance。简略经过用 story，完整现场按 historyExample，只写一份。步骤 kind 为 action、dialogue、sound 或 environment，动作和对白给 actor，台词给原话。有多来源时每步给 source。依赖结果时核对 outcome 和 changes:[{key,from,to}]、facts:[{key,equals}]。可选 facets 用 viewer 和 via:sight/hearing/touch/smell/taste，或 scope:narrator/external。逐字对白标 verbatim:true。简记用 history:{format:1,kind:"note",text}，阶段稿另标 stage:"draft"。编排另加 scene，同 work.plan。',
       (p, { op, attempt, sources, scene: plan, ...item }, version, ctx) => {
         if ([item.intent, item.choice, item.stakes, ...(item.story ? [item.story] : [])].some(placeholder))
           throw Error('请写出剧情人物的目标、选择和代价，不能只写占位文字')
         if (attempt) {
           if (p.actions.some((a) => a.id === attempt.id))
             throw Error('已有行动请用 sources 引用，修改原行动用 event.put')
-          if (!attempt.actor && !(item.trigger && item.cast?.length))
+          if (!attempt.actor && !(item.trigger && (item.cast?.length || item.history?.kind === 'scene')))
             throw Error('行动请给 actor，外力事件请写 trigger 和受影响的 cast')
           p.actions.push(attempt)
         }
-        put((p.beats ??= []), { ...item, version, sources: sources ?? ['event:' + attempt!.id] }, byId)
-        if (plan)
-          arrange(p, { ...plan, unit: plan.unit ?? item.id, beats: [item.id] }, version, ctx!.registry)
+        const next = beat.parse({ ...item, version, sources: sources ?? ['event:' + attempt!.id] })
+        const old = p.beats?.find((b) => b.id === item.id)
+        if (old?.history && !next.history)
+          throw Error('已有历史正文不可省略。局部修改用 beat.step，整体修改请保留 history')
+        if (!old || JSON.stringify({ ...old, version }) !== JSON.stringify(next))
+          put((p.beats ??= []), next, byId)
+        if (p.scriptDecisions)
+          p.scriptDecisions = p.scriptDecisions.filter((d) => !next.sources.includes('event:' + d.event))
+        if (plan) arrange(p, { ...plan, unit: plan.unit ?? item.id, beats: [item.id] }, version, ctx!)
+      }
+    ),
+    'script.defer': operation(
+      scriptDecision.extend({ op: z.literal('script.defer') }),
+      'script.defer(event,status,reason) 只按作者要求标注缺少节点的事件，deferred 暂缓、uncertain 存疑、archived 归档。补建实际节点后自动清除。',
+      (p, { op, ...decision }) => put((p.scriptDecisions ??= []), decision, (x) => x.event)
+    ),
+    'beat.step': operation(
+      z
+        .object({
+          op: z.literal('beat.step'),
+          id,
+          version: id,
+          step: id,
+          replace: historyStep.optional(),
+          remove: z.literal(true).optional(),
+          before: id.optional()
+        })
+        .strict()
+        .refine((c) => !!c.replace !== !!c.remove && (!c.remove || !c.before), '指定 replace 或 remove:true'),
+      'beat.step(id,version,step,replace?|remove?,before?) 以节点版本定位。replace 给相同 ID 的完整步骤，新增可用 before 插入。保留其他步骤。删除用 remove:true，先清理作品引用。',
+      (p, c, version) => {
+        const b = p.beats?.find((b) => b.id === c.id)
+        if (!b || b.history?.kind !== 'scene' || b.version !== c.version)
+          throw Error('找不到对应现场或版本已变，请先用 script:true,beat 读取最新 version')
+        const steps = (b.history.steps ??= [])
+        const i = steps.findIndex((s) => s.id === c.step)
+        const initial = JSON.stringify(steps)
+        if (c.replace && c.replace.id !== c.step) throw Error('请保留步骤 ID ' + c.step)
+        if (c.remove && i < 0) throw Error('待删除步骤不存在 ' + c.step)
+        if (i >= 0) steps.splice(i, 1)
+        if (c.replace) {
+          const pos = c.before ? steps.findIndex((s) => s.id === c.before) : i >= 0 ? i : steps.length
+          if (pos < 0) throw Error('请核对插入位置 before')
+          steps.splice(pos, 0, c.replace)
+        }
+        if (initial !== JSON.stringify(steps)) b.version = version
       }
     ),
     ...workCommands
   },
   checks: {
+    'history.delivery': condition(
+      z.object({ kind: z.literal('history.delivery'), beats: z.array(id).min(1).max(100) }).strict(),
+      'history.delivery(beats:[节点ID]) 核对这些节点有完整现场与符合裁决的经过。简记、阶段稿和旧格式均不能替代。',
+      (v, c) => {
+        const index = scriptIndex(v)
+        for (const id of c.beats) {
+          const b = index.beats.get(id)
+          if (!b || b.history?.kind !== 'scene' || b.history.stage)
+            return { ok: false, reason: id + ' · 需要完整现场 history，不能用简记、旧节点或阶段稿代替' }
+          const reason = historyGaps(b, index)[0]
+          if (reason) return { ok: false, reason: id + ' · ' + reason }
+        }
+        return { ok: true }
+      }
+    ),
     'work.delivery': condition(
       z
         .object({
@@ -139,6 +198,8 @@ export const script: Domain = {
         const i = c.ref.indexOf(':')
         link(c.ref.slice(0, i), c.ref.slice(i + 1), ref, 'cast · ' + c.role)
       }
+      if (b.history?.kind === 'scene')
+        for (const who of b.history.present ?? []) link('character', who, ref, 'history.present')
     }
     for (const w of p.works ?? []) {
       for (const u of w.units) if (u.pov) link('character', u.pov, 'work:' + w.id, 'pov · ' + u.id)
@@ -156,7 +217,7 @@ export const script: Domain = {
         b.id,
         b.title ?? b.id,
         detail,
-        b.story ?? b.choice,
+        storyText(b),
         Math.max(...detail.evidence.map((e) => e.at ?? 0)),
         detail.state
       )

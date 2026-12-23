@@ -6,12 +6,13 @@ import type { VisibleScene } from '../services/outputs.js'
 import type { Registry } from '../services/registry.js'
 import { readableBlocks, scriptIndex, unitById, unitSources, type ScriptIndex } from './script.js'
 import { manuscriptMarkdown } from './markdown.js'
+import { checkPrerequisites } from './historyReview.js'
 
 // Keep this independent of the current style and later events. The saved result
 // records its own style version. A new style never rewrites or invalidates old pages.
 export function material(work: Work, unit: Unit, index: ScriptIndex, through: number) {
-  const { beats, events, anchor, at, reports } = unitSources(unit, index)
-  if (at > through) throw Error('这场戏的时刻尚未到达')
+  const { beats, events, anchor, at, reports, facets } = unitSources(unit, index)
+  if ((unit.tellingAt ?? at) > through) throw Error('这场戏的时刻尚未到达')
   const { result: _, version: planVersion, id, ...plan } = unit
   const basis = {
     work: work.id,
@@ -34,7 +35,7 @@ export function material(work: Work, unit: Unit, index: ScriptIndex, through: nu
     })),
     reports
   }
-  return { anchor, at, reports, basis }
+  return { anchor, at, reports, basis, facets }
 }
 
 export function visibleScene(
@@ -54,7 +55,8 @@ export function visibleScene(
     at,
     pov,
     entry: u.entry,
-    visible: u.show ?? [],
+    visible: [...source.facets.map((f) => f.facet.text), ...(u.show ?? [])],
+    ...(u.tellingAt !== undefined && { tellingAt: u.tellingAt }),
     reports,
     goal: u.goal,
     stop: u.stop,
@@ -76,6 +78,7 @@ export function writingBrief(
 ) {
   const { work, unit } = unitById(v.project, workId, id)
   const module = registry.workModule(work.module, work.moduleVersion)
+  checkPrerequisites(v.project, work, unit, index)
   const source = material(work, unit, index, v.through)
   const scene = visibleScene(v.project, work, unit, source)
   const result = { scene, instructions: module.prepare(structuredClone(scene)), format: module.help }

@@ -14,6 +14,10 @@ import { pendingFields } from '../project/dossier.js'
 import { reviewMap } from '../knowledge/reviewMap.js'
 import { unlinkedClues } from '../knowledge/related.js'
 import { applyBatch, validate, type Check, type Command } from './operations.js'
+import { completeHistory, requestedHistory, repeatedOutcome } from '../project/historyReview.js'
+import { reaffirmable, retainOriginalEvidence } from '../project/productionReview.js'
+import { digest } from '../project/digest.js'
+import { unitById } from '../project/script.js'
 
 const edit = (db: Library) =>
   z
@@ -27,6 +31,9 @@ const edit = (db: Library) =>
     })
     .strict()
 type Draft = {
+  requireScene?: boolean
+  session?: string
+  confirmed?: { work: string; unit: string }[]
   objective: string
   checks: Check[]
   operations: Command[]
@@ -94,6 +101,26 @@ function protectPast(before: ReturnType<typeof evaluate>, after: ReturnType<type
       throw Error('续写不能删除或改绑原伏笔 ' + id + '，请保留原铺垫和已有回收')
   }
 }
+function validTask(
+  db: Library,
+  prior: ReturnType<typeof evaluate>,
+  current: ReturnType<typeof evaluate>,
+  checks: Check[],
+  requireScene?: boolean
+) {
+  const result = validate(current, checks, db.registry)
+  const gap = requireScene && completeHistory(prior.project, current)
+  const problems = repeatedOutcome(prior, current)
+  if (gap) problems.push({ reason: gap })
+  if (!problems.length) return result
+  const issues = [...problems, ...(result.production ?? [])]
+  return {
+    ...result,
+    ok: false,
+    production: issues.slice(0, 12),
+    totalProduction: problems.length + (result.totalProduction ?? 0)
+  }
+}
 export function editTask(db: Library, book: string, input: unknown, automatic = false, session?: string) {
   const args = edit(db).parse(input)
   const { task, step, base, operations } = args
@@ -132,12 +159,16 @@ export function editTask(db: Library, book: string, input: unknown, automatic = 
     return draft ? { ...op, draft: true } : op
   })
   const view = applyBatch(old?.project ?? head.project, prepared, randomUUID(), db.registry)
+  if (prepared.some((op) => op.op === 'work.write'))
+    retainOriginalEvidence(head, old?.project ?? head.project, view)
   bindDeliveries(checks, operations, view.project, db.registry, old ? undefined : objective)
   const preserveHistory =
     old?.preserveHistory ||
     operations.some((o) => db.registry.command(o.op).preserveHistory || (o.op === 'beat.put' && !!o.attempt))
   if (preserveHistory) protectPast(head, view)
-  const test = validate(view, checks, db.registry)
+  const requireScene =
+    old?.requireScene ?? (requestedHistory(objective) || (!!session && db.sceneRequired(session, book, base)))
+  const test = validTask(db, head, view, checks, requireScene)
   db.saveStep(
     book,
     task,
@@ -152,8 +183,9 @@ export function editTask(db: Library, book: string, input: unknown, automatic = 
           ? removedReferences(old.project, view.project)
           : undefined,
       project: view.project,
+      requireScene,
       preserveHistory,
-      session,
+      session: old?.session ?? session,
       passed: test.ok,
       input: encoded
     })
@@ -163,12 +195,110 @@ export function editTask(db: Library, book: string, input: unknown, automatic = 
 export function candidate(db: Library, book: string, task: string, step?: number) {
   return evaluate(load(db, book, task, step).data.project, db.registry)
 }
+function confirmation(book: string, task: string, step: number, rows: ReturnType<typeof reaffirmable>) {
+  if (!rows.length) return
+  return { token: digest([book, task, step, rows]), units: rows.map(({ work, unit }) => ({ work, unit })) }
+}
+function authorConfirmation(
+  book: string,
+  task: string,
+  step: number,
+  before: ReturnType<typeof evaluate>,
+  after: ReturnType<typeof evaluate>
+) {
+  const rows = reaffirmable(before, after)
+  const target = confirmation(book, task, step, rows)
+  if (!target) return
+  const relevant = new Set(rows.flatMap((r) => r.sources.map((s) => s.beat)))
+  const original = new Map(before.project.beats?.map((b) => [b.id, b]))
+  const names = {
+    title: '标题',
+    threads: '故事线',
+    story: '经过',
+    history: '现场',
+    intent: '意图',
+    choice: '选择',
+    stakes: '未决',
+    trigger: '起因',
+    place: '地点',
+    cast: '角色',
+    turn: '转折',
+    sources: '来源'
+  }
+  const describe = (item: unknown) => (typeof item === 'string' ? item : (JSON.stringify(item) ?? '（无）'))
+  const changes = after.project.beats?.flatMap((b) => {
+    const old = original.get(b.id)
+    if (!old || !relevant.has(b.id) || old.version === b.version) return []
+    const fields = (Object.keys(names) as (keyof typeof names)[]).flatMap((key) => {
+      const previous = describe(old[key]),
+        next = describe(b[key])
+      return previous === next ? [] : [{ label: names[key], before: previous, after: next }]
+    })
+    return [{ id: b.id, title: b.title ?? b.id, fields }]
+  })
+  const works = new Map(after.project.works?.map((w) => [w.id, w]))
+  return {
+    ...target,
+    changes,
+    units: target.units.map((item) => {
+      const work = works.get(item.work)
+      return {
+        ...item,
+        title: work?.title,
+        number: work && work.units.findIndex((u) => u.id === item.unit) + 1
+      }
+    })
+  }
+}
+export function reaffirmTask(
+  db: Library,
+  session: string,
+  book: string,
+  task: string,
+  step: number,
+  token: string
+) {
+  const { row, data } = load(db, book, task)
+  const head = db.workingHead(book)
+  if (db.bound(session) !== book || !head || row.step !== step || row.proposal || row.base !== head.base + 1)
+    throw Error('草稿已变化，请先刷新并核对最新步骤')
+  const current = evaluate(data.project, db.registry)
+  const rows = reaffirmable(head, current)
+  const target = confirmation(book, task, step, rows)
+  if (!target || target.token !== token) throw Error('原稿与最新依据不匹配，不能确认')
+  const version = randomUUID()
+  for (const item of rows) {
+    const { unit } = unitById(current.project, item.work, item.unit)
+    unit.result = { ...unit.result!, version, basis: item.basis, sources: item.sources }
+  }
+  const candidate = evaluate(current.project, db.registry)
+  const test = validTask(db, head, candidate, data.checks, data.requireScene)
+  db.saveStep(
+    book,
+    task,
+    row.base,
+    step + 1,
+    JSON.stringify({
+      ...data,
+      input: JSON.stringify({ token, step }),
+      operations: [],
+      removed: undefined,
+      project: candidate.project,
+      confirmed: target.units,
+      session,
+      passed: test.ok
+    })
+  )
+  db.record(book, session, '复核原稿依据', undefined, undefined, row.base)
+  return { task, step: step + 1, confirmed: target.units.length }
+}
 export function review(db: Library, book: string, task: string, step?: number, authorDetails = false) {
   const { row, data } = load(db, book, task, step)
   const head = db.workingHead(book)!
   const saved = row.proposal ? db.read(row.proposal) : null
   const current = saved ?? evaluate(data.project, db.registry)
-  const validation = validate(current, data.checks, db.registry)
+  const original = db.baseline({ book, base: row.base })
+  const validation = validTask(db, original, current, data.checks, data.requireScene)
   const outdated = head.base + 1 !== row.base
   const status =
     saved?.status === 'accepted'
@@ -176,7 +306,6 @@ export function review(db: Library, book: string, task: string, step?: number, a
       : outdated
         ? 'stale'
         : (saved?.status ?? (validation.ok ? 'validated' : 'blocked'))
-  const original = db.baseline({ book, base: row.base })
   const diff = compare(original, current)
   const edited = new Set(
     data.operations.flatMap((op) => {
@@ -236,6 +365,7 @@ export function review(db: Library, book: string, task: string, step?: number, a
     task,
     ...(latestStep > row.step && { latestStep }),
     objective: data.objective,
+    ...(data.requireScene && { requireScene: true }),
     step: row.step,
     base: row.base,
     head: head.base + 1,
@@ -259,6 +389,26 @@ export function review(db: Library, book: string, task: string, step?: number, a
     writing: writingSummary(original, current, diff.passages),
     // Keep the author's full passages and graph out of model tool receipts.
     ...(authorDetails && {
+      ...(status === 'blocked' &&
+        row.step === latestStep &&
+        !row.proposal &&
+        diff.fields.includes('beats') && {
+          confirmation: authorConfirmation(book, task, row.step, original, current)
+        }),
+      confirmed: data.confirmed,
+      ...(status !== 'stale' &&
+        !row.proposal &&
+        row.step === latestStep && {
+          writingTargets: current.project.works?.flatMap((w) =>
+            w.units.map((u) => ({
+              title: w.title,
+              work: w.id,
+              unit: u.id,
+              request: head.request,
+              draft: { task, step: row.step }
+            }))
+          )
+        }),
       passageChanges: diff.passages,
       // Keep film bodies out of the task list. Fetch only the scene opened
       // by the author, at this exact draft step, via the native remote.

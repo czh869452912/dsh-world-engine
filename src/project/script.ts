@@ -3,6 +3,9 @@ import type { Blocks } from '../services/outputs.js'
 import type { View } from '../knowledge/graph.js'
 import { eventEvidence, sourceId } from './evidence.js'
 import { assessDelivery } from './delivery.js'
+import { checkHistory, historyState, selectedFacets, storyText } from './history.js'
+import { coverageCounts, unboundScenes } from './coverage.js'
+export { unboundScenes } from './coverage.js'
 
 export function checkStructure(p: Project, known: Set<string>) {
   function requireRef(ref: string) {
@@ -14,6 +17,7 @@ export function checkStructure(p: Project, known: Set<string>) {
     for (const person of b.cast ?? []) requireRef(person.ref)
   }
   const pages = new Map(p.passages.map((t) => [t.id, t]))
+  checkHistory(p, requireRef)
   const bound = new Set<string>()
   for (const work of p.works ?? []) {
     if (work.id === 'main' && !work.prose) throw Error('main 是主手稿，请为其他作品指定独立 ID')
@@ -24,7 +28,8 @@ export function checkStructure(p: Project, known: Set<string>) {
       units.add(u.id)
       for (const b of u.beats) requireRef('beat:' + b)
       if (u.pov) requireRef('character:' + u.pov)
-      if (!u.show?.length && !u.reports?.length) throw Error('编排须指定可见材料 show 或已送达消息 reports')
+      if (!u.show?.length && !u.reports?.length && !u.picks?.length)
+        throw Error('编排须指定片段 picks、可见材料 show 或已送达消息 reports')
       if (u.reports?.length && !u.pov) throw Error('使用人物消息请指定视角人物 pov')
       if (!u.result) continue
       const { pages: ids, blocks } = u.result
@@ -80,6 +85,32 @@ export function scriptIndex(v: View, at = v.through) {
   const events = new Map(v.events.filter((e) => e.at <= at).map((e) => [e.id, e]))
   const actions = new Map(v.project.actions.map((a) => [a.id, a]))
   const evidence = eventEvidence(v, at)
+  // Build a timeline only for facts a scene explicitly depends on.
+  const keys = new Set<string>()
+  for (const b of beats.values())
+    if (b.history?.kind === 'scene')
+      for (const step of b.history.steps ?? []) for (const f of step.facts ?? []) keys.add(f.key)
+  const values = new Map<string, { at: number; value: unknown }[]>()
+  if (keys.size)
+    for (const e of events.values())
+      for (const [key, value] of Object.entries(e.sets)) {
+        if (!keys.has(key)) continue
+        const list = values.get(key) ?? []
+        list.push({ at: e.at, value })
+        values.set(key, list)
+      }
+  function factAt(key: string, at: number) {
+    const list = values.get(key)
+    if (!list) return
+    let lo = 0,
+      hi = list.length
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1
+      if (list[mid].at <= at) lo = mid + 1
+      else hi = mid
+    }
+    return list[lo - 1]?.value
+  }
   const waiting = new Map(v.waiting.map((w) => [w.id, w]))
   const uses = new Map<string, { work: string; unit: string; ready: boolean }[]>()
   for (const w of v.project.works ?? []) {
@@ -128,15 +159,16 @@ export function scriptIndex(v: View, at = v.through) {
               : '仅记录'
     return { ...b, state, evidence: eventsInBeat, works: uses.get(b.id) ?? [] }
   }
+  const pages = new Map(v.project.passages.map((p) => [p.id, p]))
   const pageVersions = new Map(v.project.passages.map((p) => [p.id, p.version]))
-  return { beats, events, actions, evidence, inspect, pageVersions }
+  return { beats, events, actions, evidence, inspect, pages, pageVersions, factAt }
 }
 export type ScriptIndex = ReturnType<typeof scriptIndex>
 
 // World chronology is independent of publication order and manuscript coverage.
 // A multi-source beat belongs at its last source, with stable ties.
 export function scriptTimeline(index: ScriptIndex) {
-  return [...index.beats.values()]
+  const rows = [...index.beats.values()]
     .map((beat) => {
       const at = Math.max(
         ...beat.sources.map((ref) => {
@@ -147,20 +179,25 @@ export function scriptTimeline(index: ScriptIndex) {
       return { beat, at }
     })
     .sort((a, b) => a.at - b.at)
-}
-
-// Show the author which pre-script scenes may be linked without retyping a chapter.
-// A paragraph can never be shared by two main units.
-export function unboundScenes(p: Project) {
-  const used = new Set(p.works?.find((w) => w.id === 'main')?.units.flatMap((u) => u.result?.pages ?? []))
-  const scenes = new Map<string, { event: string; first: string; count: number }>()
-  for (const page of p.passages) {
-    if (used.has(page.id)) continue
-    const scene = scenes.get(page.event)
-    if (scene) scene.count++
-    else scenes.set(page.event, { event: page.event, first: page.id, count: 1 })
+  // Reorder only slots explicitly numbered within the same act and tick.
+  // A separate act, a legacy beat and the simulation keep their order.
+  const groups = new Map<string, number[]>()
+  for (const [i, { beat, at }] of rows.entries()) {
+    const h = beat.history
+    if (!h?.act || h.order === undefined) continue
+    const key = JSON.stringify([at, h.act])
+    const list = groups.get(key) ?? []
+    list.push(i)
+    groups.set(key, list)
   }
-  return [...scenes.values()]
+  for (const slots of groups.values()) {
+    if (slots.length < 2) continue
+    const ordered = slots.map((i) => rows[i]).sort((a, b) => a.beat.history!.order! - b.beat.history!.order!)
+    slots.forEach((slot, i) => {
+      rows[slot] = ordered[i]
+    })
+  }
+  return rows
 }
 
 // Author only. Never feed story, intent or stakes to a work adapter.
@@ -183,7 +220,7 @@ export function scriptPage(
     ({ beat: b }) =>
       (thread === undefined || b.threads.includes(thread)) &&
       (!key ||
-        [b.id, b.title, b.story, b.intent, b.choice, b.stakes, ...b.threads].some((s) =>
+        [b.id, b.title, storyText(b), b.intent, b.choice, b.stakes, ...b.threads].some((s) =>
           s?.toLowerCase().includes(key)
         ))
   )
@@ -191,21 +228,25 @@ export function scriptPage(
   let budget = 8000
   for (const { beat: b, at } of rows.slice(offset, offset + 12)) {
     const { state, evidence, works } = index.inspect(b)
+    const history = historyState(b, index)
+    const story = storyText(b)
     const row = {
       ref: 'beat:' + b.id,
       at: at < 0 ? undefined : at,
       title: b.title,
       threads: b.threads,
-      story: (b.story ?? b.choice).slice(0, 480),
+      story: story.slice(0, 480),
+      ...(history && { history: { ...history, gaps: history.gaps.slice(0, 2).map((s) => s.slice(0, 120)) } }),
       stakes: b.stakes.slice(0, 160),
       state,
       sources: evidence.slice(0, 3).map(({ id, status }) => ({ id, status })),
       works: works.slice(0, 3),
-      ...((b.story ?? b.choice).length > 480 ||
-      b.stakes.length > 160 ||
-      evidence.length > 3 ||
-      works.length > 3
-        ? { more: '用 world_read 的 refs 读完整节点' }
+      ...(story.length > 480 || b.stakes.length > 160 || evidence.length > 3 || works.length > 3
+        ? {
+            more: b.history
+              ? '用 world_read({script:true,beat:"' + b.id + '"}) 按 nextOffset 读现场'
+              : '用 world_read 的 refs 读完整节点'
+          }
         : {})
     }
     const size = JSON.stringify(row).length + 1
@@ -220,6 +261,7 @@ export function scriptPage(
     offset,
     total: rows.length,
     beats,
+    ...(!thread && !key && !offset && { coverage: coverageCounts(v) }),
     ...(next < rows.length && { nextOffset: next }),
     ...(legacy.length && {
       unbound: {
@@ -245,11 +287,18 @@ export function unitSources(u: Unit, index: ScriptIndex) {
   })
   const anchor = events.reduce((a, b) => (b.at > a.at ? b : a))
   const at = u.at ?? anchor.at
-  if (at < anchor.at) throw Error('编排早于剧本结果，请按时刻拆分 ' + u.id)
+  const later = events.filter((e) => e.at > at)
+  if (
+    later.length &&
+    (!u.tellingAt || later.some((e) => !u.reports?.some((r) => r.source === 'event:' + e.id)))
+  )
+    throw Error('编排早于剧本结果，请按时刻拆分 ' + u.id)
+  const facets = selectedFacets(u, beats, index, at)
+  const through = u.tellingAt ?? at
   const reports = (u.reports ?? []).map((r) => {
     const event = index.events.get(sourceId(r.source))
     const m = event?.messages[r.index]
-    if (!event || !m || !sources.includes(r.source) || m.to !== u.pov || event.at + (m.delay ?? 0) > at)
+    if (!event || !m || !sources.includes(r.source) || m.to !== u.pov || event.at + (m.delay ?? 0) > through)
       throw Error('所选消息须来自本场节点，且在本场时刻已送达视角人物')
     return {
       at: event.at + (m.delay ?? 0),
@@ -259,7 +308,18 @@ export function unitSources(u: Unit, index: ScriptIndex) {
       detail: m.fragment?.detail
     }
   })
-  return { beats, events, anchor, at, reports }
+  const selection = facets.length || reports.length ? JSON.stringify({ facets, reports }) : undefined
+  if (u.selection !== undefined && u.selection !== selection)
+    throw Error('所选消息或片段已变化，请用 work.plan 重新选取材料，核对原稿后再写')
+  return { beats, events, anchor, at, reports, facets, selection }
+}
+
+// A new plan can precede advance in the same batch. Pin it when the source
+// first resolves. Reading an old project never fills in an optional field.
+export function pinSelection(u: Unit, index: ScriptIndex) {
+  if (u.selection !== undefined || (!u.picks?.length && !u.reports?.length)) return
+  const { selection } = unitSources(u, index)
+  if (selection) u.selection = selection
 }
 
 export function mainPageId(unit: string, position: number, digest: (input: unknown) => string) {

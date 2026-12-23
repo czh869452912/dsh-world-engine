@@ -14,6 +14,7 @@ import { evolution, threadLedger } from '../dist/project/threads.js'
 import { writingBrief, exportWork } from '../dist/project/works.js'
 import { Registry, builtin } from '../dist/services/world.js'
 import { productionIssues } from '../dist/project/productionReview.js'
+import { previewWriting, approveWriting } from '../dist/application/authorization.js'
 
 const p = blank('末班渡船')
 p.entities = [
@@ -405,7 +406,8 @@ test('style-only changes leave written units valid. Changed upstream evidence re
   assert.throws(() => db.decide(stale.request, true), /核对原稿/)
   assert.equal(db.head(book).base + 1, 2)
   assert.deepEqual(changed.passages, first.project.passages)
-  const revised = applyBatch(changed, [{ ...write, paragraphs: ['雾还是很重。'] }], 's3')
+  assert.throws(() => applyBatch(changed, [write], 's3'), /work.plan/)
+  const revised = applyBatch(changed, [scene, { ...write, paragraphs: ['雾还是很重。'] }], 's3')
   assert.equal(validate(revised, []).ok, true)
   assert.equal(revised.project.works[0].units[0].result.styleVersion, 's2')
   db.decide(db.propose(book, 2, '改稿', revised.project).request, true)
@@ -516,6 +518,9 @@ test('a fixed writer sees only one brief, cannot query, address another scene or
   const invoke = (name, args = {}, id = 'isolated') =>
     tools.get(name).execute(args, { agent: { session: { id } } })
   const secret = /关印|陆七|罗岚|拦船|take-print|permit|event:|failed|inspect|flag|pass|draft|actor|source/
+  await assert.rejects(invoke('world_read'), /不可用/)
+  const preview = previewWriting(db, book, { ...config, work: 'main' })
+  approveWriting(db, 'author', book, { ...config, work: 'main' }, preview.token, true)
   const visible = await invoke('world_read')
   assert.doesNotMatch(visible, secret)
   assert.match(visible, /红旗/)
@@ -984,6 +989,9 @@ test('official DSH registry exposes only the fixed writer tools and validates th
       return response.results[0].result
     }
     assert.equal((await run('world_read', {}, 'author')).isError, true)
+    const target = { request, unit: 'flag', work: 'main' }
+    assert.equal((await run('world_read')).isError, true)
+    approveWriting(db, 'author', book, target, previewWriting(db, book, target).token, true)
     const allowed = await run('world_read')
     assert.equal(allowed.isError, false, JSON.stringify(allowed))
     assert.match(allowed.value, /红旗/)
