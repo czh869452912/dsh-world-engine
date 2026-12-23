@@ -16,6 +16,7 @@ export function Manuscript({
   merge,
   pin,
   pinned,
+  scripted,
   size,
   resize,
   reading,
@@ -36,7 +37,9 @@ export function Manuscript({
     setTimeout(() => URL.revokeObjectURL(href), 1000)
   }
   const [term, find] = usePageState(memory, 'term', '')
-  const unit = p.works?.find((w) => w.id === 'main')?.units.find((u) => u.result?.pages?.includes(page?.id))
+  const units = p.works?.find((w) => w.id === 'main')?.units ?? []
+  const unit = units.find((u) => u.result?.pages?.includes(page?.id))
+  const targets = scripted ? units.filter((u) => (u.result?.pages?.length ?? 0) < 100) : []
   const [hasRange, setRange] = useState(false)
   const field = useRef(),
     currentRow = useRef()
@@ -176,6 +179,23 @@ export function Manuscript({
         </div>
         {draft ? (
           <div className="dwDraft">
+            {draft.unit && (
+              <label>
+                追加到主手稿场次
+                <select
+                  aria-label="追加到主手稿场次"
+                  value={draft.unit}
+                  onChange={(e) => edit({ ...draft, unit: e.target.value })}
+                >
+                  {targets.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.id} ·{' '}
+                      {u.beats.map((id) => p.beats?.find((b) => b.id === id)?.title ?? id).join('、')}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <input
               aria-label="章节"
               value={draft.chapter}
@@ -245,13 +265,32 @@ export function Manuscript({
                 )}
               </article>
             )}
-            {!page && <p>暂无正文，可从对话或面板起笔。</p>}
+            {!page && (
+              <p>
+                {scripted
+                  ? '暂无小说正文。先在世界剧本中安排情节，确定改编场次后即可起笔。'
+                  : '暂无正文，可从对话或面板起笔。'}
+              </p>
+            )}
             <details className="dwManuscriptTools">
               <summary>{page ? '整理章节与导出' : '手动起笔'}</summary>
               <div className="line">
-                <button onClick={() => edit({ base, text: '', chapter: chapter?.title || '第一章' })}>
-                  追加一段
-                </button>
+                {scripted && !targets.length ? (
+                  <button onClick={() => go('production')}>查看剧本与作品 ↗</button>
+                ) : (
+                  <button
+                    onClick={() =>
+                      edit({
+                        base,
+                        text: '',
+                        chapter: chapter?.title || '第一章',
+                        unit: (targets.includes(unit) ? unit : targets.at(-1))?.id
+                      })
+                    }
+                  >
+                    追加一段
+                  </button>
+                )}
                 {chapter?.start > 0 && (
                   <button onClick={() => merge(chapter)} title="仅调整本章的章名，保留正文、段落和场景">
                     并入上一章送审

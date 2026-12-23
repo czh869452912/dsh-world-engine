@@ -1,7 +1,14 @@
 import React, { useMemo, useState } from 'react'
 import { changes } from '../project/changes.ts'
 import { describeChange, beatsBySource } from '../project/evidence.ts'
-import { scriptIndex, readableBlocks, unitSources, matchesPages } from '../project/script.ts'
+import {
+  scriptIndex,
+  scriptTimeline,
+  readableBlocks,
+  unitSources,
+  matchesPages,
+  unboundScenes
+} from '../project/script.ts'
 import { manuscriptFilename } from '../project/markdown.ts'
 import { usePageState } from './usePagePosition.js'
 import { cast } from './characters.js'
@@ -40,6 +47,7 @@ function Evidence({ beat, p, showEvent, open }) {
         {beat.threads.map(track).join(' / ')}　 · 　{beat.state}
       </small>
       <h3>{title(beat)}</h3>
+      {beat.story && <div className="dwWorkText">{beat.story}</div>}
       <div className="dwProdLinks">
         {[...(beat.place ? [{ ref: beat.place, role: '地点' }] : []), ...(beat.cast ?? [])].map(
           ({ ref, role }, i) =>
@@ -404,11 +412,15 @@ export function Production({
   const { head, book, workModules = [] } = data
   const p = head.project,
     base = head.base + 1
-  const works = p.works ?? [],
-    beats = p.beats ?? []
+  const works = p.works ?? []
   const index = useMemo(() => scriptIndex(head), [head])
-  const [selection, choose] = usePageState(memory, 'selection', { beat: initial })
+  const timeline = useMemo(() => scriptTimeline(index), [index])
+  const legacy = useMemo(() => unboundScenes(p), [p])
+  const beats = timeline.map((r) => r.beat)
+  const times = new Map(timeline.map(({ beat, at }) => [beat.id, at]))
+  const [selection, choose] = usePageState(memory, 'selection', { beat: initial, nodes: !!beats.length })
   const [filter, search] = usePageState(memory, 'filter', '')
+  const [thread, setThread] = usePageState(memory, 'thread', '')
   const [error, fail] = useState('')
   const [busy, lock] = useState(false)
   const preferred = selection.beat
@@ -423,14 +435,17 @@ export function Production({
     work?.units.find((u) => u.beats.includes(selection.beat)) ??
     work?.units[0]
   const track = trackNames(p)
-  const list = !filter.trim()
-    ? beats
-    : beats.filter((b) =>
-        [b.title, b.id, b.choice, b.intent, b.stakes, ...b.threads.map(track)].some((v) =>
+  const lines = [...new Set(beats.flatMap((b) => b.threads))]
+  const list = beats.filter(
+    (b) =>
+      (!thread || b.threads.includes(thread)) &&
+      (!filter.trim() ||
+        [b.title, b.id, b.story, b.choice, b.intent, b.stakes, ...b.threads.map(track)].some((v) =>
           v?.includes(filter.trim())
-        )
-      )
+        ))
+  )
   const beat = list.find((b) => b.id === selection.beat) ?? list.at(-1)
+  const position = list.indexOf(beat)
   const available = work && workModules.some((m) => m.id === work.module && m.version === work.moduleVersion)
   const report = useMemo(() => work && assessDelivery(work), [work])
   const shots = unit?.result?.blocks?.flatMap((b) => (b.shot ? [b.shot.id] : [])) ?? []
@@ -444,14 +459,21 @@ export function Production({
     const changes = Array.isArray(change) ? change : [change]
     if (await run({ op: 'production', book, base, request, label, changes })) inspect(request)
   }
-  const cite = async () => {
+  const cite = async (backfill = false) => {
     lock(true)
     fail('')
     try {
       await ask(
-        work && !unit
-          ? reference('作品', work.title, { refs: ['work:' + work.id] })
-          : productionReference(work, unit, beat, shot, unit?.pov && cast(p)(unit.pov))
+        backfill
+          ? reference(
+              '补建世界剧本',
+              '核对已有手稿的 ' + legacy.length + ' 个场景和同期故事线，保留现有文字与事件。',
+              { script: true },
+              '用 world_read({line,base,script:true}) 查 unbound，核对原文、事件和各故事线。仅对缺失节点用 beat.put 的 sources 引用原事件，写经过、意图、选择和代价。交汇处列齐相关线，场外事件不写作品。按原顺序为原文编排主手稿场次，work.bind(unit,event) 关联原段落。保留时刻和原文，不重演事件。沿用最新 draft，合并送审。'
+            )
+          : work && !unit
+            ? reference('作品', work.title, { refs: ['work:' + work.id] })
+            : productionReference(work, unit, beat, shot, unit?.pov && cast(p)(unit.pov))
       )
     } catch (e) {
       fail(String(e))
@@ -483,21 +505,22 @@ export function Production({
               const linked = next?.units.find((u) => u.beats.includes(from))
               choose(next ? { work: value, unit: linked?.id } : { nodes: true, beat: from })
               search('')
+              setThread('')
               fail('')
             }}
           >
+            {hasNodes && <option value="">世界剧本 · {beats.length} 个节点</option>}
             {works.map((w) => (
               <option value={w.id} key={w.id}>
                 {w.title} · {medium(w.module)}
               </option>
             ))}
-            {hasNodes && <option value="">剧情节点 · {beats.length}</option>}
           </select>
         ) : (
-          <strong>{work?.title ?? (hasNodes ? '剧情节点' : '剧本与作品')}</strong>
+          <strong>{work?.title ?? (hasNodes ? '世界剧本' : '剧本与作品')}</strong>
         )}
         {!!base && !!(work || beat) && (
-          <button className="primary" disabled={busy} onClick={cite}>
+          <button className="primary" disabled={busy} onClick={() => cite()}>
             引用到对话
           </button>
         )}
@@ -568,11 +591,18 @@ export function Production({
                 <details>
                   <summary>剧情依据 · {unit.beats.length} 个节点</summary>
                   {unit.beats.map((id) => (
-                    <Evidence
-                      key={id}
-                      beat={index.inspect(index.beats.get(id))}
-                      {...{ p, open, showEvent }}
-                    />
+                    <React.Fragment key={id}>
+                      <button
+                        onClick={() => {
+                          setThread('')
+                          search('')
+                          choose({ nodes: true, beat: id })
+                        }}
+                      >
+                        在世界剧本中读 ↗
+                      </button>
+                      <Evidence beat={index.inspect(index.beats.get(id))} {...{ p, open, showEvent }} />
+                    </React.Fragment>
                   ))}
                 </details>
               </React.Fragment>
@@ -593,6 +623,20 @@ export function Production({
             {hasNodes ? (
               <>
                 <div className="dwProdLinks dwSceneNav">
+                  {(lines.length > 1 || thread) && (
+                    <select
+                      aria-label="筛选剧本故事线"
+                      value={thread}
+                      onChange={(e) => setThread(e.target.value)}
+                    >
+                      <option value="">全部故事线</option>
+                      {lines.map((id) => (
+                        <option key={id} value={id}>
+                          {track(id)}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                   {beats.length > 8 && (
                     <input
                       type="search"
@@ -610,7 +654,7 @@ export function Production({
                     >
                       {list.map((b) => (
                         <option key={b.id} value={b.id}>
-                          {title(b)}
+                          T{times.get(b.id)}　{title(b)}
                         </option>
                       ))}
                     </select>
@@ -618,7 +662,23 @@ export function Production({
                 </div>
                 {beat ? (
                   <>
-                    <p>这是剧情节点。引用到主对话可改编为剧本、小说、漫画或分镜。</p>
+                    <div className="dwProdLinks">
+                      <button
+                        disabled={position <= 0}
+                        onClick={() => choose({ nodes: true, beat: list[position - 1].id })}
+                      >
+                        ‹ 上一节点
+                      </button>
+                      <small>
+                        T{times.get(beat.id)} · {position + 1} / {list.length}
+                      </small>
+                      <button
+                        disabled={position + 1 === list.length}
+                        onClick={() => choose({ nodes: true, beat: list[position + 1].id })}
+                      >
+                        下一节点 ›
+                      </button>
+                    </div>
                     <Evidence beat={index.inspect(beat)} {...{ p, open, showEvent }} />
                     <div className="dwProdLinks">
                       {works.map(
@@ -637,12 +697,20 @@ export function Production({
               </>
             ) : (
               <>
-                <h3>从主对话开始写戏</h3>
+                <h3>从世界剧本开始</h3>
                 <p>
-                  说出人物、情境和想看的稿件。比如“把渡船离岸前的冲突写成一场无对白剧本，再拆成 12 秒分镜。”
+                  在对话中说“设计渡船离岸前的冲突，写明线和暗线的剧本，先不写小说”。采纳后可按时间和故事线阅读，再选节点改编为作品。
                 </p>
-                <small>采纳后，可在这里逐场阅读、引用和导出。</small>
               </>
+            )}
+            {!!legacy.length && (
+              <div className="dwProof">
+                <strong>手稿有 {legacy.length} 个场景尚未关联剧本</strong>
+                <p>可让智能体按已有事件补建剧本，保留原文。引用后可添加要求，发送后再审阅。</p>
+                <button disabled={busy} onClick={() => cite(true)}>
+                  引用到对话补建剧本
+                </button>
+              </div>
             )}
             <button onClick={() => go('threads')}>查看并行故事线 ↗</button>
           </div>
@@ -841,13 +909,14 @@ export function ProductionReview({ proposal, diff }) {
         )}
         {!!beats.length && (
           <div className="dwProdAside">
-            {onlyNodes && <p>本次只调整剧情依据，不包含新稿件。</p>}
+            {onlyNodes && <p>本次更新世界剧本，作品内容保持原样。</p>}
             {beats.map(({ id, before, after }) => (
               <details key={id} open={onlyNodes && beats.length === 1}>
                 <summary>
                   剧情节点 · {title(after ?? before)} · {after ? index.inspect(after).state : '移除'}
                 </summary>
                 {before && <p>原选择　{before.choice}</p>}
+                {before?.story && before.story !== after?.story && <p>原剧本　{before.story}</p>}
                 {after && <Evidence beat={index.inspect(after)} p={p} />}
               </details>
             ))}

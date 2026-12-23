@@ -1,3 +1,4 @@
+import { scriptedScene } from '../scripts/fixture-scene.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { blank } from '../dist/project/schema.js'
@@ -215,17 +216,17 @@ test('direct dossier and passage reads carry small time-bound previews only on t
   assert.ok(JSON.stringify(all.connections).length <= 640)
   assert.equal((await read({ refs: [hero], fields: ['profile'] })).connections, undefined)
   assert.equal((await read({ refs: [hero], offset: 1 })).connections, undefined)
-  const scene = (id, at) => ({
-    op: 'chapter.append',
-    id,
-    at,
-    actor: 'lin',
-    paragraphs: [at === 1 ? '船离岸了。' : '他把工具交给水手。']
-  })
+  const scene = (id, at) =>
+    scriptedScene({
+      id,
+      at,
+      actor: 'lin',
+      paragraphs: [at === 1 ? '船离岸了。' : '他把工具交给水手。']
+    })
   const { draft } = await invoke('world_edit', {
     changes: [
-      scene('dawn', 1),
-      scene('late', 2),
+      ...scene('dawn', 1),
+      ...scene('late', 2).slice(0, 2),
       {
         op: 'relation.put',
         item: {
@@ -236,7 +237,8 @@ test('direct dossier and passage reads carry small time-bound previews only on t
           event: 'scene-late',
           id: 'give'
         }
-      }
+      },
+      scene('late', 2).at(-1)
     ]
   })
   assert.equal(findHero(await read({ draft, passage: 'dawn-1' })).counts.object, 20)
@@ -538,16 +540,13 @@ test('new prose offers verifiable same-sentence clues only, scoped to its succes
   const p = base()
   p.entities.push({ ...entity('lore:r', '禁航令'), aliases: ['禁令'] })
   const { read, invoke } = bind(t, p)
-  const changes = [
-    {
-      op: 'chapter.append',
-      id: 'fog',
-      at: 1,
-      actor: 'lin',
-      detail: '灯光渐暗',
-      paragraphs: ['南岸。雾灯。', '北岸墙上写着禁令。北岸明日将实施禁令。']
-    }
-  ]
+  const changes = scriptedScene({
+    id: 'fog',
+    at: 1,
+    actor: 'lin',
+    detail: '灯光渐暗',
+    paragraphs: ['南岸。雾灯。', '北岸墙上写着禁令。北岸明日将实施禁令。']
+  })
   const first = await invoke('world_edit', { changes })
   const draft = first.draft
   assert.equal(first.status, 'validated')

@@ -98,10 +98,12 @@ export async function apply(ctx) {
     const ask = async (sessionId, book, base, item) => {
       const scope = ctx.sessions.scope(sessionId)
       if (!scope) throw Error('当前会话不可用，请重新打开对话')
-      const input = scope.get('conversation')?.input?.for(scope)
       return insertReference(
         {
-          input,
+          get input() {
+            const current = ctx.sessions.scope(sessionId)
+            return current?.get('conversation')?.input?.for(current)
+          },
           sidebar: ctx.sidebarRight,
           book,
           base,
@@ -352,7 +354,8 @@ export async function apply(ctx) {
             .map((receipt) => (
               <Submission
                 key={sessionId + receipt.call}
-                {...{ sessionId, receipt, send, subscribe }}
+                {...{ sessionId, receipt, send, subscribe, refresh }}
+                reviewScope={ctx.sessions.scope(sessionId)}
                 ask={(item, book, base) => ask(sessionId, book, base, item)}
                 openWorld={(request) => open(sessionId, request)}
               />

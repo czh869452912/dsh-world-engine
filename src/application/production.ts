@@ -10,7 +10,12 @@ import { changes } from '../project/changes.js'
 // Keep complete IDs and whole rows. A long batch must not displace the next scene.
 export const productionLimit = 6144
 
-export function productionSummary(before: View, after: View, registry: Registry) {
+export function productionSummary(
+  before: View,
+  after: View,
+  registry: Registry,
+  target: 'tool' | 'card' = 'tool'
+) {
   const beats = changes(before.project.beats ?? [], after.project.beats ?? [])
   const works = changes(before.project.works ?? [], after.project.works ?? [])
   const problems = new Map<string, ReturnType<typeof productionIssues>>()
@@ -66,8 +71,9 @@ export function productionSummary(before: View, after: View, registry: Registry)
       return { work, unit, reason: (err as Error).message.slice(0, 240) }
     }
   }
-  const next = nextScene()
-  let budget = productionLimit - 365 - JSON.stringify(next ?? null).length
+  const card = target === 'card'
+  const next = card ? undefined : nextScene()
+  let budget = card ? 256000 : productionLimit - 365 - JSON.stringify(next ?? null).length
   function fit<T>(rows: T[], max: number) {
     const result: T[] = []
     let available = Math.min(budget, max)
@@ -103,16 +109,22 @@ export function productionSummary(before: View, after: View, registry: Registry)
     })),
     950
   )
+  const labels = new Map(
+    after.project.entities?.filter((e) => e.kind === 'thread').map((e) => [e.id, e.name])
+  )
   const nodes = fit(
-    beats.slice(0, 6).map(({ id, after: b }) => {
+    beats.slice(0, card ? 50 : 6).map(({ id, after: b }) => {
       if (!b) return { id, state: '已移除' }
       const { state, evidence } = index.inspect(b)
       return {
         id,
         title: b.title,
+        threads: card ? b.threads.map((id) => (id === '正文' ? '明线' : (labels.get(id) ?? id))) : b.threads,
+        story: card ? (b.story ?? b.choice) : (b.story ?? b.choice).slice(0, 150),
+        ...(card && { intent: b.intent, choice: b.choice }),
         state,
-        stakes: b.stakes.slice(0, 100),
-        sources: evidence.slice(0, 3).map((e) => ({
+        stakes: card ? b.stakes : b.stakes.slice(0, 100),
+        sources: evidence.slice(0, card ? evidence.length : 3).map((e) => ({
           id: e.id,
           at: e.at,
           status: e.status,

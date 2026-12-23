@@ -1,10 +1,12 @@
 import { participants } from './characters.js'
+import { beatsBySource } from '../project/evidence.ts'
 
 // This is an author's index. An action's private fragment must never enter
 // the corresponding character's beliefs or the reader projection.
 export function storyIndex(head) {
   const { project: p, events, through } = head
   const people = participants(head)
+  const beats = beatsBySource(p)
   const acts = new Map(),
     received = new Map()
   const upcoming = []
@@ -24,7 +26,7 @@ export function storyIndex(head) {
     if (a.at > through)
       upcoming.push({
         at: a.at,
-        title: a.fragment?.title || a.id,
+        title: beats.get(a.id)?.[0].title ?? a.fragment?.title ?? a.id,
         actor: a.actor,
         kind: '安排',
         source: a.id
@@ -33,7 +35,13 @@ export function storyIndex(head) {
     .map((id) => {
       const action = acts.get(id)
       const message = received.get(id)
-      return { id, action, message, time: Math.max(action?.at ?? -1, message?.at ?? -1) }
+      return {
+        id,
+        action,
+        title: action && beats.get(action.id)?.[0].title,
+        message,
+        time: Math.max(action?.at ?? -1, message?.at ?? -1)
+      }
     })
     .sort((a, b) => b.time - a.time)
   return {
@@ -49,5 +57,5 @@ export function trackNames(project) {
   const labels = new Map(
     (project.entities ?? []).filter((e) => e.kind === 'thread').map((e) => [e.id, e.name])
   )
-  return (key) => labels.get(key) ?? key
+  return (key) => labels.get(key) ?? (key === '正文' && project.beats?.length ? '明线' : key)
 }

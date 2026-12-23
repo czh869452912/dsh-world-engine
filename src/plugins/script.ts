@@ -24,9 +24,9 @@ export const script: Domain = {
   commands: {
     'beat.put': operation(
       putBeat,
-      'beat.put(id,threads:[登记线ID或“正文”],intent,choice,stakes,attempt?|sources?,title?,place?,cast?:[{ref,role}],trigger?,turn?:{before,evidence,after},scene?) 新行动 attempt={id,at,actor,needs?,sets?,messages?,onFailure?}，已有用 sources:["event:事件ID"]。同批 advance。scene 可直接给 {pov?,show:[可披露场面],goal,stop}，编排编号默认同剧本。',
+      'beat.put(id,threads:[登记线ID或“正文”],story?,intent,choice,stakes,attempt?|sources?,title?,place?,cast?:[{ref,role}],trigger?,turn?:{before,evidence,after},scene?) story 写作者可见的剧本正文，交代经过与冲突。实际结果看推演。新行动 attempt={id,at,actor,needs?,sets?,messages?,onFailure?}，已有用 sources:["event:事件ID"]。同批 advance。仅制作作品时加 scene:{pov?,show:[可披露场面],goal,stop}，编排编号默认同剧本。',
       (p, { op, attempt, sources, scene: plan, ...item }, version, ctx) => {
-        if ([item.intent, item.choice, item.stakes].some(placeholder))
+        if ([item.intent, item.choice, item.stakes, ...(item.story ? [item.story] : [])].some(placeholder))
           throw Error('请写出剧情人物的目标、选择和代价，不能只写占位文字')
         if (attempt) {
           if (p.actions.some((a) => a.id === attempt.id))
@@ -156,7 +156,7 @@ export const script: Domain = {
         b.id,
         b.title ?? b.id,
         detail,
-        b.choice,
+        b.story ?? b.choice,
         Math.max(...detail.evidence.map((e) => e.at ?? 0)),
         detail.state
       )

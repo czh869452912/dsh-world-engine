@@ -54,6 +54,11 @@ export const chatStyle = `
 .dwSubmission .dwConsequences button{margin-left:auto;padding-inline:2px}
 .dwSubmission summary{cursor:pointer}
 .dwSubmission .dwExpandText,.dwSubmission .dwModes button[aria-pressed=true]{color:var(--tone)}
+.dwSubmission .dwReviewNote{margin-top:12px;font-size:13px;color:var(--quiet)}
+.dwSubmission .dwReviewNote textarea{color:var(--ink)}
+.dwSubmission .dwScriptChange{margin:6px 0;padding:6px 10px;background:var(--wash);border-left:2px solid var(--mark)}
+.dwSubmission .dwScriptChange small{display:block;color:var(--quiet);margin-block:3px}
+.dwSubmission .dwScriptChange p{white-space:pre-wrap;overflow-wrap:anywhere}
 .dwSubmission footer{border-top:1px solid var(--hair);margin-top:10px;padding-top:12px;font-size:13px}
 .dwSubmission footer button:first-child{margin-right:auto;color:var(--quiet)}
 .dwSubmission footer button{padding:6px 11px}
@@ -72,7 +77,7 @@ export const chatStyle = `
 .dwSubmission .dwRevision section .dwFlex{font-size:13px;color:var(--quiet);justify-content:space-between}
 .dwSubmission .dwRevision ins{background:#32996a25;text-decoration:none}
 .dwSubmission .dwRevision del{background:#df573425}
-@container(max-width:310px){.dwSubmission footer{gap:4px}.dwSubmission footer button{padding:6px}}
+@container(max-width:380px){.dwSubmission footer{display:grid;grid-template-columns:1fr 1fr;gap:6px}.dwSubmission footer button{margin:0;padding:6px;min-height:36px}.dwSubmission footer button:first-child{margin:0}}
 @media(max-width:700px){.dwEntry>span{display:none}}
 
 .dwMoments{display:flex;gap:16px;overflow-x:auto;margin:12px 0 8px;scrollbar-width:thin}

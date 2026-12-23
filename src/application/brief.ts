@@ -1,4 +1,5 @@
 import { assessDelivery } from '../project/delivery.js'
+import { scriptIndex, scriptTimeline, unboundScenes } from '../project/script.js'
 import type { Library } from '../project/store.js'
 import type { View } from '../knowledge/graph.js'
 import { relationPreviews } from '../knowledge/related.js'
@@ -213,6 +214,13 @@ export function authorBrief(db: Library, head: NonNullable<ReturnType<Library['h
     base,
     horizon: through,
     cut: p.passages.length,
+    ...(db.registry.domains.some((d) => d.id === 'script') && {
+      script: {
+        count: p.beats?.length ?? 0,
+        unboundScenes: unboundScenes(p).length,
+        next: '用 world_read({script:true}) 查剧本，beat.put 写剧情。仅按作者要求用 work.plan、work.write 演绎作品。'
+      }
+    }),
     currentChapter: lastChapter(p.passages),
     passages: [],
     promises: [],
@@ -244,7 +252,7 @@ export function authorBrief(db: Library, head: NonNullable<ReturnType<Library['h
     if (keep.length) result[name] = reverse ? keep.reverse() : keep
     if (total > keep.length) omitted[name] = total - keep.length
   }
-  // Keep actionable work ahead of history and reserve the prompt for prose.
+  // Keep actionable work ahead of the wider author context.
   // Retain the most recent historical draft as a handle for follow-up questions.
   const history = db.tasks(book)
   const tasks = history.filter((t) => t.base === base && t.status !== 'accepted')
@@ -281,6 +289,14 @@ export function authorBrief(db: Library, head: NonNullable<ReturnType<Library['h
   if (active.has('storylines') && p.entities?.some((e) => e.kind === 'thread'))
     add('threads', priorityThreads(head), 6, 1600)
   if (active.has('script')) {
+    const index = scriptIndex(head)
+    const timeline = scriptTimeline(index)
+    const recent = timeline
+      .filter((r) => r.at <= through)
+      .slice(-6)
+      .reverse()
+    const future = timeline.find((r) => r.at > through)
+    if (future) recent.splice(1, 0, future)
     add(
       'works',
       (p.works ?? []).map((w) => {
@@ -301,19 +317,19 @@ export function authorBrief(db: Library, head: NonNullable<ReturnType<Library['h
     )
     add(
       'beats',
-      (p.beats ?? [])
-        .slice(-6)
-        .reverse()
-        .map((b) => ({
-          id: b.id,
-          threads: b.threads,
-          title: b.title,
-          choice: clip(b.choice, 90),
-          stakes: clip(b.stakes, 80)
-        })),
+      recent.map(({ beat: b, at }) => ({
+        id: b.id,
+        at,
+        state: index.inspect(b).state,
+        threads: b.threads,
+        title: b.title,
+        ...(b.story && { story: clip(b.story, 120) }),
+        choice: clip(b.choice, 90),
+        stakes: clip(b.stakes, 80)
+      })),
       3,
       760,
-      true,
+      false,
       p.beats?.length
     )
   }
@@ -411,7 +427,7 @@ export function authorBrief(db: Library, head: NonNullable<ReturnType<Library['h
   if (Object.keys(omitted).length)
     result.more =
       '省略数量见 omitted。按 passage 读原段，按 actor 查人物，按 refs 读对象或用 world_query 搜索。' +
-      (omitted.threads ? '用 world_read({threads:true}) 分页检查暗线。' : '')
+      (omitted.threads ? '用 world_read({threads:true}) 分页检查故事线。' : '')
   else delete result.omitted
   return JSON.stringify(result)
 }

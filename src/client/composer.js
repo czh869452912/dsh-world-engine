@@ -4,8 +4,9 @@ export function reference(label, body, context, guidance = '') {
   return { label, body, context, guidance }
 }
 
-export async function insertReference({ input, sidebar, summary, book, base }, item) {
-  if (!input?.insertQuote) throw Error('当前主对话尚未就绪，请重新打开对话后引用。')
+export async function insertReference(host, item) {
+  const { sidebar, summary, book, base } = host
+  if (!host.input?.insertQuote) throw Error('当前主对话尚未就绪，请重新打开对话后引用。')
   const current = await summary()
   if (current.book !== book || current.version !== base)
     throw Error('当前书籍或版本已改变，请刷新后重新引用。')
@@ -22,7 +23,9 @@ export async function insertReference({ input, sidebar, summary, book, base }, i
     detail: [current.world, current.branch].filter(Boolean).join(' · ') + ' · v' + base,
     body
   }
-  if (!input.insertQuote(text, display)) throw Error('主对话暂时无法插入引用，请在可编辑时重试。')
+  // A responsive layout change can replace the native editor during the request.
+  const input = host.input
+  if (!input?.insertQuote(text, display)) throw Error('主对话暂时无法插入引用，请在可编辑时重试。')
   item.onInserted?.()
   // On a phone the host may keep the dock fullscreen after exitFullscreen.
   if (sidebar?.isFullscreen()) {
@@ -48,7 +51,7 @@ export function productionReference(work, unit, beat, shot, view) {
       '剧情节点',
       beat.title ?? beat.id,
       { refs: ['beat:' + beat.id] },
-      '用 world_read({line,base,refs}) 读取剧情依据。改编复用既有行动，勿凭引用自行改写。'
+      '用 world_read({line,base,refs}) 读取世界剧本。按要求修订剧情，或用 work.plan 引用节点改编为作品，复用已有行动。'
     )
   return reference(
     shot ? '镜头' : '作品场次',

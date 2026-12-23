@@ -889,7 +889,7 @@ test('the next writing brief and style recover from a reopened database and trac
 test('the published script guide runs verbatim from an unbound DSH author session through one approval', async (t) => {
   const { readFile } = await import('node:fs/promises')
   const doc = await readFile(new URL('../docs/reference/script.md', import.meta.url), 'utf8')
-  const blocks = [...doc.matchAll(/```json\s*([\s\S]*?)```/g)].map((m) => JSON.parse(m[1]))
+  const [history, ...blocks] = [...doc.matchAll(/```json\s*([\s\S]*?)```/g)].map((m) => JSON.parse(m[1]))
   assert.equal(blocks.length, 3)
   const db = new Library(':memory:')
   t.after(() => db.close())
@@ -901,10 +901,14 @@ test('the published script guide runs verbatim from an unbound DSH author sessio
     (e) => binding(db, e.agent.session.id),
     true
   )
-  const call = async (name, args = {}) =>
-    JSON.parse(
-      await tools.get(name).execute(args, { name, agent: { session: { id: session } }, callId: name })
-    )
+  const call = async (name, args = {}, id = session) =>
+    JSON.parse(await tools.get(name).execute(args, { name, agent: { session: { id } }, callId: name }))
+  const script = await call('world_edit', history, 'history-only')
+  const pending = await call('world_submit', { draft: script.draft }, 'history-only')
+  const story = db.read(pending.request)
+  assert.equal(story.project.beats.length, 1)
+  assert.equal(story.project.passages.length, 0)
+  assert.equal(story.project.works?.length ?? 0, 0)
   await call('world_read')
   assert.ok(!db.bound(session))
   const first = await call('world_edit', blocks[0])

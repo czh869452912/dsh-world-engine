@@ -133,6 +133,104 @@ export function scriptIndex(v: View, at = v.through) {
 }
 export type ScriptIndex = ReturnType<typeof scriptIndex>
 
+// World chronology is independent of publication order and manuscript coverage.
+// A multi-source beat belongs at its last source, with stable ties.
+export function scriptTimeline(index: ScriptIndex) {
+  return [...index.beats.values()]
+    .map((beat) => {
+      const at = Math.max(
+        ...beat.sources.map((ref) => {
+          const id = sourceId(ref)
+          return index.events.get(id)?.at ?? index.actions.get(id)?.at ?? -1
+        })
+      )
+      return { beat, at }
+    })
+    .sort((a, b) => a.at - b.at)
+}
+
+// Show the author which pre-script scenes may be linked without retyping a chapter.
+// A paragraph can never be shared by two main units.
+export function unboundScenes(p: Project) {
+  const used = new Set(p.works?.find((w) => w.id === 'main')?.units.flatMap((u) => u.result?.pages ?? []))
+  const scenes = new Map<string, { event: string; first: string; count: number }>()
+  for (const page of p.passages) {
+    if (used.has(page.id)) continue
+    const scene = scenes.get(page.event)
+    if (scene) scene.count++
+    else scenes.set(page.event, { event: page.event, first: page.id, count: 1 })
+  }
+  return [...scenes.values()]
+}
+
+// Author only. Never feed story, intent or stakes to a work adapter.
+export function scriptPage(
+  v: View,
+  {
+    thread,
+    offset = 0,
+    query = ''
+  }: {
+    thread?: string
+    offset?: number
+    query?: string
+  }
+) {
+  if (!Number.isSafeInteger(offset) || offset < 0) throw Error('offset 须为非负整数')
+  const index = scriptIndex(v)
+  const key = query.trim().toLowerCase()
+  const rows = scriptTimeline(index).filter(
+    ({ beat: b }) =>
+      (thread === undefined || b.threads.includes(thread)) &&
+      (!key ||
+        [b.id, b.title, b.story, b.intent, b.choice, b.stakes, ...b.threads].some((s) =>
+          s?.toLowerCase().includes(key)
+        ))
+  )
+  const beats = []
+  let budget = 8000
+  for (const { beat: b, at } of rows.slice(offset, offset + 12)) {
+    const { state, evidence, works } = index.inspect(b)
+    const row = {
+      ref: 'beat:' + b.id,
+      at: at < 0 ? undefined : at,
+      title: b.title,
+      threads: b.threads,
+      story: (b.story ?? b.choice).slice(0, 480),
+      stakes: b.stakes.slice(0, 160),
+      state,
+      sources: evidence.slice(0, 3).map(({ id, status }) => ({ id, status })),
+      works: works.slice(0, 3),
+      ...((b.story ?? b.choice).length > 480 ||
+      b.stakes.length > 160 ||
+      evidence.length > 3 ||
+      works.length > 3
+        ? { more: '用 world_read 的 refs 读完整节点' }
+        : {})
+    }
+    const size = JSON.stringify(row).length + 1
+    if (beats.length && size > budget) break
+    beats.push(row)
+    budget -= size
+  }
+  const next = offset + beats.length
+  const legacy = !thread && !key && !offset ? unboundScenes(v.project) : []
+  return {
+    through: v.through,
+    offset,
+    total: rows.length,
+    beats,
+    ...(next < rows.length && { nextOffset: next }),
+    ...(legacy.length && {
+      unbound: {
+        total: legacy.length,
+        scenes: legacy.slice(0, 6),
+        next: '旧手稿保留原文。仅在作者要求补建时按原文顺序核对已有剧本，用 sources:["event:原事件ID"] 补缺失节点和编排，再 work.bind(unit,event)。不用重复写原文或重演事件。'
+      }
+    })
+  }
+}
+
 export function unitSources(u: Unit, index: ScriptIndex) {
   const beats = u.beats.map((id) => {
     const b = index.beats.get(id)
@@ -162,6 +260,10 @@ export function unitSources(u: Unit, index: ScriptIndex) {
     }
   })
   return { beats, events, anchor, at, reports }
+}
+
+export function mainPageId(unit: string, position: number, digest: (input: unknown) => string) {
+  return (unit.length <= 196 ? unit : 'unit-' + digest(unit)) + '-' + position
 }
 
 export function unitById(p: Project, workId: string, id: string) {

@@ -5,6 +5,7 @@ import { deskPages, landingPage, networkViews, routeTitle } from './navigation.j
 import { More, WorkspaceNavigation } from './WorkspaceNavigation.jsx'
 import { usePagePosition, reveal } from './usePagePosition.js'
 import { useReviewNote } from './useReviewNote.js'
+import { requestRevision, ReviewButtons, ReviewNote } from './DraftActions.jsx'
 import { Chronology } from './Chronology.jsx'
 import { deliveryChanges } from '../project/deliveries.ts'
 import { DeliveryChanges } from './DeliveryChanges.jsx'
@@ -154,6 +155,7 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
     [track, filter] = useState(''),
     [message, note] = useState('')
   const [draft, edit] = useState(null)
+  const [quoted, rememberQuote] = useState(null)
   const [continuation, compose] = useState(null)
   const [settingsDraft, saveSettings] = useState(null)
   const [size, resize] = useState(18)
@@ -225,7 +227,7 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
     compose(null)
     note('')
     choose(head.events.some((e) => e.id === saved.selected) ? saved.selected : '')
-    filter(head.events.some((e) => lane(e) === saved.track) ? saved.track : '')
+    filter(head.events.some((e) => lanes(e).includes(saved.track)) ? saved.track : '')
     view(saved.actor)
     if (!draft) {
       const pos = p.passages.findIndex((v) => v.id === saved.passage)
@@ -311,7 +313,7 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
   const [loaded, show] = useState(null)
   const proposal = request && loaded?.request === request ? loaded : null
   const bound = waiting && proposal?.status === 'pending'
-  const activeTask = bound && proposal.base === base && data.tasks.find((t) => t.proposal === request)
+  const activeTask = bound && proposal.base === base && proposal.revision
   const [feedback, writeFeedback] = useReviewNote(reviewScope, book, request)
   const [lockId, confirmLock] = useState(null)
   // Only keep the current snapshot in memory. A history entry stores the
@@ -370,6 +372,33 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
   }
   const sendDraft = async () => {
     if (!draft?.text.trim()) return
+    if (!draft.id && data.scriptEnabled) {
+      const unit = p.works?.find((w) => w.id === 'main')?.units.find((u) => u.id === draft.unit)
+      if (!unit) return fail('请选择要追加正文的主手稿场次。')
+      const request = crypto.randomUUID()
+      if (
+        await run({
+          op: 'production',
+          book,
+          base: draft.base,
+          request,
+          label: draft.chapter,
+          changes: [
+            {
+              op: 'work.write',
+              unit: unit.id,
+              append: true,
+              chapter: draft.chapter,
+              paragraphs: [draft.text]
+            }
+          ]
+        })
+      ) {
+        edit(null)
+        await inspect(request)
+      }
+      return
+    }
     const copy = structuredClone(p)
     const id = draft.id || crypto.randomUUID()
     const old = copy.passages.find((t) => t.id === id)
@@ -403,6 +432,7 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
       end = range ? el.selectionEnd : page.text.length
     try {
       await ask(passageReference(page, start, end))
+      rememberQuote(range ? { base, passage: page.id, start, end } : null)
     } catch (e) {
       fail(String(e))
     }
@@ -437,7 +467,7 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
         ['待决', diff.waiting.length]
       ].filter(([, n]) => n)
     : []
-  const decide = async (approve) => {
+  const decide = async (approve, revise) => {
     if (deciding) return
     setDeciding(true)
     try {
@@ -446,6 +476,7 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
           op: 'decide',
           book,
           approve,
+          revise,
           confirmLocks: lockId === proposal.request,
           note: feedback,
           request: proposal.request
@@ -453,21 +484,40 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
       ) {
         writeFeedback('')
         if (activeScreen.current !== screen) return
+        if (revise) {
+          try {
+            await requestRevision({ ...revise, head: base, status: 'rejected', request }, ask, (a) =>
+              send({ ...a, book })
+            )
+          } catch (e) {
+            fail('已退回，引用失败。可在对话卡片重新引用。' + e.message)
+            return
+          }
+          if (activeScreen.current !== screen) return
+        }
         route((prev) => {
           const from = prev.at(-2)
           if (from?.id === 'review' && !from.object)
             return [...prev.slice(0, -2), { id: 'review', memory: {} }]
           return [...prev.slice(0, -1), { id: 'review', memory: {} }]
         })
-        note(approve ? '已采纳' : '已退回，可引用草稿在对话中修订')
+        note(
+          approve
+            ? '已采纳'
+            : revise
+              ? '已退回并引用，请补充修改要求后发送'
+              : activeTask
+                ? '已退回，可引用草稿在对话中修订'
+                : '已退回'
+        )
       }
     } finally {
       setDeciding(false)
     }
   }
-  const { lane } = storyTracks(head)
+  const { lanes } = storyTracks(head)
   const topics = data.panels.filter((t) => ['timeline', 'attention'].includes(t.placement) && t.rows?.length)
-  const entries = head.events.filter((e) => !track || lane(e) === track)
+  const entries = head.events.filter((e) => !track || lanes(e).includes(track))
   const [showIndex, setIndex] = useState(false)
   const navigate = (id, term) => {
     setIndex(false)
@@ -671,7 +721,8 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
             resize,
             reading,
             read,
-            pinned: data.focus,
+            pinned: quoted ?? data.focus,
+            scripted: data.scriptEnabled,
             pin,
             review,
             current,
@@ -714,7 +765,7 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
                   }}
                 >
                   <option value="">全部故事线</option>
-                  {[...new Set(head.events.map(lane))].map((t) => (
+                  {[...new Set(head.events.flatMap(lanes))].map((t) => (
                     <option value={t} key={t}>
                       {trackTitle(t)}
                     </option>
@@ -733,7 +784,7 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
             .map((e) => (
               <section key={e.id} className="dwEvent" data-selected={selected === e.id}>
                 <small>
-                  <b>T{e.at}</b>　{trackTitle(lane(e))}　{status[e.status]}
+                  <b>T{e.at}</b>　{lanes(e).map(trackTitle).join(' / ')}　{status[e.status]}
                 </small>
                 <div className="line">
                   <button
@@ -1135,47 +1186,19 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
               {proposal.feedback && <p>作者意见 · {proposal.feedback}</p>}
               {bound && (
                 <div ref={decisionBox} tabIndex={-1} className="dwReviewDecision">
-                  <details>
-                    <summary>附上审核意见{feedback ? ' · ' + feedback.length + ' 字' : '（可选）'}</summary>
-                    <textarea
-                      ref={feedbackBox}
-                      aria-label="审核意见"
-                      placeholder="随采纳或退回记录在本稿中"
-                      rows={2}
-                      maxLength={1000}
-                      disabled={deciding}
-                      value={feedback}
-                      onChange={(e) => writeFeedback(e.target.value)}
-                    />
-                  </details>
+                  <ReviewNote {...{ feedback, writeFeedback, deciding, feedbackBox }} />
                   <div className="line dwDecide">
-                    {activeTask && (
-                      <ReferenceButton
-                        ask={ask}
-                        label="待审提案"
-                        title={proposal.label + ' · 第 ' + activeTask.step + ' 步'}
-                        disabled={deciding}
-                        context={{ draft: activeTask.task + '@' + activeTask.step }}
-                        guidance="用 world_read({line,base,draft}) 核对本稿。待审期间可讨论改法，保持待审状态。退回后再按原稿修订。"
-                      />
-                    )}
-                    <button disabled={deciding} onClick={() => decide(false)}>
-                      退回修改
-                    </button>
-                    <button
-                      className="primary"
-                      disabled={
-                        deciding ||
+                    <ReviewButtons
+                      {...{ decide, deciding }}
+                      revision={ask && activeTask}
+                      blocked={
                         proposal.base !== base ||
                         proposal.review.stale.length > 0 ||
                         !!proposal.productionIssues?.length ||
                         assessAnchors(proposal).some((a) => a.blocked) ||
                         (changedLocks(original, proposal.project).length > 0 && lockId !== proposal.request)
                       }
-                      onClick={() => decide(true)}
-                    >
-                      采纳本稿
-                    </button>
+                    />
                   </div>
                 </div>
               )}

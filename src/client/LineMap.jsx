@@ -696,7 +696,7 @@ export function LineMap({
                 point(id)
                 show('network')
               }}
-              select={(track) => point(events.filter((e) => e.track === track).at(-1).id)}
+              select={(track) => point(events.findLast((e) => (e.tracks ?? [e.track]).includes(track)).id)}
             />
           )}
           {social && (

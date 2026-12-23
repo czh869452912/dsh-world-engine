@@ -306,11 +306,11 @@ export async function checkNetwork(page, file) {
     const inputRef = page.locator('[data-composer-input]:visible').first()
     await inputRef.getByRole('button',{name:'移除引用'}).click()
     await threads.getByText('全部 2', { exact: true }).click()
-    await threads.getByLabel('搜索暗线').fill('何弦')
+    await threads.getByLabel('搜索故事线').fill('何弦')
     await threads.getByRole('button', { name: '夜航 T2 · 船已离岸' }).click()
     await threads.getByText('关联到已有场景').click()
     await threads.getByLabel('归入登记暗线').selectOption('密信')
-    await threads.getByLabel('搜索暗线').fill('')
+    await threads.getByLabel('搜索故事线').fill('')
     await threads.screenshot({ path: 'dist/dsh-threads.png' })
     await threads.getByText('世界线节点 ↗').click()
     await desk
@@ -500,7 +500,7 @@ export async function checkNetwork(page, file) {
     assert.ok((await table.locator('.dwNetNode').count()) >= 29)
     assert.equal(db.head(book).base, 2)
     await table.press('Escape')
-    await panel.getByText('暗线', { exact: true }).click()
+    await panel.getByText('故事线', { exact: true }).click()
     const legacy = edit('原有暗线', [
       ...[3, 4, 5, 6, 7].map((at) => ({
         op: 'event.put',

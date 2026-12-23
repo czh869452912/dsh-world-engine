@@ -17,6 +17,8 @@ export function describeCall(name, raw) {
 
   switch (name) {
     case 'world_read':
+      if (args.script) return '查阅世界剧本'
+      if (args.threads) return '梳理故事线'
       if (args.scene) return '读取写稿材料'
       if (args.unlinked) return '盘点待关联档案'
       if (args.related) return args.mentions ? '核对文字提及' : '核对生效关系'
@@ -30,6 +32,7 @@ export function describeCall(name, raw) {
       if (args.draft) return '回看草稿'
       return '查阅世界'
     case 'world_edit':
+      if (args.changes?.some?.((c) => c?.op === 'work.bind')) return '关联旧手稿与剧本'
       if (args.changes?.some?.((c) => c?.op === 'work.write')) return '写入作品草稿'
       if (args.changes?.some?.((c) => c?.op === 'beat.put')) return '安排剧情节点'
       if (args.changes?.some?.((c) => c?.op === 'work.plan')) return '安排作品视角'
@@ -52,6 +55,7 @@ export function describeCall(name, raw) {
 // arguments or raw errors in the progress projection or session header.
 function issue(message) {
   const reason = message.content?.find((c) => c.type === 'text')?.text || ''
+  if (/跳过剧本|场外情节请用|故事线行动需要剧本/.test(reason)) return '需先写世界剧本'
   if (/\.profile\b|档案字段/.test(reason)) return '需要核对档案字段'
   if (/仍有引用|仍被故事锚点引用/.test(reason)) return '还有引用需要修正'
   if (/没有登记实体|删除对象不存在/.test(reason)) return '请核对删除对象'

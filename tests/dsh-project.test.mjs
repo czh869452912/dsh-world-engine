@@ -158,7 +158,8 @@ test('DSH writes only pending proposals, actor configuration cannot see hidden p
     library.decide(revision.request, false)
     assert.equal((await invoke('world_scene')).passages[1].text, '风雨如晦。')
     await fiber.dispose()
-    const compact = await ctx.plugin(plugin, { database, book: 'one' })
+    // Check compatibility for installations without the optional script domain.
+    const compact = await ctx.plugin(plugin, { database, book: 'one', disabledDomains: ['script'] })
     for (const tool of [
       'world_status',
       'world_context',

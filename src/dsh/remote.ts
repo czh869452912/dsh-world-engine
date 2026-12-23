@@ -122,6 +122,8 @@ const request = z.object({
       book: id,
       request: id,
       approve: z.boolean(),
+      call: z.string().min(1).max(1024).optional(),
+      revise: z.object({ task: id, step: z.number().int().positive() }).strict().optional(),
       confirmLocks: z.boolean().optional(),
       note: z.string().max(1000).optional()
     }),
@@ -161,7 +163,7 @@ export function dispatch(db: Library, input: unknown) {
     if (item.book !== book) return { unavailable: true }
     const original = db.baseline(item)
     const diff = compare(original, item)
-    const production = productionSummary(original, item, db.registry)
+    const production = productionSummary(original, item, db.registry, 'card')
     const settings = settingChanges(original.project, item.project)
     const people = new Map(
       item.project.entities?.filter((e) => e.kind === 'character').map((e) => [e.id, e.name])
@@ -169,9 +171,7 @@ export function dispatch(db: Library, input: unknown) {
     const name = (actor?: string) => (actor ? people.get(actor) || actor : undefined)
     const current = db.workingHead(book)!.base + 1
     const target =
-      item.status === 'rejected' && item.base === current
-        ? db.tasks(book).find((t) => t.proposal === key)
-        : undefined
+      item.status !== 'accepted' && item.base === current ? db.revisionTarget(book, key) : undefined
     return {
       book,
       request: key,
@@ -210,6 +210,7 @@ export function dispatch(db: Library, input: unknown) {
       fields: diff.fields,
       clues: promiseChanges(original, item),
       stale: item.review.stale.length,
+      productionIssues: productionIssues(item),
       blocked: assessAnchors(item)
         .filter((r) => r.blocked)
         .map((r) => r.title),
@@ -381,7 +382,9 @@ export function dispatch(db: Library, input: unknown) {
       if (
         changes.some(
           (c) =>
-            !['work.profile', 'work.plan', 'work.write', 'work.order', 'beat.put'].includes(c.op) || c.attempt
+            !['work.profile', 'work.plan', 'work.write', 'work.bind', 'work.order', 'beat.put'].includes(
+              c.op
+            ) || c.attempt
         )
       )
         throw Error('此处仅可引用已有事件编写剧本和作品')
@@ -422,6 +425,7 @@ export function dispatch(db: Library, input: unknown) {
         const diff = baseline && compare(baseline, item)
         return {
           ...item,
+          revision: item.status === 'pending' && db.revisionTarget(book, item.request),
           productionIssues: productionIssues(item),
           movement: baseline && diff && reviewMap(baseline, item, diff),
           pause: db.pauseReason(item.request),
@@ -437,12 +441,32 @@ export function dispatch(db: Library, input: unknown) {
           baseline
         }
       }
-      db.decide(a.request, a.approve, a.note, a.confirmLocks)
+      if (a.call && db.submitted(book, session, a.call) !== a.request)
+        throw Error('审阅卡片与本会话的送审记录不符，请刷新。')
+      if (a.revise) {
+        const target = db.revisionTarget(book, a.request)
+        if (
+          a.approve ||
+          item.status !== 'pending' ||
+          item.base !== db.workingHead(book)!.base + 1 ||
+          target?.task !== a.revise.task ||
+          target.step !== a.revise.step
+        )
+          throw Error('草稿状态或基线已变化，请刷新后再修订。')
+      }
+      const decision = db.decide(a.request, a.approve, a.note, a.confirmLocks)
       if (item.status === 'pending')
         db.record(book, session, a.approve ? '采纳' : '拒绝', undefined, a.request, item.base)
+      if (a.call) return { status: decision.status, feedback: db.feedback(a.request) }
     } else if (a.op === 'pinNode') db.setNodeFocus(book, session, a.focus)
     else if (a.op === 'pin') db.setFocus(book, a, session)
     else {
+      if (db.registry.domains.some((d) => d.id === 'script')) {
+        const existing = new Set(db.head(book)?.project.passages.map((page) => page.id))
+        const pages = z.object({ passages: z.array(z.object({ id })).default([]) }).parse(a.project).passages
+        if (pages.some((page) => !existing.has(page.id)))
+          throw Error('请先选择剧本场次，通过剧本与作品送审新增正文。')
+      }
       const saved = db.propose(book, a.base, a.label, a.project, a.request)
       db.record(book, session, '面板送审', undefined, saved.request, a.base)
     }
@@ -497,6 +521,7 @@ export function dispatch(db: Library, input: unknown) {
     head,
     workModules: db.registry.workModules.map(({ id, version, prose }) => ({ id, version, prose })),
     panels,
+    scriptEnabled: db.registry.domains.some((d) => d.id === 'script'),
     pending,
     trace,
     nodeFocus: book ? db.nodeFocus(book, session) : null,

@@ -281,6 +281,7 @@ export const beat = z
     version: id,
     title: id.optional(),
     threads: list(id, 8),
+    story: z.string().trim().min(1).max(4000).optional(),
     intent: note,
     choice: note,
     stakes: note,

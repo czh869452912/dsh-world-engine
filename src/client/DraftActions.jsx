@@ -2,20 +2,66 @@ import { reference } from './composer.js'
 import React, { useState } from 'react'
 import { Revisions } from './Revisions.jsx'
 
-export async function requestRevision({ task, step, head, status }, ask, action) {
+export async function requestRevision({ task, step, head, status, request }, ask, action) {
   const latest = await action({ op: 'task', task, step })
   if (!latest) return
-  if (latest.latestStep || latest.status !== status || latest.head !== head)
+  if (
+    latest.latestStep ||
+    latest.status !== status ||
+    latest.head !== head ||
+    (request && latest.request !== request) ||
+    !['rejected', 'blocked', 'validated'].includes(status)
+  )
     throw Error('草稿已变化，请刷新后再继续。')
   await ask(
     reference(
       '修订草稿',
       latest.objective + ' · 第 ' + step + ' 步',
       { draft: task + '@' + step },
-      '先用 world_read({line,base,draft}) 核对原稿和作者意见，沿用原草稿。版本已变时先告知作者。'
+      '先用 world_read({line,base,draft}) 核对原稿和作者意见。按本轮要求用 world_edit({draft,changes}) 直接修订这份草稿，保留无关内容，再用最新 draft 一次 world_submit 重新送审。仅讨论时不改稿，版本已变时先告知作者。'
     )
   )
   return true
+}
+
+export function ReviewNote({ feedback, writeFeedback, deciding, feedbackBox }) {
+  return (
+    <details className="dwReviewNote">
+      <summary>附上审核意见{feedback ? ' · ' + feedback.length + ' 字' : '（可选）'}</summary>
+      <textarea
+        ref={feedbackBox}
+        aria-label="审核意见"
+        placeholder="随采纳或退回记录在本稿中"
+        rows={2}
+        maxLength={1000}
+        disabled={deciding}
+        value={feedback}
+        onChange={(e) => writeFeedback(e.target.value)}
+      />
+    </details>
+  )
+}
+
+export function ReviewButtons({ decide, deciding, revision, blocked }) {
+  return (
+    <>
+      {revision && (
+        <button
+          disabled={deciding}
+          title="退回这版并引用原稿到对话。补充要求后由你发送。"
+          onClick={() => decide(false, revision)}
+        >
+          退回并修订
+        </button>
+      )}
+      <button className="dwReject" disabled={deciding} onClick={() => decide(false)}>
+        仅退回
+      </button>
+      <button className="primary dwAccept" disabled={deciding || blocked} onClick={() => decide(true)}>
+        采纳本稿
+      </button>
+    </>
+  )
 }
 
 export function DraftActions({ report, ask, action, inspect, fail }) {

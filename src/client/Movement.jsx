@@ -475,7 +475,7 @@ export function LiveMovement({ data, send, inspect, go }) {
         </button>
       )}
       {movement.moments.some((m) => m.after?.hidden) && (
-        <button onClick={() => go('threads')}>暗线进度 ↗</button>
+        <button onClick={() => go('threads')}>故事线进度 ↗</button>
       )}
       <button onClick={() => go('tasks', draft.task)}>回看步骤 ↗</button>
     </Movement>

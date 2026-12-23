@@ -28,7 +28,7 @@ export function trajectory(db: Library, book: string, request: string) {
     .filter((n) => trackable.has(n.type))
     .map(({ ref, type, title }) => ({ ref, type, title }))
   const known = new Set(entities.map((n) => n.ref))
-  const { lane, hidden, beats } = storyTracks(view)
+  const { lane, lanes, hidden, beats } = storyTracks(view)
   const happened = new Map(view.events.map((e) => [e.id, e.at]))
   const editable = new Set(view.project.actions.map((a) => a.id))
   const events = view.events.map((e) => {
@@ -49,6 +49,7 @@ export function trajectory(db: Library, book: string, request: string) {
       id: e.id,
       editable: editable.has(e.id),
       track: lane(e),
+      ...(beats.has(e.id) && { tracks: lanes(e), beats: beats.get(e.id)!.map((b) => b.id) }),
       offstage: hidden(e),
       origin:
         e.fragment?.origin && (happened.get(e.fragment.origin) ?? Infinity) <= e.at

@@ -29,8 +29,7 @@ export function storyTracks(v: View) {
     const legacy = resolve(e.fragment?.track)
     return legacy ? [legacy] : []
   }
-  const lane = (e: Outcome) => {
-    if (beats.has(e.id)) return linked(e)[0] ?? '正文'
+  const legacyLane = (e: Outcome) => {
     const raw = e.fragment?.track
     if (prose.has(e.id) && !e.fragment?.offstage) return '正文'
     const match = resolve(raw)
@@ -38,9 +37,14 @@ export function storyTracks(v: View) {
     if (raw === '暗线' && e.actor) return '暗线 · ' + e.actor
     return raw || '场外'
   }
+  const lanes = (e: Outcome) => {
+    const items = beats.get(e.id)
+    return items ? [...new Set(items.flatMap((b) => b.threads))] : [legacyLane(e)]
+  }
+  const lane = (e: Outcome) => lanes(e)[0]
   const hidden = (e: Outcome) =>
     beats.has(e.id)
-      ? !prose.has(e.id) && !beats.get(e.id)!.some((b) => b.threads.includes('正文'))
+      ? !lanes(e).includes('正文')
       : !!e.fragment?.offstage ||
         (!prose.has(e.id) &&
           (!!resolve(e.fragment?.track) ||
@@ -48,7 +52,7 @@ export function storyTracks(v: View) {
             !!e.decision ||
             !!e.routine ||
             !!e.response))
-  return { lane, hidden, resolve, declarations, prose, linked, beats }
+  return { lane, lanes, hidden, resolve, declarations, prose, linked, beats }
 }
 
 export function threads(v: View, tracks = storyTracks(v), evidence = eventEvidence(v)) {
@@ -120,10 +124,25 @@ export function threadLedger(v: View) {
     events: Outcome[]
     planned: Action[]
     loose: number
+    main?: boolean
+    beats: { id: string; title: string; sources: string[] }[]
   }
   const index = new Map<string, Row>()
   for (const t of declared)
-    index.set(t.id, { ...t, key: 'thread:' + t.id, events: [], planned: [], loose: 0 })
+    index.set(t.id, { ...t, key: 'thread:' + t.id, events: [], planned: [], loose: 0, beats: [] })
+  const main: Row = { key: 'main', name: '明线', main: true, events: [], planned: [], loose: 0, beats: [] }
+  const scriptRow = (id: string) => (id === '正文' ? main : index.get(id)!)
+  const withScript = <T extends Outcome | Action>(event: T, id: string) => {
+    const b = tracks.beats.get(event.id)!.find((beat) => beat.threads.includes(id))!
+    return {
+      ...event,
+      fragment: { ...event.fragment, track: id, title: b.title ?? b.id, detail: b.story ?? b.choice }
+    }
+  }
+  for (const b of v.project.beats ?? []) {
+    const ref = { id: b.id, title: b.title ?? b.id, sources: b.sources }
+    for (const t of b.threads) scriptRow(t).beats.push(ref)
+  }
   const other = new Map<string, Row>()
   const actions = new Set(v.project.actions.map((a) => a.id))
   const scenes = v.events.filter((e) => !tracks.hidden(e) && e.status === 'success' && actions.has(e.id))
@@ -132,14 +151,19 @@ export function threadLedger(v: View) {
   const times = new Set(scenes.map((e) => e.at))
   const rowFor = (name: string, id?: string) => {
     if (id) return index.get(id)!
-    if (!other.has(name)) other.set(name, { key: 'other:' + name, name, events: [], planned: [], loose: 0 })
+    if (!other.has(name))
+      other.set(name, { key: 'other:' + name, name, events: [], planned: [], loose: 0, beats: [] })
     return other.get(name)!
   }
   let loose = 0,
     planned = 0
   for (const e of v.events) {
     if (tracks.beats.has(e.id) && e.at <= v.through) {
-      for (const id of tracks.linked(e)) rowFor(id, id).events.push(e)
+      for (const id of tracks.lanes(e)) {
+        const row = scriptRow(id)
+        row.events.push(withScript(e, id))
+        row.last = Math.max(e.at, row.last ?? 0)
+      }
       times.add(e.at)
       continue
     }
@@ -159,10 +183,12 @@ export function threadLedger(v: View) {
   for (const action of v.project.actions) {
     if (tracks.beats.has(action.id)) {
       if (action.at > v.through)
-        for (const id of tracks.linked(action)) {
-          rowFor(id, id).planned.push(action)
-          planned++
+        for (const id of new Set(tracks.beats.get(action.id)!.flatMap((b) => b.threads))) {
+          const row = scriptRow(id)
+          row.planned.push(withScript(action, id))
+          row.next = Math.min(action.at, row.next ?? Infinity)
         }
+      if (action.at > v.through) planned++
       continue
     }
     if (action.at <= v.through || !action.fragment || tracks.prose.has(action.id)) continue
@@ -174,7 +200,7 @@ export function threadLedger(v: View) {
     row.next = Math.min(action.at, row.next ?? Infinity)
     planned++
   }
-  const rows = [...index.values(), ...other.values()]
+  const rows = [...(main.beats.length ? [main] : []), ...index.values(), ...other.values()]
   for (const row of rows) row.planned.sort((a, b) => a.at - b.at)
   return {
     rows,
@@ -203,6 +229,7 @@ export function threadPage(v: View, offset = 0, query = '') {
           match(row.stage) ||
           match(row.stakes) ||
           match(row.summary) ||
+          row.beats.some((b) => match(b.id) || match(b.title)) ||
           [...row.events, ...row.planned].some(
             (e) => match(e.id) || match(e.actor) || match(e.fragment?.title)
           )
@@ -214,6 +241,12 @@ export function threadPage(v: View, offset = 0, query = '') {
     const e = row.events.at(-1)
     const value = {
       id: row.id,
+      ...(row.main && { main: true }),
+      ...(row.beats.length && {
+        beats: row.beats.slice(-4).map((b) => 'beat:' + b.id),
+        totalBeats: row.beats.length,
+        script: { script: true, thread: row.id ?? '正文' }
+      }),
       name: row.name,
       summary: row.summary,
       question: row.question,
@@ -228,7 +261,7 @@ export function threadPage(v: View, offset = 0, query = '') {
       latest: e && {
         id: e.id,
         at: e.at,
-        title: e.fragment?.title,
+        title: row.beats.find((b) => b.sources.includes('event:' + e.id))?.title ?? e.fragment?.title,
         actor: e.actor,
         origin: e.fragment?.origin,
         status: e.status
@@ -251,15 +284,12 @@ export function threadPage(v: View, offset = 0, query = '') {
 /** Send only what is visible in the author's read-only draft ledger. */
 export function threadPreview(v: View, changed: Set<string>) {
   const { editable, rows, scenes, ...summary } = threadLedger(v)
-  const beats = beatsBySource(v.project)
   type Action = View['project']['actions'][number]
   const item = (e: Outcome | Action) => ({
     id: e.id,
     at: e.at,
     actor: e.actor,
-    fragment: beats.has(e.id)
-      ? { title: beats.get(e.id)![0].title ?? e.id, detail: beats.get(e.id)![0].choice }
-      : e.fragment && { title: e.fragment.title, detail: e.fragment.detail, origin: e.fragment.origin },
+    fragment: e.fragment && { title: e.fragment.title, detail: e.fragment.detail, origin: e.fragment.origin },
     ...('status' in e && { status: e.status }),
     changed: changed.has(e.id)
   })

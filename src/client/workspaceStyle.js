@@ -159,6 +159,7 @@ export const workspaceStyle = `
   .dwTerminal .dwHeading small{gap:5px}
   .dwTerminal .dwHeading h2{font-size:20px}
   .dwTerminal .dwSubnav button,.dwTerminal .dwSubnav .dwBack{padding-inline:5px}
+  .dwTerminal .dwPages button{padding-inline:3px;font-size:13px}
   .dwTerminal :is(.dwEmpty,.dwJournal article,.dwJournal header,.dwBeliefs,.dwProposalHead,.dwViewSwitch,.dwCheck){padding:10px}
   .dwTerminal .dwJournal .dwLogRow{gap:5px}
   .dwTerminal .dwLogRow button{padding:5px 8px}

@@ -3,7 +3,7 @@ import { arrangement, blocks, id, slate, style, unit, type Project, type Work } 
 import { continuationTitle } from '../project/chapters.js'
 import { material, visibleScene } from '../project/works.js'
 import { placeholder } from '../project/delivery.js'
-import { matchesPages, unitById } from '../project/script.js'
+import { mainPageId, matchesPages, unitById } from '../project/script.js'
 import type { WorkModule } from '../services/outputs.js'
 import { operation, type Registry } from '../services/registry.js'
 import { put, byId } from './shared.js'
@@ -170,6 +170,40 @@ export const workCommands = {
     'work.plan(work?,unit,beats:[剧情节点ID],pov?,at?,entry?,show?:string[],reports?:[{source:"event:事件ID",index:0}],goal,stop,direction?,before?,spec?) 影视可选 spec={speech?:"silent"|"dialogue",cues?:[指定动作]，分镜另可填 seconds、fps、keyPoses:true}。用正面可披露提示，消息须在所选时刻送达 pov 人物。缺省时刻取最后的来源。一个节点可编多场。',
     (p, { op, ...item }, version, ctx) => arrange(p, item, version, ctx!.registry)
   ),
+  'work.bind': operation(
+    z.object({ op: z.literal('work.bind'), unit: id, event: id }).strict(),
+    'work.bind(unit,event) 仅用于旧手稿。先按原事件用 beat.put 的 sources 和 scene 或 work.plan 建好主手稿编排，再用原事件 ID 关联该场连续的全部原段落。保留原文、顺序、段号和版本，不重演事件。',
+    (p, c, version, ctx) => {
+      const { work, unit } = unitById(p, 'main', c.unit)
+      if (work.module !== 'novel' || unit.result) throw Error('只能把旧正文关联到尚未写稿的主手稿小说场次')
+      const source = material(work, unit, ctx!.script(), p.horizon)
+      if (source.anchor.id !== c.event || source.anchor.status !== 'success')
+        throw Error('请引用本场已经成功发生的原手稿事件 ' + source.anchor.id)
+      const pages = p.passages.filter((page) => page.event === c.event)
+      const start = p.passages.indexOf(pages[0])
+      if (!pages.length || pages.length > 100 || pages.some((page, i) => page !== p.passages[start + i]))
+        throw Error('该事件须有连续的 1–100 段旧正文')
+      if (pages.some((page) => page.reveals.length || page.outcome))
+        throw Error('含原有披露或特殊结果的段落须先逐段复核，不能直接关联')
+      const positions = new Map(p.passages.map((page, i) => [page.id, i]))
+      const target = work.units.indexOf(unit)
+      for (const [i, u] of work.units.entries()) {
+        for (const id of u.result?.pages ?? []) {
+          const pos = positions.get(id)!
+          if (pos >= start && pos < start + pages.length) throw Error('该段已关联主手稿场次 ' + u.id)
+          if (i < target !== pos < start)
+            throw Error('请按原文顺序编排，必要时用 work.plan 的 before 指定插入位置')
+        }
+      }
+      unit.result = {
+        version,
+        basis: ctx!.digest(source.basis),
+        styleVersion: work.style?.version,
+        pages: pages.map((page) => page.id),
+        pageVersions: pages.map((page) => page.version)
+      }
+    }
+  ),
   'work.write': operation(
     z
       .object({
@@ -178,6 +212,7 @@ export const workCommands = {
         unit: id,
         chapter: id.optional(),
         paragraphs: paragraphs.optional(),
+        append: z.literal(true).optional(),
         replaceShot: slate.optional(),
         draft: z.literal(true).optional(),
         output: z.unknown().optional(),
@@ -190,7 +225,7 @@ export const workCommands = {
           (c.paragraphs === undefined && c.output === undefined && c.disclosed !== undefined && !c.chapter),
         '仅填写 paragraphs 或 output。已有成稿可单独更新 disclosed'
       ),
-    'work.write(unit,work?,paragraphs?,chapter?,output?,disclosed?,replaceShot?) 小说给完整段落数组，其他媒介按 world_read({scene:{work,unit},draft}) 给 output。替换单镜传 replaceShot:镜号 和 output:[完整同号镜头]，保留其余镜头和披露。disclosed 按简报 reports 下标从 0 计。缺省不披露。可单独更新 disclosed。',
+    'work.write(unit,work?,paragraphs?,chapter?,append?,output?,disclosed?,replaceShot?) 小说给完整段落数组。仅给主手稿同一场次追加段落时传 append:true。其他媒介按 world_read({scene:{work,unit},draft}) 给 output。替换单镜传 replaceShot:镜号 和 output:[完整同号镜头]，保留其余镜头和披露。disclosed 按简报 reports 下标从 0 计。缺省不披露。可单独更新 disclosed。',
     (p, c, version, ctx) => {
       const { work, unit } = unitById(p, c.work ?? 'main', c.unit)
       const adapter = ctx!.registry.workModule(work.module, work.moduleVersion)
@@ -199,6 +234,16 @@ export const workCommands = {
       const source = material(work, unit, ctx!.script(), p.horizon)
       if (c.disclosed?.some((i) => !unit.reports?.[i])) throw Error('披露序号须对应简报 reports 中的消息')
       const basis = ctx!.digest(source.basis)
+      if (c.append) {
+        if (work.id !== 'main' || !c.paragraphs || c.disclosed || c.draft)
+          throw Error('追加仅适用于主手稿，传 unit、paragraphs 和可选 chapter')
+        if (
+          unit.result &&
+          (unit.result.basis !== basis ||
+            !matchesPages(unit, new Map(p.passages.map((page) => [page.id, page.version]))))
+        )
+          throw Error('原场次或段落已变，请先核对整场再追加正文')
+      }
       if (
         c.replaceShot &&
         (work.module !== 'storyboard' ||
@@ -240,12 +285,18 @@ export const workCommands = {
         throw Error('请写出实际内容，不要提交占位文字')
       if (adapter.prose && content.some((b) => b.caption || b.seconds || b.part || b.shot || b.covers))
         throw Error('小说模块须返回纯文字段落')
+      const bound = new Set(unit.result?.pages)
+      const original = p.passages.filter((t) => bound.has(t.id))
+      if (c.append) {
+        if (original.length + content.length > 100) throw Error('每场至多 100 段，请另行编排新场次')
+        content = [...original.map(({ text }) => ({ text })), ...content]
+      }
       const notes = adapter.review?.(scene, structuredClone(content))
       const result = {
         version,
         basis,
         styleVersion: work.style?.version,
-        disclosed: c.disclosed ?? (c.replaceShot ? unit.result?.disclosed : undefined),
+        disclosed: c.disclosed ?? (c.replaceShot || c.append ? unit.result?.disclosed : undefined),
         ...(c.draft && { draft: c.draft }),
         ...(notes?.length && { notes })
       }
@@ -255,8 +306,6 @@ export const workCommands = {
       }
 
       // Only main has a passage ledger. Its text, order and revisions stay authoritative.
-      const bound = new Set(unit.result?.pages)
-      const original = p.passages.filter((t) => bound.has(t.id))
       let position = original.length ? p.passages.indexOf(original[0]) : p.passages.length
       if (original.some((t, i) => p.passages[position + i] !== t)) throw Error('这场的正文已拆开，请按段改写')
       if (!original.length) {
@@ -267,8 +316,11 @@ export const workCommands = {
       const { anchor } = source
       const pages = content.map((b, i) => {
         const old = original[i]
-        const pageId =
-          old?.id ?? (unit.id.length <= 196 ? unit.id : 'unit-' + ctx!.digest(unit.id)) + '-' + (i + 1)
+        if (old && c.append) {
+          used.add(old.id)
+          return old
+        }
+        const pageId = old?.id ?? mainPageId(unit.id, i + 1, ctx!.digest)
         if (used.has(pageId)) throw Error('段落 ID 冲突，请更换编排编号 ' + pageId)
         used.add(pageId)
         return {

@@ -237,6 +237,17 @@ export class Library {
       | { book: string; task: string; step: number; base: number; payload: string; proposal: string | null }
       | undefined
   }
+  // A conversation can still display an actionable card long after the task
+  // has dropped out of the recent task list. Never revive an older step.
+  revisionTarget(book: string, request: string) {
+    return this.db
+      .prepare(
+        `SELECT task,step FROM creative_tasks t WHERE book=? AND proposal=?
+         AND NOT EXISTS (SELECT 1 FROM creative_tasks n
+           WHERE n.book=t.book AND n.task=t.task AND n.step>t.step)`
+      )
+      .get(book, request) as { task: string; step: number } | undefined
+  }
   // Compare prose with the previous submission of the same task. An
   // intermediate tool call can fix an unrelated field before resubmission.
   previousSubmission(book: string, ref: { task: string; step: number } | { request: string }) {

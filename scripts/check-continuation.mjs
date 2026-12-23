@@ -101,6 +101,7 @@ export async function checkContinuation(page, file) {
     await art.first().waitFor()
     const portraits = await art.evaluateAll((tiles) => tiles.map((tile) => tile.dataset.portrait))
     assert.deepEqual(new Set(portraits), new Set(['male', 'female', 'neutral']))
+    await button('创作').click()
     await button('手稿').click()
     await panel.getByLabel('选择段落').selectOption('1')
     const actions = panel.locator('.dwSelected .line')

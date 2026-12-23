@@ -77,7 +77,7 @@ export async function resume({ page, click, wait, inspectBook }) {
     .fill(
       '请只改第二章的第二段，保留蓝绳结为未回收，撤回原来的回收标记。让陆七摇头，写出“摇了摇头”四个字。不要说出是谁打的结。其余段落和事件都保留。'
     )
-  await click('退回修改')
+  await click('仅退回')
   await click('概览')
   const second = await shortcut()
   await second.getByText(/作者意见.*摇了摇头/).waitFor()

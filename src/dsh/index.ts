@@ -1,5 +1,5 @@
 import { readScene } from './scene.js'
-import { modeGuide } from '../project/preferences.js'
+import { sessionContext } from './authoring.js'
 import { registerCompact } from './compact.js'
 import { registerWriter, type WriterBinding } from './writer.js'
 import { authorContext } from '../services/context.js'
@@ -71,13 +71,10 @@ export async function apply(
               interpolate: false,
               text: ({ session }) => {
                 if (!session) return ''
+                if (!config.legacyTools) return sessionContext(db, session.id)
                 const book = db.bound(session.id)
                 const head = book ? db.workingHead(book) : null
-                if (!book || !head)
-                  return config.legacyTools
-                    ? '请通过「选择世界」创建或选择作品。'
-                    : modeGuide(db.writingMode(session.id)) +
-                        '\n本会话未绑定作品。新故事可直接 world_edit({title,changes})，续写已有作品请先选择世界。'
+                if (!book || !head) return '请通过「选择世界」创建或选择作品。'
                 return authorContext(db, head, session.id).text
               }
             }),

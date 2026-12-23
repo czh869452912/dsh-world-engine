@@ -108,6 +108,8 @@ export function editTask(db: Library, book: string, input: unknown, automatic = 
     )
   const old = prior ? load(db, book, task).data : undefined
   if (prior && prior.base !== base) throw Error('任务基线过期，请新建任务')
+  if (prior?.proposal && db.read(prior.proposal).status === 'pending')
+    throw Error('任务已送审。请作者在审阅卡片点“退回并修订”后沿用原 draft，勿另建同名草稿。')
   if (
     old &&
     (args.checks || (args.objective !== undefined && (!automatic || args.objective !== old.objective)))
@@ -200,6 +202,10 @@ export function review(db: Library, book: string, task: string, step?: number, a
     pages = new Set<string>()
   for (const op of data.operations) {
     if (op.op === 'chapter.append') scenes.add('scene-' + op.id)
+    if (op.op === 'work.write' && (!op.work || op.work === 'main')) {
+      const unit = current.project.works?.find((w) => w.id === 'main')?.units.find((u) => u.id === op.unit)
+      for (const id of unit?.result?.pages ?? []) pages.add(id)
+    }
     if (op.op === 'thread.step') scenes.add(String(op.id))
     if (op.op === 'scene.describe') scenes.add(String(op.event))
     if (op.op === 'passage.write') pages.add(String(op.id))
@@ -293,6 +299,7 @@ export function review(db: Library, book: string, task: string, step?: number, a
       }
     }),
     changes: {
+      ...(edited.size && { entities: [...edited].slice(0, 20), totalEntities: edited.size }),
       ...(clues && { unlinked: clues }),
       ...(incomplete.length && {
         incomplete: incomplete.slice(0, 8),

@@ -25,6 +25,13 @@ export function Edition({ data, story, inspect, go, agenda }) {
   ]
   return (
     <div className="dwEdition">
+      <button className="dwSince" data-return-key="script" onClick={() => go('production')}>
+        <strong>世界剧本</strong>
+        <span>
+          {head.project.beats?.length ?? 0} 个节点 · {head.project.works?.length ?? 0} 部作品
+        </span>
+        <span>阅读 ›</span>
+      </button>
       <div className="dwTotals">
         {items.map(([v, k, act], i) => (
           <button key={k} data-return-key={'total:' + k} onClick={act} disabled={!act}>
@@ -76,7 +83,7 @@ export function FirstSetting({ story, open, go }) {
   )
 }
 
-const title = (e) => e.fragment?.title || e.id
+const title = (e) => e.fragment?.title ?? e.id
 export function Activity({ story, open, name, showEvent, viewPerson, agenda, memory }) {
   const [all, expand] = usePageState(memory, 'people', false)
   const { cast, upcoming, entities } = story
@@ -101,7 +108,7 @@ export function Activity({ story, open, name, showEvent, viewPerson, agenda, mem
               <span>最近收到</span>
             </div>
           )}
-          {cast.slice(0, all ? cast.length : 4).map(({ id, action, message }) => (
+          {cast.slice(0, all ? cast.length : 4).map(({ id, action, title: beatTitle, message }) => (
             <div key={id} className="dwActorRow">
               <button
                 data-return-key={'person:' + id}
@@ -118,9 +125,9 @@ export function Activity({ story, open, name, showEvent, viewPerson, agenda, mem
                     <button
                       data-return-key={'action:' + id}
                       onClick={() => showEvent(action.id)}
-                      title={title(action)}
+                      title={beatTitle ?? title(action)}
                     >
-                      <small>T{action.at}</small> {title(action)}
+                      <small>T{action.at}</small> {beatTitle ?? title(action)}
                       {action.status !== 'success' && ' · 未成功'}
                     </button>
                   ) : (

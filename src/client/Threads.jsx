@@ -16,10 +16,10 @@ export function ThreadSummary({ head, go }) {
   return (
     <button className="dwThreadSummary" onClick={() => go('threads')}>
       <b>
-        暗线进度　
+        故事线进度　
         {log.declared.length
           ? log.started + ' / ' + log.declared.length + ' 已行动'
-          : log.rows.length + ' 组场外记录'}
+          : log.rows.length + ' 条线'}
       </b>
       <span>
         {[log.loose && log.loose + ' 件未关联场景', log.planned && log.planned + ' 项未来安排']
@@ -45,9 +45,14 @@ export function ThreadReview({ proposal, diff }) {
           'T' +
           e.at +
           ' · ' +
-          names(tracks.lane(e)) +
+          tracks.lanes(e).map(names).join(' / ') +
           ' · ' +
-          (origin ? (titles.get(origin) ?? origin) : '未关联场景')
+          (origin
+            ? (titles.get(origin) ?? origin)
+            : (tracks.beats
+                .get(e.id)
+                ?.map((b) => b.title ?? b.id)
+                .join('、') ?? '未关联场景'))
         )
       }
     }
@@ -134,10 +139,20 @@ function ThreadDetail({
         ) : row.id ? (
           <button onClick={() => open('thread:' + row.id)}>查看设定 ↗</button>
         ) : (
-          <small>场外记录 · 未登记</small>
+          <small>{row.main ? '世界剧本 · 明线' : '场外记录 · 未登记'}</small>
         )}
       </div>
       {row.summary && <p>{row.summary}</p>}
+      {!!row.beats.length && (
+        <div className="dwFlex">
+          <b>剧本 · {row.beats.length} 个节点</b>
+          {!draft && (
+            <button onClick={() => go('production', undefined, { thread: row.id ?? '正文' })}>
+              阅读本线剧本 ↗
+            </button>
+          )}
+        </div>
+      )}
       {row.question && (
         <p>
           <b>{row.question}</b>
@@ -169,7 +184,7 @@ function ThreadDetail({
               ‹
             </button>
             <select
-              aria-label="查看场外行动"
+              aria-label="查看故事线行动"
               value={event.id}
               onChange={(e) => choose(row.events.find((r) => r.id === e.target.value))}
             >
@@ -189,13 +204,19 @@ function ThreadDetail({
           </div>
           <small>
             {event.actor && name(event.actor) + ' · '}
-            {origin ? '对应场景 ' + time(origin) : editable ? '尚未关联场景' : '独立事件'}{' '}
+            {origin
+              ? '对应场景 ' + time(origin)
+              : editable
+                ? '尚未关联场景'
+                : row.beats.some((b) => b.sources.includes('event:' + event.id))
+                  ? '剧本事件'
+                  : '独立事件'}{' '}
           </small>
           {event.fragment?.detail && <p>{event.fragment.detail}</p>}
           {!draft && (
             <div className="dwFlex">
-              {head.project.beats
-                ?.filter((b) => b.sources.includes('event:' + event.id))
+              {row.beats
+                .filter((b) => b.sources.includes('event:' + event.id))
                 .map((b) => (
                   <button key={b.id} onClick={() => go('production', b.id)}>
                     剧本 · {b.title ?? b.id} ↗
@@ -225,7 +246,8 @@ function ThreadDetail({
         </>
       ) : (
         <small>
-          尚无场外行动。{scenes.length ? '可从下方选择已有场景补叙。' : '写下第一个场景后，可按时刻补叙。'}
+          本线尚无已发生的行动。
+          {scenes.length ? '可从下方选择已有场景补叙。' : '可以在对话中设计这条线的首个剧本节点。'}
         </small>
       )}
       {row.planned.length > 0 && (
@@ -235,7 +257,7 @@ function ThreadDetail({
             <p key={e.id}>
               {time(e)} {e.actor && ' · ' + name(e.actor)}
               <br />
-              {e.fragment.detail}
+              {e.fragment?.detail}
             </p>
           ))}
         </details>
@@ -287,6 +309,7 @@ export function ThreadDesk({ data, head: canon, go, memory, ...actions }) {
     const has = (v) => v?.toLowerCase().includes(query.trim().toLowerCase())
     return (
       [r.id, r.name, r.summary, r.question, r.stage, r.stakes].some(has) ||
+      r.beats.some((b) => has(b.title) || has(b.id)) ||
       [...r.events, ...r.planned].some((e) => [title(e), e.actor, castName(e.actor)].some(has))
     )
   })
@@ -300,7 +323,7 @@ export function ThreadDesk({ data, head: canon, go, memory, ...actions }) {
   const select = (r, e) => update({ row: r.key, event: e?.id })
   const header = (
     <header>
-      <strong>暗线进度</strong>
+      <strong>故事线进度</strong>
       <span>
         {draft
           ? (draft.status ? '待审' : '草稿') + ' · 第 ' + draft.step + ' 步 · 未采纳'
@@ -327,21 +350,21 @@ export function ThreadDesk({ data, head: canon, go, memory, ...actions }) {
       <section className="dwThreads">
         {header}
         <div className="dwThreadDetail">
-          <strong>尚未登记暗线</strong>
-          <p>在对话中告诉 Agent 谁在幕后行动、想达成什么。设定采纳后就会出现在这里，暂时不必写正文。</p>
+          <strong>尚未登记故事线</strong>
+          <p>在对话中说明人物目标、明暗线和交汇点。采纳剧本后就能按线阅读，无需先写手稿。</p>
           <button onClick={() => go('network')}>查看人物与势力 ↗</button>
         </div>
       </section>
     )
   return (
-    <section className="dwThreads" aria-label="暗线进度">
+    <section className="dwThreads" aria-label="故事线进度">
       {header}
       {draft && <div className="dwThreadHint">高亮标出本稿变更 · 关闭跟随后可在正史补叙或关联场景</div>}
       <div className="dwThreadTools">
         <input
           type="search"
-          aria-label="搜索暗线"
-          placeholder="搜索线索、事件或行动者"
+          aria-label="搜索故事线"
+          placeholder="搜索剧本、线索、事件或行动者"
           value={query}
           onChange={(e) => update({ query: e.target.value })}
         />
@@ -408,7 +431,7 @@ export function ThreadDesk({ data, head: canon, go, memory, ...actions }) {
                         <button onClick={() => select(r)} aria-pressed={row === r} title={r.id || r.name}>
                           <b>{r.name}</b>
                           <small>
-                            {!r.id && '场外 · '}
+                            {!r.id && !r.main && '场外 · '}
                             {r.last === undefined ? '未行动' : '上次 T' + r.last}
                             {!!r.loose && ' · ' + r.loose + ' 未关联'}
                             {r.next != null && ' · 预定 T' + r.next}

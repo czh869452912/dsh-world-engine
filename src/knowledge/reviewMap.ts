@@ -74,12 +74,15 @@ function scenes(view: View) {
     const origin = e.fragment?.origin
     return {
       at: e.at,
-      title: e.fragment?.title ?? e.decision?.rule ?? e.id,
+      title: tracks.beats.get(e.id)?.[0].title ?? e.fragment?.title ?? e.decision?.rule ?? e.id,
       actor: e.actor && (actors.get(e.actor) ?? e.actor),
       actorId: e.actor,
       status: e.status,
-      detail: clip(e.fragment?.detail),
-      lane: threads.get(lane) ?? lane,
+      detail: clip(tracks.beats.get(e.id)?.[0].choice ?? e.fragment?.detail),
+      lane: tracks
+        .lanes(e)
+        .map((id) => threads.get(id) ?? id)
+        .join(' / '),
       laneId: lane,
       hidden: tracks.hidden(e),
       origin,

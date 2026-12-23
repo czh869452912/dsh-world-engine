@@ -3,7 +3,6 @@ import { usePageState } from './usePagePosition.js'
 import React, { useRef, useState, useLayoutEffect } from 'react'
 import { storyTracks } from '../project/threads.ts'
 
-const title = (e) => e.fragment?.title || e.decision?.rule || e.id
 const palette = ['var(--accent)', 'var(--mark)', 'var(--org)', 'var(--gold)', 'var(--rose)', 'var(--blue)']
 
 export function Tracks({
@@ -29,11 +28,17 @@ export function Tracks({
     return () => observer.disconnect()
   }, [!!head.events.length])
   const label = trackNames(head.project)
-  const lane = head.project.passages ? storyTracks(head).lane : (e) => e.track
+  const tracks = head.project.passages && storyTracks(head)
+  const title = (e) =>
+    tracks?.beats?.get(e.id)?.[0]?.title || e.title || e.fragment?.title || e.decision?.rule || e.id
+  const keys = (e) => (tracks ? tracks.lanes(e) : (e.tracks ?? [e.track]))
+  const lane = (e) => (keys(e).includes(track) ? track : keys(e)[0])
   const groups = new Map()
   for (const e of head.events) {
-    if (!groups.has(lane(e))) groups.set(lane(e), [])
-    groups.get(lane(e)).push(e)
+    for (const key of keys(e)) {
+      if (!groups.has(key)) groups.set(key, [])
+      groups.get(key).push(e)
+    }
   }
   const all = [...groups].sort((a, b) => b[1].at(-1).at - a[1].at(-1).at)
   const events = groups.get(track) ?? head.events

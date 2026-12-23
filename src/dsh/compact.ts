@@ -1,4 +1,7 @@
 import { authorBrief, deliverySummary } from '../application/brief.js'
+import { beatExample, checkScriptInput, draftObjective, normalizeRecord, scriptGuide } from './authoring.js'
+import { mainPageId, scriptPage } from '../project/script.js'
+import { digest } from '../project/digest.js'
 import { blockers } from '../application/blockers.js'
 import { streamSketch } from '../application/live.js'
 import { scopedRead } from '../knowledge/scope.js'
@@ -57,6 +60,10 @@ function editError(error: unknown, draft?: string) {
         .join(' / ') + '。操作格式见 world_read({capabilities:[]}) 及对应领域。'
   }
   const hints: string[] = []
+  if (/找不到档案/.test(reason))
+    hints.push(
+      '。请用 world_query({query:"名称",draft}) 查 ref。若对象只在已退回稿中，先用 world_read() 找原 draft，读取并修订该稿，不要从正史另建。'
+    )
   if (/\.profile\b|档案字段|Unrecognized key.*(性别|年龄|身份|profile|gender|sex)/i.test(reason))
     hints.push(
       '名称用 name，性别、身份等放入 profile。新建要写齐基础字段，未知填“待定”。局部改动用 entity.patch。字段表见 world_read({capabilities:["characters"]})。'
@@ -129,10 +136,11 @@ function receipt(r: ReturnType<typeof review>, phase: 'read' | 'edit' | 'submit'
                 '}]}) 推演到作者要求的时刻，确认后再送审。仅预排未来行动可直接送审。'
               : '本步校验已通过。未完成就用最新 draft 继续，目标已达再用 world_submit({draft})，无需 pause。'),
           pending:
-            '已送审，等作者决定。正史未变。' +
+            '已送审，等作者决定。若要求修改，作者可点“退回并修订”引用原稿。正史未变。' +
             (scheduled || '草稿世界时刻 T' + clock.to + '。') +
             '请区分推演结果和未来安排。',
-          rejected: '按 feedback 用 world_edit({draft,changes}) 修订同一草稿。',
+          rejected:
+            '此稿已解锁。按作者要求和 feedback 用 world_edit({draft,changes}) 修订同一草稿，完成后用最新 draft 重新 world_submit。',
           blocked: '按 validation 用 world_edit({draft,changes}) 修订同一草稿。',
           stale: '正史已更新。用 world_read({since:base}) 核对后另建草稿。'
         } as Record<string, string>
@@ -193,6 +201,8 @@ export function registerCompact(
   resolve: (exec: { agent?: { session: { id: string } } }) => string,
   sessions = false
 ) {
+  const scriptEnabled = () => db.registry.domains.some((d) => d.id === 'script')
+  const visibleCommand = (op: string) => !scriptEnabled() || !['chapter.append', 'thread.step'].includes(op)
   const unbound = (session?: string) => (sessions && session && !db.bound(session) ? session : undefined)
   const leads = (events: Parameters<typeof highlights>[0], at: number, since = -1) => {
     if (!db.registry.domains.some((d) => d.id === 'responses')) return {}
@@ -230,16 +240,18 @@ export function registerCompact(
     defineTool({
       name: 'world_read',
       description:
-        '空参读作者简报、近期正文和草稿。读引用时附原 line、base 核对版本。omitted 为省略数，按需查证。draft 查稿件与审阅反馈。scene:{unit,work?} 只取本场写稿材料，可带 draft。' +
+        '空参读当前版本、剧本、作品和 drafts。script:true 按时间读剧本，可加 thread、query、offset、draft。引用带 line、base 核对版本。draft 查稿件与审阅反馈。scene:{unit,work?} 只取本场写稿材料，可带 draft。' +
         'threads:true 查故事线。actor 查人物所知，可带 at、draft。selected:true 读旧选段。passage 读原段。focus、sketch 分别单独读星图或草图引用。查作者原稿用 scene 加 manuscript:true，可传 shot 镜号或 offset。' +
         '按 refs 数组读对象，related 数组查生效关系，可加 kind、labels、direction、fields、followKinds、query、limit、offset、at、draft。unlinked:true 查孤立档案。removal 或 removals 查删除影响。' +
-        'lines:true 查世界线。since 查版本变化。request、at、cut、mode(reader/author/character) 回看，人物加 actor。request 和 compareTo 比较版本。capabilities:[] 列操作，["script"] 查剧本、文风和作品格式。',
+        'lines:true 查世界线。since 查版本变化。request、at、cut、mode(reader/author/character) 回看，人物加 actor。request 和 compareTo 比较版本。capabilities:[] 列操作，["script"] 或 ["beat.put"] 等领域或操作名查格式。',
       parameters: {
         removal: str,
         removals: strings,
         line: str,
         lines: { type: 'boolean' },
         threads: { type: 'boolean' },
+        script: { type: 'boolean' },
+        thread: { ...str, description: '只与 script:true 搭配，用登记线 ID 或“正文”筛选。' },
         scene: { type: 'object', properties: { work: str, unit: str }, additionalProperties: false },
         manuscript: { type: 'boolean' },
         shot: str,
@@ -283,6 +295,22 @@ export function registerCompact(
           if (base !== undefined) current(line, base)
         }
         if (line !== undefined && (args.focus !== undefined || args.sketch !== undefined)) delete args.base
+        if (args.script !== undefined || args.thread !== undefined) {
+          if (
+            !args.script ||
+            !scriptEnabled() ||
+            Object.keys(args).some(
+              (k) => !['script', 'thread', 'draft', 'base', 'query', 'offset'].includes(k)
+            )
+          )
+            throw Error('剧本仅供作者查看，请单独使用 script:true，可加 thread、draft、base、query、offset。')
+          if (fresh) {
+            if (draft || base) throw Error('此会话尚未绑定世界。')
+            return JSON.stringify({ base: 0, beats: [], total: 0, next: scriptGuide })
+          }
+          const s = source(resolve(exec), draft, base)
+          return JSON.stringify({ base: s.base, draft, ...scriptPage(s.view, args) })
+        }
         if (args.focus !== undefined) {
           if (Object.keys(args).length !== 1) throw Error('请单独读取星图引用')
           const focus = z
@@ -342,6 +370,17 @@ export function registerCompact(
           return JSON.stringify(writingBrief(s.view, db.registry, work, unit))
         }
         if (
+          args.limit !== undefined &&
+          Object.keys(args).every((k) => ['query', 'draft', 'base', 'offset', 'limit'].includes(k))
+        ) {
+          if (fresh) return JSON.stringify({ results: [], hint: newStory })
+          return search(resolve(exec), draft, base, {
+            query: args.query,
+            offset,
+            limit: Math.min(args.limit, 20)
+          })
+        }
+        if (
           ['related', 'unlinked', 'mentions', 'kind', 'labels', 'direction', 'limit', 'followKinds'].some(
             (k) => Object.hasOwn(args, k)
           )
@@ -391,7 +430,7 @@ export function registerCompact(
         if (args.threads) {
           if (fresh) throw Error('请先选择或建立世界。')
           if (Object.keys(args).some((k) => !['threads', 'draft', 'base', 'offset', 'query'].includes(k)))
-            throw Error('暗线进度只供作者查看，不能与其他视角或回看参数混用。')
+            throw Error('故事线进度只供作者查看，不能与其他视角或回看参数混用。')
           const s = source(resolve(exec), draft, base)
           if (base !== undefined && base !== s.base) throw Error('正史已更新，请重新读取')
           return JSON.stringify({ base: s.base, ...threadPage(s.view, offset, args.query) })
@@ -492,32 +531,61 @@ export function registerCompact(
                 .filter((d) => d.nodes || d.commands || d.checks || d.removals)
                 .map((d) => ({
                   id: d.id,
-                  active: active.has(d),
-                  commands: Object.keys(d.commands ?? {}),
+                  active: active.has(d) || d.id === 'script',
+                  commands: Object.keys(d.commands ?? {}).filter(visibleCommand),
                   ...(d.removals && { remove: Object.keys(d.removals) }),
-                  ...(active.has(d) && { nodes: d.nodes, checks: Object.keys(d.checks ?? {}) })
+                  ...((active.has(d) || d.id === 'script') && {
+                    nodes: d.nodes,
+                    checks: Object.keys(d.checks ?? {})
+                  })
                 }))
                 .sort((a, b) => Number(b.active) - Number(a.active))
             )
           }
+          const requested = new Set(
+            capabilities.map((key) => {
+              const d =
+                domains.find((d) => d.id === key) ??
+                domains.find(
+                  (d) => Object.hasOwn(d.commands ?? {}, key) || Object.hasOwn(d.checks ?? {}, key)
+                )
+              if (!d)
+                throw Error('未知领域或操作 ' + key + '。可用领域为 ' + domains.map((d) => d.id).join('、'))
+              return !visibleCommand(key) ? 'script' : d.id
+            })
+          )
           return JSON.stringify(
-            capabilities.map((id) => {
-              const d = domains.find((d) => d.id === id)
-              if (!d) throw Error('未知领域 ' + id + '。可用领域为 ' + domains.map((d) => d.id).join('、'))
+            [...requested].map((id) => {
+              const d = domains.find((d) => d.id === id)!
+              const all = capabilities.includes(id)
+              const wanted = (op: string) =>
+                all ||
+                capabilities.includes(op) ||
+                (id === 'script' && op === 'beat.put' && capabilities.some((key) => !visibleCommand(key)))
               return {
                 id,
                 nodes: d.nodes,
-                operations: Object.values(d.commands ?? {}).map((c) => c.help),
+                operations: Object.entries(d.commands ?? {})
+                  .filter(([op]) => visibleCommand(op) && wanted(op))
+                  .map(([op, c]) =>
+                    op === 'passage.write' && scriptEnabled() ? c.help + ' 仅改已有段。' : c.help
+                  ),
                 ...(id === 'script' && {
-                  modules: db.registry.currentWorkModules.map(({ id, version, help, prose }) => ({
-                    id,
-                    version,
-                    help,
-                    prose
-                  })),
+                  workflow: scriptGuide,
+                  modules:
+                    all || capabilities.some((op) => op.startsWith('work.'))
+                      ? db.registry.currentWorkModules.map(({ id, version, help, prose }) => ({
+                          id,
+                          version,
+                          help,
+                          prose
+                        }))
+                      : undefined,
                   read: 'scene:{work,unit} 读写稿简报。scene:{work} 加 request、mode、cut、at 按读者或人物回看，main 的 cut 数段落，其他作品数已写场次。'
                 }),
-                checks: Object.values(d.checks ?? {}).map((c) => c.help),
+                checks: Object.entries(d.checks ?? {})
+                  .filter(([key]) => wanted(key))
+                  .map(([, c]) => c.help),
                 remove: Object.keys(d.removals ?? {}),
                 ...(d.removals && {
                   removeExample: {
@@ -526,7 +594,7 @@ export function registerCompact(
                     id: id === 'characters' ? 'character:人物ID' : id === 'assets' ? 'mediaId@1' : '原始ID'
                   }
                 }),
-                ...(id === 'simulation'
+                ...(id === 'simulation' && wanted('event.put')
                   ? {
                       example: {
                         op: 'event.put',
@@ -769,11 +837,13 @@ export function registerCompact(
     defineTool({
       name: 'world_edit',
       description:
-        '保存草稿。首次省略 draft，带 line、base，checks 仅首次可选。修订只传最新 draft 和 changes。' +
-        '续写先批量写明暗线，例 {op:"beat.put",id:"b",threads:["正文"],intent:"所求",choice:"压力下的具体行动",stakes:"下一步代价或悬念",attempt:{id:"a",actor:"lin",at:1},scene:{show:["可披露动作"],goal:"读者应感到什么",stop:"停在哪里"}} 和 {op:"advance",to:1}。' +
-        '暗线用登记线 ID，可省 scene。能改变后续选择的条件用 needs、sets 或 messages。既有行动用 sources:["event:a"] 替换 attempt。' +
-        '小说用 work.write 的 paragraphs 写完整场景，改原段用 passage.write。影视剧本 screenplay 与分镜 storyboard 先查 world_read({capabilities:["script"]})，首步列 work.delivery 验收，work.profile、work.plan、work.write(output) 同稿完成。' +
-        '建档用 entity.put 的 item {kind,id,name,profile}，人物填性别、身份，未知填待定。局部用 entity.patch(ref,profile)。关系用 relation.put 或 relation.batch。其他格式见 world_read({capabilities:[]})。',
+        '原子保存。首次省略 draft，修订只传最新 draft 和 changes。' +
+        scriptGuide +
+        '例 ' +
+        beatExample +
+        ' 和 {op:"advance",to:1}。story 写剧本正文。暗线用登记线 ID。已有行动用 sources:["event:pass"] 替换 attempt。' +
+        '小说场次可在 beat.put 加 scene:{show:["可披露动作"],goal:"表达目标",stop:"停笔处"}，下一步 work.write(unit,paragraphs)。passage.write 只改原段。影视先查 capabilities:["script"]。' +
+        '新档 {op:"entity.put",kind:"character",id:"lin",name:"林岚",profile:{性别:"女",身份:"水手"}}。局部 {op:"entity.patch",ref:"character:lin",profile:{身份:"船长"}}。关系 {op:"relation.put",id,from,to,label}。其他格式见 world_read({capabilities:[]})。',
       parameters: {
         base: num,
         line: str,
@@ -784,9 +854,28 @@ export function registerCompact(
             description: '仅在未绑定的会话首创故事时传书名或暂名。设定可停在 T0，第一章从 T1 开始。'
           }
         }),
-        objective: str,
-        checks: objects,
-        changes: { ...objects, required: true }
+        objective: { ...str, description: '仅首步填写本轮目标，后续沿用。' },
+        checks: {
+          ...objects,
+          items: { ...objects.items, properties: { kind: str } },
+          description: '仅首步可选，每项带 kind，后续不可更换。'
+        },
+        changes: {
+          ...objects,
+          required: true,
+          items: {
+            ...objects.items,
+            properties: {
+              op: {
+                ...str,
+                description:
+                  '操作名，例如 entity.put、entity.patch、beat.put、advance、work.write。其余字段与 op 同级。'
+              }
+            }
+          },
+          description:
+            '每项先写 op。大量设定建议每次 4–8 项，不并发写同一草稿，沿用回执 draft，最后合并送审。'
+        }
       },
       output,
       async execute({ title, line, base, draft, objective, checks, changes }, exec) {
@@ -803,7 +892,8 @@ export function registerCompact(
             )
           const { task, step } = draft ? decode(draft) : { task: randomUUID(), step: 0 }
           const project = draft ? source(book, draft, base).view.project : head.project
-          const operations = changes.map((change, index) => {
+          const operations = changes.map((raw, index) => {
+            const change = normalizeRecord(raw, project)
             if (!change.op || (change.op === 'entity.patch' && 'item' in change)) {
               const path =
                 'changes[' + index + '] ' + (!change.op ? '缺少 op。' : 'entity.patch 不接收 item。')
@@ -812,7 +902,7 @@ export function registerCompact(
                 throw Error(path + '记录关系用 {op:"relation.put",item:{id,from,to,label}}。')
               throw Error(
                 path +
-                  '新建用 {op:"entity.put",item:{kind,id,name,profile}}，局部修改用 {op:"entity.patch",ref:"character:lin",profile:{身份:"船长"}}。'
+                  '新建用 {op:"entity.put",kind,id,name,profile}，局部修改用 {op:"entity.patch",ref:"character:lin",profile:{身份:"船长"}}。缺 ref 时先用 world_query({query:"名称"}) 查找，改草稿加 draft。'
               )
             }
             return change.op === 'passage.write'
@@ -825,13 +915,22 @@ export function registerCompact(
                 }
               : change
           })
-          const writes = operations.flatMap((op) =>
-            op.op === 'passage.write'
-              ? [op.id]
-              : op.op === 'chapter.append' && Array.isArray(op.paragraphs)
-                ? op.paragraphs.map((_, i) => op.id + '-' + (i + 1))
-                : []
-          )
+          if (scriptEnabled()) checkScriptInput(operations, project)
+          const writes = operations.flatMap((op) => {
+            if (op.op === 'passage.write') return [op.id]
+            if (op.op === 'chapter.append' && Array.isArray(op.paragraphs))
+              return op.paragraphs.map((_, i) => op.id + '-' + (i + 1))
+            if (op.op !== 'work.write' || (op.work && op.work !== 'main') || typeof op.unit !== 'string')
+              return []
+            const unit = op.unit.trim()
+            const rows = op.paragraphs ?? op.output
+            if (!Array.isArray(rows)) return []
+            const pages =
+              project.works?.find((w) => w.id === 'main')?.units.find((u) => u.id === unit)?.result?.pages ??
+              []
+            const start = op.append ? pages.length : 0
+            return rows.map((_, i) => pages[start + i] ?? mainPageId(unit, start + i + 1, digest))
+          })
           const criteria = checks?.map((check, index) => {
             if (typeof check.kind !== 'string')
               throw Error(
@@ -841,9 +940,7 @@ export function registerCompact(
               )
             if (check.kind !== 'passage' || check.id !== undefined) return check
             if (writes.length !== 1)
-              throw Error(
-                'checks[' + index + '] 请用 id 指定段落，如 chapter.append 的 c2-1 或 passage.write.id'
-              )
+              throw Error('checks[' + index + '] 请用 id 指定段落，如 work.write 的 c2-1 或 passage.write.id')
             return { ...check, id: writes[0] }
           })
           let report
@@ -855,33 +952,12 @@ export function registerCompact(
                 base: head.base + 1,
                 task,
                 step,
-                objective:
-                  objective ??
-                  (draft
+                // Session models often repeat the latest subgoal. The saved objective and checks stay immutable.
+                objective: draft
+                  ? sessions
                     ? undefined
-                    : operations.some((o) =>
-                          [
-                            'remove',
-                            'message.remove',
-                            'member.remove',
-                            'asset.unlink',
-                            'thread.detach'
-                          ].includes(String(o.op))
-                        )
-                      ? '移除与修订'
-                      : operations.some((o) => o.op === 'thread.step') && !writes.length
-                        ? '暗线推进'
-                        : operations.every((op) =>
-                              [
-                                'entity.put',
-                                'entity.patch',
-                                'relation.put',
-                                'relation.batch',
-                                'faction.put'
-                              ].includes(String(op.op))
-                            )
-                          ? '世界设定'
-                          : '创作草稿'),
+                    : objective
+                  : (objective ?? draftObjective(operations, writes.length > 0)),
                 checks: criteria,
                 operations
               },

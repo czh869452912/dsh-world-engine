@@ -21,7 +21,7 @@ export function requestedFilm(objective: string): Check[] {
     /分镜/.test(normalized) &&
     !/分镜(?:稿)?(?:改编|改写|转|改|写)[成为]|(?:按|根据)(?:原|已有)?分镜/.test(normalized)
   const needsScript =
-    /(?:影视|电影|动画|完整|正式|无对白|可拍摄的?)剧本|(?:写|交付|创作|排练)(?:一场|一个|一份|一版|成)?剧本|演员排练|剧本(?:和|与|及|、)(?:\d+秒)?分镜/.test(
+    /(?:影视|电影|动画|舞台|无对白|可拍摄的?)剧本|演员排练|剧本(?:和|与|及|、)(?:\d+秒)?分镜/.test(
       normalized
     ) && !/剧本(?:改编|改写|转|拆|改|写)[成为]|(?:按|根据)(?:原|已有)?剧本/.test(normalized)
   if (formal && needsScript)
