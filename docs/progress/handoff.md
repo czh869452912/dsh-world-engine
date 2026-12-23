@@ -1,5 +1,7 @@
 # dsh-world-engine 开发交接
 
+**世界剧本专题 · 2026-12-23 · 待评审**　先读[历史正文设计与样幕](world-script-history.md)，再看[代码入口、实施顺序与验收清单](world-script-handoff.md)。本提案不改变现有接口。下文保留早期交接记录。
+
 **后续进展**　[Agent 驱动的语义演进](../reference/agent.md#agent-如何接续场外变化)已接入 DSH。接手时先看[场外线索插件](../../src/plugins/responses.ts)、[回应与分支测试](../../tests/responses.test.mjs)和[文化祭验证](../overview/native.md#审阅人物回应)。固定模型已走通正文和行动一起送审的流程。下一步用真实模型验证创作选择，命令为 `npm run test:campus:live`。以下保留上一轮交接记录。
 
 ## 上一轮基线
