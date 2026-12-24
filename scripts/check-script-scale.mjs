@@ -3,82 +3,14 @@
 import assert from 'node:assert/strict'
 import { performance } from 'node:perf_hooks'
 import { Library } from '../dist/project/store.js'
-import { blank } from '../dist/project/schema.js'
-import { applyBatch, validate } from '../dist/application/operations.js'
+import { project } from './fixture-scale.mjs'
+import { validate } from '../dist/application/operations.js'
 import { registerCompact } from '../dist/dsh/compact.js'
 import { dispatch } from '../dist/dsh/remote.js'
 import { productionIssues } from '../dist/project/productionReview.js'
 import { scriptIndex } from '../dist/project/script.js'
 
 const data = { node: process.version, measurements: [] }
-function project(n) {
-  const ids = Array.from({ length: n }, (_, i) => i + 1)
-  const beats = ids.map((i) => ({
-    op: 'beat.put',
-    id: 'b' + i,
-    title: '第' + i + '盏灯',
-    threads: ['正文'],
-    intent: '观察船只',
-    choice: '亮灯',
-    stakes: '会被发现',
-    attempt: { id: 'e' + i, actor: 'lan', at: i },
-    history: {
-      kind: 'scene',
-      format: 1,
-      act: 'harbor',
-      order: i,
-      heading: '夜 · 海边',
-      present: ['lan'],
-      start: '岸边一片漆黑。',
-      silent: true,
-      steps: [
-        {
-          id: 'light',
-          kind: 'action',
-          actor: 'lan',
-          text: '林岚伸手按亮第' + i + '盏灯，光线落到水面。',
-          facets: [
-            {
-              id: 'eye',
-              viewer: 'lan',
-              via: 'sight',
-              text: '我看见第' + i + '盏灯亮起来。岸边湿漉漉的沙子被照得雪白，两只螃蟹躲进石头缝里。'
-            }
-          ]
-        }
-      ],
-      end: '远处有一艘船。'
-    }
-  }))
-  const plans = ids.map((i) => ({
-    op: 'work.plan',
-    unit: 'u' + i,
-    beats: ['b' + i],
-    pov: 'lan',
-    at: i,
-    picks: [{ beat: 'b' + i, step: 'light', facet: 'eye' }],
-    goal: '我看见灯光。',
-    stop: '灯亮了。'
-  }))
-  const writes = ids.map((i) => ({
-    op: 'work.write',
-    unit: 'u' + i,
-    chapter: '第' + Math.ceil(i / 10) + '章',
-    paragraphs: ['第' + i + '盏灯亮了。岸边的沙子被照得雪白。'],
-    uses: [{ pick: 0, row: 1, quote: '灯亮了' }]
-  }))
-  return applyBatch(
-    blank('审查·长篇'),
-    [
-      { op: 'entity.put', item: { kind: 'character', id: 'lan', name: '林岚' } },
-      ...beats,
-      { op: 'advance', to: n },
-      ...plans,
-      ...writes
-    ],
-    'init'
-  )
-}
 for (const n of process.argv.length > 2
   ? process.argv.slice(2).map(Number)
   : [20, 100, 500, 1000, 2000, 5000]) {
@@ -127,8 +59,26 @@ for (const n of process.argv.length > 2
     await bench('script', () => read({ script: true }))
     await bench('actor', () => read({ actor: 'lan' }))
     await bench('scene', () => read({ scene: { unit: 'u1' } }))
-    const { stamp } = await bench('state', () => state())
+    const full = await bench('state', () => state())
+    const { stamp } = full
+    await bench('serialize', () => JSON.stringify(full))
     await bench('poll', () => state(stamp))
+    const panel = (action) => dispatch(db, { session: 'author', workspace: 'directory', action })
+    const first = await bench('firstScreen', () => panel({ op: 'state' }))
+    await bench('serializeFirstScreen', () => JSON.stringify(first))
+    if (n >= 500) {
+      assert.equal(first.directory?.passages, n)
+      assert.equal(first.directory?.events, n)
+      assert.equal(first.head, undefined)
+      assert.ok(row.firstScreen.chars < 32768, 'First screen exceeded JSON budget')
+      const request = first.directory.request
+      const chapter = await bench('lastChapter', () =>
+        panel({ op: 'manuscriptPage', book, request, index: n - 1 })
+      )
+      assert.equal(chapter.items.at(-1).id, 'u' + n + '-1')
+      const timeline = await bench('timeline', () => panel({ op: 'timelinePage', book, request }))
+      assert.equal(timeline.items[0].id, 'e' + n)
+    }
     const edited = await bench('edit', () =>
       call('world_edit', {
         base: 1,
@@ -144,6 +94,9 @@ for (const n of process.argv.length > 2
     assert.equal(refresh.head, undefined)
     assert.ok(refresh.tasks.length > 0)
     assert.ok(row.refreshed.chars < 24576)
+    const changed = await bench('directoryRefresh', () => panel({ op: 'state', stamp: first.stamp }))
+    assert.ok(changed.tasks.length > 0)
+    if (n >= 500) assert.ok(changed.directory && row.directoryRefresh.chars < 32768)
     const rows = []
     let next = 0,
       biggest = 0

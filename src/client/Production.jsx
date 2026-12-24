@@ -1106,6 +1106,7 @@ export function ProductionReview({ proposal, diff }) {
         </small>
       </header>
       <ProductionDiff
+        proposal={proposal}
         rows={diff.production.filter(
           (d) =>
             d.work && (d.kind !== 'unit' || d.from || d.removal || d.publication || d.row || !works.length)

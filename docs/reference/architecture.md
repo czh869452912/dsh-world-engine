@@ -49,7 +49,14 @@ M1 已用两个题材验证[世界引擎内核](engine-kernel.md)中的事实、
 - `project/material.ts` 从已裁决事件和作者编排生成场次依据。独立写稿、作者授权预览和作品模块共用 `visibleScene` 的允许字段，授权绑定世界线、版本、步骤、作品、场次、模块版本和实际简报。
 - `project/publication.ts` 统一主稿段序、阶段稿和读者范围。`historyReview.ts` 按编排、取材快照、段落版本和原句核对引文。`productionReview.ts` 校验场次来源和版本，任务保存、送审和采纳均复查。原始项目提案也须满足段序和来源约束。
 - `project/productionChanges.ts` 为聊天、任务、提案、世界线和版本工具提供相同的变更记录。读者及人物回看先由 `knowledge/scope.ts` 过滤，再由工具适配层分页。界面的返回记录按对象保存视角、时刻、截点和原句位置。
-- 本地工作台首读仍返回完整已采纳快照。未变时沿用 `stamp`。只有客户端持有同一本书同一 `request` 的快照时，`knownHead` 才能换取 `reuseHead` 和最新任务、审阅等状态。新版本、换书或旧客户端都走完整响应。复用只影响传输，服务端仍校验权限与基线。
+- `project/retainedQuotes.ts` 追踪撤销或移位后仍能定位的原句。作者采纳时把待核对项按请求写入独立的 `retained_quotes` 表，普通分岔从指定来源继承。原句消失或明确重新关联后移出清单。已失效但留在原位的显式引用仍由 `historyReview.ts` 校验。两类信息都不能让读者、人物或独立写稿端取得新材料。
+
+### 本机作者工作台
+
+- `src/application/workspace.ts` 提供目录、手稿和时间线窗口。侧栏请求 `workspace: "directory"` 时，采纳快照达到 256 KiB 的书可先返回 `directory`。目录只含计数、摘录和近期状态，响应不带 `head`。查询 `manuscriptPage`、`timelinePage` 或 `retainedQuotes` 时须同时匹配会话绑定、书和当前采纳请求。页码只在该版本内有效。跨版本定位使用稳定段落或事件标识。
+- 编辑、完整概览、完整时间线筛选和审阅都在取得完整版本后打开。旧客户端省略目录选项时保留完整响应。状态未变用 `stamp` 短路。仅当完整快照的 `book` 和 `request` 都匹配时，`knownHead` 才可换取 `reuseHead`。目录有独立的戳，不能作为完整快照复用。
+- `entry_catalog` 和 `task_catalog` 与原记录同事务写入。旧记录缺摘要时从原 JSON 读取，保留原始载荷。编辑结果仅在同步返回且当前版本、步骤和未送审状态仍匹配时复用本次校验。重新读取、送审和采纳仍走正常校验。
+- 本机 Web 支持流式解压时可声明 `encoding: "gzip"`。服务端只在大响应压缩后更短时返回 `gzip:` 加 Base64，其余仍是普通 JSON。旧服务可忽略选项。此传输协商不改变 Agent 工具、受限投影或 SQLite 中的正文。详见[长篇测量与验收](../progress/workspace-loading.md)。
 
 ## 一轮聊天如何落地
 

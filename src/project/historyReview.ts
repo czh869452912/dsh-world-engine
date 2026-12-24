@@ -105,7 +105,7 @@ export function checkUses(p: Project, w: Work, u: Unit, index: ScriptIndex) {
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
-function outcome(index: ScriptIndex, id: string) {
+export function outcome(index: ScriptIndex, id: string) {
   const event = index.events.get(id)
   return (
     event &&

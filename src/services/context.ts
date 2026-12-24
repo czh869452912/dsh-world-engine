@@ -65,7 +65,12 @@ export function assemble(registry: Registry, input: AuthorInput, budget = 600) {
   return { text: parts.join('\n'), budget, used, trace, failed }
 }
 
-export function authorContext(db: Library, head: NonNullable<ReturnType<Library['head']>>, session?: string) {
+export function authorContext(
+  db: Library,
+  head: NonNullable<ReturnType<Library['head']>>,
+  session?: string,
+  tasks = db.tasks(head.book)
+) {
   const base = head.base + 1
   return assemble(db.registry, {
     view: head,
@@ -74,6 +79,6 @@ export function authorContext(db: Library, head: NonNullable<ReturnType<Library[
     base,
     node: db.nodeFocus(head.book, session)?.base === base,
     selected: db.focus(head.book, session)?.base === base,
-    tasks: db.tasks(head.book)
+    tasks
   })
 }

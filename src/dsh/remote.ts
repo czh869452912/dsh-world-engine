@@ -1,4 +1,7 @@
 import { chronology } from '../project/chronology.js'
+import { digest } from '../project/digest.js'
+import { manuscriptPage, timelinePage, workspaceDirectory } from '../application/workspace.js'
+import { encodeResponse } from './response.js'
 import { observe } from '../engine/index.js'
 import { previewSample, keepSample, sampleHistory, sampleSource } from '../application/samples.js'
 import { exportWork } from '../project/works.js'
@@ -45,6 +48,7 @@ import { harborDossiers, sampleDossiers } from '../sample/dossiers.js'
 const attachment = z.object({ event: id, origin: id, thread: id.optional(), sync: z.boolean() })
 const request = z.object({
   session: id,
+  workspace: z.literal('directory').optional(),
   // Opt-in reuse of an immutable, already returned snapshot. Old clients
   // keep receiving the full head and pulse on every changed state.
   knownHead: z
@@ -171,6 +175,34 @@ const request = z.object({
         .nullable()
     }),
     z.object({ op: z.literal('state'), stamp: z.string().optional() }),
+    z
+      .object({
+        op: z.literal('retainedQuotes'),
+        book: id,
+        request: id,
+        offset: z.number().int().nonnegative().default(0)
+      })
+      .strict(),
+    z
+      .object({
+        op: z.literal('manuscriptPage'),
+        book: id,
+        request: id,
+        index: z.number().int().nonnegative().optional(),
+        passage: id.optional(),
+        menu: z.number().int().nonnegative().optional(),
+        term: z.string().max(200).optional()
+      })
+      .strict(),
+    z
+      .object({
+        op: z.literal('timelinePage'),
+        book: id,
+        request: id,
+        offset: z.number().int().nonnegative().optional(),
+        event: z.string().trim().min(1).max(1200).optional()
+      })
+      .strict(),
     z.object({ op: z.literal('summary'), token: z.string().optional() }),
     z.object({ op: z.literal('writingMode'), mode: z.enum(modeIds) }).strict(),
     z.object({ op: z.literal('card'), call: z.string().min(1).max(1024), request: id.optional() }),
@@ -231,7 +263,7 @@ const request = z.object({
 // Cache only a bounded set of session stamps. Never cache author payloads.
 const observed = new WeakMap<Library, Map<string, { token: string; stamp: string }>>()
 export function dispatch(db: Library, input: unknown) {
-  const { session, action: a, knownHead } = request.parse(input)
+  const { session, action: a, knownHead, workspace } = request.parse(input)
   if (a.op === 'writingMode') {
     db.setWritingMode(session, a.mode)
     return db.summary(session)
@@ -329,6 +361,22 @@ export function dispatch(db: Library, input: unknown) {
   } else if (a.op !== 'state') {
     const book = binding(db, session)
     if (a.book !== book) throw Error('会话绑定已更新，请刷新')
+    if (a.op === 'retainedQuotes') {
+      if (db.head(book)?.request !== a.request) throw Error('正史已更新，请重新打开旧引文')
+      const { items, page } = screenPage(db.retainedQuotes(a.request), a.offset)
+      return { request: a.request, items, page }
+    }
+    if (a.op === 'manuscriptPage' || a.op === 'timelinePage') {
+      const head = db.head(book)
+      if (!head || head.request !== a.request) throw Error('正史已更新，请重新选择目录位置')
+      if (a.op === 'manuscriptPage') {
+        if ((a.passage === undefined) === (a.index === undefined)) throw Error('请按段落标识或序号选择位置')
+        const index = a.index ?? head.project.passages.findIndex((p) => p.id === a.passage)
+        return manuscriptPage(head, index, a.menu, a.term)
+      }
+      if (a.event && a.offset !== undefined) throw Error('请按事件或页码选择位置')
+      return timelinePage(head, a.offset, a.event)
+    }
     if (a.op === 'importMedia') return proposeMedia(db, session, a)
     if (a.op === 'previewMedia') return readMedia(db, a)
     if (a.op === 'previewWriting') return previewWriting(db, book, a.target)
@@ -608,7 +656,13 @@ export function dispatch(db: Library, input: unknown) {
   const token = db.changeToken()
   const recent = observed.get(db) ?? new Map<string, { token: string; stamp: string }>()
   const prior = recent.get(session)
-  if (a.op === 'state' && prior?.token === token && a.stamp === prior.stamp) return { unchanged: true }
+  if (
+    a.op === 'state' &&
+    prior?.token === token &&
+    a.stamp === prior.stamp &&
+    (!prior.stamp.startsWith('directory:') || (workspace && !knownHead))
+  )
+    return { unchanged: true }
   const book = db.bound(session)
   const lines = book ? db.lines(book) : []
   const entries = db.list()
@@ -627,46 +681,62 @@ export function dispatch(db: Library, input: unknown) {
     const task = tasks.find((t) => t.proposal === item.request)
     if (task?.caption) item.label = task.caption
   }
-  const stamp = JSON.stringify([
+  const accepted = entries.find((v) => v.book === book && v.status === 'accepted')?.request
+  const compact =
+    workspace &&
+    typeof accepted === 'string' &&
+    !(knownHead?.book === book && knownHead?.request === accepted) &&
+    db.snapshotBytes(accepted) >= 256 * 1024
+  const focus = book ? db.focus(book, session) : null
+  const nodeFocus = book ? db.nodeFocus(book, session) : null
+  const parts = [
     db.registry.generation,
     lines.map((l) => [l.book, l.versions.length]),
-    book ? db.nodeFocus(book, session) : null,
-    book ? db.focus(book, session) : null,
+    nodeFocus,
+    focus,
     tasks.map((t) => [t.task, t.step, t.status]),
     book,
     library,
-    entries.find((v) => v.book === book && v.status === 'accepted')?.request,
+    accepted,
     pending.map((v) => v.request),
     trace[0]?.id
-  ])
+  ]
+  const stamp = compact ? 'directory:' + digest(parts) : JSON.stringify(parts)
   if (recent.size >= 64 && !recent.has(session)) recent.delete(recent.keys().next().value!)
   recent.set(session, { token, stamp })
   observed.set(db, recent)
   if (a.op === 'state' && a.stamp === stamp) return { unchanged: true }
   const head = book ? db.workingHead(book) : null
   const reuse = !!head && !!knownHead && knownHead.book === book && knownHead.request === head.request
-  const panels = head ? db.registry.panels(head, authorContext(db, head, session)) : []
+  const directory = compact && !reuse && head ? workspaceDirectory(head, focus ?? undefined) : undefined
+  const panels = head ? db.registry.panels(head, authorContext(db, head, session, tasks)) : []
+  const retained = head && db.retainedCount(head.request)
   return {
     stamp,
-    lines,
-    ...(reuse
-      ? { reuseHead: head.request }
-      : {
-          head,
-          pulse: head ? authorPulse(head, head.base > 0 ? db.baseline(head) : undefined) : null
-        }),
+    ...(retained ? { retained } : {}),
+    // The directory needs counts and the previous version for navigation.
+    // Line history and the library are loaded in full when opened.
+    lines: directory ? lines.map(({ book, versions }) => ({ book, versions: versions.slice(-2) })) : lines,
+    ...(directory
+      ? { directory }
+      : reuse
+        ? { reuseHead: head.request }
+        : {
+            head,
+            pulse: head ? authorPulse(head, head.base > 0 ? db.baseline(head) : undefined) : null
+          }),
     tasks,
-    library,
+    library: directory ? [] : library,
     book,
     samples: book ? db.sampleCounts(book) : [],
     requireScene: !!(head && book && db.sceneRequired(session, book, head.base + 1)),
     workModules: db.registry.workModules.map(({ id, version, prose }) => ({ id, version, prose })),
-    panels,
+    panels: directory ? panels.map(({ rows, ...p }) => ({ ...p, count: rows?.length })) : panels,
     scriptEnabled: db.registry.domains.some((d) => d.id === 'script'),
     pending,
     trace,
-    nodeFocus: book ? db.nodeFocus(book, session) : null,
-    focus: book ? db.focus(book, session) : null,
+    nodeFocus,
+    focus,
     domains: head ? db.registry.forView(head).map((d) => d.id) : []
   }
 }
@@ -682,7 +752,29 @@ export class WorldRemote extends TypertRemoteService {
     if (principalOf(this.ctx.invocation) !== undefined || process.env.DSH_WORLD_VIEWER)
       throw Error('仅限本机作者')
     try {
-      return JSON.stringify(dispatch(this.db, JSON.parse(request)))
+      const input = JSON.parse(request)
+      const measure = process.env.WORLD_QA_TIMING === '1'
+      const start = measure ? performance.now() : 0
+      const result = dispatch(this.db, input)
+      const ready = measure ? performance.now() : 0
+      const json = JSON.stringify(result)
+      const serialized = measure ? performance.now() : 0
+      const wire = await encodeResponse(json, input.encoding)
+      if (measure) {
+        // Opt-in diagnostics for the local Web harness. Never log a session, book or text.
+        console.info(
+          'world-timing',
+          JSON.stringify({
+            op: input.action.op,
+            query: ready - start,
+            serialize: serialized - ready,
+            encode: performance.now() - serialized,
+            chars: json.length,
+            wireChars: wire.length
+          })
+        )
+      }
+      return wire
     } catch (e) {
       return JSON.stringify({ error: String(e).slice(0, 400) })
     }

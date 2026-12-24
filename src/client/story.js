@@ -1,4 +1,5 @@
 import { participants } from './characters.js'
+import { manuscriptTotals } from '../project/overview.ts'
 import { beatsBySource } from '../project/evidence.ts'
 
 // This is an author's index. An action's private fragment must never enter
@@ -46,9 +47,7 @@ export function storyIndex(head) {
     .sort((a, b) => b.time - a.time)
   return {
     cast,
-    chapters: p.passages.filter((v, i, all) => !i || v.chapter !== all[i - 1].chapter).length,
-    characters: p.passages.reduce((n, v) => n + Array.from(v.text).length, 0),
-    open: head.review.promises.filter((q) => q.state !== '已回收').length,
+    ...manuscriptTotals(head),
     entities: p.entities ?? [],
     upcoming: upcoming.sort((a, b) => a.at - b.at)
   }

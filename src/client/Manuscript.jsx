@@ -4,6 +4,124 @@ import React, { useState, useRef, useLayoutEffect } from 'react'
 import { chaptersOf } from '../project/chapters.ts'
 import { reveal, usePageState } from './usePagePosition.js'
 
+export function PassagePosition({ index, total, pick, passages, disabled = false }) {
+  const dropdown = passages && total <= 120
+  return (
+    <form
+      className="line"
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (!disabled && !dropdown) pick(e.currentTarget.elements.number.valueAsNumber - 1)
+      }}
+    >
+      <button type="button" aria-label="上一段" disabled={!index || disabled} onClick={() => pick(index - 1)}>
+        ‹
+      </button>
+      {dropdown ? (
+        <select
+          aria-label="选择段落"
+          disabled={disabled}
+          value={index}
+          onChange={(e) => pick(Number(e.target.value))}
+        >
+          {passages.map((t, i) => (
+            <option value={i} key={t.id}>
+              {t.chapter || '正文'} · 第 {i + 1} 段
+            </option>
+          ))}
+        </select>
+      ) : (
+        <>
+          <input
+            type="number"
+            key={index}
+            name="number"
+            required
+            min={1}
+            max={total}
+            disabled={disabled}
+            aria-label="选择段落"
+            defaultValue={index + 1}
+          />
+          <button type="submit" disabled={disabled}>
+            定位
+          </button>
+        </>
+      )}
+      <button
+        type="button"
+        aria-label="下一段"
+        disabled={index + 1 >= total || disabled}
+        onClick={() => pick(index + 1)}
+      >
+        ›
+      </button>
+    </form>
+  )
+}
+
+export function ReadingTools({ size, resize, reading, read }) {
+  return (
+    <div className="line">
+      <button aria-label="减小字号" disabled={size <= 14} onClick={() => resize(size - 2)}>
+        A−
+      </button>
+      <button aria-label="增大字号" disabled={size >= 26} onClick={() => resize(size + 2)}>
+        A+
+      </button>
+      <button aria-pressed={reading} onClick={() => read(!reading)}>
+        {reading ? '显示目录' : '专注阅读'}
+      </button>
+    </div>
+  )
+}
+
+export function Passage({ page, pin, pinned, base, size, reading, edit, children }) {
+  const [hasRange, setRange] = useState(false)
+  const field = useRef()
+  useLayoutEffect(() => {
+    const el = field.current
+    const fit = () => {
+      el.style.height = '0px'
+      el.style.height = el.scrollHeight + 4 + 'px'
+    }
+    let width = 0
+    const observer = new ResizeObserver(() => {
+      if (el.clientWidth !== width) {
+        width = el.clientWidth
+        fit()
+      }
+    })
+    observer.observe(el)
+    fit()
+    return () => observer.disconnect()
+  }, [page.text, size, reading])
+  useLayoutEffect(() => {
+    const el = field.current
+    if (pinned?.base === base && pinned.passage === page.id) el.setSelectionRange(pinned.start, pinned.end)
+    const sync = () => setRange(el.selectionStart !== el.selectionEnd)
+    sync()
+    el.addEventListener('selectionchange', sync)
+    el.addEventListener('select', sync)
+    return () => {
+      el.removeEventListener('selectionchange', sync)
+      el.removeEventListener('select', sync)
+    }
+  }, [base, page.id, pinned?.base, pinned?.passage, pinned?.start, pinned?.end])
+  return (
+    <div className="dwSelected">
+      <textarea aria-label="正史原文" readOnly ref={field} rows={1} value={page.text} />
+      <div className="line">
+        <button onClick={edit}>改写本段</button>
+        <button className="primary" onClick={() => pin(field.current, page)}>
+          {hasRange ? '引用选段到对话' : '引用整段到对话'}
+        </button>
+        {children}
+      </div>
+    </div>
+  )
+}
+
 export function Manuscript({
   memory,
   action,
@@ -34,12 +152,23 @@ export function Manuscript({
   const staged = React.useMemo(() => !!main && !assessDelivery(main).complete, [main])
   const download = () => downloadWork(action, head, 'main', p.world, staged)
   const [term, find] = usePageState(memory, 'term', '')
-  const units = main?.units ?? []
-  const unit = units.find((u) => u.result?.pages?.includes(page?.id))
-  const targets = scripted ? units.filter((u) => (u.result?.pages?.length ?? 0) < 100) : []
-  const [hasRange, setRange] = useState(false)
-  const field = useRef(),
-    currentRow = useRef()
+  const unit = React.useMemo(() => main?.units.find((u) => u.result?.pages?.includes(page?.id)), [main, page])
+  const targets = React.useMemo(
+    () => (scripted && main ? main.units.filter((u) => (u.result?.pages?.length ?? 0) < 100) : []),
+    [scripted, main]
+  )
+  const appending = !!draft?.unit
+  const options = React.useMemo(() => {
+    if (!appending) return null
+    const titles = new Map(p.beats?.map((b) => [b.id, b.title]))
+    return targets.map((u) => (
+      <option key={u.id} value={u.id}>
+        {u.id} · {u.beats.map((id) => titles.get(id) ?? id).join('、')}
+        {u.result?.draft && ' · 阶段稿'}
+      </option>
+    ))
+  }, [appending, targets, p.beats])
+  const paper = useRef()
   const chapters = React.useMemo(() => chaptersOf(p.passages), [p.passages])
   const chapter = chapters.find((c) => index >= c.start && index < c.start + c.items.length)
   const needle = term.trim().toLowerCase()
@@ -52,41 +181,9 @@ export function Manuscript({
       })
     : []
   useLayoutEffect(() => {
-    const el = field.current
-    if (!el) return
-    const fit = () => {
-      el.style.height = '0px'
-      el.style.height = el.scrollHeight + 4 + 'px'
-    }
-    let width = 0
-    const observer = new ResizeObserver(() => {
-      if (el.clientWidth !== width) {
-        width = el.clientWidth
-        fit()
-      }
-    })
-    observer.observe(el)
-    fit()
-    return () => observer.disconnect()
-  }, [page, size, draft !== null, reading])
-  useLayoutEffect(() => {
-    const el = currentRow.current
+    const el = paper.current?.querySelector('.dwSelected')
     if (el) reveal(el)
   }, [index, reading, !!draft])
-  useLayoutEffect(() => {
-    const el = field.current
-    if (!el) return
-    const restore = pinned?.base === base && pinned.passage === page?.id
-    if (restore) el.setSelectionRange(pinned.start, pinned.end)
-    const sync = () => setRange(el.selectionStart !== el.selectionEnd)
-    sync()
-    el.addEventListener('selectionchange', sync)
-    el.addEventListener('select', sync)
-    return () => {
-      el.removeEventListener('selectionchange', sync)
-      el.removeEventListener('select', sync)
-    }
-  }, [base, page?.id, pinned?.base, pinned?.passage, pinned?.start, pinned?.end, !!draft])
   const pick = (n) => {
     jump(n)
     find('')
@@ -136,43 +233,15 @@ export function Manuscript({
           </div>
         </aside>
       )}
-      <div className="dwPaper">
+      <div className="dwPaper" ref={paper}>
         <div className="dwFlex dwTools">
-          <div className="line">
-            <button disabled={!index || !!draft} onClick={() => pick(index - 1)} aria-label="上一段">
-              ‹
-            </button>
-            <select
-              aria-label="选择段落"
-              disabled={!!draft}
-              value={index}
-              onChange={(e) => pick(Number(e.target.value))}
-            >
-              {p.passages.map((t, i) => (
-                <option value={i} key={t.id}>
-                  {t.chapter || '正文'} · 第 {i + 1} 段
-                </option>
-              ))}
-            </select>
-            <button
-              disabled={index + 1 >= p.passages.length || !!draft}
-              onClick={() => pick(index + 1)}
-              aria-label="下一段"
-            >
-              ›
-            </button>
-          </div>
-          <div className="line">
-            <button aria-label="减小字号" disabled={size <= 14} onClick={() => resize(size - 2)}>
-              A−
-            </button>
-            <button aria-label="增大字号" disabled={size >= 26} onClick={() => resize(size + 2)}>
-              A+
-            </button>
-            <button aria-pressed={reading} onClick={() => read(!reading)}>
-              {reading ? '显示目录' : '专注阅读'}
-            </button>
-          </div>
+          <PassagePosition
+            {...{ index, pick }}
+            passages={p.passages}
+            total={p.passages.length}
+            disabled={!!draft}
+          />
+          <ReadingTools {...{ size, resize, reading, read }} />
         </div>
         {draft ? (
           <div className="dwDraft">
@@ -184,13 +253,7 @@ export function Manuscript({
                   value={draft.unit}
                   onChange={(e) => edit({ ...draft, unit: e.target.value })}
                 >
-                  {targets.map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {u.id} ·{' '}
-                      {u.beats.map((id) => p.beats?.find((b) => b.id === id)?.title ?? id).join('、')}
-                      {u.result?.draft && ' · 阶段稿'}
-                    </option>
-                  ))}
+                  {options}
                 </select>
               </label>
             )}
@@ -234,30 +297,25 @@ export function Manuscript({
                 <h2>{chapter.title}</h2>
                 {chapter.items.map((t, n) =>
                   chapter.start + n === index ? (
-                    <div key={t.id} ref={currentRow} className="dwSelected">
-                      <textarea aria-label="正史原文" readOnly ref={field} rows={1} value={t.text} />
-                      <div className="line">
-                        <button onClick={() => edit({ ...page, chapter: chapter.title, base })}>
-                          改写本段
+                    <Passage
+                      key={t.id}
+                      {...{ page, pin, pinned, base, size, reading }}
+                      edit={() => edit({ ...page, chapter: chapter.title, base })}
+                    >
+                      {unit?.beats.map((id) => (
+                        <button key={id} onClick={() => go('production', id)}>
+                          剧情 · {p.beats?.find((b) => b.id === id)?.title ?? id} ↗
                         </button>
-                        <button className="primary" onClick={() => pin(field.current)}>
-                          {hasRange ? '引用选段到对话' : '引用整段到对话'}
+                      ))}
+                      {current && (
+                        <button
+                          data-return-key={'passage-event:' + t.id}
+                          onClick={() => showEvent(current.id)}
+                        >
+                          T{current.at} · {label(current)}
                         </button>
-                        {unit?.beats.map((id) => (
-                          <button key={id} onClick={() => go('production', id)}>
-                            剧情 · {p.beats?.find((b) => b.id === id)?.title ?? id} ↗
-                          </button>
-                        ))}
-                        {current && (
-                          <button
-                            data-return-key={'passage-event:' + t.id}
-                            onClick={() => showEvent(current.id)}
-                          >
-                            T{current.at} · {label(current)}
-                          </button>
-                        )}
-                      </div>
-                    </div>
+                      )}
+                    </Passage>
                   ) : (
                     <button key={t.id} className="dwProse" onClick={() => pick(chapter.start + n)}>
                       {t.text}

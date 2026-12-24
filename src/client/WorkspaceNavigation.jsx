@@ -73,13 +73,13 @@ export function WorkspaceNavigation({
   expanded,
   toggleWriting
 }) {
-  const { head, pending } = data
+  const { directory, pending } = data
+  const head = data.head ?? directory
+  const beats = directory?.beats ?? head.project.beats?.length ?? 0
+  const events = directory?.events ?? head.events.length
   const group = sectionOf(tab, active?.placement)
   const parent = parentTab(tab, active?.placement)
-  const summary =
-    head.base < 0
-      ? '采纳首稿后，作品将加入书库'
-      : (head.project.beats?.length ?? 0) + ' 个剧本节点 · ' + head.events.length + ' 个事件'
+  const summary = head.base < 0 ? '采纳首稿后，作品将加入书库' : beats + ' 个剧本节点 · ' + events + ' 个事件'
   return (
     <>
       <div className="dwNavigation">
@@ -96,7 +96,7 @@ export function WorkspaceNavigation({
                 navigate(
                   id === 'production' && (draft || !data.scriptEnabled)
                     ? 'manuscript'
-                    : landingPage(id, head.events.length)
+                    : landingPage(id, events)
                 )
               }
             >

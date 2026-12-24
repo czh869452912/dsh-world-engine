@@ -2,6 +2,8 @@
 
 ## 剧本与作品审查后的修订
 
+[长篇工作台与跨版本证据](workspace-loading.md)记录首次载入分段计时、目录分页、旧客户端对照、跨版本原句复核和取信试点的两条路径。复测长篇完整流程用 `npm run test:workspace -- 5000 --journey`，复测离线试点用 `npm run test:pilot`。
+
 更换工作环境或接续开发时，先按[换机开发交接](script-optimization-handoff.md)检出正确版本、复验并选择后续任务。
 
 [优化与验收记录](script-optimization.md)汇总续写保护、证据失效、读者进度、版本对照、作者操作和 Agent 分页。用 `npm run test:scale` 复测 20 至 5,000 个节点的合成样本。源码仍使用显式完整现场要求，默认路径的调整留到盲读与真实模型对照之后。

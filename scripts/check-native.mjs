@@ -21,6 +21,7 @@ function inspectBook(check) {
 
 import { bundle, cli, node, path } from './dsh.mjs'
 const live = process.argv.includes('--live')
+const workspace = process.argv.includes('--workspace')
 const { WORLD_MODEL_URL: endpoint, WORLD_MODEL: modelId, WORLD_MODEL_KEY: key } = process.env
 if (live) {
   if (!endpoint || !modelId || !key) throw Error('请配置 WORLD_MODEL_URL、WORLD_MODEL 和 WORLD_MODEL_KEY')
@@ -37,6 +38,7 @@ const env = {
   WORLD_FIXTURE_KEY: live ? key : 'test-only'
 }
 delete env.DSH_WORLD_VIEWER
+if (workspace) env.WORLD_QA_TIMING = '1'
 const plugin = (...args) =>
   execFileSync(node, [cli, 'plugin', '--profile', 'web', ...args], {
     env,
@@ -47,6 +49,13 @@ let host,
   browser,
   installed = false
 try {
+  let measure
+  if (workspace) {
+    assert.ok(!live, 'Only use the isolated local fixture for measurements')
+    const { workspaceFixture } = await import('./check-workspace.mjs')
+    const size = process.argv[process.argv.indexOf('--workspace') + 1]
+    measure = workspaceFixture(env.DSH_WORLD_DB, Number(!size || size.startsWith('--') ? 5000 : size))
+  }
   if (!live) {
     model.listen(0, '127.0.0.1')
     await once(model, 'listening')
@@ -76,6 +85,10 @@ try {
     windowsHide: true,
     stdio: ['ignore', 'pipe', 'pipe']
   })
+  if (measure) {
+    host.stdout.on('data', measure.receive)
+    host.stderr.on('data', measure.receive)
+  }
   const url = await new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(Error('DSH startup timeout')), 90000)
     let output = ''
@@ -136,7 +149,10 @@ try {
     await click('探索')
     await click('资料库')
   }
-  if (historyTest) {
+  if (workspace) {
+    await measure.check(page)
+    assert.deepEqual(errors, [])
+  } else if (historyTest) {
     const { checkHistory } = await import('./check-history.mjs')
     await checkHistory(page, env.DSH_WORLD_DB)
     assert.deepEqual(errors, [])

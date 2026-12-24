@@ -1,5 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { blank } from '../dist/project/schema.js'
 import { builtin } from '../dist/plugins/index.js'
 import { Registry } from '../dist/services/registry.js'
@@ -17,6 +21,7 @@ import {
   planning,
   novelPlan,
   novelWrite,
+  inkWrite,
   historyWrites
 } from '../scripts/fixture-history.mjs'
 
@@ -436,6 +441,272 @@ test('a suspended citation still identifies a surviving old clue after a separat
   ])
   assert.equal(same.status, 'blocked')
   assert.match(same.validation.production[0].reason, /蓝线/)
+})
+
+function redThread(head) {
+  const step = handover.history.steps.find((s) => s.id === 'thread')
+  const red = (s) => ({ ...s, text: s.text.replaceAll('蓝线', '红线') })
+  return {
+    op: 'beat.step',
+    id: 'hand',
+    version: head.project.beats[1].version,
+    step: 'thread',
+    replace: { ...red(step), facets: step.facets.map(red) }
+  }
+}
+
+test('moving a quoted clue suspends disclosure but keeps the new passage locatable through return and resubmission', async (t) => {
+  const { head, edit, submit, accept, run, read, book, db } = setup(t, make(novelPlan, novelWrite))
+  const first = head()
+  const text = ['窗里咚的一声。', '蓝线挂在缺口上。“送来就这样。”', novelWrite.paragraphs[2]]
+  const draft = await edit(
+    text.slice(0, 2).map((value, i) => ({ ...revise, id: 'window-' + (i + 1), text: value }))
+  )
+  const ticket = await submit(draft.draft)
+  assert.equal(ticket.status, 'pending')
+  assert.equal(db.retainedCount(ticket.request), 0)
+  run({ op: 'decide', request: ticket.request, approve: false, note: '再看线尾' })
+  assert.equal(head().request, first.request)
+  assert.equal(db.retainedCount(first.request), 0)
+  assert.equal(db.retainedCount(ticket.request), 0)
+  const retry = await edit([{ ...revise, text: text[1] }], { draft: draft.draft })
+  const sent = await submit(retry.draft)
+  assert.equal(sent.status, 'pending')
+  accept(sent.request)
+  const reminders = run({ op: 'retainedQuotes', request: sent.request })
+  assert.deepEqual(
+    reminders.items.map((r) => [r.quote, r.page, r.position]),
+    [['蓝线', 'window-2', 2]]
+  )
+  assert.throws(() => run({ op: 'retainedQuotes', request: first.request }), /正史已更新/)
+  const lens = (request) => read({ request, mode: 'character', actor: 'lan', at: 8, cut: 3 })
+  assert.ok((await lens(first.request)).facets.some((f) => JSON.stringify(f).includes('蓝线')))
+  assert.doesNotMatch(JSON.stringify((await lens(head().request)).facets), /蓝线/)
+  const changed = [redThread(head()), novelPlan, { ...novelWrite, paragraphs: text, uses: [] }]
+  const conflict = await edit(changed)
+  assert.equal(conflict.status, 'blocked')
+  assert.match(conflict.validation.production[0].reason, /蓝线/)
+  assert.match(conflict.validation.production[0].reason, /window-2/)
+  assert.equal((await submit(conflict.draft)).status, 'blocked')
+  const raw = applyBatch(head().project, changed, 'raw').project
+  assert.throws(() => db.propose(book, 2, '手工修订', raw), /蓝线/)
+  const fix = await edit(
+    [{ ...novelWrite, paragraphs: text.map((s) => s.replace('蓝线', '红线')), uses: [] }],
+    { draft: conflict.draft }
+  )
+  assert.equal(fix.status, 'validated')
+  accept((await submit(fix.draft)).request)
+  assert.ok(db.retainedQuotes(head().request).every((r) => r.quote !== '蓝线'))
+  assert.equal(db.retainedCount(sent.request), 1)
+  assert.doesNotMatch(JSON.stringify((await lens(head().request)).facets ?? []), /蓝线|红线/)
+})
+
+test('a withdrawn citation survives multiple approvals, unbind and rebind only as an author check', async (t) => {
+  const { head, edit, submit, accept, read } = setup(t, make(novelPlan, novelWrite))
+  const approve = async (change) => {
+    const draft = await edit([change])
+    assert.equal(draft.status, 'validated')
+    accept((await submit(draft.draft)).request)
+  }
+  await approve({ op: 'work.write', unit: 'window', uses: [] })
+  await approve({ op: 'work.remove', unit: 'window', mode: 'unbind' })
+  const detached = await edit([redThread(head()), novelPlan])
+  assert.equal(detached.status, 'blocked')
+  assert.match(detached.validation.production[0].reason, /window-1/)
+  await approve({ op: 'work.bind', unit: 'window', event: 'handover' })
+  const view = await read({ request: head().request, mode: 'character', actor: 'lan', at: 8, cut: 3 })
+  assert.equal(view.facets, undefined)
+  const rebound = await edit([redThread(head()), novelPlan, { ...novelWrite, uses: [] }])
+  assert.equal(rebound.status, 'blocked')
+  assert.match(rebound.validation.production[0].reason, /蓝线/)
+})
+
+test('old duplicates are not relocations and every new placement gets its own review target', async (t) => {
+  const repeated = { ...novelWrite, paragraphs: [...novelWrite.paragraphs] }
+  repeated.paragraphs[2] += '那根蓝线呢？'
+  const old = make(novelPlan, repeated)
+  const erased = { ...revise, id: 'window-1', text: '窗里咚的一声。' }
+  const next = applyBatch(old, [erased], 'changed').project
+  const clue = (a, b) => productionChanges(a, b).find((r) => r.quote === '蓝线').location
+  assert.equal(clue(old, next).state, 'missing')
+  const { db, head, edit, submit, accept } = setup(t, make(novelPlan, novelWrite))
+  const before = head().project
+  const changes = [
+    erased,
+    { ...revise, text: '蓝线。“送来就这样。”' },
+    { ...revise, id: 'window-3', text: repeated.paragraphs[2] }
+  ]
+  const moved = await edit(changes)
+  accept((await submit(moved.draft)).request)
+  assert.equal(clue(before, head().project).state, 'multiple')
+  assert.deepEqual(
+    db.retainedQuotes(head().request).map((r) => r.position),
+    [2, 3]
+  )
+})
+
+test('a move to an unbound paragraph of the same event remains reviewable across the unbind itself', async (t) => {
+  const { db, book, head, edit } = setup(t, make(novelPlan, novelWrite))
+  const before = head()
+  const move = [
+    { op: 'work.remove', unit: 'window', mode: 'unbind' },
+    { ...revise, id: 'window-1', text: '窗里咚的一声。' },
+    { ...revise, id: 'extra', event: 'handover', text: '蓝线挂在缺口上。' }
+  ]
+  const after = applyBatch(before.project, move, 'move')
+  const at = productionChanges(before.project, after.project).find((row) => row.quote === '蓝线').location
+  assert.equal(at.state, 'moved')
+  assert.equal(at.page, 'extra')
+  const mixed = applyBatch(before.project, [...move, redThread(before), novelPlan], 'mixed')
+  assert.throws(() => db.propose(book, 1, '同时改为红线', mixed.project), /蓝线/)
+  db.decide(db.propose(book, 1, '移到新段', after.project).request, true)
+  const conflict = await edit([redThread(head()), novelPlan])
+  assert.equal(conflict.status, 'blocked')
+  assert.match(conflict.validation.production[0].reason, /extra.*蓝线/)
+})
+
+test('a moved comic frame stays within its own work, and long quotes reference the original use', async (t) => {
+  const quote = '夜'.repeat(178) + '🌊灯光闪烁'
+  const long = {
+    ...novelWrite,
+    paragraphs: [quote, ...novelWrite.paragraphs.slice(1)],
+    uses: [{ pick: 1, row: 1, quote }]
+  }
+  const { db, head, edit, submit, accept } = setup(t, make(...planning, long, inkWrite))
+  const original = head().project
+  const changes = [
+    { ...revise, id: 'window-1', text: quote + '。' },
+    { ...inkWrite, output: inkWrite.output.slice().reverse(), uses: [] }
+  ]
+  const moved = await edit(changes)
+  assert.equal(moved.status, 'validated')
+  accept((await submit(moved.draft)).request)
+  const diff = productionChanges(original, head().project)
+  const line = diff.find((r) => r.kind === 'use' && r.work === 'main')
+  assert.equal(line.location.state, 'same')
+  assert.equal(line.location.useIndex, 0)
+  assert.equal(line.quote, '夜'.repeat(178) + '…')
+  const white = diff.find((r) => r.kind === 'use' && r.quote === '白纸')
+  assert.equal(white.location.state, 'moved')
+  assert.equal(white.location.row, 2)
+  const reminders = db.retainedQuotes(head().request)
+  assert.ok(reminders.some((r) => r.work === 'ink' && r.row === 2 && r.quote === '白纸'))
+  assert.ok(reminders.every((r) => r.work === 'ink' && !r.page))
+})
+
+test('only the originating line inherits an orphan on fork, reattachment and removal retire it independently', async (t) => {
+  const { db, book, head, edit, submit, accept } = setup(t, make(novelPlan, novelWrite))
+  const change = (changes) => edit(changes, { line: book, base: head().base + 1 })
+  const approve = async (changes) => {
+    const draft = await change(changes)
+    assert.equal(draft.status, 'validated')
+    accept((await submit(draft.draft)).request)
+    return db.retainedQuotes(head().request)
+  }
+  const drop = { op: 'work.write', unit: 'window', uses: novelWrite.uses.filter((u) => u.pick !== 1) }
+  const [clue] = await approve([drop])
+  assert.equal(clue.quote, '蓝线')
+  const { request, project } = head()
+  const [child] = db.publishLines('author', book, [
+    { name: '另一处渡口', project, origin: { kind: 'fork', parents: [request] } }
+  ])
+  assert.deepEqual(db.retainedQuotes(db.head(child).request), [clue])
+  assert.deepEqual(await approve([{ ...drop, uses: novelWrite.uses }]), [])
+  assert.deepEqual(await approve([drop]), [clue])
+  assert.deepEqual(await approve([{ ...revise, id: 'window-1', text: '窗里咚的一声。' }]), [])
+  assert.deepEqual(await approve([{ ...revise, id: 'window-1', text: novelWrite.paragraphs[0] }]), [])
+  assert.deepEqual(db.retainedQuotes(db.head(child).request), [clue])
+  assert.equal(
+    (await change([redThread(head()), novelPlan, { ...novelWrite, uses: [] }])).status,
+    'validated'
+  )
+})
+
+test('reopening the library preserves author-only reminders and rechecks a pending legacy proposal at acceptance', (t) => {
+  const folder = mkdtempSync(join(tmpdir(), 'world-quote-'))
+  const file = join(folder, 'book.db')
+  let db = new Library(file)
+  t.after(() => {
+    db.close()
+    rmSync(folder, { recursive: true, force: true })
+  })
+  const initial = make(novelPlan, novelWrite)
+  db.createBound('author', initial)
+  const book = db.bound('author')
+  const dropped = applyBatch(initial, [{ op: 'work.write', unit: 'window', uses: [] }], 'drop')
+  const request = db.propose(book, 1, '撤销披露', dropped.project).request
+  db.decide(request, true)
+  const reminders = db.retainedQuotes(request)
+  assert.ok(reminders.some((r) => r.quote === '蓝线'))
+  const stale = applyBatch(
+    dropped.project,
+    [redThread(dropped), novelPlan, { ...novelWrite, uses: [] }],
+    'stale'
+  )
+  db.close()
+  // Model a pending proposal created by a client unaware of the side table.
+  const old = new DatabaseSync(file)
+  try {
+    old
+      .prepare(
+        "INSERT INTO entries(request,book,base,label,payload,status) VALUES('pending-old',?,2,'旧版草稿',?,'pending')"
+      )
+      .run(book, JSON.stringify(stale))
+  } finally {
+    old.close()
+    db = new Library(file)
+  }
+  assert.deepEqual(db.retainedQuotes(request), reminders)
+  assert.throws(() => db.decide('pending-old', true), /window-1.*蓝线/)
+  assert.equal(db.read('pending-old').status, 'pending')
+  assert.equal(db.retainedCount('pending-old'), 0)
+  assert.equal(db.head(book).request, request)
+  assert.deepEqual(db.retainedQuotes(request), reminders)
+  db.decide('pending-old', false)
+  const state = dispatch(db, { session: 'author', action: { op: 'state' } })
+  assert.equal(state.retained, reminders.length)
+  assert.ok(!Object.hasOwn(state.head.project, 'retained'))
+  const read = (offset) =>
+    dispatch(db, { session: 'author', action: { op: 'retainedQuotes', book, request, offset } })
+  assert.deepEqual(read(0).items, reminders)
+  assert.deepEqual(read(1).items, reminders.slice(1))
+  assert.throws(() => read(-1))
+})
+
+test('an earlier withdrawal cannot hide a later failed handover while the old outcome is still quoted', async (t) => {
+  const { head, edit, submit, accept, db } = setup(t, make(novelPlan, novelWrite))
+  const dropped = await edit([{ op: 'work.write', unit: 'window', uses: [] }])
+  accept((await submit(dropped.draft)).request)
+  const hand = structuredClone(original(handover))
+  hand.history.steps.pop()
+  hand.history.end = '线还勾在缺口上。林岚空手离开。'
+  const action = { ...handover.attempt, needs: { '持有/letter': 'lan' } }
+  const plan = { ...novelPlan, picks: novelPlan.picks.slice(0, 3), reports: [], stop: '空手离开。' }
+  const text = { ...novelWrite, paragraphs: ['我站在窗前。', ...novelWrite.paragraphs.slice(1)], uses: [] }
+  const conflict = await edit([{ op: 'event.put', item: action }, hand, plan, text])
+  assert.equal(conflict.status, 'blocked')
+  assert.match(conflict.validation.production[0].reason, /事件结果改变.*window-3.*把信收进衣袋/)
+  const repaired = await edit([{ ...text, paragraphs: [...text.paragraphs.slice(0, 2), '我转身就走。'] }], {
+    draft: conflict.draft
+  })
+  assert.equal(repaired.status, 'validated')
+  accept((await submit(repaired.draft)).request)
+  assert.ok(db.retainedQuotes(head().request).every((r) => r.step !== 'receive'))
+})
+
+test('a paraphrase never automatically reactivates the old disclosure or claims a literal conflict', async (t) => {
+  const { head, edit, submit, accept, read } = setup(t, make(novelPlan, novelWrite))
+  const text = '窗里咚的一声。那缕海水颜色的细绳挂在缺口上。'
+  const edited = await edit([{ ...revise, id: 'window-1', text }])
+  accept((await submit(edited.draft)).request)
+  const view = await read({ request: head().request, mode: 'character', actor: 'lan', at: 8, cut: 3 })
+  assert.doesNotMatch(JSON.stringify(view.facets ?? []), /蓝线/)
+  const rewritten = await edit([
+    redThread(head()),
+    novelPlan,
+    { ...novelWrite, uses: [], paragraphs: [text, ...novelWrite.paragraphs.slice(1)] }
+  ])
+  assert.equal(rewritten.status, 'validated')
 })
 
 test('continuation protects the same accepted prefix for combined, split and multi-step event commands', async (t) => {

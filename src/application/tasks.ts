@@ -15,7 +15,7 @@ import { pendingFields } from '../project/dossier.js'
 import { reviewMap } from '../knowledge/reviewMap.js'
 import { unlinkedClues } from '../knowledge/related.js'
 import { applyBatch, validate, type Check, type Command } from './operations.js'
-import { completeHistory, requestedHistory, repeatedOutcome } from '../project/historyReview.js'
+import { completeHistory, requestedHistory } from '../project/historyReview.js'
 import {
   reaffirmable,
   retainOriginalEvidence,
@@ -131,14 +131,14 @@ function continuesHistory(
 
 function validTask(
   db: Library,
-  prior: ReturnType<typeof evaluate>,
+  prior: ReturnType<typeof evaluate> & { request: string },
   current: ReturnType<typeof evaluate>,
   checks: Check[],
   requireScene?: boolean
 ) {
   const result = validate(current, checks, db.registry)
   const gap = requireScene && completeHistory(prior.project, current)
-  const problems = repeatedOutcome(prior, current)
+  const problems = db.quoteIssues(prior, current)
   try {
     verifyProductionVersions(prior.project, current.project)
   } catch (error) {
@@ -173,7 +173,7 @@ export function editTask(
     throw Error(
       automatic ? '草稿步骤已变化。请用 world_read({draft}) 查看 latestDraft。' : '请先读取任务最新 step'
     )
-  const old = prior ? load(db, book, task).data : undefined
+  const old = prior ? (JSON.parse(prior.payload) as Draft) : undefined
   if (prior && prior.base !== base) throw Error('任务基线过期，请新建任务')
   if (prior?.proposal && db.read(prior.proposal).status === 'pending')
     throw Error('任务已送审。请作者在审阅卡片点“退回并修订”后沿用原 draft，勿另建同名草稿。')
@@ -207,33 +207,29 @@ export function editTask(
   const requireScene =
     old?.requireScene ?? (requestedHistory(objective) || (!!session && db.sceneRequired(session, book, base)))
   const test = validTask(db, head, view, checks, requireScene)
-  db.saveStep(
-    book,
-    task,
-    base,
-    step + 1,
-    JSON.stringify({
-      objective,
-      checks,
-      operations,
-      removed:
-        old && operations.some((o) => o.op === 'remove')
-          ? removedReferences(old.project, view.project)
-          : undefined,
-      project: view.project,
-      suggestions: writer && prepareSuggestions(view, writer),
-      requireScene,
-      preserveHistory,
-      session: old?.session ?? session,
-      passed: test.ok,
-      input: encoded
-    })
-  )
+  const data: Draft = {
+    objective,
+    checks,
+    operations,
+    removed:
+      old && operations.some((o) => o.op === 'remove')
+        ? removedReferences(old.project, view.project)
+        : undefined,
+    project: view.project,
+    suggestions: writer && prepareSuggestions(view, writer),
+    requireScene,
+    preserveHistory,
+    session: old?.session ?? session,
+    passed: test.ok,
+    input: encoded
+  }
+  db.saveStep(book, task, base, step + 1, data)
   // The saved step already has a parsed project and a complete validation.
   // Only this synchronous response may reuse it. Later reads and submission
   // validate the stored step again against its original accepted revision.
   return reviewStep(db, book, task, undefined, false, {
     step: step + 1,
+    data,
     head,
     current: view,
     validation: test
@@ -356,22 +352,16 @@ export function reaffirmTask(
   }
   const candidate = evaluate(current.project, db.registry)
   const test = validTask(db, head, candidate, data.checks, data.requireScene)
-  db.saveStep(
-    book,
-    task,
-    row.base,
-    step + 1,
-    JSON.stringify({
-      ...data,
-      input: JSON.stringify({ token, step }),
-      operations: [],
-      removed: undefined,
-      project: candidate.project,
-      confirmed: target.units,
-      session,
-      passed: test.ok
-    })
-  )
+  db.saveStep(book, task, row.base, step + 1, {
+    ...data,
+    input: JSON.stringify({ token, step }),
+    operations: [],
+    removed: undefined,
+    project: candidate.project,
+    confirmed: target.units,
+    session,
+    passed: test.ok
+  })
   db.record(book, session, '复核原稿依据', undefined, undefined, row.base)
   return { task, step: step + 1, confirmed: target.units.length }
 }
@@ -386,20 +376,22 @@ function reviewStep(
   authorDetails: boolean,
   fresh?: {
     step: number
+    data: Draft
     head: NonNullable<ReturnType<Library['workingHead']>>
     current: ReturnType<typeof evaluate>
     validation: ReturnType<typeof validTask>
   }
 ) {
-  const { row, data } = load(db, book, task, step)
+  const latest = fresh && db.taskState(book, task)
   const cached =
     fresh &&
-    fresh.step === row.step &&
-    !row.proposal &&
-    fresh.head.base + 1 === row.base &&
-    db.currentRevision(book) === row.base
-      ? fresh
+    fresh.step === latest?.step &&
+    !latest.proposal &&
+    fresh.head.base + 1 === latest.base &&
+    db.currentRevision(book) === latest.base
+      ? { ...fresh, row: latest }
       : undefined
+  const { row, data } = cached ?? load(db, book, task, step)
   const head = cached?.head ?? db.workingHead(book)!
   const saved = row.proposal ? db.read(row.proposal) : null
   const current = saved ?? cached?.current ?? evaluate(data.project, db.registry)
@@ -432,7 +424,7 @@ function reviewStep(
     db.previousSubmission(book, row) ?? original.project
   )
   const mail = deliveryChanges(original, current)
-  const latestStep = step === undefined ? row.step : db.task(book, task)!.step
+  const latestStep = step === undefined ? row.step : db.taskState(book, task)!.step
   const scenes = new Set<string>(),
     pages = new Set<string>()
   for (const op of data.operations) {

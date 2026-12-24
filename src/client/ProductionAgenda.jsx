@@ -5,6 +5,74 @@ import { usePageState } from './usePagePosition.js'
 import { taskState } from './TaskList.jsx'
 import { LocalSamples } from './LocalSamples.jsx'
 
+export function RetainedQuotes({ data, go, action, memory, openPassage }) {
+  const { request } = data.head
+  const [open, expand] = usePageState(memory, 'retained', false)
+  const [cursor, move] = usePageState(memory, 'retainedCursor', null)
+  const offset = cursor?.request === request ? cursor.offset : 0
+  const [response, set] = React.useState(null)
+  React.useEffect(() => {
+    if (!open) return
+    let live = true
+    action({ op: 'retainedQuotes', request, offset }).then((result) => {
+      if (live) set(result ?? false)
+    })
+    return () => {
+      live = false
+    }
+  }, [open, request, offset])
+  const list = response?.request === request && response.page.offset === offset ? response : null
+  const page = list?.page
+  const visit = ({ work, unit, page, position, shot, row }) => {
+    if (page) return openPassage(position - 1)
+    go('production', undefined, { selection: { work, unit, shot, row } })
+  }
+  return (
+    <details className="dwReviewList dwRetained" open={open} onToggle={(e) => expand(e.currentTarget.open)}>
+      <summary>留在作品里的旧引文 · {data.retained} 条</summary>
+      <small>这些原句仍在作品里。原引文已移除或移位，不能据此认定读者已知。修改来源时请核对原句。</small>
+      {open &&
+        (list ? (
+          <div>
+            {list.items.map((item, i) => (
+              <button key={i} onClick={() => visit(item)} data-return-key={'retained:' + (i + offset)}>
+                <small>
+                  {item.beat} / {item.step} / {item.facet}
+                </small>
+                <br />
+                {item.position
+                  ? '手稿第 ' + item.position + ' 段'
+                  : item.work + ' · ' + item.unit + ' · ' + (item.shot || '第 ' + item.row + ' 行')}
+                {'　「' + item.quote + '」 ↗'}
+              </button>
+            ))}
+            {page.total > page.size && (
+              <div className="dwFlex">
+                <button
+                  disabled={page.previous === undefined}
+                  onClick={() => move({ request, offset: page.previous })}
+                >
+                  上一页
+                </button>
+                <small>
+                  {page.offset + 1}–{page.offset + page.size} / {page.total}
+                </small>
+                <button
+                  disabled={page.next === undefined}
+                  onClick={() => move({ request, offset: page.next })}
+                >
+                  下一页
+                </button>
+              </div>
+            )}
+          </div>
+        ) : (
+          <p role="status">{response === false ? '读取失败，请重新展开' : '正在读取原句…'}</p>
+        ))}
+    </details>
+  )
+}
+
 function entries(head) {
   const p = head.project
   const units = new Set()

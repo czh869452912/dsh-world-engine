@@ -83,6 +83,14 @@ export const workspaceStyle = `
 .dwTerminal .dwTimelineTools select{max-width:49%;border-color:transparent}
 .dwTerminal .dwBody .dwTools button,.dwTerminal .dwBody .dwTools select{border-color:transparent;background:none}
 .dwTerminal .dwBody .dwBook .dwTools{border-bottom:1px solid var(--edge);padding-bottom:6px;gap:5px}
+.dwTerminal .dwBody .dwBook .dwTools input{width:6.5em;text-align:center}
+.dwTerminal .dwBody .dwBook.dwPaged aside .dwOutline{display:grid;max-height:clamp(104px,20vh,240px)}
+@container(max-width:520px){
+  .dwTerminal .dwBody .dwBook.dwPaged aside .dwOutline{max-height:112px}
+}
+.dwTerminal .dwBody .dwPaged .dwOutline button span{min-width:0;overflow-wrap:anywhere}
+.dwTerminal .dwBody .dwPaged .dwPaper .dwTools .line{margin:0;gap:4px}
+.dwTerminal .dwBody .dwPaged .dwPaper .dwTools button{padding:5px 8px}
 .dwTerminal .dwTools .line{margin:0;gap:4px}
 .dwTerminal .dwTools .line button{padding-inline:8px}
 .dwTerminal .dwBody .dwBook .dwSelected .line{gap:6px}

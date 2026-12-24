@@ -1,6 +1,6 @@
 import { ReferenceButton } from './ReferenceButton.jsx'
 import { Stations } from './DestinationIndex.jsx'
-import { ProductionAgenda } from './ProductionAgenda.jsx'
+import { ProductionAgenda, RetainedQuotes } from './ProductionAgenda.jsx'
 import { usePageState } from './usePagePosition.js'
 import { Dossier, DossierGrid } from './Dossier.jsx'
 import { DossierEditor } from './DossierEditor.jsx'
@@ -49,6 +49,30 @@ export const names = {
   action: '行动'
 }
 const title = (e) => e.fragment?.title || e.decision?.rule || e.id
+export function CurrentTasks({ data, go, inspect }) {
+  const { pending } = data
+  const base = (data.head ?? data.directory).base + 1
+  if (pending.length)
+    return (
+      <button
+        className="dwCall"
+        data-return-key="pending"
+        onClick={() => (pending.length === 1 ? inspect(pending[0].request) : go('review'))}
+      >
+        <b>待审阅 · {pending.length}</b>
+        <span>{pending[0].label}　›</span>
+      </button>
+    )
+  const unfinished = data.tasks.filter((t) => t.base === base && (!t.status || t.status === 'rejected'))
+  if (!unfinished.length) return null
+  return (
+    <button className="dwCall" data-return-key="unfinished" onClick={() => go('tasks')}>
+      <b>继续草稿 · {unfinished.length}</b>
+      <span>{unfinished[0].caption || unfinished[0].objective}　›</span>
+    </button>
+  )
+}
+
 export function Digest({
   desk,
   data,
@@ -64,10 +88,8 @@ export function Digest({
   memory
 }) {
   const agenda = React.useRef(null)
-  const { head, pending, focus } = data,
+  const { head, focus } = data,
     p = head.project
-  const unfinished =
-    data.tasks?.filter((t) => t.base === head.base + 1 && (!t.status || t.status === 'rejected')) ?? []
   const index =
     focus?.base === head.base + 1
       ? p.passages.findIndex((x) => x.id === focus.passage)
@@ -80,24 +102,10 @@ export function Digest({
   const story = React.useMemo(() => storyIndex(head), [head])
   return (
     <>
-      {pending.length > 0 && (
-        <button
-          className="dwCall"
-          data-return-key="pending"
-          onClick={() => (pending.length === 1 ? inspect(pending[0].request) : go('review'))}
-        >
-          <b>待审阅 · {pending.length}</b>
-          <span>{pending[0].label}　›</span>
-        </button>
-      )}
-      {!pending.length && unfinished.length > 0 && (
-        <button className="dwCall" data-return-key="unfinished" onClick={() => go('tasks')}>
-          <b>继续草稿 · {unfinished.length}</b>
-          <span>{unfinished[0].caption || unfinished[0].objective}　›</span>
-        </button>
-      )}
+      <CurrentTasks {...{ data, go, inspect }} />
       <Stations {...{ go, desk }} available={!!data.lines.length} />
       {data.scriptEnabled && <ProductionAgenda {...{ data, go, inspect, showEvent, memory, action }} />}
+      {!!data.retained && <RetainedQuotes {...{ data, go, action, memory, openPassage }} />}
       {children}
       {head.base >= 0 && (!!story.entities.length || !!page || !!last) && (
         <Edition {...{ data, story, inspect, go, agenda }} />

@@ -2,6 +2,7 @@ import type { Project, Unit, Work, Beat } from './model.js'
 import type { Blocks } from '../services/outputs.js'
 import { stepsOf, storyText, pickKey, senses } from './history.js'
 import { usageEvidence } from './historyReview.js'
+import { quotationLocations } from './retainedQuotes.js'
 import { matchesPages } from './script.js'
 
 // Author-only comparison. Never include these rows in a writer or POV read.
@@ -17,6 +18,15 @@ export type ProductionChange = {
   page?: string
   shot?: string
   quote?: string
+  location?: {
+    state: 'same' | 'moved' | 'missing' | 'multiple'
+    useIndex?: number
+    position?: number
+    unit?: string
+    page?: string
+    row?: number
+    shot?: string
+  }
   removal?: 'plan' | 'result' | 'unbind'
   publication?: 'publish' | 'withdraw' | 'draft'
   from?: number
@@ -200,6 +210,7 @@ function profile(w?: Work) {
 
 export function productionChanges(a: Project, b: Project) {
   const rows: ProductionChange[] = []
+  let locate: ReturnType<typeof quotationLocations> | undefined
   pairs(a.beats ?? [], b.beats ?? [], byId, (left, right) => {
     if (same(left, right)) return
     const beat = right ?? left!
@@ -262,6 +273,7 @@ export function productionChanges(a: Project, b: Project) {
           shot,
           row: link.row,
           quote: excerpt(link.quote),
+          ...(a?.located && !b?.active && { location: location(a, u) }),
           before,
           after
         })
@@ -301,4 +313,19 @@ export function productionChanges(a: Project, b: Project) {
     })
   })
   return rows
+
+  function location(e: Link, old?: Unit): ProductionChange['location'] {
+    // Long quotations stay in the immutable baseline, never the receipt.
+    const link = e.link.quote.length > 180 ? { useIndex: old?.result?.uses?.indexOf(e.link) } : {}
+    const hits = (locate ??= quotationLocations(a, b))({
+      work: e.work,
+      unit: e.unit,
+      page: e.page,
+      ...e.link
+    })
+    if (hits.length !== 1) return { ...link, state: hits.length ? 'multiple' : 'missing' }
+    const { page, position, shot, row, unit } = hits[0]
+    const same = e.page ? page === e.page : e.shot ? e.shot === shot : e.link.row === row
+    return { ...link, state: same ? 'same' : 'moved', page, position, shot, row, unit }
+  }
 }

@@ -1,6 +1,7 @@
 import { ReferenceButton } from './ReferenceButton.jsx'
 import { passageReference, reference } from './composer.js'
 import { DestinationIndex } from './DestinationIndex.jsx'
+import { Directory, PagedManuscript, PagedTimeline, TimelineRows } from './Directory.jsx'
 import { deskPages, landingPage, networkViews, routeTitle } from './navigation.js'
 import { More, WorkspaceNavigation } from './WorkspaceNavigation.jsx'
 import { usePagePosition, reveal } from './usePagePosition.js'
@@ -25,7 +26,6 @@ import { Tracks } from './Tracks.jsx'
 import { ThreadDesk, ThreadReview } from './Threads.jsx'
 import { Production, ProductionReview } from './Production.jsx'
 import { PassageMoves } from './ProductionDiff.jsx'
-import { beatsBySource } from '../project/evidence.ts'
 import { Masthead } from './Observatory.jsx'
 import { Clues, ClueWarnings } from './Pulse.jsx'
 import { Revisions, ReviewTrail } from './Revisions.jsx'
@@ -139,19 +139,36 @@ function FullChange({ name, original, next }) {
 }
 
 export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, followCards, reviewScope }) {
-  const { book, head, pending, trace } = data,
-    p = head.project,
-    name = cast(p),
-    base = head.base + 1
-  const trackTitle = trackNames(p)
-  const scripts = useMemo(() => beatsBySource(p), [p])
-  const [stack, route] = useState([{ id: landingPage(initialTab, head.events.length), memory: {} }])
+  const { book, head, directory, pending, trace } = data
+  const version = head ?? directory
+  const p = head?.project
+  const total = directory?.passages ?? p.passages.length
+  const base = version.base + 1
+  const name = useMemo(() => (p ? cast(p) : (id) => id), [p])
+  const trackTitle = useMemo(() => p && trackNames(p), [p])
+  const tracks = useMemo(() => head && storyTracks(head), [head])
+  const scripts = tracks?.beats
+  const [stack, route] = useState(() => [
+    { id: landingPage(initialTab, directory?.events ?? head.events.length), memory: {} }
+  ])
   const screen = stack.at(-1)
   const { id: tab, object } = screen
   const { root, reset, position } = usePagePosition(screen)
   const [search, change] = useState({ query: '', type: '', start: 0, dossiers: true })
-  const [index, jump] = useState(Math.max(0, p.passages.length - 1)),
-    [selected, choose] = useState(''),
+  const last = Math.max(0, total - 1)
+  // A numeric position is only meaningful in the snapshot it came from.
+  // Store the stable passage ID once the page has actually been read.
+  const [cursor, setCursor] = useState(() => ({
+    request: version.request,
+    index: last,
+    passage: p?.passages[last]?.id
+  }))
+  const jump = (index) => setCursor({ request: version.request, index, passage: p?.passages[index]?.id })
+  const restore = cursor.request !== version.request
+  const found = restore && p && cursor.passage ? p.passages.findIndex((v) => v.id === cursor.passage) : -1
+  const index = restore ? (found >= 0 ? found : last) : Math.min(cursor.index, last)
+  const anchor = (restore || cursor.byId) && cursor.passage
+  const [selected, choose] = useState(''),
     [actor, view] = useState(''),
     [track, filter] = useState(''),
     [message, note] = useState('')
@@ -167,12 +184,26 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
   const viewState = useRef({})
   const sequence = useRef(0)
   const activeScreen = useRef(screen)
+  // The directory can navigate and read, but no editor may ever receive it
+  // as a Project. Replay an intent only against the same accepted request.
+  const [opening, setOpening] = useState(null)
+  const expand = async (intent = {}) => {
+    if (opening) return
+    setOpening({ ...intent, request: version.request, screen })
+    if (!(await run({ op: 'state' }))) setOpening(null)
+  }
   React.useLayoutEffect(() => {
     activeScreen.current = screen
   }, [screen])
   const go = (id, ref, options = {}) => {
     // A completed submission should not redirect a reader who has moved on.
     if (activeScreen.current !== screen) return
+    if (
+      !head &&
+      (!['activity', 'manuscript', 'timeline', 'history', 'tasks'].includes(id) ||
+        (id === 'manuscript' && !total))
+    )
+      return expand({ go: [id, ref, options] })
     compose(null)
     note('')
     if (id === 'catalog' && options.station) {
@@ -215,7 +246,7 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
       }
     }
     const here = position()
-    const saved = { selected, track, actor, index, passage: p.passages[index]?.id, search }
+    const saved = { selected, track, actor, cursor, search, request: version.request }
     route((prev) => [
       ...prev.slice(-16, -1),
       { ...prev.at(-1), ...here, saved },
@@ -227,13 +258,14 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
     if (!saved) return
     compose(null)
     note('')
-    choose(head.events.some((e) => e.id === saved.selected) ? saved.selected : '')
-    filter(head.events.some((e) => lanes(e).includes(saved.track)) ? saved.track : '')
+    choose(
+      (head ? head.events.some((e) => e.id === saved.selected) : saved.request === version.request)
+        ? saved.selected
+        : ''
+    )
+    filter(saved.track && head?.events.some((e) => lanes(e).includes(saved.track)) ? saved.track : '')
     view(saved.actor)
-    if (!draft) {
-      const pos = p.passages.findIndex((v) => v.id === saved.passage)
-      jump(pos >= 0 ? pos : Math.min(saved.index, Math.max(0, p.passages.length - 1)))
-    }
+    if (!draft) setCursor(saved.cursor)
     change(saved.search)
     route((prev) => prev.slice(0, -1))
   }
@@ -291,16 +323,23 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
       delete state.inspectEvent
       target.replaceChildren()
     }
-  }, [head.request, screen])
-  useEffect(() => {
-    if (index >= p.passages.length) jump(Math.max(0, p.passages.length - 1))
-  }, [p.passages.length, index])
-  const page = p.passages[index]
-  const events = new Map(head.events.map((e) => [e.id, e]))
+  }, [version.request, screen])
+  const page = p?.passages[index]
+  React.useLayoutEffect(() => {
+    if (p && restore && !draft) {
+      if (tab === 'manuscript' && cursor.passage && found < 0) note('原段已移除，已回到当前手稿末段。')
+      jump(index)
+    }
+  }, [p, restore, draft, cursor, index, tab])
+  const events = useMemo(() => new Map(head?.events.map((e) => [e.id, e])), [head])
   const releaseTime = (e) => events.get(e.occupation.release)?.at ?? e.occupation.until
   const current = events.get(page?.event)
-  const log = { ...head, world: p.world, branch: p.branch }
-  const review = readWork({ ...p, id: p.world }, log, Math.min(index + 1, p.passages.length))
+  const log = useMemo(() => head && { ...head, world: p.world, branch: p.branch }, [head])
+  const review = useMemo(
+    () =>
+      head && tab === 'manuscript' ? readWork({ ...p, id: p.world }, log, Math.min(index + 1, total)) : null,
+    [head, tab, index, log, total]
+  )
   const action = async (a) => {
     try {
       return await send({ ...a, book })
@@ -349,6 +388,7 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
   }
   const inspect = (request, preview) => go('review', request, { review: { request, preview } })
   const [desk, setDesk] = useState(null)
+  const openDesk = (target) => (head ? setDesk(target) : expand({ desk: target }))
   useEffect(
     () =>
       followCards?.((link) => {
@@ -356,13 +396,14 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
         if (link.book !== book) return fail('请先切回原世界线。')
         if (link.review) return inspect(link.review, link.preview)
         if (link.passage) {
+          if (!head) return expand({ passage: link.passage })
           const pos = p.passages.findIndex((v) => v.id === link.passage)
           if (pos < 0) return fail('正文已改动，请查看历史稿件。')
           return openPassage(pos)
         }
-        setDesk(link)
+        openDesk(link)
       }),
-    [followCards, book, head.request, draft, screen, index, search, selected, track, actor]
+    [followCards, book, version.request, head, draft, screen, index, search, selected, track, actor]
   )
   const merge = async (chapter) => {
     const request = crypto.randomUUID()
@@ -427,13 +468,13 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
       await inspect(request)
     }
   }
-  const pin = async (el) => {
+  const pin = async (el, source = page) => {
     const range = el.selectionStart !== el.selectionEnd
     const start = range ? el.selectionStart : 0,
-      end = range ? el.selectionEnd : page.text.length
+      end = range ? el.selectionEnd : source.text.length
     try {
-      await ask(passageReference(page, start, end))
-      rememberQuote(range ? { base, passage: page.id, start, end } : null)
+      await ask(passageReference(source, start, end))
+      rememberQuote(range ? { base, passage: source.id, start, end } : null)
     } catch (e) {
       fail(String(e))
     }
@@ -516,14 +557,17 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
       setDeciding(false)
     }
   }
-  const { lanes } = storyTracks(head)
+  const lanes = tracks?.lanes
   const topics = data.panels.filter((t) => ['timeline', 'attention'].includes(t.placement) && t.rows?.length)
-  const entries = head.events.filter((e) => !track || lanes(e).includes(track))
+  const entries = useMemo(
+    () => (!head ? [] : track ? head.events.filter((e) => lanes(e).includes(track)) : head.events),
+    [head, track]
+  )
   const [showIndex, setIndex] = useState(false)
   const navigate = (id, term) => {
     setIndex(false)
     if (deskPages.includes(id)) {
-      setDesk({ kind: id === 'desk' ? 'read' : id })
+      openDesk({ kind: id === 'desk' ? 'read' : id })
       return
     }
     if (id === 'review' && pending.length === 1) return inspect(pending[0].request)
@@ -534,13 +578,37 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
     }
     if (id === 'catalog' && term !== undefined)
       return go(id, undefined, { station: term === '全部资料' ? 'all' : true })
-    if (id === 'manuscript' && term === '指定场数' && head.base >= 0 && !draft) {
+    if (id === 'manuscript' && term === '指定场数' && version.base >= 0 && !draft) {
+      if (!head) return expand({ writing: true })
       go(id)
       compose(true)
       return
     }
     go(id)
   }
+  React.useLayoutEffect(() => {
+    if (!opening || !head) return
+    setOpening(null)
+    if (opening.screen !== screen) return
+    if (opening.request !== head.request) return note('正史已更新，请重新选择。')
+    if (opening.go) go(...opening.go)
+    if (opening.desk) setDesk(opening.desk)
+    if (opening.writing) compose(true)
+    if (opening.passage) {
+      const pos = p.passages.findIndex((v) => v.id === opening.passage)
+      if (pos < 0) return note('正文已变化，请重新选择。')
+      openPassage(pos)
+    }
+    if (opening.edit) {
+      if (page?.id !== opening.edit.id || page?.version !== opening.edit.version)
+        return note('正文已变化，请重新选择。')
+      edit({ ...page, chapter: page.chapter || '正文', base })
+    }
+    if (opening.event) {
+      choose(opening.event)
+      requestAnimationFrame(locateEvent)
+    }
+  }, [opening, head, screen])
   return (
     <div
       ref={root}
@@ -563,22 +631,22 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
       }}
     >
       <Masthead
-        title={p.world}
+        title={directory?.world ?? p.world}
         mode={mode}
         detail={
           <>
             {data.lines?.length > 0 && (
-              <button className="dwLineLink" onClick={() => setDesk({})}>
+              <button className="dwLineLink" onClick={() => openDesk({})}>
                 世界线 ↗
               </button>
             )}{' '}
             <span className="dwEditionStamp">
               {base ? (
                 <>
-                  <span className="dwBranch" title={p.branch}>
-                    {p.branch}
+                  <span className="dwBranch" title={directory?.branch ?? p.branch}>
+                    {directory?.branch ?? p.branch}
                   </span>
-                  {' · 正史 v' + base + ' · T' + head.through}
+                  {' · 正史 v' + base + ' · T' + version.through}
                 </>
               ) : (
                 '首稿 · 尚未采纳'
@@ -612,10 +680,12 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
         previous={routeTitle(stack.at(-2), data.panels)}
         expanded={continuation !== null}
         toggleWriting={() => {
+          if (!head) return expand({ writing: true })
           compose(continuation === null ? tab === 'activity' : null)
           reset()
         }}
       />
+      {opening && <p role="status">正在读取完整版本…</p>}
       {continuation !== null && !draft && (
         <ContinueWriting
           {...{ head, book, ask }}
@@ -642,7 +712,42 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
           <button onClick={() => run({ op: 'pinNode', book, focus: null })}>取消指定</button>
         </div>
       )}
-      {tab === 'activity' && (
+      {directory && tab === 'activity' && (
+        <Directory {...{ data, go, openPassage, inspect, expand }} desk={openDesk} />
+      )}
+      {directory && tab === 'manuscript' && !total && (
+        <button onClick={() => expand()}>本版还没有正文，打开完整手稿 ↗</button>
+      )}
+      {directory && tab === 'manuscript' && total > 0 && (
+        <PagedManuscript
+          key={version.request}
+          memory={screen.memory}
+          pinned={quoted ?? data.focus}
+          {...{
+            data,
+            send,
+            pin,
+            index,
+            jump,
+            anchor,
+            setCursor,
+            expand,
+            showEvent,
+            size,
+            resize,
+            reading,
+            read
+          }}
+        />
+      )}
+      {directory && tab === 'timeline' && (
+        <PagedTimeline
+          key={version.request}
+          memory={screen.memory}
+          {...{ data, send, expand, openPassage, selected, choose }}
+        />
+      )}
+      {head && tab === 'activity' && (
         <Digest
           desk={setDesk}
           memory={screen.memory}
@@ -703,7 +808,7 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
           {message}
         </p>
       )}
-      {tab === 'manuscript' && (
+      {head && tab === 'manuscript' && (
         <Manuscript
           memory={screen.memory}
           {...{ action, head }}
@@ -735,7 +840,7 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
           }}
         />
       )}
-      {tab === 'timeline' && (
+      {head && tab === 'timeline' && (
         <>
           <Tracks key={JSON.stringify([selected, track])} {...{ head, showEvent, select, track, selected }} />
           {!head.events.length && (
@@ -777,14 +882,13 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
               )}
             </div>
           )}
-        </>
-      )}
-      {tab === 'timeline' && (
-        <>
-          {entries
-            .slice()
-            .reverse()
-            .map((e) => (
+          <TimelineRows
+            key={screen.entry}
+            memory={screen.memory}
+            request={version.request}
+            {...{ entries, track, selected, choose }}
+          >
+            {(e) => (
               <section key={e.id} className="dwEvent" data-selected={selected === e.id}>
                 <small>
                   <b>T{e.at}</b>　{lanes(e).map(trackTitle).join(' / ')}　{status[e.status]}
@@ -970,7 +1074,8 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
                   </>
                 )}
               </section>
-            ))}
+            )}
+          </TimelineRows>
         </>
       )}
       {tab === 'people' && <People {...{ head, log, actor, view, name, open, focus, showEvent, label }} />}

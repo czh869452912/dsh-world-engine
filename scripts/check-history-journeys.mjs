@@ -117,7 +117,7 @@ export async function historyJourneys({ page, panel, desk, button, db, book, sho
   assert.equal(db.head(book).project.works[0].units[0].result.uses.length, 5)
   const original = db.head(book)
   await navigate('概览')
-  const agenda = panel.locator('.dwReviewList')
+  const agenda = panel.locator('.dwReviewList:not(.dwRetained)')
   await agenda.locator(':scope > summary').click()
   await agenda.getByRole('button', { name: /1 份本地试样/ }).click()
   await desk.locator('.dwSamples[open]').waitFor()
@@ -129,6 +129,10 @@ export async function historyJourneys({ page, panel, desk, button, db, book, sho
     .getByText(/解绑并保留正文/)
     .first()
     .waitFor()
+  const same = panel.locator('.dwQuoteLocation').filter({ hasText: '原句仍在手稿第 1 段' }).first()
+  await same.locator('summary').click()
+  await same.locator('mark').nth(1).waitFor()
+  assert.equal(await same.locator('mark').first().innerText(), await same.locator('mark').last().innerText())
   assert.equal(db.head(book).request, original.request)
   await navigate('采纳本稿')
   await panel.getByText(/v6/).first().waitFor()
@@ -143,6 +147,21 @@ export async function historyJourneys({ page, panel, desk, button, db, book, sho
   await panel.getByText(/v7/).first().waitFor()
   assert.deepEqual(db.head(book).project.passages, original.project.passages)
   assert.deepEqual(db.head(book).events, original.events)
+
+  // Rebinding preserves the words but grants no disclosure. Only the
+  // author should see the exact old quotations and their surviving pages.
+  assert.equal(db.head(book).project.works[0].units[0].result.uses, undefined)
+  await navigate('概览')
+  const retained = panel.locator('.dwRetained')
+  await retained.locator('summary').click()
+  const blue = retained.getByRole('button', { name: /手稿第 1 段.*蓝线/ })
+  await blue.waitFor()
+  await fits(retained)
+  await shot(retained, 'retained')
+  await blue.click()
+  assert.match(await panel.getByLabel('正史原文').inputValue(), /蓝线/)
+  await back.click()
+  await blue.waitFor()
   await navigate('创作')
   await approve('保存阶段稿', { ...novelWrite, paragraphs: ['草拟句，暂不向读者开放。'], uses: [] }, [
     { kind: 'work.delivery', work: 'main', stage: 'draft', units: ['window'] }
@@ -220,6 +239,7 @@ export async function historyJourneys({ page, panel, desk, button, db, book, sho
   await navigate('采纳本稿')
   await panel.getByText(/v10/).first().waitFor()
   assert.deepEqual(db.head(book).project.works[0].units[0].result.uses, [novelWrite.uses[2]])
+  assert.equal(db.retainedCount(db.head(book).request), 0)
 
   // A selection determines the act page. Perception pages have a separate
   // filtered cursor which must survive Back and cannot follow another POV.
@@ -279,4 +299,55 @@ export async function historyJourneys({ page, panel, desk, button, db, book, sho
     .waitFor()
   assert.doesNotMatch(await seen.innerText(), /次铃响/)
   assert.equal(await button('回看下一页 ›', desk).count(), 0)
+
+  const accepted = db.head(book)
+  const task = '移动周叔答话'
+  const [firstPage, secondPage] = accepted.project.passages
+  const operations = [
+    {
+      op: 'passage.write',
+      id: firstPage.id,
+      chapter: firstPage.chapter,
+      text: firstPage.text + secondPage.text
+    },
+    { op: 'passage.write', id: secondPage.id, chapter: secondPage.chapter, text: '我看了看他。' }
+  ]
+  const save = (step, ops) => {
+    const result = editTask(
+      db,
+      book,
+      {
+        task,
+        step,
+        base: accepted.base + 1,
+        objective: task,
+        operations: ops
+      },
+      true
+    )
+    assert.equal(result.status, 'validated')
+    return submit(db, book, task, result.step)
+  }
+  const ticket = save(0, operations)
+  await navigate('审阅 1')
+  const moved = panel.locator('.dwQuoteLocation').filter({ hasText: '原句移至手稿第 1 段' })
+  await moved.locator('summary').click()
+  await moved.locator('mark').nth(1).waitFor()
+  assert.deepEqual(await moved.locator('mark').allTextContents(), ['送来就这样。', '送来就这样。'])
+  await fits(moved)
+  await shot(moved, 'relocated')
+  await navigate('仅退回')
+  await button('审阅 0').waitFor()
+  assert.equal(db.head(book).request, accepted.request)
+  assert.equal(db.retainedCount(ticket.request), 0)
+  save(1, [{ ...operations[1], text: '我隔着玻璃看了看他。' }])
+  await navigate('审阅 1')
+  await moved.waitFor()
+  await navigate('采纳本稿')
+  await button('审阅 0').waitFor()
+  await navigate('概览')
+  if ((await retained.getAttribute('open')) == null) await retained.locator('summary').click()
+  await retained.getByRole('button', { name: /手稿第 1 段.*送来就这样/ }).click()
+  assert.match(await panel.getByLabel('正史原文').inputValue(), /送来就这样/)
+  assert.equal(db.retainedCount(db.head(book).request), 1)
 }

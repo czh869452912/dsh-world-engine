@@ -1,25 +1,28 @@
 import React from 'react'
 import { usePageState } from './usePagePosition.js'
 
-export function Edition({ data, story, inspect, go, agenda }) {
-  const { head, lines, book } = data
+export function Edition({ data, story, inspect, go, agenda, expand }) {
+  const { directory, lines, book } = data
+  const head = data.head ?? directory
+  const upcoming = directory?.upcoming ?? story.upcoming.length
   const versions = lines.find((l) => l.book === book)?.versions
   const previous = versions?.at(-2)
   const count = story.chapters
     ? story.chapters + ' 章 · ' + story.characters.toLocaleString('zh-CN') + ' 字'
-    : story.entities.length + ' 项设定'
+    : (directory?.entities ?? story.entities.length) + ' 项设定'
   const items = [
     [count, '手稿', () => go(story.chapters ? 'manuscript' : 'catalog')],
-    [story.cast.length + ' 人', '人物', () => go('network')],
+    [(directory?.cast ?? story.cast.length) + ' 人', '人物', () => go('network')],
     [story.open + ' 条伏笔', '待解', () => go('promises')],
     [
-      story.upcoming.length + ' 项',
+      upcoming + ' 项',
       '未来安排',
-      story.upcoming.length
-        ? () => {
+      upcoming
+        ? (expand ??
+          (() => {
             agenda.current?.focus()
             agenda.current?.scrollIntoView({ block: 'center' })
-          }
+          }))
         : null
     ]
   ]
@@ -28,7 +31,8 @@ export function Edition({ data, story, inspect, go, agenda }) {
       <button className="dwSince" data-return-key="script" onClick={() => go('production')}>
         <strong>世界剧本</strong>
         <span>
-          {head.project.beats?.length ?? 0} 个节点 · {head.project.works?.length ?? 0} 部作品
+          {directory?.beats ?? head.project.beats?.length ?? 0} 个节点 ·{' '}
+          {directory?.works ?? head.project.works?.length ?? 0} 部作品
         </span>
         <span>阅读 ›</span>
       </button>

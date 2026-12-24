@@ -125,8 +125,8 @@ export function destinations(data) {
     groups.push([
       title,
       data.panels
-        .filter((p) => !assigned.has(p.id) && placements.includes(p.placement) && p.rows?.length)
-        .map((p) => [p.id, p.title, p.rows.length + ' 条记录'])
+        .filter((p) => !assigned.has(p.id) && placements.includes(p.placement) && (p.count ?? p.rows?.length))
+        .map((p) => [p.id, p.title, (p.count ?? p.rows.length) + ' 条记录'])
     ])
   }
   return groups.filter(([, rows]) => rows.length)

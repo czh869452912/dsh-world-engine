@@ -4,6 +4,13 @@ export const productionStyle = `
 .dwProdChanges>strong{color:var(--mark)}
 .dwProdChanges>div,.dwProdChanges>details>div{padding:5px 0;border-bottom:1px solid var(--edge)}
 .dwProdChanges summary{cursor:pointer}
+.dwTerminal .dwQuoteLocation summary{color:var(--accent);font-weight:550}
+.dwTerminal .dwQuoteLocation .dwPair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:8px;margin:6px 0}
+.dwTerminal .dwQuoteLocation .dwPair>span{padding:8px 10px;border-left:2px solid var(--edge);white-space:pre-wrap}
+.dwTerminal .dwQuoteLocation .dwPair>span>span{display:block;overflow-wrap:anywhere}
+.dwTerminal .dwQuoteLocation .dwPair>span>span+span{margin-top:8px}
+.dwTerminal .dwQuoteLocation mark{color:var(--ink);background:color-mix(in srgb,var(--gold) 32%,transparent)}
+.dwTerminal .dwRetained button{overflow-wrap:anywhere}
 .dwProduction .dwQuotes form,.dwProduction .dwQuotes label{display:grid;gap:5px;min-width:0}
 .dwProduction .dwQuotes :is(textarea,select){width:100%;min-width:0;box-sizing:border-box}
 .dwProduction .dwQuotes blockquote{padding:6px 10px;margin:0;background:var(--ground);max-height:12em;white-space:pre-wrap;overflow:auto}
