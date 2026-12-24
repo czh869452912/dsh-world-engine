@@ -136,7 +136,7 @@ npm run dsh
 
 - **书库在本地。** 直接安装的插件默认使用 `$DSH_HOME/world-engine/library.db`（通常为 `~/.dsh/world-engine/library.db`），源码启动默认使用 `.world/library.db`。可用 `DSH_WORLD_DB` 指定书库。先停止写入再备份，勿分享配置、会话与凭据。卸载可运行 `dsh plugin --profile web remove @czh869452912/dsh-world-engine`。
 - **模型由你选择。** 发送给模型的正文和设定会交给配置的服务，可能产生费用。作者视图包含幕后信息，人物和读者视角只用于叙事核对。请使用可信的本机环境，详见[安全说明](SECURITY.md)。
-- **参与开发。** `npm run verify` 构建并运行自动化测试。安装 Chrome 和上面的官方 CLI 后，`npm run test:native` 用临时书库和固定模型跑浏览器流程。更多示例见[文档索引](docs/overview/guide.md)。
+- **参与开发。** 先看[剧本与作品换机交接](docs/progress/script-optimization-handoff.md)。`npm run verify` 构建并运行自动化测试。安装 Chrome 和上面的官方 CLI 后，`npm run test:native` 用临时书库和固定模型跑浏览器流程。更多示例见[文档索引](docs/overview/guide.md)。
 - **维护发行版。** [打包与索引更新](docs/reference/release.md)介绍如何从提交生成插件、美术工程和离线样例，验证各安装入口。
 
 ## 插件目录

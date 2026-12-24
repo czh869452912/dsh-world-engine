@@ -2,7 +2,7 @@
 
 **2026-12-23 · 取信试点已接入源码。** 以下记录本轮决定。后文保留原始交接及验收用例，基线为 `761c3a7`，提案提交为 `4bb8dd9`。实际参数以[现场正文](../reference/history.md)、[剧本与作品](../reference/script.md)和[影视交付](../reference/film.md)为准。
 
-**2026-12-24 · 后续修订。** 见[优化与验收记录](script-optimization.md)。下文保留原有决定和验收目标。
+**2026-12-24 · 后续修订。** 见[换机开发交接](script-optimization-handoff.md)与[优化及验收记录](script-optimization.md)。下文保留原有决定和验收目标。
 
 ## 本轮决定
 
