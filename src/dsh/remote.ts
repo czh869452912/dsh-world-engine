@@ -4,6 +4,8 @@ import { previewSample, keepSample, sampleHistory, sampleSource } from '../appli
 import { exportWork } from '../project/works.js'
 import { approveWriting, previewWriting, writingSource } from '../application/authorization.js'
 import { historyLens } from '../project/history.js'
+import { resolveActor } from '../knowledge/scope.js'
+import { screenPage } from './readPage.js'
 import { scriptIndex } from '../project/script.js'
 import { applyBatch } from '../application/operations.js'
 import { productionIssues } from '../project/productionReview.js'
@@ -15,7 +17,7 @@ import { createSketch, sketchInput } from '../application/sketch.js'
 import { trajectory } from '../knowledge/trajectory.js'
 import { network } from '../knowledge/network.js'
 import { reviewMap } from '../knowledge/reviewMap.js'
-import { candidate, editTask, reaffirmTask } from '../application/tasks.js'
+import { candidate, editTask, reaffirmTask, confirmSuggestions } from '../application/tasks.js'
 import { randomUUID } from 'node:crypto'
 import { storyTracks, threadPreview } from '../project/threads.js'
 import { contrast, lineDetails, planLines, recipe } from '../application/lineage.js'
@@ -43,11 +45,22 @@ import { harborDossiers, sampleDossiers } from '../sample/dossiers.js'
 const attachment = z.object({ event: id, origin: id, thread: id.optional(), sync: z.boolean() })
 const request = z.object({
   session: id,
+  // Opt-in reuse of an immutable, already returned snapshot. Old clients
+  // keep receiving the full head and pulse on every changed state.
+  knownHead: z
+    .object({ book: id, request: z.string().min(1).max(220) })
+    .strict()
+    .optional(),
   action: z.discriminatedUnion('op', [
     importMedia,
     previewMedia,
     z.object({ op: z.literal('linePlan'), book: id, recipe, token: z.string().optional() }),
-    z.object({ op: z.literal('lineRead'), book: id, scope: observation }),
+    z.object({
+      op: z.literal('lineRead'),
+      book: id,
+      scope: observation,
+      offset: z.number().int().nonnegative().optional()
+    }),
     z.object({ op: z.literal('sketchCreate'), book: id, plan: sketchInput }),
     z.object({ op: z.literal('sketchWatch'), book: id, source: id, task: id, cursor: id.optional() }),
     z.object({ op: z.literal('sketchRead'), book: id, source: id, task: id.optional() }),
@@ -109,6 +122,7 @@ const request = z.object({
         book: id,
         request: id,
         actor: id,
+        offset: z.number().int().nonnegative().optional(),
         at: z.number().int().nonnegative()
       })
       .strict(),
@@ -177,6 +191,15 @@ const request = z.object({
       unit: id
     }),
     z.object({ op: z.literal('taskSubmit'), book: id, task: id, step: z.number().int().positive() }),
+    z
+      .object({
+        op: z.literal('confirmQuotes'),
+        book: id,
+        task: id,
+        step: z.number().int().positive(),
+        selected: z.array(z.number().int().nonnegative()).min(1).max(128)
+      })
+      .strict(),
     z.object({
       op: z.literal('decide'),
       book: id,
@@ -208,7 +231,7 @@ const request = z.object({
 // Cache only a bounded set of session stamps. Never cache author payloads.
 const observed = new WeakMap<Library, Map<string, { token: string; stamp: string }>>()
 export function dispatch(db: Library, input: unknown) {
-  const { session, action: a } = request.parse(input)
+  const { session, action: a, knownHead } = request.parse(input)
   if (a.op === 'writingMode') {
     db.setWritingMode(session, a.mode)
     return db.summary(session)
@@ -223,7 +246,7 @@ export function dispatch(db: Library, input: unknown) {
     if (item.book !== book) return { unavailable: true }
     const original = db.baseline(item)
     const diff = compare(original, item)
-    const production = productionSummary(original, item, db.registry, 'card')
+    const production = productionSummary(original, item, db.registry, 'card', diff.production)
     const settings = settingChanges(original.project, item.project)
     const people = new Map(
       item.project.entities?.filter((e) => e.kind === 'character').map((e) => [e.id, e.name])
@@ -254,6 +277,7 @@ export function dispatch(db: Library, input: unknown) {
       ),
       deliveries: deliveryChanges(original, item).map((m) => ({ ...m, actor: name(m.actor) })),
       passages: diff.passages,
+      moved: diff.passageOrder.length,
       events: diff.events.map(({ before, after, id }) => ({
         title: (after ?? before)?.fragment?.title ?? id,
         at: (after ?? before)?.at,
@@ -312,6 +336,7 @@ export function dispatch(db: Library, input: unknown) {
     if (a.op === 'saveSample') return keepSample(db, session, book, a.target, a.token, a.simulation)
     if (a.op === 'samples') return sampleHistory(db, book, a.work, a.unit, a.offset)
     if (a.op === 'reaffirmTask') return reaffirmTask(db, session, book, a.task, a.step, a.token)
+    if (a.op === 'confirmQuotes') return confirmSuggestions(db, session, book, a.task, a.step, a.selected)
     if (a.op === 'approveWriting') return approveWriting(db, session, book, a.target, a.token, a.allow)
     if (a.op === 'requireScene') {
       db.requireScene(session, book, a.base, a.enabled)
@@ -321,20 +346,22 @@ export function dispatch(db: Library, input: unknown) {
       const head = db.head(book)
       if (!head || head.request !== a.request || a.at > head.through)
         throw Error('请核对世界线、已采纳版本和时刻')
+      const actor = resolveActor(head, a.actor)
       const received = observe(
         { ...head, world: head.project.world, branch: head.project.branch },
-        a.actor,
+        actor,
         a.at
       ).map((m) => ({
         at: m.at,
         via: '消息 · ' + m.via,
         text: m.memory?.note ?? m.fragment?.detail ?? JSON.stringify(m.beliefs)
       }))
-      return {
-        rows: historyLens(scriptIndex(head), a.actor, a.at)
-          .concat(received)
-          .sort((x, y) => x.at - y.at)
-      }
+      const rows = historyLens(scriptIndex(head), actor, a.at)
+        .concat(received)
+        .sort((x, y) => x.at - y.at)
+      if (a.offset === undefined) return { rows }
+      const { items, page } = screenPage(rows, a.offset)
+      return { rows: items, page }
     }
     if (a.op === 'workExport') {
       const head = db.head(book)
@@ -342,7 +369,17 @@ export function dispatch(db: Library, input: unknown) {
       const markdown = exportWork(head.project, db.registry, a.work)
       return { markdown: markdown + '\n\n---\n\n采纳版本 v' + (head.base + 1) + '\n' }
     }
-    if (a.op === 'lineRead') return scopedRead(db, book, a.scope)
+    if (a.op === 'lineRead') {
+      const result = scopedRead(db, book, a.scope)
+      if (a.offset === undefined) return result
+      if ('mind' in result || 'facts' in result) throw Error('阅读分页只用于读者视角')
+      if ('units' in result) {
+        const { items, page } = screenPage(result.units, a.offset)
+        return { ...result, units: items, page }
+      }
+      const { items, page } = screenPage(result.passages, a.offset)
+      return { ...result, passages: items, page }
+    }
     if (a.op === 'sketchCreate') return createSketch(db, session, book, a.plan)
     if (a.op === 'sketchWatch') return db.sketchProgress(session, book, a.source, a.task, a.cursor)
     if (a.op === 'sketchRead') return { sketch: db.sketch(session, book, a.source, a.task) }
@@ -476,6 +513,8 @@ export function dispatch(db: Library, input: unknown) {
               'work.plan',
               'work.write',
               'work.bind',
+              'work.remove',
+              'script.defer',
               'work.order',
               'beat.put',
               'beat.step'
@@ -486,7 +525,7 @@ export function dispatch(db: Library, input: unknown) {
       const v = applyBatch(head.project, changes, a.request, db.registry)
       const issue = productionIssues(v)[0]
       if (issue) throw Error([issue.beat, issue.work, issue.unit, issue.reason].filter(Boolean).join(' · '))
-      const saved = db.propose(book, a.base, a.label, v.project, a.request)
+      const saved = db.propose(book, a.base, a.label, v.project, a.request, { requireScene: false })
       db.record(book, session, '剧本与作品送审', undefined, saved.request, a.base)
     } else if (a.op === 'taskScene') {
       const view = candidate(db, book, a.task, a.step)
@@ -562,7 +601,7 @@ export function dispatch(db: Library, input: unknown) {
         if (pages.some((page) => !existing.has(page.id)))
           throw Error('请先选择剧本场次，通过剧本与作品送审新增正文。')
       }
-      const saved = db.propose(book, a.base, a.label, a.project, a.request)
+      const saved = db.propose(book, a.base, a.label, a.project, a.request, { requireScene: false })
       db.record(book, session, '面板送审', undefined, saved.request, a.base)
     }
   }
@@ -605,15 +644,21 @@ export function dispatch(db: Library, input: unknown) {
   observed.set(db, recent)
   if (a.op === 'state' && a.stamp === stamp) return { unchanged: true }
   const head = book ? db.workingHead(book) : null
+  const reuse = !!head && !!knownHead && knownHead.book === book && knownHead.request === head.request
   const panels = head ? db.registry.panels(head, authorContext(db, head, session)) : []
   return {
     stamp,
     lines,
-    pulse: head ? authorPulse(head, head.base > 0 ? db.baseline(head) : undefined) : null,
+    ...(reuse
+      ? { reuseHead: head.request }
+      : {
+          head,
+          pulse: head ? authorPulse(head, head.base > 0 ? db.baseline(head) : undefined) : null
+        }),
     tasks,
     library,
     book,
-    head,
+    samples: book ? db.sampleCounts(book) : [],
     requireScene: !!(head && book && db.sceneRequired(session, book, head.base + 1)),
     workModules: db.registry.workModules.map(({ id, version, prose }) => ({ id, version, prose })),
     panels,

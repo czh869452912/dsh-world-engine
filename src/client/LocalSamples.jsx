@@ -38,7 +38,7 @@ function Prompt({ item }) {
   )
 }
 
-export function LocalSamples({ w, u, head, action }) {
+export function LocalSamples({ w, u, head, action, expanded }) {
   const [position, select] = useState(1)
   const [asset, choose] = useState('')
   const [simulation, write] = useState('')
@@ -96,7 +96,8 @@ export function LocalSamples({ w, u, head, action }) {
   }
   return (
     <details
-      className="dwGrant"
+      className="dwGrant dwSamples"
+      open={expanded}
       onToggle={(e) => {
         if (e.currentTarget.open) load()
       }}

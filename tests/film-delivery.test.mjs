@@ -621,6 +621,11 @@ test('a single sent camera reference can be reviewed and applied without changin
   const expected = structuredClone(old)
   expected[2].shot.camera = '同侧低机位，贴着台面仰拍灯闸，固定不动。'
   assert.deepEqual(next, expected)
+  const diff = await call('world_read', { request: before.request, compareTo: latest.request })
+  const unit = diff.production.find((d) => d.kind === 'unit')
+  assert.equal(unit.shot, 'S01-030')
+  assert.match(unit.after, /机位.*同侧低机位/)
+  assert.notEqual(unit.before, unit.after)
   await assert.rejects(
     call('world_read', { scene: ref.scene, base: ref.base, manuscript: true, shot: ref.shot }),
     /更新/
@@ -681,4 +686,23 @@ test('author preview fetches only the chosen draft scene at the chosen step, eve
   assert.throws(() => read(1, { ...item, work: 'play' }), /还没有对应的影视稿/)
   assert.throws(() => read(2, { ...item, book: 'elsewhere' }), /绑定已更新/)
   assert.equal(db.head(book).base, 0)
+})
+
+test('replacing a shot in a staged storyboard never promotes the scene or discards the other shots', async (t) => {
+  const p = applyBatch(planned.project, [{ ...filmWrites[1], draft: true }], 'draft').project
+  const { call, db, book } = fixture(t, p)
+  const first = { ...shots[0], shot: shots[0].shot + ' 灯的反光照到手背上。' }
+  const change = { op: 'work.write', work: 'board', unit: 'signal', replaceShot: first.id, output: [first] }
+  const r = await call('world_edit', { changes: [change], objective: '只修改第一个镜头' })
+  assert.equal(r.status, 'validated')
+  const ticket = await call('world_submit', { draft: r.draft })
+  assert.equal(ticket.status, 'pending')
+  db.decide(ticket.request, true)
+  const saved = db.head(book)
+  const result = work(saved).units[0].result
+  assert.equal(result.draft, true)
+  assert.equal(result.blocks.length, shots.length)
+  assert.match(result.blocks[0].text, /手背/)
+  assert.match(exportWork(saved.project, defaults, 'board'), /阶段稿/)
+  assert.equal(validate(saved, [filmChecks[1]]).ok, false)
 })

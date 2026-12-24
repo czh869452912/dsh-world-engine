@@ -1,4 +1,5 @@
 import React, { useState } from 'react'
+import { perception } from './characters.js'
 
 const labels = {
   scene: '取材范围',
@@ -9,6 +10,11 @@ const labels = {
   pov: '视角',
   entry: '入场',
   visible: '允许使用',
+  view: '叙述范围',
+  perceptions: '片段要求',
+  prompts: '作者提示序号（不能用作引文依据）',
+  index: '材料序号（从 0 起）',
+  verbatim: '逐字引用',
   reports: '收到的消息',
   via: '途径',
   believes: '相信的内容',
@@ -25,10 +31,10 @@ const labels = {
   voice: '口吻'
 }
 
-function Fields({ value }) {
+function Fields({ value, indexed }) {
   if (Array.isArray(value))
     return value.length ? (
-      <ol>
+      <ol start={indexed ? 0 : 1}>
         {value.map((item, i) => (
           <li key={i}>
             <Fields value={item} />
@@ -46,7 +52,22 @@ function Fields({ value }) {
           <dt>{Object.hasOwn(labels, key) ? labels[key] : key}</dt>
           <dd>
             {key === 'at' || key === 'tellingAt' ? 'T' : ''}
-            <Fields value={item} />
+            <Fields
+              indexed={key === 'visible' || key === 'reports'}
+              value={
+                key === 'prompts' && Array.isArray(item)
+                  ? item.join('、')
+                  : key === 'via' && Object.hasOwn(perception, item)
+                    ? perception[item]
+                    : key === 'view'
+                      ? item === 'external'
+                        ? '外部观察'
+                        : '叙述者'
+                      : key === 'verbatim' && item
+                        ? '须保留完整原话'
+                        : item
+              }
+            />
           </dd>
         </React.Fragment>
       ))}

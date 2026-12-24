@@ -61,6 +61,7 @@ export function routeTitle(screen, panels) {
   if (!screen) return ''
   const { id, object, memory } = screen
   if (id === 'catalog' && object) return memory.title ?? '资料详情'
+  if (id === 'production' && memory.title) return memory.title
   if (id === 'review' && object) return '稿件详情'
   if (id === 'network' && memory.wide) return '关系沙盘'
   return labels.get(id) ?? panels.find((p) => p.id === id)?.title ?? '专题'

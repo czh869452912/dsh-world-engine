@@ -45,7 +45,7 @@ export function passageReference(page, start, end) {
   )
 }
 
-export function productionReference(work, unit, beat, shot, view) {
+export function productionReference(work, unit, beat, shot, view, linked) {
   if (!unit && beat?.history)
     return reference(
       '世界剧本',
@@ -60,6 +60,32 @@ export function productionReference(work, unit, beat, shot, view) {
       { refs: ['beat:' + beat.id] },
       '用 world_read({line,base,refs}) 读取世界剧本。按要求修订剧情，或用 work.plan 引用节点改编为作品，复用已有行动。'
     )
+  if (linked?.reference) {
+    const { row, quote } = linked.link
+    const location = shot || '第 ' + row + (work.prose ? ' 段' : work.module === 'comic' ? ' 格' : ' 行')
+    const position = {
+      scene: { work: work.id, unit: unit.id },
+      manuscript: true,
+      ...(shot ? { shot } : { offset: row - 1 })
+    }
+    const { beat, step, facet } = linked.reference
+    return reference(
+      linked.expired || !linked.located ? '待复核引文' : '成稿引文',
+      [location, '「' + quote + '」', work.title, '第 ' + (work.units.indexOf(unit) + 1) + ' 场', view]
+        .filter(Boolean)
+        .join(' · '),
+      position,
+      '按上面的参数用 world_read 核对原稿首条。另用 world_read({line,base,script:true,beat:' +
+        JSON.stringify(beat) +
+        ',step:' +
+        JSON.stringify(step) +
+        '}) 核对片段 ' +
+        JSON.stringify(facet) +
+        ' 和实际使用的原句。' +
+        (linked.expired || !linked.located ? '原句待复核，请先重新定位。' : '') +
+        '先读 world_read({line,base,scene}) 的获准材料，修订时保留未涉及的其他内容和有效引文。'
+    )
+  }
   return reference(
     shot ? '镜头' : '作品场次',
     [shot, work.title, '第 ' + (work.units.indexOf(unit) + 1) + ' 场', view, unit.at != null && 'T' + unit.at]

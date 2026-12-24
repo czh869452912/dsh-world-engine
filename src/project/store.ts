@@ -2,6 +2,7 @@ import { assessAnchors, changedLocks } from './anchors.js'
 import { describeSelection, type NodeFocus } from '../knowledge/selection.js'
 import { responseProblems } from './responses.js'
 import { productionIssues, verifyProductionVersions } from './productionReview.js'
+import { publicationCounts } from './publication.js'
 import { completeHistory, requestedHistory, repeatedOutcome, idsOf } from './historyReview.js'
 import { digest } from './digest.js'
 import { Registry } from '../services/registry.js'
@@ -113,8 +114,7 @@ export class Library {
   }
   approvedBrief(scope: string) {
     return this.db.prepare('SELECT preview FROM writing_approvals WHERE scope=?').get(scope)?.preview as
-      | string
-      | undefined
+      string | undefined
   }
   decideBrief(session: string, book: string, scope: string, preview: string, allow: boolean) {
     if (this.bound(session) !== book) throw Error('请切回原书后核对取材')
@@ -160,6 +160,13 @@ export class Library {
       return id
     })
   }
+  sampleCounts(book: string) {
+    return this.db
+      .prepare(
+        'SELECT work,unit,COUNT(*) AS count FROM local_samples WHERE book=? GROUP BY work,unit ORDER BY work,unit'
+      )
+      .all(book) as { work: string; unit: string; count: number }[]
+  }
   samples(book: string, work: string, unit: string, offset: number) {
     return this.db
       .prepare(
@@ -191,7 +198,7 @@ export class Library {
     return this.tx(() => {
       if (this.bound(session) !== book || this.head(book)?.request !== source.request)
         throw Error('世界线或版本已变化，请重新选择素材')
-      const entry = this.propose(book, base + 1, label, project)
+      const entry = this.propose(book, base + 1, label, project, undefined, { requireScene: false })
       this.db
         .prepare('INSERT OR IGNORE INTO world_media(root,hash,mime,content) VALUES(?,?,?,?)')
         .run(this.family(book), file.hash, file.mime, file.data)
@@ -390,10 +397,15 @@ export class Library {
   }
   saveStep(book: string, task: string, base: number, step: number, payload: string) {
     return this.tx(() => {
-      if (this.workingHead(book)?.base !== base - 1 || (this.task(book, task)?.step ?? 0) !== step - 1)
+      const prior = this.db
+        .prepare(
+          'SELECT step,proposal FROM creative_tasks WHERE book=? AND task=? ORDER BY step DESC LIMIT 1'
+        )
+        .get(book, task)
+      if (this.currentRevision(book) !== base || (prior?.step ?? 0) !== step - 1)
         throw Error('版本已更新，请重新查询任务')
-      const prior = this.task(book, task)
-      if (prior?.proposal && this.read(prior.proposal).status !== 'rejected') throw Error('任务已送审')
+      if (prior?.proposal && this.read(String(prior.proposal)).status !== 'rejected')
+        throw Error('任务已送审')
       this.db
         .prepare('INSERT INTO creative_tasks(book,task,base,step,payload) VALUES(?,?,?,?,?)')
         .run(book, task, base, step, payload)
@@ -409,7 +421,9 @@ export class Library {
       const row = this.task(book, task)
       if (!row || row.step !== step) throw Error('任务步骤已更新')
       if (row.proposal) return this.read(row.proposal)
-      const saved = this.propose(book, row.base, label, project)
+      const saved = this.propose(book, row.base, label, project, undefined, {
+        requireScene: !!JSON.parse(row.payload).requireScene
+      })
       this.db
         .prepare(
           "UPDATE creative_tasks SET proposal=?,payload=CASE WHEN ? IS NULL THEN payload ELSE json_set(payload,'$.pause',?) END WHERE book=? AND task=? AND step=?"
@@ -447,6 +461,13 @@ export class Library {
       .get(book, base - 1)
     if (!row) throw Error('找不到提案的正史基线')
     return this.read(String(row.request))
+  }
+  currentRevision(book: string) {
+    const last = this.db
+      .prepare("SELECT base FROM entries WHERE book=? AND status='accepted' ORDER BY base DESC LIMIT 1")
+      .get(book)
+    if (last) return Number(last.base) + 1
+    return this.db.prepare('SELECT 1 FROM world_starts WHERE book=?').get(book) ? 0 : undefined
   }
   head(book: string) {
     const last = this.db
@@ -499,6 +520,7 @@ export class Library {
         `SELECT e.book,e.base+1 revision,e.request,e.label,
        json_extract(e.payload,'$.project.branch') branch,json_extract(e.payload,'$.through') time,
        json_array_length(e.payload,'$.project.passages') cut,json_array_length(e.payload,'$.events') events,
+       CASE WHEN instr(e.payload,'"draft":true') THEN json_extract(e.payload,'$.project.works') END staged,
        json_array_length(e.payload,'$.project.entities') entities,l.name,l.origin
        FROM entries e LEFT JOIN world_lines l ON l.book=e.book WHERE e.status='accepted'
        AND (e.book=? OR l.root=?) ORDER BY e.rowid`
@@ -516,6 +538,7 @@ export class Library {
           label: string
           time: number
           cut: number
+          authorCut?: number
           events: number
           entities: number
         }[]
@@ -537,7 +560,7 @@ export class Library {
         time: Number(r.time),
         events: Number(r.events),
         entities: Number(r.entities),
-        cut: Number(r.cut)
+        ...publicationCounts(Number(r.cut), r.staged ? JSON.parse(String(r.staged)) : undefined)
       })
     }
     return [...lines.values()]
@@ -575,7 +598,9 @@ export class Library {
         if (changedLocks(parents[0].project, project).length) throw Error('不能在分岔时更改锁定条件')
         if (origin.kind === 'fork') verifyProductionVersions(parents[0].project, project)
         const child = randomUUID()
-        const first = this.propose(child, 0, name, { ...project, branch: name })
+        const first = this.propose(child, 0, name, { ...project, branch: name }, undefined, {
+          requireScene: false
+        })
         this.decide(first.request, true)
         this.db
           .prepare('INSERT INTO world_lines(book,root,name,origin) VALUES(?,?,?,?)')
@@ -588,8 +613,7 @@ export class Library {
   }
   bound(session: string) {
     return this.db.prepare('SELECT book FROM world_sessions WHERE session=?').get(session)?.book as
-      | string
-      | undefined
+      string | undefined
   }
   createBound(session: string, project: unknown) {
     return this.tx(() => {
@@ -682,8 +706,7 @@ export class Library {
         ? this.db.prepare(fields + 'writing_focus WHERE book=?').get(book)
         : this.db.prepare(fields + 'session_focus WHERE book=? AND session=?').get(book, session)
     return row as
-      | { base: number; passage: string; actor: string | null; start: number; end: number }
-      | undefined
+      { base: number; passage: string; actor: string | null; start: number; end: number } | undefined
   }
   setFocus(
     book: string,
@@ -774,7 +797,16 @@ export class Library {
       if (a) for (const part of idsOf(a)) if (!parts.has(part)) retire.run(book, id, part)
     }
   }
-  propose(book: string, base: number, label: string, input: unknown, request: string = randomUUID()) {
+  propose(
+    book: string,
+    base: number,
+    label: string,
+    input: unknown,
+    request: string = randomUUID(),
+    // Legacy callers can supply a task objective as the label. UI titles
+    // never set a requirement, and saved tasks use their immutable flag.
+    { requireScene }: { requireScene: boolean } = { requireScene: requestedHistory(label) }
+  ) {
     book = id.parse(book)
     request = id.parse(request)
     label = id.parse(label)
@@ -796,7 +828,7 @@ export class Library {
       if (base !== (last ? last.base + 1 : 0)) throw Error('版本已过期，请重新载入')
       verifyProductionVersions(last?.project, result.project)
       this.scriptIdentities(book, last, result, false)
-      if (requestedHistory(label)) {
+      if (requireScene) {
         const issue = completeHistory(last?.project, result)
         if (issue) throw Error(issue)
       }
@@ -830,8 +862,7 @@ export class Library {
   }
   feedback(request: string) {
     return this.db.prepare('SELECT note FROM review_notes WHERE request=?').get(request)?.note as
-      | string
-      | undefined
+      string | undefined
   }
   decide(request: string, approve: boolean, note?: string, confirmLocks = false) {
     return this.tx(() => {
@@ -843,6 +874,7 @@ export class Library {
         const head = this.head(row.book)
         if (row.base !== (head ? head.base + 1 : 0)) throw Error('版本已过期，请重新载入')
         const replay = evaluate(row.project, this.registry)
+        verifyProductionVersions(head?.project, replay.project)
         const needsScene = this.db
           .prepare(
             "SELECT 1 FROM creative_tasks WHERE book=? AND proposal=? AND json_extract(payload,'$.requireScene')=1"

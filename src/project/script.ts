@@ -3,6 +3,7 @@ import type { Blocks } from '../services/outputs.js'
 import type { View } from '../knowledge/graph.js'
 import { eventEvidence, sourceId } from './evidence.js'
 import { assessDelivery } from './delivery.js'
+import { checkManuscriptOrder } from './publication.js'
 import { checkHistory, historyState, selectedFacets, storyText } from './history.js'
 import { coverageCounts, unboundScenes } from './coverage.js'
 export { unboundScenes } from './coverage.js'
@@ -71,6 +72,7 @@ export function checkStructure(p: Project, known: Set<string>) {
   }
   for (const t of pages.values())
     if (t.outcome && !bound.has(t.id)) throw Error('失败事件须由已核对的剧本和编排支撑 ' + t.id)
+  checkManuscriptOrder(p)
 }
 
 // A partial rewrite can remove the very sentence which disclosed a report.
@@ -161,7 +163,7 @@ export function scriptIndex(v: View, at = v.through) {
   }
   const pages = new Map(v.project.passages.map((p) => [p.id, p]))
   const pageVersions = new Map(v.project.passages.map((p) => [p.id, p.version]))
-  return { beats, events, actions, evidence, inspect, pages, pageVersions, factAt }
+  return { beats, events, actions, evidence, inspect, pages, pageVersions, factAt, through: at }
 }
 export type ScriptIndex = ReturnType<typeof scriptIndex>
 

@@ -198,7 +198,9 @@ export async function apply(
               }
               if (old) Object.assign(old, next)
               else project.passages.push(next)
-              const saved = db.propose(book, base, chapter, project, book + '/' + request)
+              const saved = db.propose(book, base, chapter, project, book + '/' + request, {
+                requireScene: false
+              })
               if (config.sessions)
                 db.record(book, exec.agent!.session.id, exec.name, exec.callId, saved.request, base)
               return JSON.stringify({ request: saved.request, status: saved.status, review: saved.review })

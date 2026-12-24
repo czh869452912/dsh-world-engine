@@ -43,6 +43,12 @@ export function historyProblems(v: View, index: ScriptIndex) {
   return issues
 }
 
+export function quoteText(block: ReturnType<typeof readableBlocks>[number]) {
+  return [block.text, block.caption, ...(block.shot?.dialogue?.map((d) => d.line) ?? [])]
+    .filter(Boolean)
+    .join('\n')
+}
+
 // Check the exact version of the page which supplied a quote. Changing one
 // page suspends its use without erasing other approved evidence in the scene.
 export function usageEvidence(p: Project, w: Work, u: Unit, lookup?: ScriptIndex['pages']) {
@@ -50,19 +56,21 @@ export function usageEvidence(p: Project, w: Work, u: Unit, lookup?: ScriptIndex
   if (!result?.uses?.length) return []
   const pages = result.pages ? (lookup ?? new Map(p.passages.map((row) => [row.id, row]))) : undefined
   return result.uses.map((link) => {
-    const reference = u.picks?.[link.pick]
+    const selected = u.picks?.[link.pick]
+    const reference = (result.evidence?.picks ?? u.picks)?.[link.pick]
+    const samePlan =
+      !result.evidence ||
+      (result.evidence.plan === u.version &&
+        !!reference &&
+        !!selected &&
+        pickKey(reference) === pickKey(selected))
     const pos = link.row - 1
     const page = result.pages?.[pos]
     const raw = page && pages?.get(page)
     const block = result.blocks?.[pos]
-    const text = raw
-      ? raw.text
-      : block &&
-        [block.text, block.caption, ...(block.shot?.dialogue?.map((d) => d.line) ?? [])]
-          .filter(Boolean)
-          .join('\n')
+    const text = raw ? raw.text : block && quoteText(block)
     const shot = block?.shot?.id
-    const expired = !!raw && raw.version !== result.pageVersions?.[pos]
+    const expired = !samePlan || (!!raw && raw.version !== result.pageVersions?.[pos])
     const located = !!reference && !!text && text.includes(link.quote) && shot === link.shot
     return {
       reference,
@@ -78,6 +86,9 @@ export function usageEvidence(p: Project, w: Work, u: Unit, lookup?: ScriptIndex
   })
 }
 export function checkUses(p: Project, w: Work, u: Unit, index: ScriptIndex) {
+  const saved = u.result?.evidence
+  if (saved && (saved.plan !== u.version || JSON.stringify(saved.picks) !== JSON.stringify(u.picks)))
+    throw Error('编排或取材已变化。请用 work.write 核对原稿和引文。')
   const seen = new Set<string>()
   for (const { reference, link, expired, located } of usageEvidence(p, w, u, index.pages)) {
     if (!reference) throw Error('uses.pick 须对应本场 picks 的下标')
@@ -93,44 +104,23 @@ export function checkUses(p: Project, w: Work, u: Unit, index: ScriptIndex) {
   }
 }
 
-export function checkPrerequisites(p: Project, w: Work, u: Unit, index?: ScriptIndex) {
-  if (!u.requires?.length) return
-  const pos = w.units.indexOf(u)
-  for (const required of u.requires) {
-    const earlier = w.units.findIndex((item) => item.id === required.unit)
-    const prior = w.units[earlier]
-    if (
-      earlier < 0 ||
-      earlier >= pos ||
-      !usageEvidence(p, w, prior, index?.pages).some(
-        (e) => e.active && e.reference && pickKey(e.reference) === pickKey(required)
-      )
-    )
-      throw Error('前置披露尚未成立或顺序已变 · ' + required.unit + ' / ' + required.facet)
-    if (index) {
-      const pinned = prior.result?.sources?.find((s) => s.beat === required.beat)
-      if (!pinned || pinned.version !== index.beats.get(required.beat)?.version)
-        throw Error('前置披露所用的现场已变化，请先核对 ' + required.unit + ' / ' + required.facet)
-      unitSources(prior, index)
-    }
-  }
-}
-
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
-function consequences(u: Unit, index: ScriptIndex) {
-  return new Map(
-    unitSources(u, index).events.map((e) => [
-      e.id,
-      JSON.stringify([
-        e.status,
-        e.sets,
-        index.evidence
-          .get(e.id)
-          ?.changes.filter((d) => d.kind === 'fact')
-          .map((d) => [d.key, d.before, d.after])
-      ])
+function outcome(index: ScriptIndex, id: string) {
+  const event = index.events.get(id)
+  return (
+    event &&
+    JSON.stringify([
+      event.status,
+      event.sets,
+      index.evidence
+        .get(id)
+        ?.changes.filter((d) => d.kind === 'fact')
+        .map((d) => [d.key, d.before, d.after])
     ])
   )
+}
+function consequences(u: Unit, index: ScriptIndex) {
+  return new Map(unitSources(u, index).events.map((e) => [e.id, outcome(index, e.id)]))
 }
 // Look at the *old* step and quote. Removing the pick or moving the line in
 // a replacement manuscript does not dismiss the previous claim.
@@ -144,7 +134,9 @@ function retainedClaim(
 ) {
   const texts = next.flatMap((b) => [b.text, b.caption, ...(b.shot?.dialogue ?? []).map((d) => d.line)])
   for (const e of usageEvidence(p, w, u, index.pages)) {
-    if (!e.active || !e.reference) continue
+    // A hand edit suspends disclosure for downstream use, but a surviving
+    // literal claim still needs review when its outcome is rewritten.
+    if (!e.located || !e.reference) continue
     const b = index.beats.get(e.reference.beat)!
     const step = stepsOf(b).find((s) => s.id === e.reference!.step)!
     if (!step.outcome && !step.changes?.length && !step.facts?.length) continue
@@ -166,7 +158,7 @@ function lostClue(
   const texts = rows.flatMap((b) => [b.text, b.caption, ...(b.shot?.dialogue ?? []).map((d) => d.line)])
   for (const e of usageEvidence(p, w, u, old.pages)) {
     const r = e.reference
-    if (!r || !e.active) continue
+    if (!r || !e.located) continue
     const facet = (index: ScriptIndex) => {
       const b = index.beats.get(r.beat)
       return (
@@ -178,21 +170,84 @@ function lostClue(
     }
     const a = facet(old),
       b = facet(next)
-    if (!a || !b || a.text === b.text) continue
+    if (!a || a.text === b?.text) continue
     if (
       a.text.includes(e.link.quote) &&
-      !b.text.includes(e.link.quote) &&
+      !b?.text.includes(e.link.quote) &&
       texts.some((t) => t?.includes(e.link.quote))
     )
       return e
   }
 }
+// A detached passage can still publish the old clue. Check it against the
+// original source, even if this batch has removed the entire unit or work.
+function checkDetached(
+  before: View,
+  owners: Map<string, Unit>,
+  main: Work,
+  old: Unit,
+  ids: string[],
+  prev: ScriptIndex,
+  next: ScriptIndex
+): ProductionIssue | undefined {
+  const retained = ids.flatMap((id) => (next.pages.has(id) ? [next.pages.get(id)!] : []))
+  if (!retained.length) return
+  const problem = (reason: string) => ({ work: main.id, unit: old.id, reason })
+  const at = old.tellingAt ?? old.at
+  if (at !== undefined) {
+    if (
+      retained.some((p) => {
+        const owner = owners.get(p.id)
+        return at > Math.max(next.events.get(p.event)?.at ?? -1, owner?.tellingAt ?? owner?.at ?? -1)
+      })
+    )
+      return problem('解绑会提前披露正文，请先核对讲述时刻')
+  }
+  const rows = retained.map((p) => ({ text: p.text }))
+  const changed = new Set(
+    old.beats
+      .flatMap((id) => prev.beats.get(id)?.sources.map(sourceId) ?? [])
+      .filter((id) => outcome(prev, id) !== outcome(next, id))
+  )
+  const conflict =
+    lostClue(before.project, main, old, prev, next, rows) ??
+    retainedClaim(before.project, main, old, prev, changed, rows)
+  if (conflict)
+    return problem('解绑后仍保留旧引文“' + conflict.link.quote + '”，请先核对变更的片段或事件结果。')
+}
+
 // A blind rewrite can otherwise relabel the same successful paragraph as a
 // failed attempt. Only changed claims require new wording.
 export function repeatedOutcome(before: View, after: View) {
   const oldWorks = new Map(before.project.works?.map((w) => [w.id, w]))
   const issues: ProductionIssue[] = []
   let prev: ScriptIndex | undefined, next: ScriptIndex | undefined
+  const main = oldWorks.get('main')
+  if (main) {
+    const current = new Map(after.project.works?.find((w) => w.id === 'main')?.units.map((u) => [u.id, u]))
+    let owners: Map<string, Unit> | undefined
+    for (const old of main.units) {
+      if (!old.result?.pages) continue
+      const kept = current.get(old.id)?.result?.pages
+      if (kept && old.result.pages.every((id, i) => id === kept[i])) continue
+      const owner = new Set(kept)
+      const ids = old.result.pages.filter((id) => !owner.has(id))
+      if (!ids.length) continue
+      owners ??= new Map(
+        [...current.values()].flatMap((u) => (u.result?.pages ?? []).map((id) => [id, u] as const))
+      )
+      const issue = checkDetached(
+        before,
+        owners,
+        main,
+        old,
+        ids,
+        (prev ??= scriptIndex(before)),
+        (next ??= scriptIndex(after))
+      )
+      if (issue) issues.push(issue)
+    }
+  }
   for (const w of after.project.works ?? []) {
     const previous = oldWorks.get(w.id)
     if (!previous) continue
@@ -210,7 +265,7 @@ export function repeatedOutcome(before: View, after: View) {
             work: w.id,
             unit: u.id,
             reason:
-              '片段已改，旧稿第 ' +
+              '片段已改或删除，旧稿第 ' +
               stale.link.row +
               ' 行的原句“' +
               stale.link.quote +

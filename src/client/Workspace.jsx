@@ -24,6 +24,7 @@ import { assessAnchors, changedLocks } from '../project/anchors.ts'
 import { Tracks } from './Tracks.jsx'
 import { ThreadDesk, ThreadReview } from './Threads.jsx'
 import { Production, ProductionReview } from './Production.jsx'
+import { PassageMoves } from './ProductionDiff.jsx'
 import { beatsBySource } from '../project/evidence.ts'
 import { Masthead } from './Observatory.jsx'
 import { Clues, ClueWarnings } from './Pulse.jsx'
@@ -192,7 +193,7 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
       }
     }
     const entry = ++sequence.current
-    if (tab === id && ref === object && !options.wide && !options.display) {
+    if (tab === id && ref === object && !options.wide && !options.display && !options.selection) {
       if (options.review?.preview) {
         route((prev) => [...prev.slice(0, -1), { entry, id, object: ref, memory: options }])
       }
@@ -646,7 +647,7 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
           desk={setDesk}
           memory={screen.memory}
           viewPerson={(id) => go('people', id)}
-          {...{ data, go, showEvent, open, openPassage, select, inspect }}
+          {...{ data, go, showEvent, open, openPassage, select, inspect, action }}
         >
           {data.tasks.length > 0 && <LiveMovement {...{ data, send, inspect, go }} />}
         </Digest>
@@ -661,8 +662,9 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
       {active?.rows && <Topic panel={active} {...{ events, open, showEvent }} />}
       {tab === 'production' && (
         <Production
-          key={head.request}
+          key={head.request + '/' + screen.entry}
           memory={screen.memory}
+          returning={screen.scroll != null}
           initial={object}
           {...{ data, run, action, inspect, ask, open, go, openPassage, showEvent }}
         />
@@ -704,6 +706,7 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
       {tab === 'manuscript' && (
         <Manuscript
           memory={screen.memory}
+          {...{ action, head }}
           edit={(value) => {
             compose(null)
             edit(value)
@@ -1078,6 +1081,7 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
                   )
               )}
               {diff && <Revisions changes={diff.passages} />}
+              {diff && <PassageMoves moves={diff.passageOrder} />}
               {diff && (
                 <>
                   {(!!counts.length || diff.from !== diff.to || !!diff.planned.length) && (
@@ -1124,13 +1128,33 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
                     </details>
                   )}
                   {Object.entries(diff.impact).map(([side, part]) => {
-                    if (!part.passages.length && !part.assets.length && !part.paths.length) return null
+                    if (
+                      !part.passages.length &&
+                      !part.assets.length &&
+                      !part.paths.length &&
+                      !part.units?.length
+                    )
+                      return null
                     return (
                       <details key={side}>
                         <summary>
                           {side === 'before' ? '原版' : '提案'}关联 · {part.passages.length} 段正文 ·{' '}
                           {part.promises.length} 条伏笔 · {part.assets.length} 项素材
+                          {!!part.units?.length && ' · ' + part.units.length + ' 个场次'}
                         </summary>
+                        {part.units?.map((u) => (
+                          <div key={JSON.stringify([u.work, u.unit])}>
+                            <b>
+                              {u.work === 'main' ? '主手稿' : u.work} · {u.unit}
+                            </b>
+                            {u.links?.map((link, i) => (
+                              <p key={i}>
+                                {link.beat} / {link.step} · {link.shot || '第 ' + link.row + ' 行'} · 「
+                                {link.quote}」 · {link.active ? '有效' : '未生效'}
+                              </p>
+                            ))}
+                          </div>
+                        ))}
                         {part.passages.map((v) => (
                           <p key={v.passage}>
                             第 {v.position} 段 · {v.edited ? '正文或段序变动' : '依据有变，请核对'} ·{' '}

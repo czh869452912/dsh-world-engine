@@ -1,17 +1,21 @@
 import React, { useMemo, useState } from 'react'
 import { changes } from '../project/changes.ts'
-import { describeChange, beatsBySource } from '../project/evidence.ts'
+import { blockChanges } from '../project/productionChanges.ts'
+import { describeChange } from '../project/evidence.ts'
 import { scriptIndex, scriptTimeline, readableBlocks, unitSources, matchesPages } from '../project/script.ts'
-import { scriptCoverage } from '../project/scriptReading.ts'
+import { scriptCoverage } from '../project/coverage.ts'
 import { storyText } from '../project/history.ts'
 import { usageEvidence } from '../project/historyReview.ts'
-import { HistoryScene, HistoryLens, Coverage, stepReference } from './History.jsx'
+import { HistoryScene, HistoryLens, Coverage, stepReference, readingDirectory } from './History.jsx'
 import { WritingPreview } from './WritingPreview.jsx'
 import { LocalSamples } from './LocalSamples.jsx'
-import { manuscriptFilename } from '../project/markdown.ts'
-import { usePageState } from './usePagePosition.js'
+import { downloadWork } from './workDownload.js'
+import { ProductionDiff, ReaderChange } from './ProductionDiff.jsx'
+import { readerChange } from '../project/publication.ts'
+import { QuoteEditor } from './QuoteEditor.jsx'
+import { UnitRemoval } from './UnitRemoval.jsx'
+import { usePageState, reveal } from './usePagePosition.js'
 import { cast } from './characters.js'
-import { trackNames } from './story.js'
 
 import { assessDelivery } from '../project/delivery.ts'
 import { productionReference, reference } from './composer.js'
@@ -26,11 +30,8 @@ const status = {
 }
 const title = (b) => b.title ?? b.id
 
-function Evidence({ beat, p, index, showEvent, open, onStep, follow }) {
-  const name = cast(p),
-    track = trackNames(p)
-  const bySource = beatsBySource(p)
-  const label = (ref) => p.entities?.find((e) => e.kind + ':' + e.id === ref)?.name ?? ref
+function Evidence({ beat, directory, index, showEvent, open, onStep, follow, memory, current }) {
+  const { name, track, bySource, label } = directory
   const fact = (key, before, after) => {
     const holder = key.startsWith('持有/')
     const place = key.startsWith('位置/')
@@ -41,13 +42,14 @@ function Evidence({ beat, p, index, showEvent, open, onStep, follow }) {
   }
   const source = (id) => bySource.get(id)?.map(title).join('、') ?? id
   return (
-    <article className="dwBeat">
+    <article className="dwBeat" data-current={current}>
       <small>
+        {current && '当前节点 · '}
         {beat.threads.map(track).join(' / ')}　 · 　{beat.state}
       </small>
       <h3>{title(beat)}</h3>
       {beat.history ? (
-        <HistoryScene {...{ beat, p, index, showEvent, onStep, follow }} />
+        <HistoryScene {...{ beat, directory, index, showEvent, onStep, follow, memory }} />
       ) : (
         beat.story && <div className="dwWorkText">{beat.story}</div>
       )}
@@ -177,7 +179,7 @@ function ActionMap({ u, selected }) {
   )
 }
 
-function Plan({ u, w, p, index, save }) {
+function Plan({ u, w, p, index, save, expanded }) {
   const name = cast(p)
   const current = matchesPages(u, index.pageVersions)
   const uses = usageEvidence(p, w, u)
@@ -192,7 +194,7 @@ function Plan({ u, w, p, index, save }) {
     problem = e.message
   }
   return (
-    <details className="dwUnit">
+    <details className="dwUnit" open={expanded}>
       <summary>本场计划与披露材料</summary>
       <small>
         {medium(w.module)}　·　{u.pov ? name(u.pov) + ' 视角' : u.view === 'external' ? '外部观察' : '叙述者'}
@@ -246,7 +248,13 @@ function Plan({ u, w, p, index, save }) {
           <div key={i}>
             T{r.at} · {r.via}　{r.note ?? r.detail ?? JSON.stringify(r.believes)}
             {u.result?.disclosed?.includes(i) && (
-              <small>{current ? '已标记为读者知悉' : '段落已改，披露暂停，需重新核对'}</small>
+              <small>
+                {!current
+                  ? '段落已改，披露暂停，需重新核对'
+                  : u.result.draft
+                    ? '阶段稿，披露尚未生效'
+                    : '已标记为读者知悉'}
+              </small>
             )}
           </div>
         ))}
@@ -264,6 +272,9 @@ function Plan({ u, w, p, index, save }) {
       </p>
       {u.result && u.result.styleVersion !== w.style?.version && <small>沿用旧版文风 · 原稿已保留</small>}
       {current && u.result?.notes?.map((n, i) => <small key={i}>{n}</small>)}
+      {save && u.result && !!facets.length && (
+        <QuoteEditor key={u.id + '/' + u.result.version} {...{ uses, w, u, p, facets, save }} />
+      )}
       {save && u.result && !!reports.length && (
         <details key={u.result.version}>
           <summary>核对读者已知消息</summary>
@@ -428,6 +439,7 @@ export function Production({
   data,
   initial,
   memory,
+  returning,
   run,
   action,
   inspect,
@@ -443,14 +455,16 @@ export function Production({
   const works = p.works ?? []
   const index = useMemo(() => scriptIndex(head), [head])
   const timeline = useMemo(() => scriptTimeline(index), [index])
+  const directory = useMemo(() => readingDirectory(p, index), [p, index])
   const coverage = useMemo(() => scriptCoverage(head), [head])
-  const [lens, setLens] = useState('')
-  const [fullAct, readAct] = useState(true)
+  const container = React.useRef(null)
+  const [lens, setLens] = usePageState(memory, 'lens', '')
+  const [fullAct, readAct] = usePageState(memory, 'fullAct', true)
   const [requirement, setRequirement] = useState()
   const required = requirement?.request === head.request ? requirement.enabled : !!data.requireScene
   const beats = timeline.map((r) => r.beat)
   const times = new Map(timeline.map(({ beat, at }) => [beat.id, at]))
-  const [selection, choose] = usePageState(memory, 'selection', { beat: initial, nodes: !!beats.length })
+  const [selection, choose] = usePageState(memory, 'selection', { beat: initial, nodes: true })
   const [filter, search] = usePageState(memory, 'filter', '')
   const [thread, setThread] = usePageState(memory, 'thread', '')
   const [error, fail] = useState('')
@@ -461,12 +475,15 @@ export function Production({
       works.find((w) => w.units.some((u) => u.result)) ??
       works.find((w) => w.units.length) ??
       works[0])
-  const work = selection.nodes ? undefined : (works.find((w) => w.id === selection.work) ?? preferred)
+  const work =
+    selection.nodes && (beats.length || lens)
+      ? undefined
+      : (works.find((w) => w.id === selection.work) ?? preferred)
   const unit =
     work?.units.find((u) => u.id === selection.unit) ??
     work?.units.find((u) => u.beats.includes(selection.beat)) ??
     work?.units[0]
-  const track = trackNames(p)
+  const track = directory.track
   const lines = [...new Set(beats.flatMap((b) => b.threads))]
   const list = beats.filter(
     (b) =>
@@ -478,12 +495,62 @@ export function Production({
   )
   const beat = list.find((b) => b.id === selection.beat) ?? list.at(-1)
   const act = beat?.history?.act ? list.filter((b) => b.history?.act === beat.history.act) : []
+  // The selected node is the cursor. A jump, a restored screen and a filter
+  // change always bring its page into view without another piece of state.
+  const pageSize = 20
+  const start = fullAct && act.length ? Math.floor(act.indexOf(beat) / pageSize) * pageSize : 0
+  const reading = fullAct && act.length ? act.slice(start, start + pageSize) : [beat]
   const position = list.indexOf(beat)
   const available = work && workModules.some((m) => m.id === work.module && m.version === work.moduleVersion)
   const report = useMemo(() => work && assessDelivery(work), [work])
   const shots = unit?.result?.blocks?.flatMap((b) => (b.shot ? [b.shot.id] : [])) ?? []
   const ambiguous = shots.length !== new Set(shots).size
   const shot = !ambiguous && shots.includes(selection.shot) ? selection.shot : undefined
+  const origin = unit?.beats.includes(selection.beat) ? selection.beat : (unit?.beats[0] ?? beat?.id)
+  const missingTarget =
+    (selection.work && selection.work !== work?.id) ||
+    (selection.unit && selection.unit !== unit?.id) ||
+    (selection.beat && !index.beats.has(selection.beat)) ||
+    (selection.shot && !shot) ||
+    (selection.page && !unit?.result?.pages?.includes(selection.page)) ||
+    (selection.pageVersion && selection.pageVersion !== index.pages.get(selection.page)?.version) ||
+    (selection.result && unit?.result?.version !== selection.result)
+  const linked =
+    !missingTarget && selection.link != null
+      ? usageEvidence(p, work, unit, index.pages)[selection.link]
+      : undefined
+  const row = missingTarget
+    ? undefined
+    : selection.page
+      ? unit.result.pages.indexOf(selection.page) + 1
+      : selection.row
+  const page = !missingTarget && unit?.result?.pages?.[(row ?? 1) - 1]
+  const visit = (selection) => go('production', selection.beat, { selection, fullAct })
+  const visitWork = (w, from) => {
+    const linked = w.units.find((u) => u.beats.includes(from))
+    visit({ work: w.id, unit: linked?.id, beat: linked && from })
+  }
+  const locate = () =>
+    requestAnimationFrame(() => reveal(container.current?.querySelector('[data-current=true]'), 'start'))
+  const selectBeat = (id) => {
+    choose({ nodes: true, beat: id })
+    if (fullAct) locate()
+  }
+  React.useLayoutEffect(() => {
+    memory.title = lens ? '视角核对' : (work?.title ?? '世界剧本')
+  }, [memory, lens, work])
+  React.useLayoutEffect(() => {
+    if (returning || missingTarget || lens) return
+    if (!row && !initial && !memory.section) return
+    const id = requestAnimationFrame(() => {
+      const selector = { plan: '.dwUnit', samples: '.dwSamples', bindings: '.dwCoverage' }[memory.section]
+      const target = container.current?.querySelector(
+        selector ?? (row ? '[data-linked=true]' : '[data-current=true]')
+      )
+      if (target) reveal(target, row ? 'nearest' : 'start')
+    })
+    return () => cancelAnimationFrame(id)
+  }, [head.request])
   const label = (u) => sceneName(u, index)
   const setScene = (u) => choose({ work: work.id, unit: u.id })
   const save = async (label, change) => {
@@ -512,7 +579,7 @@ export function Production({
             )
           : work && !unit
             ? reference('作品', work.title, { refs: ['work:' + work.id] })
-            : productionReference(work, unit, beat, shot, unit?.pov && cast(p)(unit.pov))
+            : productionReference(work, unit, beat, shot, unit?.pov && cast(p)(unit.pov), linked)
       )
     } catch (e) {
       fail(String(e))
@@ -528,7 +595,19 @@ export function Production({
       fail(String(e))
     }
   }
-  const follow = (w, u, e) => choose({ work: w.id, unit: u.id, shot: e.shot, row: e.link.row })
+  const follow = (w, u, e) =>
+    visit({
+      work: w.id,
+      unit: u.id,
+      beat: e.reference.beat,
+      step: e.reference.step,
+      result: u.result.version,
+      page: e.page,
+      pageVersion: index.pages.get(e.page)?.version,
+      link: u.result.uses.indexOf(e.link),
+      shot: e.shot,
+      row: e.link.row
+    })
   const requestScene = async (enabled) => {
     lock(true)
     setRequirement({ request: head.request, enabled, saving: true })
@@ -539,18 +618,10 @@ export function Production({
       lock(false)
     }
   }
-  const download = async () => {
-    const result = await action({ op: 'workExport', request: head.request, work: work.id })
-    if (!result) return
-    const link = document.createElement('a')
-    link.href = URL.createObjectURL(new Blob([result.markdown], { type: 'text/markdown;charset=utf-8' }))
-    link.download = manuscriptFilename(work.title + (report.complete ? '' : '-阶段稿'), p.branch, base)
-    link.click()
-    setTimeout(() => URL.revokeObjectURL(link.href), 1000)
-  }
+  const download = () => downloadWork(action, head, work.id, work.title, !report.complete)
   const hasNodes = beats.length > 0
   return (
-    <section className="dwProduction" aria-label="剧本与作品">
+    <section ref={container} className="dwProduction" aria-label="剧本与作品">
       <header>
         {works.length + Number(hasNodes) > 1 ? (
           <select
@@ -558,14 +629,9 @@ export function Production({
             value={work?.id ?? ''}
             onChange={(e) => {
               const value = e.target.value
-              setLens('')
               const next = works.find((w) => w.id === value)
-              const from = unit?.beats[0] ?? beat?.id
-              const linked = next?.units.find((u) => u.beats.includes(from))
-              choose(next ? { work: value, unit: linked?.id } : { nodes: true, beat: from })
-              search('')
-              setThread('')
-              fail('')
+              if (next) visitWork(next, origin)
+              else visit({ nodes: true, beat: origin })
             }}
           >
             {hasNodes && <option value="">世界剧本 · {beats.length} 个节点</option>}
@@ -578,13 +644,23 @@ export function Production({
         ) : (
           <strong>{work?.title ?? (hasNodes ? '世界剧本' : '剧本与作品')}</strong>
         )}
-        {!!base && !lens && !!(work || beat) && (
+        {!!base && !lens && !missingTarget && !!(work || beat) && (
           <button className="primary" disabled={busy} onClick={() => cite()}>
             引用到对话
           </button>
         )}
       </header>
       {error && <p role="alert">{error}</p>}
+      {!!missingTarget && (
+        <p role="status">
+          原定位在当前版本已变化。请核对当前内容后再引用。
+          <button
+            onClick={() => choose(work ? { work: work.id, unit: unit?.id } : { nodes: true, beat: beat?.id })}
+          >
+            使用当前选择
+          </button>
+        </p>
+      )}
       {work ? (
         <div className="dwProdSplit">
           <div>
@@ -608,7 +684,9 @@ export function Production({
                 <select
                   aria-label="引用范围"
                   value={shot ?? ''}
-                  onChange={(e) => choose({ work: work.id, unit: unit.id, shot: e.target.value })}
+                  onChange={(e) =>
+                    choose({ work: work.id, unit: unit.id, beat: origin, shot: e.target.value })
+                  }
                 >
                   <option value="">整场</option>
                   {shots.map((id, i) => (
@@ -628,17 +706,24 @@ export function Production({
                   <h3>{label(unit)}</h3>
                   {unit.pov && <small>{cast(p)(unit.pov)} 视角</small>}
                 </div>
+                {linked && (
+                  <small>
+                    {linked.expired || !linked.located ? '原引文待复核' : '定位引文'} · 「{linked.link.quote}
+                    」
+                  </small>
+                )}
                 <SceneBody
                   w={work}
                   u={unit}
                   {...{ p, index }}
                   assessment={report}
                   selected={shot}
-                  row={selection.row}
+                  row={row}
                 />
-                {unit.result?.pages && (
+                {page && (
                   <button
-                    onClick={() => openPassage(p.passages.findIndex((t) => t.id === unit.result.pages[0]))}
+                    data-return-key="production:manuscript"
+                    onClick={() => openPassage(p.passages.findIndex((t) => t.id === page))}
                   >
                     在手稿中读 ↗
                   </button>
@@ -650,33 +735,41 @@ export function Production({
           </div>
           <div className="dwProdAside" key={JSON.stringify([work.id, base])}>
             {!available && <p>本机缺少所用模块，仍可阅读已保存的文字。</p>}
-            {unit && (
+            {unit && !missingTarget && (
               <React.Fragment key={unit.id}>
                 <ActionMap u={unit} selected={shot} />
-                <Plan w={work} u={unit} {...{ p, index }} save={available ? save : undefined} />
+                <Plan
+                  w={work}
+                  u={unit}
+                  {...{ p, index }}
+                  expanded={memory.section === 'plan'}
+                  save={available ? save : undefined}
+                />
                 {available && !!base && (
                   <WritingPreview
                     action={action}
                     target={{ request: head.request, work: work.id, unit: unit.id }}
                   />
                 )}
-                {!!base && unit.picks?.length > 0 && <LocalSamples w={work} u={unit} {...{ head, action }} />}
+                {!!base && (unit.picks?.length > 0 || memory.section === 'samples') && (
+                  <LocalSamples
+                    w={work}
+                    u={unit}
+                    expanded={memory.section === 'samples'}
+                    {...{ head, action }}
+                  />
+                )}
+                {!!base && <UnitRemoval w={work} u={unit} samples={data.samples} {...{ p, index, save }} />}
                 <details>
                   <summary>剧情依据 · {unit.beats.length} 个节点</summary>
                   {unit.beats.map((id) => (
                     <React.Fragment key={id}>
-                      <button
-                        onClick={() => {
-                          setThread('')
-                          search('')
-                          choose({ nodes: true, beat: id })
-                        }}
-                      >
+                      <button data-return-key={'beat:' + id} onClick={() => visit({ nodes: true, beat: id })}>
                         在世界剧本中读 ↗
                       </button>
                       <Evidence
                         beat={index.inspect(index.beats.get(id))}
-                        {...{ p, index, open, showEvent, onStep }}
+                        {...{ directory, index, open, showEvent, onStep }}
                       />
                     </React.Fragment>
                   ))}
@@ -684,7 +777,7 @@ export function Production({
               </React.Fragment>
             )}
             <StyleNotes work={work} p={p} />
-            {work.units.length > 1 && <SceneOrder {...{ work, save, label }} />}
+            {!missingTarget && work.units.length > 1 && <SceneOrder {...{ work, save, label }} />}
             {work.units.length > 0 && (
               <div className="dwProdLinks">
                 <button onClick={download}>{report.complete ? '导出作品' : '导出阶段稿'}</button>
@@ -696,8 +789,8 @@ export function Production({
       ) : (
         <div className="dwProdSplit dwNodeReader">
           <div>
-            {!!base && hasNodes && (
-              <HistoryLens key={head.request} value={lens} onChange={setLens} {...{ head, action }} />
+            {!!base && (hasNodes || !!lens) && (
+              <HistoryLens key={head.request} value={lens} onChange={setLens} {...{ head, action, memory }} />
             )}
             {!lens && (
               <>
@@ -745,7 +838,7 @@ export function Production({
                         <select
                           aria-label="选择剧情节点"
                           value={beat?.id ?? ''}
-                          onChange={(e) => choose({ nodes: true, beat: e.target.value })}
+                          onChange={(e) => selectBeat(e.target.value)}
                         >
                           {list.map((b) => (
                             <option key={b.id} value={b.id}>
@@ -758,10 +851,7 @@ export function Production({
                     {beat ? (
                       <>
                         <div className="dwProdLinks">
-                          <button
-                            disabled={position <= 0}
-                            onClick={() => choose({ nodes: true, beat: list[position - 1].id })}
-                          >
+                          <button disabled={position <= 0} onClick={() => selectBeat(list[position - 1].id)}>
                             ‹ 上一节点
                           </button>
                           <small>
@@ -769,7 +859,7 @@ export function Production({
                           </small>
                           <button
                             disabled={position + 1 === list.length}
-                            onClick={() => choose({ nodes: true, beat: list[position + 1].id })}
+                            onClick={() => selectBeat(list[position + 1].id)}
                           >
                             下一节点 ›
                           </button>
@@ -784,18 +874,36 @@ export function Production({
                             通读本幕 · {act.length} 个节点
                           </label>
                         )}
-                        {(fullAct && act.length > 1 ? act : [beat]).map((b) => (
+                        {fullAct && act.length > pageSize && (
+                          <div className="dwProdLinks">
+                            <button disabled={!start} onClick={() => selectBeat(act[start - pageSize].id)}>
+                              ‹ 本幕上一页
+                            </button>
+                            <small>
+                              本幕第 {start + 1}–{start + reading.length} 个节点
+                            </small>
+                          </div>
+                        )}
+                        {reading.map((b) => (
                           <Evidence
                             key={b.id}
                             beat={index.inspect(b)}
-                            {...{ p, index, open, showEvent, onStep, follow }}
+                            current={b.id === beat.id}
+                            {...{ directory, index, open, showEvent, onStep, follow, memory }}
                           />
                         ))}
                         <div className="dwProdLinks">
+                          {fullAct && start + pageSize < act.length && (
+                            <button onClick={() => selectBeat(act[start + pageSize].id)}>本幕下一页 ›</button>
+                          )}
                           {works.map(
                             (w) =>
                               w.units.some((u) => u.beats.includes(beat.id)) && (
-                                <button key={w.id} onClick={() => choose({ work: w.id, beat: beat.id })}>
+                                <button
+                                  key={w.id}
+                                  data-return-key={'work:' + w.id}
+                                  onClick={() => visitWork(w, beat.id)}
+                                >
                                   {w.title} ↗
                                 </button>
                               )
@@ -814,7 +922,10 @@ export function Production({
                     </p>
                   </>
                 )}
-                <Coverage items={coverage} {...{ p, cite, showEvent, busy }} />
+                <Coverage
+                  items={coverage}
+                  {...{ p, index, base, memory, cite, showEvent, busy, save, openPassage, visit }}
+                />
                 <button onClick={() => go('threads')}>查看并行故事线 ↗</button>
               </>
             )}
@@ -853,21 +964,7 @@ function SceneRevision({ before, w, u, old, p, prior, index, assessment }) {
     !assessment.byUnit.has(u.id)
       ? edits[0]
       : null
-  const fields = focused
-    ? [
-        ['景别', (b) => b.shot.framing],
-        ['机位', (b) => b.shot.camera],
-        ['调度', (b) => b.shot.blocking],
-        ['镜内动作', (b) => b.text],
-        ['声音', (b) => b.caption],
-        ['对白', (b) => b.shot.dialogue],
-        ['关键姿势', (b) => b.shot.poses],
-        ['衔接', (b) => b.shot.cut],
-        ['指定动作', (b) => b.covers]
-      ].filter(
-        ([, pick]) => JSON.stringify(pick(focused.before.row)) !== JSON.stringify(pick(focused.after.row))
-      )
-    : []
+  const fields = focused ? blockChanges(focused.before.row, focused.after.row) : []
   const from = fields.length === 1 && fields[0][1](focused.before.row)
   const to = fields.length === 1 && fields[0][1](focused.after.row)
   return (
@@ -940,6 +1037,7 @@ function ChangedWork({ before, w, p, prior, index }) {
         {w.title} · {medium(w.module)}
       </h3>
       <small>{workSummary(w, report)}</small>
+      <ReaderChange work={w.id} reader={readerChange(prior, p, w.id)} />
       {report.remaining.length > 0 && (
         <p className="dwMissing">
           待补场次　
@@ -983,18 +1081,20 @@ function ChangedWork({ before, w, p, prior, index }) {
 }
 
 export function ProductionReview({ proposal, diff }) {
-  if (!diff.fields.some((f) => ['beats', 'works', 'scriptDecisions'].includes(f))) return null
+  if (!diff.production.length) return null
   const prior = proposal.baseline.project,
     p = proposal.project
   const beats = changes(prior.beats ?? [], p.beats ?? [])
   const works = changes(prior.works ?? [], p.works ?? [])
   const index = scriptIndex(proposal)
   const oldIndex = beats.some((b) => b.before?.history) && scriptIndex(proposal.baseline)
+  const directory = beats.length && readingDirectory(p, index)
+  const previous = oldIndex && readingDirectory(prior, oldIndex)
   const decisions = changes(
     (prior.scriptDecisions ?? []).map((d) => ({ ...d, id: d.event })),
     (p.scriptDecisions ?? []).map((d) => ({ ...d, id: d.event }))
   )
-  const onlyNodes = !works.length
+  const onlyNodes = !diff.production.some((d) => d.work)
   return (
     <section className="dwProduction" aria-label="审阅剧本和作品">
       <header>
@@ -1002,9 +1102,15 @@ export function ProductionReview({ proposal, diff }) {
         <small>
           {beats.length > 0 && '剧情节点 ' + beats.length + (works.length ? '　·　' : '')}
           {!!works.length && '作品 ' + works.length}
-          {diff.fields.length === 1 && diff.fields[0] === 'works' && '　·　正文与世界事件不变'}
+          {diff.fields.length === 1 && diff.fields[0] === 'works' && '　·　主手稿正文与世界事件不变'}
         </small>
       </header>
+      <ProductionDiff
+        rows={diff.production.filter(
+          (d) =>
+            d.work && (d.kind !== 'unit' || d.from || d.removal || d.publication || d.row || !works.length)
+        )}
+      />
       <div className={'dwProdSplit' + (!beats.length || onlyNodes ? ' dwNodeReader' : '')}>
         {!!works.length && (
           <div>
@@ -1019,7 +1125,7 @@ export function ProductionReview({ proposal, diff }) {
         )}
         {!!(beats.length || decisions.length) && (
           <div className="dwProdAside">
-            {onlyNodes && <p>本次更新世界剧本，作品内容保持原样。</p>}
+            {onlyNodes && !diff.fields.includes('passages') && <p>本次更新世界剧本，作品内容保持原样。</p>}
             {decisions.map(({ id, after }) => (
               <p key={id}>
                 补建 · {id}　
@@ -1040,10 +1146,10 @@ export function ProductionReview({ proposal, diff }) {
                 {before?.history && (
                   <details>
                     <summary>查看原现场</summary>
-                    <HistoryScene beat={before} index={oldIndex} p={prior} />
+                    <HistoryScene beat={before} index={oldIndex} directory={previous} />
                   </details>
                 )}
-                {after && <Evidence beat={index.inspect(after)} {...{ p, index }} />}
+                {after && <Evidence beat={index.inspect(after)} {...{ directory, index }} />}
               </details>
             ))}
           </div>

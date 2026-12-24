@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import { Library } from '../dist/project/store.js'
+import { historyJourneys } from './check-history-journeys.mjs'
 
 // No real books, credentials or model calls. The native harness creates its
 // own disposable profile, HTTP fixture model, SQLite library and browser.
@@ -118,7 +119,7 @@ export async function checkHistory(page, file) {
     await lens.selectOption('work:ink')
     await view.getByText(/白纸/).waitFor()
     await lens.selectOption('')
-    await row.locator('summary').click()
+    if (!(await row.locator('details').evaluate((el) => el.open))) await row.locator('summary').click()
     await row.getByRole('button', { name: /咚的一声.*↗/ }).click()
     await desk.locator('[data-linked=true]').filter({ hasText: '蓝线' }).waitFor()
     const select = desk.getByLabel('选择作品')
@@ -183,6 +184,7 @@ export async function checkHistory(page, file) {
     assert.deepEqual(db.head(book).project.passages, written.project.passages)
     assert.deepEqual(db.head(book).events, written.events)
     assert.equal(db.head(book).project.beats[1].intent, '拖到末班船离岸。')
+    await historyJourneys({ page, panel, desk, button, db, book, shot, fits })
     assert.equal(
       await page
         .locator('vite-error-overlay,webpack-dev-server-client-overlay,#webpack-dev-server-client-overlay')

@@ -187,10 +187,24 @@ world_simulate({draft,until:8,assumptions,related:["character:lin"],kind:"object
 
 ## 按需读取与创作
 
+一次 `world_read` 只指定一种读法。`line` 用来核对当前会话绑定。读取当前正史或草稿时，`base` 校验当前版本，带 `draft` 还会核对草稿的起始版本。仅查历史任务状态可单传 `draft`。不能把 `draft` 与 `since`、`request` 混用。检查失败时先读空参和任务状态，别替换掉作者选择的视角。
+
+| 目的 | 调用和续读范围 |
+| --- | --- |
+| 角色当时的见闻 | `world_read({actor:"lan",at:8,limit:10})`，或用 `passage` 代替 `at` 定位已采纳原段。可用人物 ID 或唯一全名，重名用 ID。时间倒序，同刻沿用现场顺序 |
+| 只看作品内已披露的感知和消息 | `world_read({request,mode:"character",actor:"lan",cut:3,at:8})`。`facets` 是有效原句，`observations` 是已披露并送达的消息。其他作品加 `scene:{work:"ink"}` |
+| 查读者正文或作者版本 | 同样指定 `request`、`cut` 和 `at`，分别用 `mode:"reader"` 或 `"author"`，省略 `actor`。作者可读阶段稿，读者截点排除阶段稿。主稿按段，其他作品按场 |
+| 比较 | `world_read({request,compareTo})` 按前者到后者比较，`production` 列出节点、作品、场次和披露变化。`world_read({since:1})` 按相邻的已采纳版本给增量，先翻完 `nextOffset`，再按 `more` 从 `to` 继续 |
+| 单场操作 | `world_read({scene:{unit:"window"}})` 读取获准写稿材料。原稿加 `manuscript:true`。撤销前在 `scene` 旁加 `removal:"unbind"` 等模式核对[场次影响](script.md#撤销场次) |
+
+上表前四项可用 `limit` 控制单页条目数，默认和上限均为 20。返回 `nextOffset` 时沿用原参数并传 `offset:nextOffset`。只根据已过滤结果计算分页。人物查询、历史回看和两版本比较中的超长单条记录会拆入 `parts`。同一 `section`、`row` 的 `text` 按 `part` 从 0 起拼齐 `count` 片，再解析为 JSON。`omitted` 是本次结果之后尚未返回的条目数，缺少 `nextOffset` 表示已到末页。
+
 - `world_read({"draft":"…@2","query":"第四章"})` 和同参数的 `world_query` 均可按作者视角检索草稿。带有视角或阅读进度的查询仍须完整指定版本、时刻、段数和视角。
 - `world_read({"actor":"罗岚","passage":"p1"})` 返回该时刻的角色认知。作者会话历史仍可能包含幕后信息。
 - `world_query({"from":"character:罗岚","type":"event","depth":2})` 查关联事件。精读用 `world_read({"refs":["event:order"]})`。
-- `world_read({"capabilities":[]})` 列出领域。传 `["script"]` 查整个领域，传 `["beat.put","work.bind"]` 只查指定操作。`world_read({limit:20,offset:0})` 和 `world_query` 都可分页查找。
+- `world_read({"capabilities":[]})` 列出领域。传 `["script"]` 查整个领域。需要核对当前草稿已启用哪些领域时只用 `{capabilities:[],draft}`。
+- 指定剧本操作名，例如 `world_read({capabilities:["work.remove","beat.step"]})`，可在 `inputs` 查注册表中的必填字段、可选字段和参数示例。按操作说明选择互斥字段，把示例 ID 和版本换成当前书内的值。
+- `world_read({limit:20,offset:0})` 和 `world_query` 都可分页查找。
 - `world_simulate({"until":16})` 找到下一次变化。试演候选行动可传 `assumptions`，其中 `event.put` 的 expects 表示人物信念，needs 表示客观条件。用新 ID 追加，复用 ID 会替换已有定义。试演本身不落盘。作者可从卡片另存路径。多线项目用 `world_read()` 取当前 `line` 和 `base`，新建草稿时同时传入。见[切线、回看和对照](worldlines.md)。
 - `world_edit({"changes":[{"op":"passage.write","id":"c2-1","text":"雾又厚了。"}]})` 改写已有段落。新增段请先用 `beat.put` 或 `work.plan` 指定编排，再用 `work.write`。
 - 修订时原样回传上次响应的 draft 和本次 changes。服务校验步骤及基线，保留原始验收要求。通用校验包括项目结构、推演约束和正文依据，特殊要求可在首步声明。两套对照方案应建立两份草稿。

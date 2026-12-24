@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react'
 import { WorkText } from './WorkText.jsx'
+import { ProductionDiff } from './ProductionDiff.jsx'
 import { DraftActions } from './DraftActions.jsx'
 import { awaitingScenes } from './progress.js'
 import { Movement } from './Movement.jsx'
@@ -13,7 +14,7 @@ const labels = {
   validated: '待送审',
   blocked: '待修正'
 }
-function taskState(t, base) {
+export function taskState(t, base) {
   if (t.status === 'accepted') return 'accepted'
   if (t.base !== base) return 'stale'
   return t.status ?? (t.passed ? 'validated' : 'blocked')
@@ -196,6 +197,11 @@ function Replay({ report, action, children }) {
       )}
       <React.Fragment key={frame.step}>
         <FilmChecklist report={frame} />
+        <ProductionDiff
+          rows={frame.production?.diff?.changes}
+          omitted={frame.production?.diff?.omitted}
+          lossCount={frame.production?.diff?.losses}
+        />
         <FilmPreview {...{ frame, action }} />
         <Movement
           onSelect={playing ? stop : undefined}

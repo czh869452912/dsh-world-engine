@@ -1,10 +1,13 @@
-import { manuscriptMarkdown, manuscriptFilename } from '../project/markdown.ts'
+import { downloadWork } from './workDownload.js'
+import { assessDelivery } from '../project/delivery.ts'
 import React, { useState, useRef, useLayoutEffect } from 'react'
 import { chaptersOf } from '../project/chapters.ts'
 import { reveal, usePageState } from './usePagePosition.js'
 
 export function Manuscript({
   memory,
+  action,
+  head,
   p,
   page,
   index,
@@ -27,17 +30,11 @@ export function Manuscript({
   label,
   go
 }) {
-  const download = () => {
-    const file = new Blob([manuscriptMarkdown(p.passages)], { type: 'text/markdown;charset=utf-8' })
-    const href = URL.createObjectURL(file)
-    const link = document.createElement('a')
-    link.href = href
-    link.download = manuscriptFilename(p.world, p.branch, base)
-    link.click()
-    setTimeout(() => URL.revokeObjectURL(href), 1000)
-  }
+  const main = p.works?.find((w) => w.id === 'main')
+  const staged = React.useMemo(() => !!main && !assessDelivery(main).complete, [main])
+  const download = () => downloadWork(action, head, 'main', p.world, staged)
   const [term, find] = usePageState(memory, 'term', '')
-  const units = p.works?.find((w) => w.id === 'main')?.units ?? []
+  const units = main?.units ?? []
   const unit = units.find((u) => u.result?.pages?.includes(page?.id))
   const targets = scripted ? units.filter((u) => (u.result?.pages?.length ?? 0) < 100) : []
   const [hasRange, setRange] = useState(false)
@@ -191,10 +188,14 @@ export function Manuscript({
                     <option key={u.id} value={u.id}>
                       {u.id} ·{' '}
                       {u.beats.map((id) => p.beats?.find((b) => b.id === id)?.title ?? id).join('、')}
+                      {u.result?.draft && ' · 阶段稿'}
                     </option>
                   ))}
                 </select>
               </label>
+            )}
+            {draft.unit && targets.find((u) => u.id === draft.unit)?.result?.draft && (
+              <small>追加后本场仍为阶段稿，不计入读者进度。</small>
             )}
             <input
               aria-label="章节"
@@ -298,7 +299,7 @@ export function Manuscript({
                 )}
                 {p.passages.length > 0 && (
                   <button onClick={download} title={'当前世界线 v' + base + ' 的全部已采纳正文'}>
-                    导出正文 Markdown
+                    {staged ? '导出阶段稿 Markdown' : '导出正文 Markdown'}
                   </button>
                 )}
               </div>

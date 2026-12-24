@@ -1,8 +1,9 @@
 import { z } from 'zod'
 import { id } from '../project/model.js'
 import { matchesPages, scriptIndex, unitById } from '../project/script.js'
-import { checkPrerequisites, usageEvidence } from '../project/historyReview.js'
-import { material } from '../project/works.js'
+import { usageEvidence } from '../project/historyReview.js'
+import { senses } from '../project/history.js'
+import { checkPrerequisites, material } from '../project/works.js'
 import { digest } from '../project/digest.js'
 import type { Library } from '../project/store.js'
 
@@ -18,7 +19,6 @@ export const sampleSource = z
 type Target = z.infer<typeof sampleSource>
 type Head = NonNullable<ReturnType<Library['head']>>
 const adapter = 'offline-text/1'
-const senses = { sight: '所见', hearing: '所闻', touch: '触感', smell: '气味', taste: '味道' }
 
 // A production note has two parts. Only input is a possible prompt. The
 // author-only provenance, prior text, filenames, labels and simulated result

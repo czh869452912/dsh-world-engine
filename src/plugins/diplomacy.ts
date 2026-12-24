@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { id, schema, type Project, type compiledActions } from '../project/model.js'
 import { snapshot } from '../engine/index.js'
 import type { View } from '../knowledge/graph.js'
-import { operation, condition, type Domain } from '../services/registry.js'
+import { operation, condition, type Domain, type SimulationInput } from '../services/registry.js'
 import { agencyData, weigh, tick } from './agency.js'
 import { mandate } from './society.js'
 import { put, byId, removeById, removeDomain } from './shared.js'
@@ -32,7 +32,7 @@ type Action = z.infer<typeof compiledActions>[number]
 const owns = (key: string) => '持有/' + key
 const alliance = (key: string) => '同盟/' + key
 const holder = (p: Party) => (p.faction ? 'faction:' + p.faction : p.actor)
-function read(p: Project) {
+function read(p: SimulationInput) {
   const pin = p.extensions?.diplomacy
   if (pin && pin.version !== '1') throw Error('协商版本不符')
   const data = shape.parse(pin ? pin.data : { deals: [], stocks: [] })
@@ -50,7 +50,7 @@ function edit(p: Project, update: (d: Data) => void) {
   for (const t of d.deals) p.domains[alliance(t.id)] = [true, false]
 }
 const prefix = (d: Deal) => 'diplomacy:' + d.id.length + ':' + d.id + ':'
-function compile(p: Project) {
+function compile(p: SimulationInput) {
   const data = read(p),
     profiles = agencyData(p)
   const actions: Action[] = data.stocks.map((s) => ({

@@ -13,8 +13,8 @@ export function writingRequest({ book, base, through, count, split, direction = 
     auto && '自主选择走向，后一场承接前一场的后果，每场约 800–1200 字。合成一稿送审，不逐场询问。',
     pacing[split] + '按场推进，保留原文和人物知情边界。',
     '先 world_read() 核对 line=' + book + '、base=' + base + '、horizon=' + through + '，若已变化请停下。',
-    '新稿带上 line、base' +
-      (auto ? ' 和 checks:' + JSON.stringify([check]) : '') +
+    '新稿带上 line、base 和 checks:' +
+      JSON.stringify([check]) +
       '。先用 beat.put 写明暗线选择，advance 核对后果。用 scene 指定可披露材料和停笔处。按写稿简报和作品文风用 work.write 写正文。分步沿用最新 draft，完成后一次送审。',
     direction.trim() && '本轮方向与限制（优先遵循）\n' + direction.trim()
   ]

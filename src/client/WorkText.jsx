@@ -11,7 +11,7 @@ function Performance({ rows, row }) {
         switch (part?.type) {
           case 'heading':
             return (
-              <div key={i} className="dwSceneSlug">
+              <div key={i} className="dwSceneSlug" data-linked={row === i + 1}>
                 <strong>{[part.scene, part.setting, text, part.time].join('　')}</strong>
                 <small>
                   {part.cast.length ? '出场　' + part.cast.join('、') : '空镜'}　·　
@@ -51,7 +51,7 @@ function Performance({ rows, row }) {
   )
 }
 
-function Board({ rows, fps, selected }) {
+function Board({ rows, fps, selected, row: linkedRow }) {
   const ranges = shotRanges(rows, fps)
   const seconds = ranges.at(-1)?.end
   return (
@@ -79,7 +79,12 @@ function Board({ rows, fps, selected }) {
         if (selected && shot?.id !== selected) return null
         const { start, end, from, to } = ranges[i]
         return (
-          <article key={i} className="dwShot" data-focus={!!selected && shot?.id === selected}>
+          <article
+            key={i}
+            className="dwShot"
+            data-linked={linkedRow === i + 1}
+            data-focus={!!selected && shot?.id === selected}
+          >
             <div className="dwProdLinks">
               <strong>{shot?.id ?? '镜头 ' + (i + 1)}</strong>
               <span>{shot?.framing}</span>
@@ -142,7 +147,8 @@ function Board({ rows, fps, selected }) {
 export function WorkText({ work, unit, rows, selected, row }) {
   if (!rows.length) return null
   if (work.module === 'screenplay') return <Performance rows={rows} row={row} />
-  if (work.module === 'storyboard') return <Board rows={rows} fps={unit.spec?.fps} selected={selected} />
+  if (work.module === 'storyboard')
+    return <Board rows={rows} fps={unit.spec?.fps} selected={selected} row={row} />
   return (
     <div className="dwWorkText">
       {rows.map((b, i) => (

@@ -88,11 +88,17 @@ export async function apply(ctx) {
       document.head.append(element)
       return () => element.remove()
     }, 'world styles')
-    const send = async (session, action) => {
-      const result = await ctx.remote.worldEngine.dispatch(JSON.stringify({ session, action }))
+    const send = async (session, action, previous) => {
+      const knownHead = previous?.head ? { book: previous.book, request: previous.head.request } : undefined
+      const result = await ctx.remote.worldEngine.dispatch(JSON.stringify({ session, action, knownHead }))
       if (!result.ok) throw Error(result.error?.message || '无法连接世界服务')
       const data = JSON.parse(result.value)
       if (data.error) throw Error(data.error)
+      if (data.reuseHead) {
+        if (!knownHead || knownHead.book !== data.book || knownHead.request !== data.reuseHead)
+          return send(session, { op: 'state' })
+        return { ...data, head: previous.head, pulse: previous.pulse }
+      }
       return data
     }
     const ask = async (sessionId, book, base, item) => {
@@ -194,7 +200,7 @@ export async function apply(ctx) {
         writing.current = true
         revision.current++
         try {
-          const value = await send(sessionId, action)
+          const value = await send(sessionId, action, data)
           if (!value.unchanged) set(value)
           refresh(sessionId)
           fail('')
@@ -213,7 +219,7 @@ export async function apply(ctx) {
           const start = revision.current
           busy = true
           try {
-            const value = await send(sessionId, { op: 'state', stamp: data?.stamp })
+            const value = await send(sessionId, { op: 'state', stamp: data?.stamp }, data)
             if (live && start === revision.current && !value.unchanged) set(value)
           } catch (e) {
             if (live && start === revision.current) fail(String(e))

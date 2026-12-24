@@ -511,6 +511,12 @@ const result = z
   .object({
     version: id,
     uses: uses.optional(),
+    // Preserve the identities the writer's local pick indices referred to.
+    // Accepted versions without this field are read without migration.
+    evidence: z
+      .object({ plan: id, picks: z.array(pick).min(1).max(64) })
+      .strict()
+      .optional(),
     sources: z
       .array(z.object({ beat: id, version: id }).strict())
       .max(12)

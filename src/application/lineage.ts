@@ -84,6 +84,8 @@ export function contrast(db: Library, book: string, left: string, right: string)
   const fa = assessAnchors(a),
     fb = assessAnchors(b)
   return {
+    production: diff.production,
+    passageOrder: diff.passageOrder,
     events: diff.events.map((e) => ({
       detailBefore: e.before?.fragment?.detail,
       detailAfter: e.after?.fragment?.detail,

@@ -3,6 +3,7 @@ import type { ScriptIndex } from './script.js'
 import { sourceId } from './evidence.js'
 import { placeholder, summaryOnly } from './delivery.js'
 
+export const senses = { sight: '所见', hearing: '所闻', touch: '触感', smell: '气味', taste: '味道' }
 export const stepsOf = (b: Beat) => (b.history?.kind === 'scene' ? (b.history.steps ?? []) : [])
 export function storyText(b: Beat) {
   const h = b.history

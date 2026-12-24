@@ -65,11 +65,13 @@ export const script: Domain = {
         })
         .strict()
         .refine((c) => !!c.replace !== !!c.remove && (!c.remove || !c.before), '指定 replace 或 remove:true'),
-      'beat.step(id,version,step,replace?|remove?,before?) 以节点版本定位。replace 给相同 ID 的完整步骤，新增可用 before 插入。保留其他步骤。删除用 remove:true，先清理作品引用。',
-      (p, c, version) => {
+      'beat.step(id,version,step,replace?|remove?,before?) 以节点版本定位，同批改多步均传批前版本。replace 给相同 ID 的完整步骤，新增可用 before 插入。保留其他步骤。删除用 remove:true，先清理作品引用。',
+      (p, c, version, ctx) => {
         const b = p.beats?.find((b) => b.id === c.id)
-        if (!b || b.history?.kind !== 'scene' || b.version !== c.version)
+        if (!b || b.history?.kind !== 'scene' || (ctx?.stepVersions.get(b) ?? b.version) !== c.version)
           throw Error('找不到对应现场或版本已变，请先用 script:true,beat 读取最新 version')
+        // A whole-node replacement produces a new object and ends this step batch.
+        ctx?.stepVersions.set(b, c.version)
         const steps = (b.history.steps ??= [])
         const i = steps.findIndex((s) => s.id === c.step)
         const initial = JSON.stringify(steps)
@@ -139,10 +141,10 @@ export const script: Domain = {
               '，请用 work.profile 指定媒介，在同一草稿继续编排和写稿。'
           }
         if (!work) return { ok: false, reason: '还没有指定作品，请先建立作品和编排' }
-        const { complete, total, written, ready, seconds, issues } = assessDelivery(work, c)
+        const { complete, draftReady, total, written, ready, seconds, issues } = assessDelivery(work, c)
         const draft = c.stage === 'draft'
         return {
-          ok: complete || (draft && (!c.module || c.module === work.module)),
+          ok: draft ? draftReady : complete,
           stage: draft ? 'draft' : 'complete',
           total,
           written,

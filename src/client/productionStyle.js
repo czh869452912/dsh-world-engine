@@ -1,4 +1,21 @@
 export const productionStyle = `
+.dwProdChanges{min-width:0;overflow-wrap:anywhere;margin:8px 0;font-size:13px;line-height:1.65}
+.dwProduction>.dwProdChanges{margin:10px 14px}
+.dwProdChanges>strong{color:var(--mark)}
+.dwProdChanges>div,.dwProdChanges>details>div{padding:5px 0;border-bottom:1px solid var(--edge)}
+.dwProdChanges summary{cursor:pointer}
+.dwProduction .dwQuotes form,.dwProduction .dwQuotes label{display:grid;gap:5px;min-width:0}
+.dwProduction .dwQuotes :is(textarea,select){width:100%;min-width:0;box-sizing:border-box}
+.dwProduction .dwQuotes blockquote{padding:6px 10px;margin:0;background:var(--ground);max-height:12em;white-space:pre-wrap;overflow:auto}
+.dwProduction .dwQuotes form>button{justify-self:start}
+.dwProduction .dwBeat[data-current=true]>small:first-child{color:var(--mark);font-weight:600}
+.dwTerminal .dwReviewList{margin:10px 0;padding:10px 12px;line-height:1.6;border:1px solid var(--edge);overflow-wrap:anywhere}
+.dwReviewList summary{cursor:pointer;color:var(--ink)}
+.dwReviewList>div{margin-top:12px}
+.dwReviewList>div>button{display:block;text-align:left;margin:5px 0;width:100%;white-space:normal}
+.dwProduction .dwBinding{margin:8px 0;padding:8px 0;border-top:1px solid var(--edge)}
+.dwProduction .dwBinding>p{font-size:14px}
+.dwProduction .dwBinding input{max-width:100%;box-sizing:border-box}
 .dwTerminal .dwProduction{container-type:inline-size;color:var(--ink);background:var(--card);border:1px solid var(--edge);border-top:3px solid var(--flare);margin:12px 0;min-width:0;overflow-wrap:anywhere;font:14px/1.65 system-ui}
 .dwProduction>header,.dwProduction .dwProdLinks{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap}
 .dwProduction>header{padding:10px 14px;background:var(--ground);border-bottom:1px solid var(--edge)}
@@ -11,6 +28,9 @@ export const productionStyle = `
 .dwProduction .dwProdSplit b{display:inline-block;font-size:12px;letter-spacing:.04em;color:var(--mark);margin-right:.8em}
 .dwProduction .dwProdSplit p{white-space:pre-wrap;margin:8px 0;font:inherit}
 .dwTaskReport .dwFilmCheck{overflow-wrap:anywhere;margin:0 0 8px;line-height:1.6}
+.dwTaskReport .dwSuggestedQuotes label{display:flex;gap:8px;align-items:baseline;margin-block:10px;overflow-wrap:anywhere}
+.dwTaskReport .dwSuggestedQuotes label input[type=checkbox]{width:auto;flex:none}
+.dwTaskReport .dwSuggestedQuotes label small{display:block}
 .dwFilmCheck>div:first-child{display:flex;align-items:baseline;gap:2px 12px;flex-wrap:wrap}
 .dwFilmCheck>div+div{font-size:13px;padding-left:10px;border-left:2px solid var(--gold);margin-top:4px}
 .dwProduction .dwProof{border-left:2px solid var(--mark);padding:8px 10px;background:var(--wash);margin:8px 0;font-size:13px}

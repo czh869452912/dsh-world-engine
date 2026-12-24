@@ -29,7 +29,12 @@ export function editProject(source: Project, ops: Command[], version: string, re
   const p = structuredClone(source)
   const removed = new Set<string>()
   let index: ReturnType<typeof scriptIndex> | undefined
-  const context = { registry, digest, script: () => (index ??= scriptIndex(evaluate(p, registry))) }
+  const context = {
+    registry,
+    digest,
+    stepVersions: new WeakMap(),
+    script: () => (index ??= scriptIndex(evaluate(p, registry)))
+  }
   for (const op of ops) {
     if (op.op !== 'work.write') index = undefined
     registry.command(op.op).run(p, op, version, context)

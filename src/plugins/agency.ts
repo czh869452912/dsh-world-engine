@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { assess, plan, type Policy } from '../engine/index.js'
 import type { View } from '../knowledge/graph.js'
 import { commitment, id, schema, type Project } from '../project/model.js'
-import { condition, operation, type Domain } from '../services/registry.js'
+import { condition, operation, type Domain, type SimulationInput } from '../services/registry.js'
 import { put, byId, removeById } from './shared.js'
 import { mandate } from './society.js'
 
@@ -25,7 +25,7 @@ const drive = factors
   .strict()
 const shape = z.object({ profiles: z.array(profile).max(300), drives: z.array(drive).max(100) }).strict()
 type Data = z.infer<typeof shape>
-export function agencyData(p: Project) {
+export function agencyData(p: SimulationInput) {
   const pin = p.extensions?.agency
   if (pin && pin.version !== '1') throw Error('动机版本不符')
   const data = shape.parse(pin ? pin.data : { profiles: [], drives: [] })
@@ -58,7 +58,7 @@ export function weigh(
     .find((t) => terms.risks.includes(t) || terms.benefits.includes(t))
   return { gains: sum('values', terms.benefits), fears: sum('fears', terms.risks), veto }
 }
-function compile(p: Project) {
+function compile(p: SimulationInput) {
   const data = agencyData(p)
   return data.drives.map((d) => {
     if (d.faction) mandate(p, d.faction, d.actor, d.at, d.until)

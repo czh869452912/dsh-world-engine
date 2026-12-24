@@ -1,4 +1,5 @@
 import { Chronology } from './Chronology.jsx'
+import { ProductionDiff, ReaderChange } from './ProductionDiff.jsx'
 import { DeliveryChanges } from './DeliveryChanges.jsx'
 import React, { useEffect, useState } from 'react'
 import { useAppearance } from './Observatory.jsx'
@@ -208,6 +209,7 @@ export function Submission({ receipt, sessionId, send, openWorld, subscribe, ask
       </header>
       <h3>{chapter || card.label}</h3>
       {chapter && card.label !== chapter && card.label !== '创作草稿' && <small>{card.label}</small>}
+      {card.moved > 0 && <small>手稿段序变化 · {card.moved} 段，请在详情中核对。</small>}
       {card.production && (
         <div className="dwProof">
           <strong>{card.production.works.length ? '作品变更' : '剧情节点'}</strong>
@@ -248,9 +250,21 @@ export function Submission({ receipt, sessionId, send, openWorld, subscribe, ask
               {w.title} · {w.module ? w.written + '/' + w.total + ' 场已写' : '移除'}
               {w.shots > 0 && ' · ' + w.shots + ' 镜'}
               {w.seconds !== undefined && ' · ' + w.seconds + ' 秒'}
+              <ReaderChange work={w.id} reader={w.reader} />
             </div>
           ))}
-          {card.fields.length === 1 && card.fields[0] === 'works' && <small>正文与世界事件不变</small>}
+          {card.production.omitted?.works > 0 && (
+            <small>另有 {card.production.omitted.works} 部作品，请在详情中核对。</small>
+          )}
+          {card.production.omitted?.units > 0 && (
+            <small>另有 {card.production.omitted.units} 场，请在详情中核对。</small>
+          )}
+          <ProductionDiff
+            rows={card.production.diff?.changes}
+            omitted={card.production.diff?.omitted}
+            lossCount={card.production.diff?.losses}
+          />
+          {card.fields.length === 1 && card.fields[0] === 'works' && <small>主手稿正文与世界事件不变</small>}
           {!!(card.production.totalBeats || card.production.remaining) && (
             <small>
               {[

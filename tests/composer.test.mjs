@@ -59,6 +59,35 @@ test('a composer reference uses the selected shot, not private planning or actor
   assert.doesNotMatch(q.display.body, /line-1|world_read/)
 })
 
+test('a linked quote opens the same row in the author manuscript and identifies its source step', async () => {
+  const { events, host } = setup()
+  const unit = { id: 'window', goal: '不可转述' }
+  const link = {
+    link: { row: 3, quote: '收进衣袋' },
+    reference: { beat: 'hand', step: 'receive', facet: 'pocket' },
+    located: true
+  }
+  const item = productionReference(
+    { id: 'main', title: '渡口', prose: true, units: [unit] },
+    unit,
+    undefined,
+    undefined,
+    '林岚',
+    link
+  )
+  await insertReference(host, item)
+  assert.deepEqual(JSON.parse(events[0].text.split('\n')[1]), {
+    line: 'line-1',
+    base: 2,
+    scene: { work: 'main', unit: 'window' },
+    manuscript: true,
+    offset: 2
+  })
+  assert.match(events[0].text, /第 3 段.*收进衣袋/)
+  assert.match(events[0].text, /hand.*receive.*pocket/)
+  assert.doesNotMatch(JSON.stringify(events), /不可转述/)
+})
+
 test('passage selection survives Unicode and quotes contain no unselected passage text', async () => {
   const { events, host } = setup({ sidebar: null })
   const page = { id: 'P1', text: '幕后🚢旗讯尾声' }

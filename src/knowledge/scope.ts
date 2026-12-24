@@ -9,6 +9,19 @@ import { sourceId } from '../project/evidence.js'
 import { matchesPages } from '../project/script.js'
 import { usageEvidence } from '../project/historyReview.js'
 import { stepsOf } from '../project/history.js'
+import { publishedPages, publishedUnits } from '../project/publication.js'
+
+// Stable IDs win, including actors in old books without a character sheet.
+// A display name only works when it identifies exactly one character.
+export function resolveActor(v: View, value: string) {
+  const people = v.project.entities?.filter((e) => e.kind === 'character') ?? []
+  if (people.some((e) => e.id === value)) return value
+  const matches = people.filter((e) => e.name === value)
+  if (!matches.length || v.events.some((e) => e.actor === value || e.messages.some((m) => m.to === value)))
+    return value
+  if (matches.length !== 1) throw Error('人物重名，请使用人物 ID')
+  return matches[0].id
+}
 
 function disclosedFacets(
   v: View,
@@ -79,7 +92,9 @@ function disclosedLog(v: View, actor: string, at: number, units: Unit[], legacy 
 export function scopedRead(db: Library, book: string, input: unknown) {
   const scope = observation.parse(input)
   const v = db.ancestor(book, scope.request)
-  const { at, cut, mode, actor, query = '' } = scope
+  const { at, cut, mode, query = '' } = scope
+  // Existing clients keep their last character when switching lenses.
+  const actor = mode === 'character' && scope.actor ? resolveActor(v, scope.actor) : undefined
   const { project: p } = v
   if (at > v.through) throw Error('超出版本范围')
   const stamp = { line: v.book, revision: v.base + 1, at, cut, mode }
@@ -88,7 +103,7 @@ export function scopedRead(db: Library, book: string, input: unknown) {
     if (mode === 'author') throw Error('其他作品只支持读者或人物回看')
     if (mode === 'character' && !actor) throw Error('请指定人物')
     const work = p.works?.find((w) => w.id === scope.work)
-    const published = work?.units.filter((u) => u.result && !u.result.draft)
+    const published = work && publishedUnits(work)
     if (!work || !published || cut > published.length) throw Error('超出作品范围')
     const beats = new Map(p.beats?.map((b) => [b.id, b]))
     const units = published.slice(0, cut).flatMap((u, i) => {
@@ -153,13 +168,7 @@ export function scopedRead(db: Library, book: string, input: unknown) {
       observations: observe(log, actor!, at).filter((o) => JSON.stringify(o).includes(query))
     }
   }
-  const drafts = new Set(
-    p.works
-      ?.find((w) => w.id === 'main')
-      ?.units.flatMap((u) => (u.result?.draft ? (u.result.pages ?? []) : []))
-  )
-  const published =
-    mode === 'author' || !drafts.size ? p.passages : p.passages.filter((t) => !drafts.has(t.id))
+  const published = mode === 'author' ? p.passages : publishedPages(p)
   if (cut > published.length) throw Error('超出版本范围')
   const times = passageTimes(v)
   const prefix = published.slice(0, cut)

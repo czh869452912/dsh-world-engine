@@ -1,11 +1,11 @@
 import type { View } from '../knowledge/graph.js'
 import { matchesPages, readableBlocks, scriptIndex, unitSources } from './script.js'
 import { sourceId } from './evidence.js'
-import { material, visibleScene } from './works.js'
+import { checkPrerequisites, material, visibleScene } from './works.js'
 import { assessDelivery } from './delivery.js'
 import { digest } from './digest.js'
 import type { Project } from './model.js'
-import { historyProblems, checkUses, checkPrerequisites } from './historyReview.js'
+import { historyProblems, checkUses } from './historyReview.js'
 
 // Also enforce version identity for raw project proposals and external editors.
 // Publication order and the text of main passages have their own revision rules.
@@ -27,6 +27,19 @@ export function verifyProductionVersions(before: Project | undefined, after: Pro
       throw Error('已确认现场不能降为简记或阶段稿 ' + b.id)
   }
   const works = new Map(before?.works?.map((w) => [w.id, w]))
+  // A raw proposal cannot publish a staged page by dropping its binding.
+  const staged = works.get('main')?.units.filter((u) => u.result?.draft) ?? []
+  if (staged.length) {
+    const kept = new Set(after.passages.map((t) => t.id))
+    const owners = new Map(
+      after.works
+        ?.find((w) => w.id === 'main')
+        ?.units.flatMap((u) => u.result?.pages?.map((id) => [id, u.id] as const) ?? [])
+    )
+    for (const u of staged)
+      if (u.result?.pages?.some((id) => kept.has(id) && owners.get(id) !== u.id))
+        throw Error('阶段稿不能通过解除或转移绑定进入读者正文 · ' + u.id)
+  }
   for (const w of after.works ?? []) {
     const prev = works.get(w.id)
     if (

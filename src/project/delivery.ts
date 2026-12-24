@@ -183,6 +183,12 @@ export function assessDelivery(work: Work, target: DeliveryTarget = {}, external
     if (issues.length > 12) issues.pop()
   }
   const written = units.filter((u) => u.result).length
+  // A draft waives final structure checks, not the identity of the deliverable.
+  const draftReady =
+    written > 0 &&
+    (!scope || written === scope.size) &&
+    (!target.count || (target.count === units.length && written === target.count)) &&
+    (!target.module || work.module === target.module)
   const remaining = units.filter((u) => byUnit.has(u.id))
   return {
     total: units.length,
@@ -192,6 +198,7 @@ export function assessDelivery(work: Work, target: DeliveryTarget = {}, external
     remaining,
     byUnit,
     issues,
+    draftReady,
     complete: !issues.length
   }
 }

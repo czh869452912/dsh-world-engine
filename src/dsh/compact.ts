@@ -5,14 +5,16 @@ import {
   draftObjective,
   normalizeRecord,
   scriptGuide,
+  hasScriptExample,
+  scriptInputs,
   historyExample
 } from './authoring.js'
-import { mainPageId, scriptPage } from '../project/script.js'
+import { mainPageId, scriptPage, unitById, scriptIndex } from '../project/script.js'
+import { removalModes, unitRemoval } from '../project/unitRemoval.js'
 import { scriptReading } from '../project/scriptReading.js'
 import { digest } from '../project/digest.js'
 import { blockers } from '../application/blockers.js'
 import { streamSketch } from '../application/live.js'
-import { scopedRead } from '../knowledge/scope.js'
 import { contrast } from '../application/lineage.js'
 import { explorePaths } from '../application/worldlines.js'
 import { assessAnchors } from '../project/anchors.js'
@@ -33,7 +35,9 @@ import { newStory } from './binding.js'
 import { blank, evaluate, scenario } from '../project/schema.js'
 import { compare } from '../project/changes.js'
 import { threadPage } from '../project/threads.js'
-import { actorScene, readScene } from './scene.js'
+import { actorScene, observationPage, readScene } from './scene.js'
+import { checkReadRequest, readWindow } from './readRequest.js'
+import { readPage } from './readPage.js'
 import { describeSelection } from '../knowledge/selection.js'
 import { removalPreview, removalsPreview } from '../project/removal.js'
 
@@ -55,9 +59,12 @@ function decode(draft: string) {
 }
 // Give the model a corrected field path and a compact domain example instead
 // of sending the complete Zod error list back through the conversation.
-function editError(error: unknown, draft?: string) {
+function editError(error: unknown, draft?: string, operations?: Record<string, unknown>[]) {
   let reason = error instanceof Error ? error.message : String(error)
   if (error instanceof z.ZodError) {
+    const position = error.issues.find((issue) => issue.path[0] === 'operations')?.path[1]
+    const op = typeof position === 'number' && operations?.[position]?.op
+    const key = hasScriptExample(op) ? op : undefined
     reason =
       error.issues
         .slice(0, 4)
@@ -65,7 +72,10 @@ function editError(error: unknown, draft?: string) {
           const path = issue.path.map((p, i) => (i === 0 && p === 'operations' ? 'changes' : p)).join('.')
           return path + ' ' + issue.message
         })
-        .join(' / ') + '。操作格式见 world_read({capabilities:[]}) 及对应领域。'
+        .join(' / ') +
+      (key
+        ? '。用 world_read({capabilities:[' + JSON.stringify(key) + ']}) 查 inputs 中的必填字段和示例。'
+        : '。操作格式见 world_read({capabilities:[]}) 及对应领域。')
   }
   const hints: string[] = []
   if (/\.history\b|\.facets\b|\.picks\b|\.place\b|\.cast\b|\.pov\b|找不到已登记的引用/.test(reason))
@@ -261,8 +271,8 @@ export function registerCompact(
       name: 'world_read',
       description:
         '空参读当前版本、剧本、作品和 drafts。script:true 按时间读剧本，可加 thread、query、offset、draft。精读用 beat 和可选 step，原段按 event，补建按 coverage。引用带 line、base 核对版本。draft 查稿件与审阅反馈。scene:{unit,work?} 取作者侧本场写稿预览，可带 draft。' +
-        'threads:true 查故事线。actor 查人物所知，可带 at、draft。selected:true 读旧选段。passage 读原段。focus、sketch 分别单独读星图或草图引用。查作者原稿用 scene 加 manuscript:true，可传 shot 镜号或 offset。' +
-        '按 refs 数组读对象，related 数组查生效关系，可加 kind、labels、direction、fields、followKinds、query、limit、offset、at、draft。unlinked:true 查孤立档案。removal 或 removals 查删除影响。' +
+        'threads:true 查故事线。actor 用人物 ID 或唯一全名查最近所知，可带 at、draft。人物、版本比较和回看可传 limit(1–20)，续读 offset=nextOffset，沿用原参数；当前版本另带 base。selected:true 读旧选段。passage 读原段。focus、sketch 分别单独读星图或草图引用。查作者原稿用 scene 加 manuscript:true，可传 shot 镜号或 offset。' +
+        '按 refs 数组读对象，related 数组查生效关系，可加 kind、labels、direction、fields、followKinds、query、limit、offset、at、draft。unlinked:true 查孤立档案。removal 或 removals 查删除影响。场次撤销先传 scene 加 removal:"plan"、"unbind" 或 "result"。' +
         'lines:true 查世界线。since 查版本变化。request、at、cut、mode(reader/author/character) 回看，人物加 actor。request 和 compareTo 比较版本。capabilities:[] 列操作，["script"] 或 ["beat.put"] 等领域或操作名查格式。',
       parameters: {
         removal: str,
@@ -323,38 +333,42 @@ export function registerCompact(
           if (base !== undefined) current(line, base)
         }
         if (line !== undefined && (args.focus !== undefined || args.sketch !== undefined)) delete args.base
+        const intent = checkReadRequest(args)
+        if (fresh && draft) throw Error('此会话尚未绑定世界。')
+        if (fresh && intent === 'sketch') throw Error('草图已过期，请回到原会话重新引用')
+        if (fresh && !['home', 'search', 'capabilities', 'script', 'lines', 'since'].includes(intent))
+          throw Error('此会话没有对应资料。' + newStory)
+        if (fresh && base !== undefined && base !== 0) throw Error('此会话尚未绑定世界。')
+        const limit = args.limit
         if (
-          args.script !== undefined ||
-          args.thread !== undefined ||
-          args.beat !== undefined ||
-          args.event !== undefined ||
-          args.coverage !== undefined ||
-          args.step !== undefined
-        ) {
-          if (
-            !args.script ||
-            !scriptEnabled() ||
-            Object.keys(args).some(
-              (k) =>
-                ![
-                  'script',
-                  'thread',
-                  'draft',
-                  'base',
-                  'query',
-                  'offset',
-                  'beat',
-                  'step',
-                  'event',
-                  'coverage'
-                ].includes(k)
-            )
-          )
+          !fresh &&
+          base !== undefined &&
+          line === undefined &&
+          (since !== undefined || capabilities || draft)
+        )
+          current(resolve(exec), base)
+        if (since !== undefined) {
+          if (fresh) throw Error('首稿尚未采纳，暂无可比较的正史版本')
+          return JSON.stringify(changesSince(db, resolve(exec), since, readWindow(offset, limit)))
+        }
+        if (intent === 'compare') {
+          if (fresh || !args.request || !args.compareTo)
+            throw Error('版本比较需要本书的 request 和 compareTo')
+          const both = contrast(db, resolve(exec), args.request, args.compareTo)
+          const { data, page } = readPage(both, offset, limit)
+          return JSON.stringify({ ...data, ...page })
+        }
+        if (intent === 'actor' && actor !== undefined) {
+          const s = source(resolve(exec), draft, base)
+          return actorScene(s.view, s.base, actor, at ?? s.view.through, offset, limit)
+        }
+        if (intent === 'script') {
+          if (!scriptEnabled())
             throw Error(
               '剧本仅供作者查看，请用 script:true 加 thread、query 或 beat、event、coverage 之一。可带 draft、base、offset。'
             )
           if (fresh) {
-            if (draft || base) throw Error('此会话尚未绑定世界。')
+            if (args.beat || args.event || args.coverage || args.step) throw Error('此会话尚未绑定世界。')
             return JSON.stringify({ base: 0, beats: [], total: 0, next: scriptGuide })
           }
           const s = source(resolve(exec), draft, base)
@@ -364,8 +378,6 @@ export function registerCompact(
             args.coverage !== undefined ||
             args.step !== undefined
           ) {
-            if (args.thread !== undefined || args.query !== undefined)
-              throw Error('精读请单独指定 beat、event 或 coverage')
             return JSON.stringify({ base: s.base, draft, ...scriptReading(s.view, args) })
           }
           return JSON.stringify({ base: s.base, draft, ...scriptPage(s.view, args) })
@@ -397,23 +409,18 @@ export function registerCompact(
         }
         if ((args.manuscript !== undefined || args.shot !== undefined) && (!args.scene || !args.manuscript))
           throw Error('读取原稿请给 scene 和 manuscript:true')
-        if (args.scene !== undefined) {
-          if (args.mode === 'reader' || args.mode === 'character') {
-            const { scene, ...rest } = args
-            const { work } = z
-              .object({ work: z.string().min(1) })
-              .strict()
-              .parse(scene)
-            return JSON.stringify(scopedRead(db, resolve(exec), { ...rest, work }))
-          }
-          const allowed = [
-            'scene',
-            'draft',
-            'base',
-            ...(args.manuscript ? ['manuscript', 'shot', 'offset'] : [])
-          ]
-          if (fresh || Object.keys(args).some((k) => !allowed.includes(k)))
-            throw Error('请只用 scene 和可选的 draft、base 读取本场写稿材料。')
+        if (intent === 'observation') {
+          const { scene, offset, limit, ...scope } = args
+          const target =
+            scene === undefined
+              ? {}
+              : z
+                  .object({ work: z.string().min(1) })
+                  .strict()
+                  .parse(scene)
+          return JSON.stringify(observationPage(db, resolve(exec), { ...scope, ...target }, offset, limit))
+        }
+        if (intent === 'scene') {
           const { work, unit } = z
             .object({ work: z.string().min(1).default('main'), unit: z.string().min(1) })
             .strict()
@@ -424,60 +431,54 @@ export function registerCompact(
             const { task, step } = decode(draft)
             if (db.task(book, task)?.step !== step) throw Error('请用最新草稿步骤读取本场')
           }
+          if (args.removal !== undefined) {
+            const { work: w, unit: u } = unitById(s.view.project, work, unit)
+            const impact = unitRemoval(
+              s.view.project,
+              w,
+              u,
+              z.enum(removalModes).parse(args.removal),
+              scriptIndex(s.view).events
+            )
+            const samples = db.sampleCounts(book).find((r) => r.work === work && r.unit === unit)?.count ?? 0
+            const { requiredBy, promises, assets } = impact
+            return JSON.stringify({
+              base: s.base,
+              draft,
+              ...impact,
+              samples,
+              requiredBy: requiredBy.slice(0, 8),
+              promises: promises.slice(0, 8),
+              assets: assets.slice(0, 8),
+              ...([requiredBy, promises, assets].some((rows) => rows.length > 8) && {
+                omitted: {
+                  requiredBy: Math.max(0, requiredBy.length - 8),
+                  promises: Math.max(0, promises.length - 8),
+                  assets: Math.max(0, assets.length - 8)
+                }
+              })
+            })
+          }
           if (args.manuscript)
             return JSON.stringify(authorManuscript(s.view.project, work, unit, args.shot, offset))
           return JSON.stringify(writingBrief(s.view, db.registry, work, unit))
         }
-        if (
-          args.limit !== undefined &&
-          Object.keys(args).every((k) => ['query', 'draft', 'base', 'offset', 'limit'].includes(k))
-        ) {
+        if (intent === 'search') {
           if (fresh) return JSON.stringify({ results: [], hint: newStory })
           return search(resolve(exec), draft, base, {
             query: args.query,
             offset,
-            limit: Math.min(args.limit, 20)
+            ...(limit !== undefined && { limit: Math.min(limit, 20) })
           })
         }
-        if (
-          ['related', 'unlinked', 'mentions', 'kind', 'labels', 'direction', 'limit', 'followKinds'].some(
-            (k) => Object.hasOwn(args, k)
-          )
-        ) {
-          if (fresh) throw Error('请先选择或建立世界。')
-          if (
-            Object.keys(args).some(
-              (k) =>
-                ![
-                  'related',
-                  'followKinds',
-                  'unlinked',
-                  'mentions',
-                  'kind',
-                  'direction',
-                  'labels',
-                  'query',
-                  'fields',
-                  'limit',
-                  'offset',
-                  'base',
-                  'draft',
-                  'at'
-                ].includes(k)
-            )
-          )
-            throw Error('关联摘要仅供作者查看，请勿混用人物视角、回看、选段或其他读取参数。')
+        if (intent === 'related') {
           const s = source(resolve(exec), draft, base)
           if (!db.registry.forView(s.view, at).some((d) => d.id === 'characters'))
             throw Error('尚未启用档案与关系领域。')
           const { base: _base, draft: _draft, ...options } = args
           return JSON.stringify(readRelated(s.view, options, { base: s.base, draft }))
         }
-        if (args.removal !== undefined || args.removals !== undefined) {
-          if (fresh) throw Error('请先选择或建立世界。')
-          const mode = args.removal !== undefined ? 'removal' : 'removals'
-          if (Object.keys(args).some((k) => ![mode, 'draft', 'base', 'offset'].includes(k)))
-            throw Error('删除影响仅供作者查看，只可搭配 draft、base、offset。')
+        if (intent === 'removal') {
           const s = source(resolve(exec), draft, base)
           return JSON.stringify({
             base: s.base,
@@ -486,74 +487,19 @@ export function registerCompact(
               : removalPreview(s.view.project, args.removal!, db.registry, offset))
           })
         }
-        if (args.threads) {
-          if (fresh) throw Error('请先选择或建立世界。')
-          if (Object.keys(args).some((k) => !['threads', 'draft', 'base', 'offset', 'query'].includes(k)))
-            throw Error('故事线进度只供作者查看，不能与其他视角或回看参数混用。')
+        if (intent === 'threads') {
           const s = source(resolve(exec), draft, base)
           if (base !== undefined && base !== s.base) throw Error('正史已更新，请重新读取')
           return JSON.stringify({ base: s.base, ...threadPage(s.view, offset, args.query) })
         }
-        if (fresh && !capabilities) {
-          if (draft || selected || args.request || args.compareTo || passage || refs)
-            throw Error('此会话没有对应资料。' + newStory)
-          return JSON.stringify({ base: 0, horizon: 0, passages: [], events: [], drafts: [], next: newStory })
-        }
-        if (
-          args.query !== undefined &&
-          Object.keys(args).every((k) => ['query', 'draft', 'base', 'offset'].includes(k))
-        )
-          return search(resolve(exec), draft, base, { query: args.query, offset })
-        if (
-          args.lines ||
-          args.request !== undefined ||
-          args.compareTo !== undefined ||
-          args.mode !== undefined ||
-          args.cut !== undefined ||
-          args.query !== undefined
-        ) {
+        if (intent === 'lines') {
+          if (fresh) return JSON.stringify({ lines: [] })
           const book = resolve(exec)
-          if (args.lines && Object.keys(args).length === 1)
-            return JSON.stringify({ line: book, lines: db.lines(book) })
-          if (args.request && args.compareTo && Object.keys(args).length === 2)
-            return JSON.stringify(contrast(db, book, args.request, args.compareTo))
-          if (!args.request || !args.mode || args.cut === undefined || at === undefined)
-            throw Error(
-              '回看需同时传 request、at、cut、mode。人物视角用 mode:"character" 并传 actor。作者搜索可单传 query，查草稿加 draft。'
-            )
-          return JSON.stringify(scopedRead(db, book, args))
+          return JSON.stringify({ line: book, lines: db.lines(book) })
         }
-        if (
-          selected &&
-          (refs ||
-            since !== undefined ||
-            capabilities ||
-            fields ||
-            offset !== undefined ||
-            draft !== undefined ||
-            at !== undefined)
-        )
-          throw Error('请单独读取工作台选择')
-        if (actor !== undefined) {
-          if (refs || since !== undefined || capabilities || fields || offset !== undefined)
-            throw Error('人物视角仅支持场景和段落')
-          if (draft !== undefined || at !== undefined) {
-            if (passage !== undefined || selected) throw Error('请单独选择时刻或段落')
-            const s = source(resolve(exec), draft, base)
-            if (base !== undefined && base !== s.base) throw Error('正史已更新，请重新读取')
-            return actorScene(s.view, s.base, actor, at ?? s.view.through)
-          }
-        }
+        if (fresh && intent === 'home')
+          return JSON.stringify({ base: 0, horizon: 0, passages: [], events: [], drafts: [], next: newStory })
         if (passage !== undefined && draft !== undefined) {
-          if (
-            refs ||
-            fields ||
-            offset !== undefined ||
-            at !== undefined ||
-            capabilities ||
-            since !== undefined
-          )
-            throw Error('请仅传 draft 和 passage 读取草稿原段')
           const s = source(resolve(exec), draft, base)
           const page = s.view.project.passages.find((p) => p.id === passage)
           if (!page) throw Error('草稿里找不到该段，用 world_read({draft}) 核对 changes.passages 中的段落 id')
@@ -572,6 +518,8 @@ export function registerCompact(
         }
         if (capabilities) {
           z.array(z.string()).max(12).parse(capabilities)
+          if (draft && (fresh || capabilities.length > 0))
+            throw Error('仅 capabilities:[] 可用 draft 查看当前启用的领域')
           const domains = db.registry.domains
           if (!capabilities.length) {
             const view = fresh
@@ -624,6 +572,7 @@ export function registerCompact(
                   ),
                 ...(id === 'script' && {
                   workflow: scriptGuide,
+                  ...scriptInputs(d, capabilities),
                   ...((wanted('beat.put') || wanted('beat.step') || wanted('history.delivery')) && {
                     historyExample
                   }),
@@ -690,12 +639,19 @@ export function registerCompact(
         }
         if (draft) {
           const d = decode(draft)
-          return receipt(review(db, book, d.task, d.step))
+          const result = review(db, book, d.task, d.step)
+          if (base !== undefined && result.base !== base) throw Error('草稿基线不一致，请核对草稿版本')
+          return receipt(result)
         }
-        if (since !== undefined) return JSON.stringify(changesSince(db, book, since))
-        if (at !== undefined || fields || offset !== undefined) throw Error('对象字段、时刻和分页需要 refs')
-        if (actor !== undefined || selected || passage !== undefined)
-          return readScene(db, book, exec.agent?.session.id, { actor, passage, selected, base })
+        if (intent === 'selected' || intent === 'passage')
+          return readScene(db, book, exec.agent?.session.id, {
+            actor,
+            passage,
+            selected,
+            base,
+            offset,
+            limit
+          })
         return authorBrief(db, current(book, base))
       }
     })
@@ -1020,7 +976,7 @@ export function registerCompact(
               exec.agent?.session.id
             )
           } catch (error) {
-            throw editError(error, draft)
+            throw editError(error, draft, operations)
           }
           if (exec.agent)
             db.record(book, exec.agent.session.id, exec.name, exec.callId, undefined, report.base)

@@ -1,4 +1,5 @@
 import { bindDeliveries } from './filmDelivery.js'
+import { prepareSuggestions, type WriterSuggestions } from './quoteSuggestions.js'
 import { deliveryChanges } from '../project/deliveries.js'
 import { evolution } from '../project/threads.js'
 import { chronology } from '../project/chronology.js'
@@ -7,7 +8,7 @@ import { randomUUID } from 'node:crypto'
 import type { Library } from '../project/store.js'
 import { id, evaluate, type Project } from '../project/schema.js'
 import { writingSummary } from './manuscript.js'
-import { productionSummary } from './production.js'
+import { productionSummary, productionDelta } from './production.js'
 import { compare } from '../project/changes.js'
 import { assetId } from '../project/model.js'
 import { pendingFields } from '../project/dossier.js'
@@ -15,7 +16,11 @@ import { reviewMap } from '../knowledge/reviewMap.js'
 import { unlinkedClues } from '../knowledge/related.js'
 import { applyBatch, validate, type Check, type Command } from './operations.js'
 import { completeHistory, requestedHistory, repeatedOutcome } from '../project/historyReview.js'
-import { reaffirmable, retainOriginalEvidence } from '../project/productionReview.js'
+import {
+  reaffirmable,
+  retainOriginalEvidence,
+  verifyProductionVersions
+} from '../project/productionReview.js'
 import { digest } from '../project/digest.js'
 import { unitById } from '../project/script.js'
 
@@ -31,6 +36,7 @@ const edit = (db: Library) =>
     })
     .strict()
 type Draft = {
+  suggestions?: ReturnType<typeof prepareSuggestions>
   requireScene?: boolean
   session?: string
   confirmed?: { work: string; unit: string }[]
@@ -101,6 +107,28 @@ function protectPast(before: ReturnType<typeof evaluate>, after: ReturnType<type
       throw Error('续写不能删除或改绑原伏笔 ' + id + '，请保留原铺垫和已有回收')
   }
 }
+// The same new action can arrive inline, in a separate command, or in an
+// earlier step of this task. Resolve references against the accepted baseline.
+function continuesHistory(
+  db: Library,
+  before: ReturnType<typeof evaluate>,
+  after: ReturnType<typeof evaluate>,
+  operations: Command[],
+  checks: Check[]
+) {
+  if (checks.some((c) => c.kind === 'scenes')) return true
+  if (
+    operations.some((o) => db.registry.command(o.op).preserveHistory || (o.op === 'beat.put' && !!o.attempt))
+  )
+    return true
+  if (!after.project.beats?.length) return false
+  const known = new Set(before.project.actions.map((a) => a.id))
+  const future = new Set(
+    after.project.actions.flatMap((a) => (!known.has(a.id) && a.at > before.through ? ['event:' + a.id] : []))
+  )
+  return future.size > 0 && after.project.beats.some((b) => b.sources.some((id) => future.has(id)))
+}
+
 function validTask(
   db: Library,
   prior: ReturnType<typeof evaluate>,
@@ -111,6 +139,11 @@ function validTask(
   const result = validate(current, checks, db.registry)
   const gap = requireScene && completeHistory(prior.project, current)
   const problems = repeatedOutcome(prior, current)
+  try {
+    verifyProductionVersions(prior.project, current.project)
+  } catch (error) {
+    problems.push({ reason: (error as Error).message })
+  }
   if (gap) problems.push({ reason: gap })
   if (!problems.length) return result
   const issues = [...problems, ...(result.production ?? [])]
@@ -121,13 +154,20 @@ function validTask(
     totalProduction: problems.length + (result.totalProduction ?? 0)
   }
 }
-export function editTask(db: Library, book: string, input: unknown, automatic = false, session?: string) {
+export function editTask(
+  db: Library,
+  book: string,
+  input: unknown,
+  automatic = false,
+  session?: string,
+  writer?: WriterSuggestions
+) {
   const args = edit(db).parse(input)
   const { task, step, base, operations } = args
   const head = db.workingHead(book)
   if (!head || head.base + 1 !== base) throw Error('基线过期，请读取 world_changes 后在最新版本新建任务')
   const prior = db.task(book, task)
-  const encoded = JSON.stringify(args)
+  const encoded = JSON.stringify(writer ? { ...args, writer } : args)
   if (prior?.step === step + 1 && JSON.parse(prior.payload).input === encoded) return review(db, book, task)
   if ((prior?.step ?? 0) !== step)
     throw Error(
@@ -162,9 +202,7 @@ export function editTask(db: Library, book: string, input: unknown, automatic = 
   if (prepared.some((op) => op.op === 'work.write'))
     retainOriginalEvidence(head, old?.project ?? head.project, view)
   bindDeliveries(checks, operations, view.project, db.registry, old ? undefined : objective)
-  const preserveHistory =
-    old?.preserveHistory ||
-    operations.some((o) => db.registry.command(o.op).preserveHistory || (o.op === 'beat.put' && !!o.attempt))
+  const preserveHistory = old?.preserveHistory || continuesHistory(db, head, view, operations, checks)
   if (preserveHistory) protectPast(head, view)
   const requireScene =
     old?.requireScene ?? (requestedHistory(objective) || (!!session && db.sceneRequired(session, book, base)))
@@ -183,6 +221,7 @@ export function editTask(db: Library, book: string, input: unknown, automatic = 
           ? removedReferences(old.project, view.project)
           : undefined,
       project: view.project,
+      suggestions: writer && prepareSuggestions(view, writer),
       requireScene,
       preserveHistory,
       session: old?.session ?? session,
@@ -190,10 +229,54 @@ export function editTask(db: Library, book: string, input: unknown, automatic = 
       input: encoded
     })
   )
-  return review(db, book, task)
+  // The saved step already has a parsed project and a complete validation.
+  // Only this synchronous response may reuse it. Later reads and submission
+  // validate the stored step again against its original accepted revision.
+  return reviewStep(db, book, task, undefined, false, {
+    step: step + 1,
+    head,
+    current: view,
+    validation: test
+  })
 }
 export function candidate(db: Library, book: string, task: string, step?: number) {
   return evaluate(load(db, book, task, step).data.project, db.registry)
+}
+export function confirmSuggestions(
+  db: Library,
+  session: string,
+  book: string,
+  task: string,
+  step: number,
+  selected: number[]
+) {
+  const { row, data } = load(db, book, task)
+  const { suggestions } = data
+  if (
+    db.bound(session) !== book ||
+    !suggestions ||
+    row.step !== step ||
+    row.proposal ||
+    db.currentRevision(book) !== row.base
+  )
+    throw Error('候选引文或稿件版本已变化，请重新核对')
+  const wanted = new Set(selected)
+  const uses = suggestions.rows.flatMap((r, i) => (wanted.has(i) ? [r.link] : []))
+  if (!uses.length || uses.length !== selected.length) throw Error('候选引文位置无效')
+  const report = editTask(
+    db,
+    book,
+    {
+      task,
+      step,
+      base: row.base,
+      operations: [{ op: 'work.write', work: suggestions.work, unit: suggestions.unit, uses }]
+    },
+    true,
+    session
+  )
+  db.record(book, session, '核对独立写稿引文', undefined, undefined, row.base)
+  return { step: report.step, confirmed: uses.length }
 }
 function confirmation(book: string, task: string, step: number, rows: ReturnType<typeof reaffirmable>) {
   if (!rows.length) return
@@ -293,13 +376,36 @@ export function reaffirmTask(
   return { task, step: step + 1, confirmed: target.units.length }
 }
 export function review(db: Library, book: string, task: string, step?: number, authorDetails = false) {
+  return reviewStep(db, book, task, step, authorDetails)
+}
+function reviewStep(
+  db: Library,
+  book: string,
+  task: string,
+  step: number | undefined,
+  authorDetails: boolean,
+  fresh?: {
+    step: number
+    head: NonNullable<ReturnType<Library['workingHead']>>
+    current: ReturnType<typeof evaluate>
+    validation: ReturnType<typeof validTask>
+  }
+) {
   const { row, data } = load(db, book, task, step)
-  const head = db.workingHead(book)!
+  const cached =
+    fresh &&
+    fresh.step === row.step &&
+    !row.proposal &&
+    fresh.head.base + 1 === row.base &&
+    db.currentRevision(book) === row.base
+      ? fresh
+      : undefined
+  const head = cached?.head ?? db.workingHead(book)!
   const saved = row.proposal ? db.read(row.proposal) : null
-  const current = saved ?? evaluate(data.project, db.registry)
-  const original = db.baseline({ book, base: row.base })
-  const validation = validTask(db, original, current, data.checks, data.requireScene)
+  const current = saved ?? cached?.current ?? evaluate(data.project, db.registry)
   const outdated = head.base + 1 !== row.base
+  const original = outdated ? db.baseline({ book, base: row.base }) : head
+  const validation = cached?.validation ?? validTask(db, original, current, data.checks, data.requireScene)
   const status =
     saved?.status === 'accepted'
       ? 'accepted'
@@ -360,7 +466,14 @@ export function review(db: Library, book: string, task: string, step?: number, a
         u.result?.pages?.some((id) => diff.passages.some((p) => p.id === id && !p.before && !!p.after))
       )
   )
-  const production = productionSummary(original, current, db.registry)
+  const production = productionSummary(
+    original,
+    current,
+    db.registry,
+    'tool',
+    diff.production,
+    !validation.totalProduction
+  )
   return {
     task,
     ...(latestStep > row.step && { latestStep }),
@@ -384,6 +497,13 @@ export function review(db: Library, book: string, task: string, step?: number, a
       } as Record<string, string>
     )[status],
     validation,
+    ...(!row.proposal &&
+      row.step === latestStep &&
+      !outdated &&
+      data.suggestions && {
+        suggestedQuotes: data.suggestions.rows.length,
+        ...(authorDetails && { suggestions: data.suggestions })
+      }),
     ...(production && { production }),
     ...(activity && { evolution: { ...activity, pause: data.pause } }),
     writing: writingSummary(original, current, diff.passages),
@@ -501,7 +621,7 @@ export function submit(db: Library, book: string, task: string, step: number, pa
   }
   return report
 }
-export function changesSince(db: Library, book: string, since: number) {
+export function changesSince(db: Library, book: string, since: number, window = { offset: 0, limit: 20 }) {
   const head = db.head(book)
   if (!head) throw Error('首稿尚未采纳，暂无可比较的正史版本')
   if (!Number.isSafeInteger(since) || since < 1 || since > head.base + 1) throw Error('版本范围无效')
@@ -509,6 +629,17 @@ export function changesSince(db: Library, book: string, since: number) {
   const after = db.baseline({ book, base: to })
   const before = db.baseline({ book, base: since })
   const d = compare(before, after)
+  const production = productionDelta(d.production, window)
+  const next = window.offset + (production.changes.length || window.limit)
+  const moreRows =
+    Math.max(
+      d.passageOrder.length,
+      d.production.length,
+      d.events.length,
+      d.passages.length,
+      d.trust.length,
+      d.impact.after.promises.length
+    ) > next
   return {
     from: since,
     to,
@@ -516,11 +647,17 @@ export function changesSince(db: Library, book: string, since: number) {
     more: to < head.base + 1,
     request: after.request,
     fields: d.fields,
+    ...(moreRows && { nextOffset: next }),
+    ...(d.production.length && { production }),
+    ...(d.passageOrder.length && {
+      passageOrder: d.passageOrder.slice(window.offset, next),
+      moved: d.passageOrder.length
+    }),
     removed: removedReferences(before.project, after.project),
-    events: d.events.slice(0, 20).map((e) => e.id),
+    events: d.events.slice(window.offset, next).map((e) => e.id),
     eventCount: d.events.length,
-    passages: d.passages.slice(0, 20).map((e) => e.id),
-    trust: d.trust.slice(0, 10),
-    promises: d.impact.after.promises.slice(0, 10).map((p) => p.question)
+    passages: d.passages.slice(window.offset, next).map((e) => e.id),
+    trust: d.trust.slice(window.offset, next),
+    promises: d.impact.after.promises.slice(window.offset, next).map((p) => p.question)
   }
 }

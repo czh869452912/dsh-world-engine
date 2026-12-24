@@ -1,5 +1,6 @@
 import type { Project } from './model.js'
 import type { View } from '../knowledge/graph.js'
+import { publishedPages } from './publication.js'
 
 type Pages = Project['passages']
 type Chapter = { title: string; start: number; items: Pages; characters: number }
@@ -19,7 +20,7 @@ export function countScenes(view: View, after: number) {
   )
   const offstage = new Set(view.events.filter((e) => e.fragment?.offstage).map((e) => e.id))
   const scenes = new Set<string>()
-  for (const p of view.project.passages) {
+  for (const p of publishedPages(view.project)) {
     if (!p.text.trim() || (times.get(p.id) ?? -1) <= after) continue
     const unit = scripted.get(p.id)
     if (unit) scenes.add('unit:' + unit)

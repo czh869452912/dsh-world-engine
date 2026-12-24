@@ -11,7 +11,10 @@ import {
   type Work
 } from '../project/model.js'
 import { continuationTitle } from '../project/chapters.js'
-import { material, visibleScene } from '../project/works.js'
+import { bindingIndex } from '../project/bindings.js'
+import { keepDraft } from '../project/publication.js'
+import { removalModes, unitRemoval } from '../project/unitRemoval.js'
+import { material, visibleScene } from '../project/material.js'
 import { placeholder } from '../project/delivery.js'
 import { usageEvidence } from '../project/historyReview.js'
 import { mainPageId, matchesPages, pinSelection, unitById, unitSources } from '../project/script.js'
@@ -145,6 +148,26 @@ export function arrange(p: Project, input: z.infer<typeof plan>, version: string
 }
 
 export const workCommands = {
+  'work.remove': operation(
+    z
+      .object({ op: z.literal('work.remove'), work: id.optional(), unit: id, mode: z.enum(removalModes) })
+      .strict(),
+    'work.remove(work?,unit,mode) 先用 world_read({scene:{work,unit},removal:mode}) 查影响。plan 取消未写编排，unbind 解绑主手稿并保留正文，result 移除本场全部成稿（包括所绑定正文）。后两者保留编排，均撤回本场引文与消息披露。待作者采纳生效。',
+    (p, c, _, ctx) => {
+      const { work, unit } = unitById(p, c.work ?? 'main', c.unit)
+      const impact = unitRemoval(p, work, unit, c.mode, ctx!.script().events)
+      if (impact.blocked) throw Error(impact.blocked)
+      if (c.mode === 'plan') {
+        work.units.splice(work.units.indexOf(unit), 1)
+        return
+      }
+      if (c.mode === 'result' && unit.result?.pages) {
+        const ids = new Set(unit.result.pages)
+        p.passages = p.passages.filter((t) => !ids.has(t.id))
+      }
+      delete unit.result
+    }
+  ),
   'work.order': operation(
     z.object({ op: z.literal('work.order'), work: id.optional(), unit: id, before: id.optional() }).strict(),
     'work.order(work?,unit,before?) 只改本作顺序，移到指定场之前，省略 before 移至末尾。保留原文、引文版本与世界时间，核对伏笔。',
@@ -202,17 +225,9 @@ export const workCommands = {
     'work.bind(unit,event) 仅用于旧手稿。先按原事件用 beat.put 的 sources 和 scene 或 work.plan 建好主手稿编排，再用原事件 ID 关联该场连续的全部原段落。保留原文、顺序、段号和版本，不重演事件。',
     (p, c, version, ctx) => {
       const { work, unit } = unitById(p, 'main', c.unit)
-      if (work.module !== 'novel') throw Error('只能把旧正文关联到主手稿小说场次')
       if (unit.version === version) pinSelection(unit, ctx!.script())
       const source = material(work, unit, ctx!.script(), p.horizon)
-      if (source.anchor.id !== c.event || source.anchor.status !== 'success')
-        throw Error('请引用本场已经成功发生的原手稿事件 ' + source.anchor.id)
-      const pages = p.passages.filter((page) => page.event === c.event)
-      const start = p.passages.indexOf(pages[0])
-      if (!pages.length || pages.length > 100 || pages.some((page, i) => page !== p.passages[start + i]))
-        throw Error('该事件须有连续的 1–100 段旧正文')
-      if (pages.some((page) => page.reveals.length || page.outcome))
-        throw Error('含原有披露或特殊结果的段落须先逐段复核，不能直接关联')
+      const pages = bindingIndex(p, work)(unit, c.event, source.anchor)
       if (unit.result) {
         if (
           unit.result.version !== version &&
@@ -224,16 +239,6 @@ export const workCommands = {
         )
           return
         throw Error('只能把旧正文关联到尚未写稿的主手稿小说场次，已有绑定请核对版本与原段')
-      }
-      const positions = new Map(p.passages.map((page, i) => [page.id, i]))
-      const target = work.units.indexOf(unit)
-      for (const [i, u] of work.units.entries()) {
-        for (const id of u.result?.pages ?? []) {
-          const pos = positions.get(id)!
-          if (pos >= start && pos < start + pages.length) throw Error('该段已关联主手稿场次 ' + u.id)
-          if (i < target !== pos < start)
-            throw Error('请按原文顺序编排，必要时用 work.plan 的 before 指定插入位置')
-        }
       }
       unit.result = {
         version,
@@ -264,6 +269,11 @@ export const workCommands = {
       })
       .strict()
       .refine(
+        (c) => !c.draft || !!c.paragraphs || c.output !== undefined,
+        'draft 仅用于写稿，单独确认披露会保留原稿阶段'
+      )
+      .refine((c) => !(c.append && c.replaceShot), '不能同时追加正文和替换单镜')
+      .refine(
         (c) =>
           (c.paragraphs !== undefined) !== (c.output !== undefined) ||
           (c.paragraphs === undefined &&
@@ -272,7 +282,7 @@ export const workCommands = {
             !c.chapter),
         '仅填写 paragraphs 或 output。已有成稿可单独更新 disclosed 或 uses'
       ),
-    'work.write(unit,work?,paragraphs?,chapter?,append?,output?,disclosed?,uses?,replaceShot?) 小说给完整段落数组。仅给主手稿本场追加用 append:true。其他媒介按 world_read({scene:{work,unit},draft}) 给 output。单镜传 replaceShot:镜号 和 output:[完整同号镜头]。disclosed 按简报 reports 下标从 0 计。uses:[{pick:0,row:1,quote:"成稿原句",shot?:镜号}] 按 picks 从 0 计，段、行或格从 1 计，分镜另给镜号。只记实际使用，缺省不披露。可单独更新 disclosed 或 uses。',
+    'work.write(unit,work?,paragraphs?,chapter?,append?,output?,disclosed?,uses?,replaceShot?,draft?) 小说给完整段落数组。阶段稿可设 draft:true，追加、换镜和单独确认披露均保留原阶段。仅给主手稿本场追加用 append:true。其他媒介按 world_read({scene:{work,unit},draft}) 给 output。单镜传 replaceShot:镜号 和 output:[完整同号镜头]。disclosed 按简报 reports 下标从 0 计。uses:[{pick:0,row:1,quote:"成稿原句",shot?:镜号}] 按 picks 从 0 计，段、行或格从 1 计，分镜另给镜号。只记实际使用，缺省不披露。可单独更新 disclosed 或 uses。',
     (p, c, version, ctx) => {
       const { work, unit } = unitById(p, c.work ?? 'main', c.unit)
       const adapter = ctx!.registry.workModule(work.module, work.moduleVersion)
@@ -283,7 +293,7 @@ export const workCommands = {
       if (c.disclosed?.some((i) => !unit.reports?.[i])) throw Error('披露序号须对应简报 reports 中的消息')
       const basis = ctx!.digest(source.basis)
       if (c.append) {
-        if (work.id !== 'main' || !c.paragraphs || c.disclosed || c.draft)
+        if (work.id !== 'main' || !c.paragraphs || c.disclosed)
           throw Error('追加仅适用于主手稿，传 unit、paragraphs 和可选 chapter')
         if (
           unit.result &&
@@ -315,11 +325,13 @@ export const workCommands = {
             : usageEvidence(p, work, unit)
                 .filter((e) => e.located && !e.expired)
                 .map((e) => e.link)
+        const links = c.uses ?? stillUsed
         unit.result = {
           ...unit.result,
           version,
           disclosed: c.disclosed ?? (current ? unit.result.disclosed : undefined),
-          uses: c.uses ?? stillUsed,
+          uses: links,
+          evidence: links?.length && unit.picks ? { plan: unit.version, picks: unit.picks } : undefined,
           pageVersions: unit.result.pages?.map((id) => versions.get(id)!)
         }
         return
@@ -350,16 +362,18 @@ export const workCommands = {
         content = [...original.map(({ text }) => ({ text })), ...content]
       }
       const notes = adapter.review?.(scene, structuredClone(content))
+      const links = c.uses ?? (c.replaceShot || c.append ? unit.result?.uses : undefined)
       const result = {
         version,
         basis,
         ...(source.basis.beats.some((b) => b.history) && {
           sources: source.basis.beats.map(({ id, version }) => ({ beat: id, version }))
         }),
-        uses: c.uses ?? (c.replaceShot || c.append ? unit.result?.uses : undefined),
+        uses: links,
+        evidence: links?.length && unit.picks ? { plan: unit.version, picks: unit.picks } : undefined,
         styleVersion: work.style?.version,
         disclosed: c.disclosed ?? (c.replaceShot || c.append ? unit.result?.disclosed : undefined),
-        ...(c.draft && { draft: c.draft }),
+        ...(keepDraft(unit, c) && { draft: true as const }),
         ...(notes?.length && { notes })
       }
       if (work.id !== 'main') {

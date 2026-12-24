@@ -1,4 +1,6 @@
 import type { Project } from '../project/model.js'
+import type { Domain } from '../services/registry.js'
+import { z } from 'zod'
 import { isEntityKind, profileFor, templates } from '../project/dossier.js'
 import type { Library } from '../project/store.js'
 import { modeGuide } from '../project/preferences.js'
@@ -90,6 +92,46 @@ export const beatExample =
   '{op:"beat.put",id:"gate",threads:["正文"],story:"船将离岸，林岚以通行证换取登船机会。",intent:"赶上末班船",choice:"林岚交出通行证",stakes:"返程将无法过关",attempt:{id:"pass",actor:"lin",at:1}}'
 
 type Change = Record<string, unknown>
+const examples: Record<string, Change> = {
+  'beat.put': historyExample.beat,
+  'beat.step': {
+    op: 'beat.step',
+    id: 'window',
+    version: '先读取节点版本',
+    step: 'drawer',
+    replace: historyExample.beat.history.steps.find((s) => s.id === 'drawer')
+  },
+  'work.plan': historyExample.adaptation,
+  'work.write': historyExample.manuscript,
+  'work.bind': { op: 'work.bind', unit: 'hear', event: historyExample.beat.attempt.id },
+  'work.remove': { op: 'work.remove', unit: 'hear', mode: 'unbind' },
+  'work.order': { op: 'work.order', work: 'main', unit: 'hear', before: 'leave' },
+  'work.profile': { op: 'work.profile', work: 'ink', module: 'comic', title: '取信' },
+  'script.defer': { op: 'script.defer', event: 'old', status: 'uncertain', reason: '原件缺失' }
+}
+
+export const hasScriptExample = (op: unknown): op is string =>
+  typeof op === 'string' && Object.hasOwn(examples, op)
+
+// Only an explicit operation lookup pays for these details. Conditional fields
+// (e.g. replace vs remove) are still described by the registered command help.
+export function scriptInputs(domain: Domain, requested: string[]) {
+  const inputs = []
+  for (const [op, command] of Object.entries(domain.commands ?? {})) {
+    if (!requested.includes(op)) continue
+    let schema: z.ZodTypeAny = command.schema
+    while (schema instanceof z.ZodEffects) schema = schema.innerType()
+    if (!(schema instanceof z.ZodObject)) continue
+    const required: string[] = [],
+      optional: string[] = []
+    for (const [key, field] of Object.entries<z.ZodTypeAny>(schema.shape))
+      (field.isOptional() ? optional : required).push(key)
+    const example = examples[op]
+    inputs.push({ op, required, optional, ...(example && { example }) })
+  }
+  return inputs.length ? { inputs } : {}
+}
+
 const record = (value: unknown): value is Change =>
   !!value && typeof value === 'object' && !Array.isArray(value)
 
@@ -189,7 +231,8 @@ export function checkScriptInput(changes: Change[], project: Project) {
 
 export function draftObjective(operations: Change[], prose: boolean) {
   const has = (...ops: string[]) => operations.some((o) => ops.includes(String(o.op)))
-  if (has('remove', 'message.remove', 'member.remove', 'asset.unlink', 'thread.detach')) return '移除与修订'
+  if (has('remove', 'work.remove', 'message.remove', 'member.remove', 'asset.unlink', 'thread.detach'))
+    return '移除与修订'
   if (!prose && has('beat.put', 'beat.step', 'script.defer')) return '剧本创作'
   if (!prose && has('thread.step')) return '暗线推进'
   if (

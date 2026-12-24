@@ -2,71 +2,53 @@ import { assessDelivery } from './delivery.js'
 import { filmMarkdown } from './film.js'
 import type { Project, Unit, Work } from './model.js'
 import type { View } from '../knowledge/graph.js'
-import type { VisibleScene } from '../services/outputs.js'
 import type { Registry } from '../services/registry.js'
-import { readableBlocks, scriptIndex, unitById, unitSources, type ScriptIndex } from './script.js'
+import { readableBlocks, scriptIndex, unitById, type ScriptIndex } from './script.js'
 import { manuscriptMarkdown } from './markdown.js'
-import { checkPrerequisites } from './historyReview.js'
+import { usageEvidence } from './historyReview.js'
+import { pickKey } from './history.js'
+import { digest } from './digest.js'
+import { material, visibleScene } from './material.js'
+export { material, visibleScene } from './material.js'
 
-// Keep this independent of the current style and later events. The saved result
-// records its own style version. A new style never rewrites or invalidates old pages.
-export function material(work: Work, unit: Unit, index: ScriptIndex, through: number) {
-  const { beats, events, anchor, at, reports, facets } = unitSources(unit, index)
-  if ((unit.tellingAt ?? at) > through) throw Error('这场戏的时刻尚未到达')
-  const { result: _, version: planVersion, id, ...plan } = unit
-  const basis = {
-    work: work.id,
-    module: work.module,
-    moduleVersion: work.moduleVersion,
-    unit: id,
-    planVersion,
-    plan,
-    beats,
-    events: events.map((e) => ({
-      id: e.id,
-      at: e.at,
-      actor: e.actor,
-      status: e.status,
-      issues: e.issues,
-      causes: e.causes,
-      informedBy: e.informedBy,
-      sets: e.sets,
-      changes: index.evidence.get(e.id)?.changes.filter((d) => d.at <= at)
-    })),
-    reports
+// A result in a blocked draft may belong to an earlier plan. A selected
+// facet and a current page alone cannot authorize a dependent writing brief.
+export function currentBasis(w: Work, u: Unit, index: ScriptIndex) {
+  try {
+    return !!u.result && u.result.basis === digest(material(w, u, index, index.through).basis)
+  } catch {
+    return false
   }
-  return { anchor, at, reports, basis, facets }
 }
 
-export function visibleScene(
-  p: Project,
-  work: Work,
-  u: Unit,
-  source: ReturnType<typeof material>
-): VisibleScene {
-  const { at, reports } = source
-  const pov = p.entities?.find((e) => e.kind === 'character' && e.id === u.pov)?.name
-  if (u.pov && !pov) throw Error('请登记视角人物档案')
-  const style = work.style
-  const voice = style?.voices?.find((v) => v.actor === u.pov)?.voice
-  // Whitelist before cloning, formatting or limiting. Do not fall back to the
-  // beat text, scene title, world facts, private goals, prior draft or raw message.
-  const scene: VisibleScene = {
-    at,
-    pov,
-    entry: u.entry,
-    visible: [...source.facets.map((f) => f.facet.text), ...(u.show ?? [])],
-    ...(u.tellingAt !== undefined && { tellingAt: u.tellingAt }),
-    reports,
-    goal: u.goal,
-    stop: u.stop,
-    direction: u.direction,
-    ...(u.spec && { spec: u.spec }),
-    ...(style && {
-      style: { guide: style.guide, examples: style.examples?.slice(0, 2), avoid: style.avoid, voice }
-    })
+export function checkPrerequisites(p: Project, w: Work, u: Unit, index?: ScriptIndex) {
+  if (!u.requires?.length) return
+  const pos = w.units.indexOf(u)
+  const verified = new Set<string>()
+  for (const required of u.requires) {
+    const earlier = w.units.findIndex((item) => item.id === required.unit)
+    const prior = w.units[earlier]
+    if (
+      earlier < 0 ||
+      earlier >= pos ||
+      !usageEvidence(p, w, prior, index?.pages).some(
+        (e) => e.active && e.reference && pickKey(e.reference) === pickKey(required)
+      )
+    )
+      throw Error('前置披露尚未成立或顺序已变 · ' + required.unit + ' / ' + required.facet)
+    // The author-only reaffirmation preview can inspect unchanged content
+    // before renewing its basis. All downstream users pass a current index.
+    if (index) {
+      const pinned = prior.result?.sources?.find((s) => s.beat === required.beat)
+      if (
+        !pinned ||
+        pinned.version !== index.beats.get(required.beat)?.version ||
+        (!verified.has(prior.id) && !currentBasis(w, prior, index))
+      )
+        throw Error('前置披露所用的现场或编排已变化，请先核对 ' + required.unit + ' / ' + required.facet)
+      verified.add(prior.id)
+    }
   }
-  return structuredClone(scene)
 }
 
 export function writingBrief(

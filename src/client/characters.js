@@ -1,4 +1,6 @@
 // Keep stable IDs in navigation and references, including homonyms.
+export const perception = { sight: '看到', hearing: '听到', touch: '触到', taste: '尝到', smell: '闻到' }
+
 export function cast(project) {
   const people = (project.entities ?? []).filter((e) => e.kind === 'character')
   const repeats = new Map()

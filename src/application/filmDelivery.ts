@@ -94,6 +94,10 @@ export function bindDeliveries(
     )
       continue
     const declared = checks.filter((c) => c.kind === 'work.delivery' && c.work === work.id)
+    // A local shot correction inherits the original stage. Never infer a
+    // whole-work final delivery from a partial edit of an accepted draft.
+    if (!declared.length && op.replaceShot && work.units.find((u) => u.id === op.unit)?.result?.draft)
+      continue
     if (!declared.length) checks.push({ kind: 'work.delivery', work: work.id, module: work.module })
     else if (!declared.some((c) => !Array.isArray(c.units) || c.units.includes(op.unit)))
       throw Error('写入场次超出本稿交付范围，请核对 units')

@@ -1,32 +1,48 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { historyState, stepsOf, stepSource } from '../project/history.ts'
 import { usageEvidence } from '../project/historyReview.ts'
-import { sourceId } from '../project/evidence.ts'
-import { cast } from './characters.js'
+import { publicationCounts, publishedUnits } from '../project/publication.ts'
+import { sourceId, beatsBySource } from '../project/evidence.ts'
+import { cast, perception as channel } from './characters.js'
 import { trackNames } from './story.js'
+import { bindingQueue } from '../project/bindings.ts'
 import { reference } from './composer.js'
+import { usePageState } from './usePagePosition.js'
 
-const channel = { sight: '看到', hearing: '听到', touch: '触到', taste: '尝到', smell: '闻到' }
 const role = { action: '动作', dialogue: '对白', sound: '声音', environment: '环境' }
 const label = { deferred: '暂缓', uncertain: '存疑', archived: '归档' }
 
-export function HistoryScene({ beat, index, p, onStep, follow, showEvent }) {
-  const name = useMemo(() => cast(p), [p])
-  const usage = useMemo(() => {
-    const rows = new Map()
-    for (const w of p.works ?? [])
-      for (const u of w.units) {
-        if (!u.beats.includes(beat.id) || !u.result?.uses?.length) continue
-        for (const e of usageEvidence(p, w, u, index.pages)) {
-          if (e.reference?.beat !== beat.id) continue
-          const step = e.reference.step,
-            list = rows.get(step) ?? []
-          list.push({ w, u, e })
-          rows.set(step, list)
-        }
+// Build once per immutable project version. A long act must not rescan all
+// events, units and character sheets for each displayed node.
+export function readingDirectory(p, index) {
+  const usage = new Map()
+  for (const w of p.works ?? []) {
+    for (const u of w.units) {
+      if (!u.result?.uses?.length) continue
+      for (const e of usageEvidence(p, w, u, index.pages)) {
+        if (!e.reference) continue
+        const { beat, step } = e.reference
+        const rows = usage.get(beat) ?? new Map()
+        const list = rows.get(step) ?? []
+        list.push({ w, u, e })
+        rows.set(step, list)
+        usage.set(beat, rows)
       }
-    return rows
-  }, [beat.id, p, index])
+    }
+  }
+  const labels = new Map(p.entities?.map((e) => [e.kind + ':' + e.id, e.name]))
+  return {
+    usage,
+    name: cast(p),
+    track: trackNames(p),
+    bySource: beatsBySource(p),
+    label: (ref) => labels.get(ref) ?? ref
+  }
+}
+
+export function HistoryScene({ beat, index, directory, onStep, follow, showEvent, memory }) {
+  const { name } = directory
+  const usage = directory.usage.get(beat.id)
   const h = beat.history
   const info = historyState(beat, index)
   if (!h) return null
@@ -57,15 +73,21 @@ export function HistoryScene({ beat, index, p, onStep, follow, showEvent }) {
       {stepsOf(beat).map((step, i) => {
         const source = stepSource(beat, step)
         const event = source && index.events.get(sourceId(source))
-        const lines = usage.get(step.id) ?? []
+        const lines = usage?.get(step.id) ?? []
         const speech = step.kind === 'dialogue'
+        const stepKey = JSON.stringify([beat.id, beat.version, step.id])
         return (
           <div className="dwHistoryRow" key={step.id} data-kind={step.kind}>
             <span className="dwHistoryNo">{String(i + 1).padStart(2, '0')}</span>
             <div>
               {speech && <strong>{name(step.actor)}</strong>}
               <p>{speech ? '“' + step.text + '”' : step.text}</p>
-              <details>
+              <details
+                open={memory?.steps?.[stepKey]}
+                onToggle={(e) => {
+                  if (memory) (memory.steps ??= {})[stepKey] = e.currentTarget.open
+                }}
+              >
                 <summary>
                   {event ? 'T' + event.at + ' · ' : ''}
                   {role[step.kind]}
@@ -106,7 +128,12 @@ export function HistoryScene({ beat, index, p, onStep, follow, showEvent }) {
                         {e.active ? '' : ' · 待复核'}
                       </small>
                       {follow ? (
-                        <button onClick={() => follow(w, u, e)}>“{e.link.quote}” ↗</button>
+                        <button
+                          data-return-key={JSON.stringify([stepKey, w.id, u.id, j])}
+                          onClick={() => follow(w, u, e)}
+                        >
+                          “{e.link.quote}” ↗
+                        </button>
                       ) : (
                         <span>{e.link.quote}</span>
                       )}
@@ -139,35 +166,48 @@ export function stepReference(beat, step) {
   )
 }
 
-export function HistoryLens({ value, onChange, head, action }) {
+export function HistoryLens({ value, onChange, head, action, memory }) {
   const { project: p, request, through } = head
-  const [time, setTime] = useState(through)
-  const [cut, setCut] = useState(1)
+  const [at, setTime] = usePageState(memory, 'at', null)
+  const [cuts, setCuts] = usePageState(memory, 'cuts', {})
+  const time = Math.min(at ?? through, through)
+  const cut = cuts[value] ?? 1
   const [answer, setAnswer] = useState(null)
   const people = useMemo(() => p.entities?.filter((e) => e.kind === 'character') ?? [], [p])
   const name = useMemo(() => cast(p), [p])
   const selected = p.works?.find((w) => value === 'work:' + w.id)
-  const hidden = new Set(selected?.units.flatMap((u) => (u.result?.draft ? (u.result.pages ?? []) : [])))
+  const missing = !!value && !selected && !people.some((e) => value === 'actor:' + e.id)
   const maximum =
     selected?.id === 'main'
-      ? p.passages.filter((t) => !hidden.has(t.id)).length
-      : (selected?.units.filter((u) => u.result && !u.result.draft).length ?? 0)
+      ? publicationCounts(p.passages.length, p.works).cut
+      : selected
+        ? publishedUnits(selected).length
+        : 0
   const upto = Math.min(cut, maximum)
-  const key = JSON.stringify([request, value, time, upto])
+  const [cursor, turn] = usePageState(memory, 'lensPage', null)
+  const scope = JSON.stringify([request, value, time, upto])
+  const offset = cursor?.scope === scope ? cursor.offset : 0
+  const key = JSON.stringify([scope, offset])
   useEffect(() => {
-    if (!value) return
+    if (!value || missing) return
     let active = true
     const query = selected
       ? { op: 'lineRead', scope: { request, mode: 'reader', work: selected.id, cut: upto, at: time } }
       : { op: 'historyLens', request, actor: value.slice(6), at: time }
-    action(query).then((result) => {
-      if (active) setAnswer({ key, result })
-    })
+    action({ ...query, offset }).then(
+      (result) => {
+        if (active) setAnswer({ key, result })
+      },
+      () => {
+        if (active) setAnswer({ key })
+      }
+    )
     return () => {
       active = false
     }
   }, [key])
   const data = answer?.key === key ? answer.result : null
+  const page = data?.page
   const rows =
     data?.rows ??
     data?.passages ??
@@ -187,15 +227,9 @@ export function HistoryLens({ value, onChange, head, action }) {
   return (
     <section className="dwLens">
       <div className="dwProdLinks dwSceneNav">
-        <select
-          aria-label="核对视角"
-          value={value}
-          onChange={(e) => {
-            onChange(e.target.value)
-            setCut(1)
-          }}
-        >
+        <select aria-label="核对视角" value={value} onChange={(e) => onChange(e.target.value)}>
           <option value="">作者全貌</option>
+          {missing && <option value={value}>原视角已不存在，请重新选择</option>}
           {people.map((e) => (
             <option value={'actor:' + e.id} key={e.id}>
               {name(e.id)} · 当时见闻
@@ -229,7 +263,12 @@ export function HistoryLens({ value, onChange, head, action }) {
               min={0}
               max={maximum}
               value={upto}
-              onChange={(e) => setCut(Math.min(maximum, Math.max(0, Math.floor(Number(e.target.value)))))}
+              onChange={(e) =>
+                setCuts({
+                  ...cuts,
+                  [value]: Math.min(maximum, Math.max(0, Math.floor(Number(e.target.value))))
+                })
+              }
             />{' '}
             / {maximum}
           </label>
@@ -243,23 +282,48 @@ export function HistoryLens({ value, onChange, head, action }) {
               : '仅核对登记的感知和已送达消息，不代表人物认可其内容。'}
             作者对话仍保留原有上下文。
           </small>
+          {selected && time < through && (
+            <div className="dwProof">
+              <small>先按作品顺序取到已读位置，再隐藏较晚的叙述。倒叙时，前文可能暂时不可见。</small>
+              <button onClick={() => setTime(through)}>按作品顺序连读</button>
+            </div>
+          )}
+          {page && page.total > page.size && (
+            <div className="dwProdLinks" aria-label="回看翻页">
+              <button
+                disabled={page.previous === undefined}
+                onClick={() => turn({ scope, offset: page.previous })}
+              >
+                ‹ 回看上一页
+              </button>
+              <small>
+                已筛选 · {page.offset + 1}–{page.offset + page.size} / {page.total}{' '}
+                {selected ? (selected.id === 'main' ? '段' : '场') : '条'}
+              </small>
+              <button disabled={page.next === undefined} onClick={() => turn({ scope, offset: page.next })}>
+                回看下一页 ›
+              </button>
+            </div>
+          )}
           <div className="dwWorkText" aria-label="视角内容">
-            {!data
-              ? answer?.key === key
-                ? '暂时无法读取'
-                : '正在核对…'
-              : !rows.length
-                ? '此处尚无可见内容。'
-                : rows.map((r, i) => (
-                    <div key={i}>
-                      {r.via && (
-                        <b>
-                          T{r.at} · {channel[r.via] ?? r.via}
-                        </b>
-                      )}
-                      {r.text}
-                    </div>
-                  ))}
+            {missing
+              ? '当前版本没有这个视角，请重新选择。'
+              : !data
+                ? answer?.key === key
+                  ? '暂时无法读取'
+                  : '正在核对…'
+                : !rows.length
+                  ? '此处尚无可见内容。'
+                  : rows.map((r, i) => (
+                      <div key={i}>
+                        {r.via && (
+                          <b>
+                            T{r.at} · {channel[r.via] ?? r.via}
+                          </b>
+                        )}
+                        {r.text}
+                      </div>
+                    ))}
           </div>
         </>
       )}
@@ -267,9 +331,82 @@ export function HistoryLens({ value, onChange, head, action }) {
   )
 }
 
-export function Coverage({ items, p, cite, showEvent, busy }) {
+function Binding({ row, p, base, busy, save, visit, openPassage }) {
+  const [why, explain] = useState('')
+  const caption = {
+    ready: '可关联',
+    planned: '已有节点，待编排',
+    missing: '缺少剧情节点',
+    conflict: '需核对',
+    deferred: '已有处理决定'
+  }
+  const pos = p.passages.findIndex((t) => t.id === row.first)
+  return (
+    <div className="dwBinding">
+      <b>{caption[row.state]}</b>　{row.event} · {row.count} 段<p>{p.passages[pos]?.text.slice(0, 110)}</p>
+      {row.reason && <small>{row.reason}</small>}
+      <div className="dwProdLinks">
+        <button data-return-key={'legacy:' + row.first} onClick={() => openPassage(pos)}>
+          原段 ↗
+        </button>
+        {row.beat && (
+          <button
+            data-return-key={'source:' + row.first}
+            onClick={() => visit({ nodes: true, beat: row.beat })}
+          >
+            剧情节点 ↗
+          </button>
+        )}
+        {row.unit && (
+          <>
+            <button onClick={() => visit({ work: 'main', unit: row.unit })}>核对场次 · {row.unit} ↗</button>
+            <button
+              disabled={busy || !base}
+              onClick={() =>
+                save(('关联旧稿 · ' + row.unit).slice(0, 200), {
+                  op: 'work.bind',
+                  unit: row.unit,
+                  event: row.event
+                })
+              }
+            >
+              送审关联
+            </button>
+          </>
+        )}
+      </div>
+      {row.state === 'missing' && (
+        <details>
+          <summary>暂缓补建</summary>
+          <label>
+            暂缓原因
+            <input value={why} maxLength={1200} onChange={(e) => explain(e.target.value)} />
+          </label>
+          <button
+            disabled={!why.trim() || busy || !base}
+            onClick={() =>
+              save('暂缓补建', {
+                op: 'script.defer',
+                event: row.event,
+                status: 'deferred',
+                reason: why.trim()
+              })
+            }
+          >
+            送审暂缓决定
+          </button>
+        </details>
+      )}
+    </div>
+  )
+}
+
+export function Coverage({ items, p, index, base, memory, cite, showEvent, busy, save, openPassage, visit }) {
   const track = trackNames(p)
   const { missing, unbound, summaries, deferred } = items
+  const [offset, move] = usePageState(memory, 'bindingOffset', 0)
+  const queue = useMemo(() => bindingQueue(p, index, unbound), [p, index, unbound])
+  const start = Math.max(0, Math.min(offset, Math.floor((queue.length - 1) / 6) * 6))
   if (!missing.length && !unbound.length && !summaries.length && !deferred.length) return null
   return (
     <details className="dwCoverage" open={!!unbound.length || !!missing.length}>
@@ -277,7 +414,28 @@ export function Coverage({ items, p, cite, showEvent, busy }) {
         补建核对 · 未关联原稿 {unbound.length} · 缺节点 {missing.length} · 待展开 {summaries.length}
       </summary>
       <div className="dwProof">
-        {unbound.length > 0 && <strong>手稿有 {unbound.length} 个场景尚未关联剧本</strong>}
+        {unbound.length > 0 && (
+          <>
+            <strong>手稿有 {unbound.length} 个场景尚未关联剧本</strong>
+            <small>按已采纳 v{base} 核对，每次只关联所选事件的连续原段。采纳后刷新清单。</small>
+            {queue.slice(start, start + 6).map((row) => (
+              <Binding key={row.first} {...{ row, p, base, busy, save, openPassage, visit }} />
+            ))}
+            {queue.length > 6 && (
+              <div className="dwProdLinks">
+                <button disabled={!start} onClick={() => move(start - 6)}>
+                  上页
+                </button>
+                <span>
+                  {start + 1}–{Math.min(queue.length, start + 6)} / {queue.length}
+                </span>
+                <button disabled={start + 6 >= queue.length} onClick={() => move(start + 6)}>
+                  下页
+                </button>
+              </div>
+            )}
+          </>
+        )}
         {missing.slice(0, 6).map((r) => (
           <div key={r.event}>
             <button onClick={() => showEvent(r.event)}>

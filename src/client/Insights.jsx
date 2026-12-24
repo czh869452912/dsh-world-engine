@@ -1,5 +1,6 @@
 import { ReferenceButton } from './ReferenceButton.jsx'
 import { Stations } from './DestinationIndex.jsx'
+import { ProductionAgenda } from './ProductionAgenda.jsx'
 import { usePageState } from './usePagePosition.js'
 import { Dossier, DossierGrid } from './Dossier.jsx'
 import { DossierEditor } from './DossierEditor.jsx'
@@ -51,6 +52,7 @@ const title = (e) => e.fragment?.title || e.decision?.rule || e.id
 export function Digest({
   desk,
   data,
+  action,
   go,
   showEvent,
   open,
@@ -95,6 +97,7 @@ export function Digest({
         </button>
       )}
       <Stations {...{ go, desk }} available={!!data.lines.length} />
+      {data.scriptEnabled && <ProductionAgenda {...{ data, go, inspect, showEvent, memory, action }} />}
       {children}
       {head.base >= 0 && (!!story.entities.length || !!page || !!last) && (
         <Edition {...{ data, story, inspect, go, agenda }} />

@@ -2,6 +2,7 @@ import { reference } from './composer.js'
 import React, { useState } from 'react'
 import { Revisions } from './Revisions.jsx'
 import { DraftMaterials } from './WritingPreview.jsx'
+import { perception } from './characters.js'
 
 export async function requestRevision({ task, step, head, status, request }, ask, action) {
   const latest = await action({ op: 'task', task, step })
@@ -67,6 +68,7 @@ export function ReviewButtons({ decide, deciding, revision, blocked }) {
 
 export function DraftActions({ report, ask, action, inspect, fail }) {
   const [busy, setBusy] = useState(false)
+  const [selected, choose] = useState([])
   const { task, step, status, writing } = report
   const resume = async (submit) => {
     if (busy) return
@@ -110,6 +112,45 @@ export function DraftActions({ report, ask, action, inspect, fail }) {
       {report.validation.production?.map(({ work, unit, beat, reason }, i) => (
         <p key={i}>{[work, unit, beat, reason].filter(Boolean).join(' · ')}</p>
       ))}
+      {report.suggestions && (
+        <div className="dwProof dwSuggestedQuotes">
+          <strong>{report.suggestions.title} · 写稿者建议的引文</strong>
+          <p>核对感知和成稿原句。确认后只把勾选项记入下一步草稿。直接修订或送审将略过这些建议。</p>
+          {report.suggestions.rows.map(({ at, via, scope, source, link }, i) => (
+            <label key={i}>
+              <input
+                type="checkbox"
+                disabled={busy}
+                checked={selected.includes(i)}
+                onChange={(e) =>
+                  choose(e.target.checked ? [...selected, i] : selected.filter((n) => n !== i))
+                }
+              />
+              <span>
+                <small>
+                  T{at} · {perception[via] ?? (scope === 'external' ? '外部观察' : '叙述者')} · {source}
+                </small>
+                {link.shot ? '镜头 ' + link.shot : '第 ' + link.row + ' 行'} · “{link.quote}”
+              </span>
+            </label>
+          ))}
+          <button
+            disabled={busy || selected.length === 0}
+            onClick={async () => {
+              setBusy(true)
+              try {
+                await action({ op: 'confirmQuotes', task, step, selected })
+              } catch (error) {
+                fail(String(error))
+              } finally {
+                setBusy(false)
+              }
+            }}
+          >
+            确认 {selected.length} 条引文并另存一步
+          </button>
+        </div>
+      )}
       {report.confirmation && (
         <div className="dwProof">
           <strong>复核后保留原稿</strong>

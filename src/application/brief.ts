@@ -1,6 +1,7 @@
-import { assessDelivery } from '../project/delivery.js'
+import { workReview } from '../project/workReview.js'
 import { scriptIndex, scriptTimeline } from '../project/script.js'
 import { coverageCounts } from '../project/coverage.js'
+import { publicationCounts } from '../project/publication.js'
 import { storyText } from '../project/history.js'
 import type { Library } from '../project/store.js'
 import type { View } from '../knowledge/graph.js'
@@ -216,7 +217,7 @@ export function authorBrief(db: Library, head: NonNullable<ReturnType<Library['h
     line: book,
     base,
     horizon: through,
-    cut: p.passages.length,
+    ...publicationCounts(p.passages.length, p.works),
     ...(db.registry.domains.some((d) => d.id === 'script') && {
       script: {
         count: p.beats?.length ?? 0,
@@ -304,7 +305,8 @@ export function authorBrief(db: Library, head: NonNullable<ReturnType<Library['h
     add(
       'works',
       (p.works ?? []).map((w) => {
-        const r = assessDelivery(w)
+        const { delivery: r, review } = workReview(w, index.pageVersions)
+        const changed = review.filter((u) => u.changed)
         return {
           id: w.id,
           title: w.title,
@@ -313,6 +315,7 @@ export function authorBrief(db: Library, head: NonNullable<ReturnType<Library['h
           total: r.total,
           written: r.written,
           ready: r.ready,
+          ...(changed.length && { changedPages: { units: changed.length, next: changed[0].unit } }),
           next: r.remaining[0]?.id
         }
       }),

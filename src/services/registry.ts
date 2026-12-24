@@ -1,6 +1,6 @@
 import type { AuthorInput, Fragment, assemble } from './context.js'
 import { z } from 'zod'
-import type { Project, compiledActions } from '../project/model.js'
+import type { Beat, Project, compiledActions } from '../project/model.js'
 import type { View } from '../knowledge/graph.js'
 import type { WorkModule } from './outputs.js'
 import type { ScriptIndex } from '../project/script.js'
@@ -20,7 +20,12 @@ export interface GraphWriter {
 export type Verdict = { ok: boolean; reason?: string; [key: string]: unknown }
 export type Command = { op: string; [key: string]: unknown }
 export type Check = { kind: string; [key: string]: unknown }
-export type EditContext = { registry: Registry; script(): ScriptIndex; digest(input: unknown): string }
+export type EditContext = {
+  registry: Registry
+  script(): ScriptIndex
+  digest(input: unknown): string
+  stepVersions: WeakMap<Beat, string>
+}
 export function operation<T extends Command>(
   schema: z.ZodType<T, z.ZodTypeDef, unknown>,
   help: string,
@@ -65,6 +70,23 @@ export type Panel = {
 // A domain can generate graph nodes without an entity declaration. Report the
 // editable source (including future definitions), not only the current edges.
 export type EntityLink = (kind: string, id: string | undefined, source: string, field: string) => void
+// Simulation plugins compile world inputs only. New fields in Project do not
+// implicitly become simulation inputs. Each provider receives its own copy.
+export type SimulationInput = Readonly<
+  Pick<
+    Project,
+    | 'world'
+    | 'branch'
+    | 'horizon'
+    | 'domains'
+    | 'actions'
+    | 'goals'
+    | 'rules'
+    | 'extensions'
+    | 'entities'
+    | 'relations'
+  >
+>
 export interface Domain {
   workModules?: WorkModule[]
   /** Limit projections to relevant projects. Commands and replay stay available. */
@@ -78,7 +100,7 @@ export interface Domain {
   checks?: Record<string, ReturnType<typeof condition>>
   simulation?: {
     version: string
-    compile: (data: unknown, project: Readonly<Project>) => z.infer<typeof compiledActions>
+    compile: (data: unknown, project: SimulationInput) => z.infer<typeof compiledActions>
   }
   context?: (input: AuthorInput) => Fragment[]
   graph?: (view: View, at: number, writer: GraphWriter) => void

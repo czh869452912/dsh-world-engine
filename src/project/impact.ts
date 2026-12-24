@@ -82,7 +82,6 @@ export function revisionImpact(before: Snapshot, after: Snapshot, events: Change
             return [{ ...r, page, shot, row: link.row, quote: link.quote, active }]
           }
         )
-        if (!links.length && !u.beats.some((id) => beats.has(id))) return []
         return [{ work: w.id, unit: u.id, pages: u.result?.pages ?? [], ...(links.length && { links }) }]
       })
     )
@@ -147,7 +146,13 @@ export function revisionImpact(before: Snapshot, after: Snapshot, events: Change
         ? [{ name: asset.name, mediaId: asset.mediaId, revision: asset.revision, links }]
         : []
     })
-    return { ...graph, passages: refs, promises, assets, ...(beats.size && { beats: [...beats], units }) }
+    return {
+      ...graph,
+      passages: refs,
+      promises,
+      assets,
+      ...((beats.size || units.length) && { beats: [...beats], units })
+    }
   }
   return { before: scan(before), after: scan(after) }
 }

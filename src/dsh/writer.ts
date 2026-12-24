@@ -47,11 +47,27 @@ export function registerWriter(ctx: Context, db: Library, book: string, config: 
     defineTool({
       name: 'world_edit',
       description:
-        '只保存本场作品草稿。小说给 paragraphs 段落数组，其他作品按简报给 output。保存后等作者审阅。',
-      parameters: { paragraphs: { type: 'array', items: { type: 'string' } }, output: { type: 'json' } },
+        '只保存本场作品草稿。小说给 paragraphs 段落数组，其他作品按简报给 output。可用 quotes 建议引文，index 对应 scene.perceptions 中的 index，按它取 visible[index]，prompts 仅为作者提示。row 从 1 数，quote 为成稿原句。逐字对白须完整。建议须作者确认。',
+      parameters: {
+        paragraphs: { type: 'array', items: { type: 'string' } },
+        output: { type: 'json' },
+        quotes: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              index: { type: 'integer' },
+              row: { type: 'integer' },
+              quote: { type: 'string' }
+            },
+            additionalProperties: false
+          }
+        }
+      },
       output,
       async execute(args, exec) {
-        if (Object.keys(args).some((k) => k !== 'paragraphs' && k !== 'output')) throw unavailable()
+        if (Object.keys(args).some((k) => !['paragraphs', 'output', 'quotes'].includes(k)))
+          throw unavailable()
         try {
           const { base } = source(exec.agent?.session.id)
           editTask(
@@ -72,7 +88,9 @@ export function registerWriter(ctx: Context, db: Library, book: string, config: 
                 }
               ]
             },
-            true
+            true,
+            undefined,
+            args.quotes === undefined ? undefined : { work: pin.work, unit: pin.unit, quotes: args.quotes }
           )
           return JSON.stringify({ saved: true })
         } catch {

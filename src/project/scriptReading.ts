@@ -2,8 +2,10 @@ import type { View } from '../knowledge/graph.js'
 import { storyTracks } from './threads.js'
 import { historyState, stepsOf, stepSource } from './history.js'
 import { usageEvidence } from './historyReview.js'
+import { currentBasis } from './works.js'
 import { scriptIndex } from './script.js'
 import { scriptCoverage } from './coverage.js'
+import { bindingQueue } from './bindings.js'
 export { scriptCoverage } from './coverage.js'
 import { sourceId } from './evidence.js'
 
@@ -35,7 +37,8 @@ export function scriptReading(
       coverage !== 'deferred'
     )
       throw Error('coverage 可选 missing、unbound、summaries 或 deferred')
-    return { coverage, ...page<unknown>(c[coverage], offset) }
+    const rows = coverage === 'unbound' ? bindingQueue(v.project, scriptIndex(v), c.unbound) : c[coverage]
+    return { coverage, ...page<unknown>(rows, offset) }
   }
   const index = scriptIndex(v)
   if (event) {
@@ -70,7 +73,11 @@ export function scriptReading(
     const when = source && index.events.get(sourceId(source))?.at
     const links = (v.project.works ?? []).flatMap((w) =>
       w.units.flatMap((u) => {
-        if (!u.beats.includes(b.id)) return []
+        if (!u.beats.includes(b.id) || !u.result?.uses?.length) return []
+        const current = currentBasis(w, u, index)
+        // Legacy results have no saved pick identities. Never guess them from
+        // the replacement plan when the old basis is no longer verifiable.
+        if (!current && !u.result.evidence) return []
         return usageEvidence(v.project, w, u, index.pages).flatMap((e) =>
           e.reference?.beat === b.id && e.reference.step === step
             ? [
@@ -85,7 +92,7 @@ export function scriptReading(
                   pageVersion: u.result?.pageVersions?.[e.link.row - 1],
                   row: e.link.row,
                   shot: e.shot,
-                  active: e.active
+                  active: e.active && current
                 }
               ]
             : []

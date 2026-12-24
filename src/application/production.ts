@@ -7,49 +7,95 @@ import { writingBrief } from '../project/works.js'
 import { assessDelivery } from '../project/delivery.js'
 import { productionIssues } from '../project/productionReview.js'
 import { changes } from '../project/changes.js'
+import { productionChanges, lostDisclosure, type ProductionChange } from '../project/productionChanges.js'
+import { readerChange } from '../project/publication.js'
 
 // Keep complete IDs and whole rows. A long batch must not displace the next scene.
 export const productionLimit = 6144
+
+// Prioritize losses over excerpts when a brief must omit changes.
+function priority(change: ProductionChange) {
+  return !!(change.removal || change.publication) || lostDisclosure(change)
+}
+
+export function productionDelta(
+  rows: ProductionChange[],
+  options: { limit: number; offset: number } | { limit: number; max: number }
+) {
+  const paged = 'offset' in options
+  const { limit } = options
+  const offset = paged ? options.offset : 0
+  const max = paged ? productionLimit - 140 : options.max
+  const changes = []
+  let size = 0
+  const ordered = [...rows.filter(priority), ...rows.filter((r) => !priority(r))]
+  for (const row of ordered.slice(offset, offset + limit)) {
+    const n = JSON.stringify(row).length + 1
+    // A receipt may omit any number of entries. A cursor must consume at
+    // least one full row, even when an escaped source ID exceeds the budget.
+    if (n + size > max && (!paged || changes.length)) break
+    changes.push(row)
+    size += n
+  }
+  const losses = rows.filter(lostDisclosure).length
+  return {
+    changes,
+    total: rows.length,
+    omitted: Math.max(0, rows.length - offset - changes.length),
+    ...(losses && { losses })
+  }
+}
 
 export function productionSummary(
   before: View,
   after: View,
   registry: Registry,
-  target: 'tool' | 'card' = 'tool'
+  target: 'tool' | 'card' = 'tool',
+  delta = productionChanges(before.project, after.project),
+  alreadyChecked = false
 ) {
-  const beats = changes(before.project.beats ?? [], after.project.beats ?? [])
-  const works = changes(before.project.works ?? [], after.project.works ?? [])
+  if (alreadyChecked && !delta.length) return
+  const changedBeats = new Set(delta.flatMap((d) => (d.kind === 'beat' && d.beat ? [d.beat] : [])))
+  const changedWorks = new Set(delta.flatMap((d) => (d.work ? [d.work] : [])))
+  const beats = changes(
+    (before.project.beats ?? []).filter((b) => changedBeats.has(b.id)),
+    (after.project.beats ?? []).filter((b) => changedBeats.has(b.id))
+  )
+  const oldWorks = new Map(before.project.works?.map((w) => [w.id, w]))
+  const newWorks = new Map(after.project.works?.map((w) => [w.id, w]))
+  const changedUnits = new Map<string, Set<string>>()
+  for (const row of delta) {
+    if (!row.work || !row.unit) continue
+    const set = changedUnits.get(row.work) ?? new Set()
+    set.add(row.unit)
+    changedUnits.set(row.work, set)
+  }
   const problems = new Map<string, ReturnType<typeof productionIssues>>()
-  if (after.project.works?.length) {
+  if (!alreadyChecked && after.project.works?.length) {
     for (const issue of productionIssues(after)) {
       if (!issue.work) continue
       const problemsHere = problems.get(issue.work) ?? []
       problemsHere.push(issue)
       problems.set(issue.work, problemsHere)
     }
-    for (const id of problems.keys()) {
-      if (!works.some((w) => w.id === id))
-        works.push({
-          id,
-          before: before.project.works?.find((w) => w.id === id),
-          after: after.project.works.find((w) => w.id === id)
-        })
-    }
+    for (const id of problems.keys()) changedWorks.add(id)
   }
-  if (!beats.length && !works.length) return
+  const works = [...changedWorks].map((id) => ({ id, before: oldWorks.get(id), after: newWorks.get(id) }))
+  if (!beats.length && !works.length && !delta.length) return
   const index = scriptIndex(after)
   const reports = new Map(
     works.flatMap((w) => (w.after ? [[w.id, assessDelivery(w.after, {}, problems.get(w.id))] as const] : []))
   )
   const scenes = works.flatMap((w) =>
-    changes(w.before?.units ?? [], w.after?.units ?? []).flatMap(({ after: u }) => {
-      if (!u) return []
+    (w.after?.units ?? []).flatMap((u) => {
+      if (!changedUnits.get(w.id)?.has(u.id)) return []
       const issues = reports.get(w.id)?.byUnit.get(u.id)
       return [
         {
           work: w.id,
           unit: u.id,
           written: !!u.result,
+          ...(u.result?.draft && { draft: true }),
           ready: !issues,
           ...(u.result && issues && { gaps: issues.slice(0, 2) }),
           notes: u.result?.notes?.slice(0, 2).map((note) => note.slice(0, 120)),
@@ -74,7 +120,7 @@ export function productionSummary(
   }
   const card = target === 'card'
   const next = card ? undefined : nextScene()
-  let budget = card ? 256000 : productionLimit - 365 - JSON.stringify(next ?? null).length
+  let budget = card ? 256000 : productionLimit - 440 - JSON.stringify(next ?? null).length
   function fit<T>(rows: T[], max: number) {
     const result: T[] = []
     let available = Math.min(budget, max)
@@ -96,6 +142,9 @@ export function productionSummary(
       total: reports.get(w.id)?.total,
       written: reports.get(w.id)?.written,
       ready: reports.get(w.id)?.ready,
+      ...(delta.some((d) => d.work === w.id && (d.publication || d.removal)) && {
+        reader: readerChange(before.project, after.project, w.id)
+      }),
       ...(w.after?.module === 'storyboard' && {
         seconds: reports.get(w.id)?.seconds,
         shots: w.after.units.reduce((total, u) => total + (u.result?.blocks?.length ?? 0), 0)
@@ -110,6 +159,11 @@ export function productionSummary(
     })),
     950
   )
+  const detail = delta.filter((d) => d.kind !== 'beat' && d.kind !== 'work')
+  const diff = detail.length
+    ? productionDelta(detail, { max: card ? 8000 : Math.min(budget, 1100), limit: card ? 12 : 5 })
+    : undefined
+  if (diff) budget -= JSON.stringify(diff).length
   const labels = new Map(
     after.project.entities?.filter((e) => e.kind === 'thread').map((e) => [e.id, e.name])
   )
@@ -144,6 +198,7 @@ export function productionSummary(
     beats: nodes,
     works: namedWorks,
     units,
+    ...(diff && { diff }),
     ...(nodes.length < beats.length || namedWorks.length < works.length || units.length < scenes.length
       ? {
           omitted: {
