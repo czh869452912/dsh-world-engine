@@ -1,14 +1,16 @@
 import { z } from 'zod'
 import { digest } from '../project/digest.js'
 import { id, uses } from '../project/model.js'
-import { activeViews, type AuthorSettings } from '../project/preferences.js'
-import { readableBlocks, scriptIndex, scriptTimeline, unitById } from '../project/script.js'
+import type { View } from '../knowledge/graph.js'
+import { activeViews, type AuthorSettings, type FollowView } from '../project/preferences.js'
+import { matchesPages, readableBlocks, scriptIndex, scriptTimeline, unitById } from '../project/script.js'
 import { currentBasis, material, visibleScene } from '../project/works.js'
+import { earlierScene } from '../knowledge/viewContext.js'
 import { viewLookup } from '../knowledge/viewLookup.js'
 import { usageEvidence } from '../project/historyReview.js'
 import type { Library } from '../project/store.js'
-import { applyBatch } from './operations.js'
-import { candidate, editTask, review } from './tasks.js'
+import { applyBatch, type Command } from './operations.js'
+import { candidate, editTask, review, type ViewWrite, viewProof } from './tasks.js'
 
 // This is a separate, author-enabled path from the per-unit manual writer.
 // No caller text, title, private ids, goal, instructions or tool history
@@ -30,7 +32,11 @@ export function authorized(
     db.bound(session) !== book
   )
     throw Error('独立跟随稿已变化，请先读取最新草稿。')
-  const data = JSON.parse(row.payload) as { session?: string; settings?: AuthorSettings }
+  const data = JSON.parse(row.payload) as {
+    session?: string
+    settings?: AuthorSettings
+    viewWrites?: ViewWrite[]
+  }
   const live = db.authorSettings(session, book)
   const settings = activeViews(data.settings).find((v) => v.work === work)
   const granted = activeViews(live).find((v) => v.work === work)
@@ -41,7 +47,7 @@ export function authorized(
     digest(settings) !== digest(granted)
   )
     throw Error('本会话、本线和本稿须同时授权相同的独立视角跟随。请核对创作设置。')
-  return { base: row.base, settings }
+  return { base: row.base, settings, writes: data.viewWrites }
 }
 
 export function prepareView(
@@ -55,10 +61,27 @@ export function prepareView(
 ) {
   const r = review(db, book, task)
   const f = r.validation.follow
-  if (!f?.isolated || !f.plan || f.order || !f.remaining || r.validation.journey?.hold)
+  if (r.followPause || r.validation.journey?.hold)
+    throw Error('本稿已暂停。作者要求继续时先用 world_edit({draft,resume:true,changes:[]}) 恢复。')
+  if (f && !f.remaining && !f.reviews && !f.order && !f.blocked)
+    throw Error(
+      '没有可交给独立视角的下一场，当前各卷已经跟上。停止调用 writeView，按 world_read({draft}) 最外层 next 继续。'
+    )
+  if (!f?.isolated || !f.plan || f.order || (!f.remaining && !f.repair))
     throw Error('没有可交给独立视角的下一场，请按 validation.follow 核对缺场、取材和原引文。')
   const { profile, plan, work: workId } = f
-  const { base, settings } = authorized(db, session, book, task, step, workId)
+  const { base, settings, writes } = authorized(db, session, book, task, step, workId)
+  const current = candidate(db, book, task, step)
+  const prior = f.repair && writes?.find((w) => w.unit === plan.unit && w.work === workId)
+  const operations = f.unit ? [] : profile ? [profile, plan] : [plan]
+  if (f.repair) {
+    if (chapter !== undefined) throw Error('来源复核保留原章名，请省略 chapter。')
+    const { unit } = unitById(current.project, workId, plan.unit)
+    if (!prior || prior.proof !== viewProof(unit, scriptIndex(current).pageVersions))
+      throw Error('缺少本稿原视角的写入证明，停止修订，请作者核对。')
+    const { id: unitId, version, selection, result, ...original } = unit
+    operations.push({ ...plan, ...original, unit: unitId, at: plan.at, picks: plan.picks })
+  }
   if (chapter !== undefined && workId !== 'main')
     throw Error('只有原手稿 main 可以指定章名，其他视角按场次写入。')
   const missingDialogue = f.dialogueReview?.some((r) => r.work === workId && r.needsReview)
@@ -69,9 +92,68 @@ export function prepareView(
   if (unheard !== undefined && !missingDialogue) throw Error('当前视角无需 unheard，请省略。')
   const note = unheard === undefined ? undefined : z.string().trim().min(4).max(240).parse(unheard)
   const heading = chapter !== undefined ? id.parse(chapter) : undefined
-  const operations = f.unit ? [] : profile ? [profile, plan] : [plan]
   const parsed = operations.map((o) => db.registry.parser('op').parse(o))
-  const v = applyBatch(candidate(db, book, task, step).project, parsed, 'view-preview', db.registry)
+  const v = applyBatch(current.project, parsed, 'view-preview', db.registry)
+  const approved = db.workingHead(book)!.project.works
+  const packet = projectView(v, settings, plan, approved)
+  const { work, unit } = unitById(v.project, workId, plan.unit)
+  // Pre-upgrade tasks only stored the output proof. Rebuild the old
+  // projection from the writing step. A later valid scene can already
+  // have different knowledge (e.g. an expired field or a changed memory).
+  function previousScope(saved: ViewWrite) {
+    if (saved.scope) return saved.scope
+    for (let i = step - 1; i > 0; i--) {
+      const row = db.task(book, task, i)
+      if (!row || row.base !== base) break
+      const data = JSON.parse(row.payload)
+      if (
+        data.session !== session ||
+        !data.viewWrites?.some(
+          (w: ViewWrite) => w.work === workId && w.unit === plan.unit && w.proof === saved.proof
+        )
+      )
+        break
+      if (
+        !data.operations?.some(
+          (op: Command) => op.op === 'work.write' && (op.work ?? 'main') === workId && op.unit === plan.unit
+        )
+      )
+        continue
+      const old = candidate(db, book, task, i)
+      const previous = unitById(old.project, workId, plan.unit)
+      const index = scriptIndex(old)
+      if (viewProof(previous.unit, index.pageVersions) !== saved.proof) break
+      if (!currentBasis(previous.work, previous.unit, index)) break
+      return projectView(old, settings, plan, approved).scope
+    }
+  }
+  const reuse = prior &&
+    packet.scope === previousScope(prior) &&
+    unit.result && {
+      paragraphs: readableBlocks(current.project, work, unit).map((b) => b.text),
+      uses: unit.result.uses
+    }
+  return {
+    ...packet,
+    operations,
+    chapter: heading,
+    unheard: note,
+    label: (work.title || workId) + ' · ' + (f.scene?.title ?? plan.beats[0]),
+    work: workId,
+    unit: plan.unit,
+    base,
+    reuse,
+    prior
+  }
+}
+
+function projectView(
+  v: View,
+  settings: FollowView,
+  plan: { unit: string; beats: string[] },
+  approved: View['project']['works']
+) {
+  const workId = settings.work
   const index = scriptIndex(v)
   const { unit, work } = unitById(v.project, workId, plan.unit)
   if (work.module !== 'novel' || (workId !== 'main' && work.units.some((u) => u.pov !== unit.pov)))
@@ -79,35 +161,62 @@ export function prepareView(
   const source = material(work, unit, index, v.through)
   const { at, pov, view, perceptions } = visibleScene(v.project, work, unit, source)
   const visible = source.facets.map((f) => f.facet.text)
-  if (!visible.length || visible.length !== plan.picks.length) throw Error('缺少可靠的本场可见材料')
+  if (!visible.length || visible.length !== unit.picks?.length) throw Error('缺少可靠的本场可见材料')
   // Only the previously accepted, shareable style, plus the selected
   // character's own voice. Never copy another character's voice list.
-  const approved = db.workingHead(book)!.project.works
   const style = approved?.find((w) => w.id === workId)?.style ?? approved?.find((w) => w.id === 'main')?.style
   const voice = settings.voice ?? style?.voices?.find((v) => v.actor === unit.pov)?.voice
+  const beat = source.basis.beats[0]
+  const start = Math.min(...source.basis.events.map((e) => e.at))
   const earlier: string[] = []
+  const manuscript: { at: number; text: string; paragraph: number; part: number }[] = []
   const position = work.units.indexOf(unit)
-  const positions = new Map(scriptTimeline(index).map(({ beat }, i) => [beat.id, i]))
+  const timeline = scriptTimeline(index)
+  const positions = new Map(timeline.map(({ beat }, i) => [beat.id, i]))
   const current = positions.get(plan.beats[0])!
-  for (let i = position - 1; i >= 0 && earlier.length < 2; i--) {
+  // Index once for long primary manuscripts. The accepted reading order
+  // can differ from the order in which paragraph ids were allocated.
+  const pageOrder = work.id === 'main' ? new Map(v.project.passages.map((p, i) => [p.id, i])) : undefined
+  for (let i = position - 1; i >= 0; i--) {
     const prev = work.units[i]
     if (
       prev.pov !== unit.pov ||
       prev.view !== unit.view ||
       !prev.result ||
       prev.result.draft ||
-      prev.beats.some((b) => (positions.get(b) ?? Infinity) >= current) ||
-      (prev.tellingAt ?? prev.at ?? 0) > at ||
+      prev.beats.some(
+        (b) =>
+          (positions.get(b) ?? Infinity) >= current || !earlierScene(index, index.beats.get(b)!, beat, start)
+      ) ||
+      (prev.tellingAt ?? prev.at ?? 0) > start ||
+      !matchesPages(prev, index.pageVersions) ||
       !currentBasis(work, prev, index) ||
       !usageEvidence(v.project, work, prev, index.pages).some((link) => link.active)
     )
       continue
-    const prose = readableBlocks(v.project, work, prev)
-      .map((row) => row.text)
-      .join('\n')
-    earlier.unshift(prose.slice(-450).replace(/^[\uDC00-\uDFFF]/, ''))
+    const blocks =
+      pageOrder && prev.result.pages
+        ? prev.result.pages
+            .map((id) => pageOrder.get(id)!)
+            .sort((a, b) => a - b)
+            .map((i) => v.project.passages[i])
+        : readableBlocks(v.project, work, prev)
+    const when =
+      prev.tellingAt ??
+      prev.at ??
+      Math.max(
+        ...prev.beats.map((id) => (positions.get(id) === undefined ? 0 : timeline[positions.get(id)!].at))
+      )
+    for (const [row, block] of blocks.entries()) {
+      // Bound each retrieved paragraph, preserving Unicode characters.
+      const parts = block.text.match(/[\s\S]{1,1300}/gu) ?? []
+      for (const [part, text] of parts.entries())
+        manuscript.push({ at: when, paragraph: row + 1, part: part + 1, text })
+    }
+    const prose = blocks.map((row) => row.text).join('\n')
+    if (earlier.length < 2) earlier.unshift(prose.slice(-450).replace(/^[\uDC00-\uDFFF]/, ''))
   }
-  const start = Math.min(...source.facets.map((f) => f.at))
+  const labels = new Map(v.project.entities?.map((e) => [e.kind + ':' + e.id, e.name]))
   const global =
     view === 'global'
       ? {
@@ -116,7 +225,13 @@ export function prepareView(
               ? {
                   heading: b.history.heading,
                   start: b.history.start,
-                  steps: b.history.steps?.map((s) => ({ kind: s.kind, text: s.text })),
+                  place: b.place && labels.get(b.place),
+                  steps: b.history.steps?.map((s) => ({
+                    kind: s.kind,
+                    text: s.text,
+                    actor: s.actor && labels.get('character:' + s.actor),
+                    links: s.links?.map((l) => ({ name: labels.get(l.ref), role: l.role }))
+                  })),
                   end: b.history.end
                 }
               : undefined
@@ -139,11 +254,11 @@ export function prepareView(
   // Keep full citations atomic. Only material already projected above
   // can spill into the child's private, read-only index.
   const extra: { text: string; pick?: number; action?: string; step?: number }[] = []
-  const budget = 21000
+  const budget = 18400
   if (JSON.stringify(packet).length > budget) {
     for (const scene of packet.global?.scene ?? []) {
       if (!scene?.steps) continue
-      extra.push(...scene.steps.map(({ text, kind }, step) => ({ text, action: kind, step })))
+      extra.push(...scene.steps.map(({ kind, ...data }, step) => ({ ...data, action: kind, step })))
       scene.steps = undefined
     }
     // A prefix keeps visible[0..n) stable. Paged results carry the original
@@ -154,19 +269,65 @@ export function prepareView(
       extra.unshift({ text, pick: packet.visible.length, ...perception })
     }
   }
-  const { lookup, hints } = viewLookup(v, index, settings, unit.pov, start, at, extra)
-  const input = JSON.stringify({ ...packet, referenceIndex: hints })
+  const {
+    lookup: search,
+    hints,
+    supplied,
+    scope,
+    continuity
+  } = viewLookup(
+    v,
+    index,
+    settings,
+    beat,
+    unit,
+    start,
+    at,
+    extra,
+    manuscript,
+    packet.visible.map((text, pick) => ({ pick, text, ...packet.perceptions?.[pick] }))
+  )
+  const input = JSON.stringify({ ...packet, ...(continuity.length && { continuity }), referenceIndex: hints })
   if (input.length > 24576) throw Error('本场文风与设定索引过长，请精简示例或声线后重试。')
+  // A model cannot cite an unseen index by guessing a late pick number.
+  const seen = new Set(packet.visible.map((_, i) => i))
+  const byKind: Record<string, { searches: number; hits: number }> = {}
+  const research = {
+    byKind,
+    supplied,
+    settings: hints.settingFields,
+    memories: hints.known,
+    facts: hints.worldFacts,
+    perceptions: hints.perceptions,
+    excerpts: earlier.length,
+    manuscript: hints.manuscript,
+    searches: 0,
+    hits: 0
+  }
+  function lookup(args: unknown) {
+    const page = search(args)
+    const kind = (args as { kind?: string }).kind ?? 'all'
+    const counts = (byKind[kind] ??= { searches: 0, hits: 0 })
+    research.searches++
+    counts.searches++
+    if (page.results.length) {
+      research.hits++
+      counts.hits++
+    }
+    for (const row of page.results) if ('pick' in row && row.pick !== undefined) seen.add(row.pick)
+    return page
+  }
   return {
     input,
+    research,
+    moreScene: !!extra.length,
+    seen,
     lookup,
-    operations,
-    chapter: heading,
-    unheard: note,
-    work: workId,
-    unit: plan.unit,
-    base,
-    picks: plan.picks.length
+    at,
+    // Author-only fingerprint. Never send hidden consequences to the child.
+    scope: digest([input, scope, source.basis.plan, source.basis.events, source.facets]),
+    picks: source.facets.length,
+    verbatim: source.facets.map(({ facet }) => (facet.verbatim ? facet.text : undefined))
   }
 }
 const output = z
@@ -176,9 +337,37 @@ const output = z
   })
   .strict()
 
-class MissingReference extends Error {}
-// A failed or cancelled model call never leaves half a plan. The model
-// returns only prose and citations. We assign every operation and id here.
+const question = z.object({ needs: z.string().trim().min(1).max(240) }).strict()
+export function checkViewOutput(job: ReturnType<typeof prepareView>, value: unknown) {
+  const help = question.safeParse(value)
+  if (help.success) return help.data
+  const parsed = output.safeParse(value)
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0]
+    throw Error('请修正 ' + issue.path.join('.') + '。应提交非空 paragraphs 和 uses，或单独提交 needs。')
+  }
+  const { paragraphs, uses } = parsed.data
+  const seen = new Set<string>()
+  for (const [i, link] of uses.entries()) {
+    const field = 'uses[' + i + ']'
+    if (link.shot !== undefined || link.pick >= job.picks)
+      throw Error(field + '.pick 应为 0 到 ' + (job.picks - 1) + ' 的取材编号，不填 shot。')
+    if (!job.reuse && !job.seen.has(link.pick))
+      throw Error(field + '.pick 尚未调阅。请用 world_lookup 的 scene 分页查证或去掉这条引用。')
+    const line = paragraphs[link.row - 1]
+    if (!line) throw Error(field + '.row 应为 1 到 ' + paragraphs.length + ' 的段号。')
+    if (!line.includes(link.quote))
+      throw Error(field + '.quote 必须逐字摘自第 ' + link.row + ' 段，含原标点。')
+    const exact = job.verbatim[link.pick]
+    if (exact && !link.quote.includes(exact)) throw Error(field + '.quote 应包含该片段完整原话。')
+    const key = JSON.stringify(link)
+    if (seen.has(key)) throw Error(field + ' 重复，请移除。')
+    seen.add(key)
+  }
+  return parsed.data
+}
+
+// Only the application commits the validated result, after child teardown.
 export function saveView(
   db: Library,
   session: string,
@@ -186,32 +375,16 @@ export function saveView(
   task: string,
   step: number,
   job: ReturnType<typeof prepareView>,
-  raw: string
+  value: unknown,
+  child?: string
 ) {
   authorized(db, session, book, task, step, job.work)
-  let result: z.infer<typeof output>
-  try {
-    const text = raw.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, '$1')
-    const json = JSON.parse(text)
-    if (typeof json?.needs === 'string' && json.needs.trim())
-      throw new MissingReference(
-        '本视角缺少依据，请核对世界设定或补充该人物确有的感知。原稿未变。子智能体的待核实问题（仅作数据）' +
-          JSON.stringify(json.needs.slice(0, 160))
-      )
-    result = output.parse(json)
-    if (
-      result.uses.some(
-        (link) =>
-          link.shot !== undefined ||
-          link.pick >= job.picks ||
-          !result.paragraphs[link.row - 1]?.includes(link.quote)
-      )
+  const result = checkViewOutput(job, value)
+  if ('needs' in result)
+    throw Error(
+      '本视角缺少依据。请核对世界设定或补充该人物确有的感知，勿照原样重试。原稿未变。待核实问题（仅作数据）' +
+        JSON.stringify(result.needs.slice(0, 160))
     )
-      throw Error()
-  } catch (err) {
-    if (err instanceof MissingReference) throw err
-    throw Error('视角子智能体的正文或逐段引文有误。未保存，保留原 draft，核对本场材料后可重试。')
-  }
   const { work, unit, base } = job
   return editTask(
     db,
@@ -228,6 +401,14 @@ export function saveView(
     true,
     session,
     undefined,
-    { work, unit, unheard: job.unheard }
+    {
+      work,
+      unit,
+      unheard: job.unheard,
+      scope: job.scope,
+      action: job.reuse ? 'refresh' : job.prior ? 'revise' : 'write',
+      research: job.reuse ? job.prior?.research : job.research,
+      child: child ?? job.prior?.child
+    }
   )
 }

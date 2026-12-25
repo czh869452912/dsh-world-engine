@@ -35,6 +35,7 @@ export function describeCall(name, raw) {
     case 'world_edit':
       if (args.writeView) return '独立视角写稿'
       if (args.catchUp) return '核对手稿缺场'
+      if (args.resume) return '恢复暂停稿'
       if (args.hold) return '保存暂停点'
       if (args.reached && !args.changes?.length) return '核对推进目标'
       if (args.milestones && !args.changes?.length) return '安排推进目标'
@@ -211,6 +212,7 @@ export function outcome(name, message, result) {
             ' 场'
           : '待规划目标'
         : '',
+      follow?.reviews ? '来源待复核 ' + follow.reviews + ' 场' : '',
       follow?.backlog ? '待补旧场 ' + follow.backlog : '',
       follow ? '手稿跟随 ' + (follow.total - follow.remaining) + '/' + follow.total + ' 场' : '',
       scenes

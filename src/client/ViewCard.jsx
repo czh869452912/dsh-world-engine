@@ -84,7 +84,18 @@ export function ViewCard({
             {saved?.title ?? (v.title || title)}
             {(v.title || saved) && <small>{title}</small>}
           </span>
-          <small>{status}</small>
+          <small>
+            <span>{status}</span>
+            {v.isolated && !v.paused && (
+              <span className="dwViewScope">
+                {card?.expired?.length
+                  ? card.expired.length + ' 项待核对'
+                  : v.references?.length
+                    ? '设定 ' + v.references.length + ' 项'
+                    : '尚未授权设定'}
+              </span>
+            )}
+          </small>
           <span aria-hidden="true">{open ? '−' : '+'}</span>
         </button>
         <label className="dwPrimaryChoice">
@@ -203,7 +214,9 @@ export function ViewCard({
           {v.isolated ? (
             <>
               <p>
-                使用当前模型逐场写作，可查证设定。共享本视角获准的材料、声线和同卷前文节选，调用会额外消耗模型用量。
+                每场新建 DSH
+                子会话，使用当前模型。只提供本视角材料、获准设定、声线和同卷前文节选。会额外消耗模型用量，子会话保留在
+                DSH 历史中。
               </p>
               <label className="dwVoiceField">
                 声线与文风
@@ -219,6 +232,7 @@ export function ViewCard({
                 key={v.perspective + v.actor}
                 entities={head.project.entities ?? []}
                 form={v}
+                through={head.through}
                 update={update}
                 expired={card?.expired}
               />

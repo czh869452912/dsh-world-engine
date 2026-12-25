@@ -111,6 +111,11 @@ export const navigationStyle = `
 .dwTerminal .dwAuthorSettings .dwViewBody input[aria-label=手稿名称]{flex:1;min-width:0;max-width:72%;margin-left:auto}
 .dwTerminal .dwViewActions{padding-top:12px;margin-top:12px;border-top:1px solid var(--edge)}
 .dwTerminal .dwAuthorSettings .dwViewBody .dwIsolate{margin-top:14px}
+.dwViewScope{display:block;font-size:12px;color:var(--accent)}
+.dwTerminal .dwReferencePolicy{margin:10px 0;padding:12px;border-radius:10px;background:var(--tint);font-size:13px;line-height:1.55}
+.dwTerminal .dwReferencePolicy p{margin:4px 0 8px}
+.dwTerminal .dwReferencePolicy small{display:block;margin-top:6px}
+.dwTerminal .dwReferencePolicy button{margin:2px 6px 2px 0}
 .dwTerminal .dwAuthorSettings .dwSettingFold{margin:12px 0 0;border-top:1px solid var(--edge);padding:10px 0 0;min-width:0;overflow-wrap:anywhere}
 .dwTerminal .dwAuthorSettings .dwSettingFold summary{cursor:pointer;font-weight:650}
 .dwTerminal .dwAuthorSettings .dwSettingFold summary span{float:right;font-weight:400;color:var(--mute);font-size:12px}
@@ -126,4 +131,35 @@ export const navigationStyle = `
 .dwTerminal .dwAuthorSettings .dwGrantTime input{width:5.4em;min-width:0}
 .dwTerminal .dwAuthorSettings .dwGrantTime button{margin-left:auto}
 @media(max-width:410px){.dwTerminal .dwAuthorSettings .dwOption{padding:10px}.dwTerminal .dwAuthorSettings label{gap:6px}.dwTerminal .dwAuthorSettings footer{gap:4px}.dwTerminal .dwAuthorSettings footer button{padding:6px 8px}}
+.dwTerminal .dwDraftPreview{border:1px solid var(--edge);border-left:3px solid var(--flare);background:var(--card);padding:10px 12px;margin:12px 0 18px;min-width:0;container-type:inline-size;overflow-wrap:anywhere}
+.dwTerminal .dwDraftPreview button,.dwTerminal .dwDraftPreview select{min-height:32px;padding:5px 8px;font-size:13px;line-height:1.45;min-width:0}
+.dwTerminal .dwDraftPreview select{width:100%;text-overflow:ellipsis;background:var(--card)}
+.dwPreviewBar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;font-size:13px}
+.dwPreviewBar strong{color:var(--accent);font-size:14px}
+.dwPreviewTabs{display:grid;grid-template-columns:1fr 1.45fr 1fr 1fr;gap:4px;margin:10px 0}
+.dwTerminal .dwPreviewTabs button{border-color:transparent;background:var(--wash);padding:6px 2px}
+.dwTerminal .dwPreviewTabs button[aria-pressed=true]{background:var(--tint);border-color:var(--accent);color:var(--accent);font-weight:650}
+.dwPreviewTabs b{margin-left:5px;font:12px var(--mono)}
+.dwPreviewNav{display:grid;grid-template-columns:32px minmax(0,1fr) 32px;gap:4px;margin:8px 0}
+.dwTerminal .dwPreviewNav button{font:19px/1 var(--mono)}
+.dwPreviewView>div{display:flex;gap:6px;flex-wrap:wrap}
+.dwPreviewReader{max-height:min(52vh,34em);overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding:12px 8px;margin:8px 0;border-block:1px solid var(--edge)}
+.dwPreviewReader>small{display:block;margin-bottom:10px;color:var(--accent);font:12px/1.7 system-ui}
+.dwPreviewReader>div{white-space:pre-wrap;font-size:15px;line-height:1.9}
+.dwPreviewReader[data-section=manuscript]>div{font:17px/2 Georgia,SimSun,serif}
+.dwResearch{font-size:13px;margin:8px 0;color:var(--mute);line-height:1.7}
+.dwResearch summary{cursor:pointer;color:var(--accent)}
+.dwResearch div{color:var(--ink)}
+.dwResearch p{margin:6px 0}
+.dwTerminal .dwReferencePolicy{background:var(--card);border-left:2px solid var(--accent);padding:10px 12px;margin:12px 0;font-size:13px}
+.dwTerminal .dwReferencePolicy p{margin:6px 0}
+.dwTerminal .dwReferencePolicy small{display:block;padding-top:6px}
+.dwTerminal .dwAuthorSettings .dwKnowledge input[type=search]{width:100%;margin-bottom:8px}
+.dwTerminal .dwAuthorSettings .dwKnowledge label{display:flex;align-items:flex-start;gap:8px;border-top:1px solid var(--edge);padding:8px 0;cursor:pointer;font-size:13px}
+.dwTerminal .dwAuthorSettings .dwKnowledge label>span{flex:1;min-width:0}
+.dwTerminal .dwAuthorSettings .dwKnowledge label span span{display:block;color:var(--mute);line-height:1.6}
+.dwPreviewEmpty{padding:12px 0;color:var(--mute)}
+.dwPreviewFoot{margin-top:8px;color:var(--mute)}
+.dwPreviewFoot small{font-size:12px;opacity:1}
+@container(max-width:310px){.dwPreviewTabs{grid-template-columns:1fr 1fr}}
 `

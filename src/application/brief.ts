@@ -242,7 +242,7 @@ export function authorBrief(db: Library, head: NonNullable<ReturnType<Library['h
           (settings.follow
             ? '已开启手稿自动跟随。补足各视角感知并按 validation.follow 续写。只补缺场时 world_edit({catchUp:true,changes:[]})。'
             : '仅按作者要求用 work.plan、work.write 演绎作品。') +
-          '推进后按回执 preflight 复核最新稿再送审。'
+          '仅最新回执为 validated 且有 preflight 时复核，blocked 时先修正最外层 next 所指问题。'
       }
     }),
     currentChapter: primary === 'main' ? lastChapter(p.passages) : undefined,

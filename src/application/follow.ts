@@ -2,6 +2,8 @@ import { digest } from '../project/digest.js'
 import type { View } from '../knowledge/graph.js'
 import { sourceId } from '../project/evidence.js'
 import { stepsOf, dialogueCoverage } from '../project/history.js'
+import { currentBasis } from '../project/works.js'
+import { scriptIndex } from '../project/script.js'
 import { usageEvidence } from '../project/historyReview.js'
 import type { Beat, Unit, Work } from '../project/model.js'
 import { activeViews, pointOfView, type AuthorSettings } from '../project/preferences.js'
@@ -36,6 +38,10 @@ type Plan = {
 type Volume = Target & { total: number; remaining: number; backlog: number }
 type Follow = Volume & {
   volumes: Volume[]
+  // A current quotation can coexist with a stale scene dependency.
+  reviews?: number
+  repair?: { work: string; unit: string; beat: string }
+  blocked?: string
   missing: string[]
   beat?: string
   scene?: { title: string; at: number }
@@ -224,6 +230,23 @@ export function manuscriptFollow(
   })
   if (!queue.length) return
   const volumes = queue.map((q) => q.volume)
+  const index = volumes.some((v) => v.isolated) ? scriptIndex(after) : undefined
+  const repairs = queue
+    .flatMap((q) => {
+      const work = q.work
+      if (!q.target.isolated || !work || !index) return []
+      const approved = new Map(
+        before.project.works?.find((w) => w.id === q.target.work)?.units.map((u) => [u.id, u])
+      )
+      const scenes = new Map(q.scenes.map((s) => [s.beat.id, s]))
+      return work.units.flatMap((u) => {
+        if (!u.result || u.result.draft || currentBasis(work, u, index)) return []
+        const scene = scenes.get(u.beats[0])
+        const old = approved.get(u.id)
+        return [{ q, u, scene, old }]
+      })
+    })
+    .sort((a, b) => (a.scene?.order ?? Infinity) - (b.scene?.order ?? Infinity))
   const firstScene = queue
     .slice()
     .sort((a, b) => (a.missing[0]?.order ?? Infinity) - (b.missing[0]?.order ?? Infinity))[0]
@@ -241,9 +264,10 @@ export function manuscriptFollow(
     remaining: volumes.reduce((n, v) => n + v.remaining, 0),
     backlog: volumes.reduce((n, v) => n + v.backlog, 0),
     volumes,
+    ...(repairs.length && { reviews: repairs.length }),
     missing: missing.slice(0, 8).map((s) => s.beat.id)
   }
-  if (!status.total) return
+  if (!status.total && !repairs.length) return
   // Preserve intentional existing cuts, but a newly filled hole must not
   // silently become a flashback at the end of the manuscript.
   for (const q of queue) {
@@ -275,6 +299,68 @@ export function manuscriptFollow(
         }
       }
       latest = Math.max(latest, order[i])
+    }
+  }
+  // Finish other pending perspectives at this instant, then repair the
+  // source before a later scene can use this draft as its previous prose.
+  const repair = repairs[0]
+  if (repair && (!missing.length || (repair.scene?.order ?? Infinity) < missing[0].order)) {
+    const { q, u, scene, old } = repair
+    const t = q.target
+    const beat = u.beats[0]
+    const label = (q.work?.title ?? t.work) + ' · ' + (scene?.beat.title ?? beat)
+    const item: Follow = {
+      ...t,
+      unit: u.id,
+      beat,
+      volumes,
+      total: status.total,
+      remaining: status.remaining,
+      backlog: status.backlog,
+      reviews: repairs.length,
+      missing: q.missing.slice(0, 8).map((s) => s.beat.id),
+      ...(scene && { scene: { title: scene.beat.title ?? beat, at: scene.at } })
+    }
+    const halt = (reason: string): Follow => ({
+      ...item,
+      blocked: reason,
+      next: label + ' · ' + reason + '。停止自动写稿与送审，向作者报告，勿删场或重绑。'
+    })
+    if (old?.result) return halt('原稿已采纳，须由作者复核来源或单独修订')
+    if (!scene || !matches(u, t) || u.beats.length !== 1 || u.reports?.length || u.tellingAt !== undefined)
+      return halt('原编排超出本次独立跟随的视角、时间或场次范围')
+    const plan = nextPlan(scene, t, q.work)
+    if (!plan)
+      return {
+        ...item,
+        next: label + ' · 原视角缺少可用取材。用 beat.step 核对原步骤并补足真实感知，无依据请用 hold 暂停。'
+      }
+    plan.unit = u.id
+    // Preserve selections explicitly pinned on a previously approved plan.
+    if (old) {
+      if (
+        !old.picks?.length ||
+        old.picks.some(
+          (p) =>
+            !materials(scene.beat, t).some(
+              (pick) => pick.step === p.step && pick.facet === p.facet && pick.beat === p.beat
+            )
+        )
+      )
+        return halt('原编排选定的感知已不可用')
+      plan.picks = old.picks
+    }
+    const dialogue = t.pov && dialogueCoverage(scene.beat, t.pov, plan.picks)
+    return {
+      ...item,
+      plan,
+      repair: { work: t.work, unit: u.id, beat },
+      ...(dialogue && { dialogueReview: [{ work: t.work, pov: t.pov!, ...dialogue }] }),
+      next:
+        label +
+        ' · 已写，来源待复核。' +
+        (dialogue && dialogue.needsReview ? '核对缺失的对方对白，确实听不见才给 unheard。' : '') +
+        '用 world_edit({draft,writeView:true,changes:[]}) 核对原单元。材料或后果变化时由同一视角原位修订。'
     }
   }
   if (!missing.length) return status
@@ -348,11 +434,16 @@ export function manuscriptFollow(
         next: reminder + '沿用原编排。' + dispatchView
       }
     }
-    if (target.isolated && (!existingPlan.result || existingPlan.result.draft))
+    if (target.isolated)
       return {
         ...status,
         unit: existingPlan.id,
-        next: '已有跨场、转述或阶段编排，请先在原作品中核对并完成该场。独立跟随不会替换原稿。可用 hold 暂停等待作者。'
+        blocked: '已有编排或原稿需作者核对',
+        next:
+          (work?.title ?? target.work) +
+          ' · ' +
+          beat +
+          ' 已有编排或原稿需作者核对。用 hold 暂停，勿替换原稿。'
       }
     const ref = JSON.stringify({ work: target.work, unit: existingPlan.id })
     return {

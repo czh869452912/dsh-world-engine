@@ -10,7 +10,7 @@ import { id, evaluate, type Project } from '../project/schema.js'
 import { writingSummary } from './manuscript.js'
 import { productionSummary, productionDelta } from './production.js'
 import { compare } from '../project/changes.js'
-import { assetId } from '../project/model.js'
+import { assetId, type Unit } from '../project/model.js'
 import { pendingFields } from '../project/dossier.js'
 import { reviewMap } from '../knowledge/reviewMap.js'
 import { unlinkedClues } from '../knowledge/related.js'
@@ -23,7 +23,7 @@ import {
 } from '../project/productionReview.js'
 import { viewCards, type AuthorSettings } from '../project/preferences.js'
 import { journeyFields, journeyProgress, journeyLabels, updateJourney, type Journey } from './journey.js'
-import { checkCatchUp, insertionPages, manuscriptFollow, protectVolumes } from './follow.js'
+import { checkCatchUp, followTargets, insertionPages, manuscriptFollow, protectVolumes } from './follow.js'
 import { sceneReview, ticketFor, reviewNotes, type ReviewNotes, type ReviewInput } from './preflight.js'
 import { sceneCueIssues } from '../project/sceneChecks.js'
 import { digest } from '../project/digest.js'
@@ -39,16 +39,43 @@ const edit = (db: Library) =>
       checks: z.array(db.registry.parser('kind')).min(1).max(20).optional(),
       ...journeyFields,
       catchUp: z.literal(true).optional(),
+      resume: z.literal(true).optional(),
       operations: z.array(db.registry.parser('op')).max(50)
     })
     .strict()
     .refine(
-      (a) => a.operations.length || a.milestones || a.reached || a.hold || a.catchUp,
+      (a) => a.operations.length || a.milestones || a.reached || a.hold || a.catchUp || a.resume,
       '请提供 changes、推进目标或补写请求'
     )
+// Author-only counts. Neither raw queries nor private lookup results are persisted here.
+export type ViewResearch = {
+  byKind?: Record<string, { searches: number; hits: number }>
+  supplied: string[]
+  settings: number
+  perceptions: number
+  memories: number
+  facts: number
+  excerpts: number
+  manuscript: number
+  searches: number
+  hits: number
+}
+export type ViewWrite = {
+  research?: ViewResearch
+  work: string
+  unit: string
+  proof: string
+  unheard?: string
+  scope?: string
+  action?: 'write' | 'refresh' | 'revise'
+  child?: string
+}
+export function viewProof(u: Unit, revisions: Map<string, string>) {
+  return digest([u.version, u.result, u.result?.pages?.map((id) => revisions.get(id))])
+}
 type Draft = {
   settings?: AuthorSettings
-  viewWrites?: { work: string; unit: string; proof: string; unheard?: string }[]
+  viewWrites?: ViewWrite[]
   followVersion?: 2
   auto?: boolean
   journey?: Journey
@@ -196,11 +223,13 @@ function validTask(
     problems.push({ reason: (error as Error).message })
   }
   if (gap) problems.push({ reason: gap })
-  if (!problems.length) return { ...result, follow, journey: progress }
+  const historyIssue = gap || undefined
+  if (!problems.length) return { ...result, follow, journey: progress, historyIssue }
   const issues = [...problems, ...(result.production ?? [])]
   return {
     ...result,
     follow,
+    historyIssue,
     journey: progress,
     ok: false,
     production: issues.slice(0, 12),
@@ -222,7 +251,7 @@ export function editTask(
   automatic = false,
   session?: string,
   writer?: WriterSuggestions,
-  written?: { work: string; unit: string; unheard?: string }
+  written?: Omit<ViewWrite, 'proof'>
 ) {
   const args = edit(db).parse(input)
   const { task, step, base, operations } = args
@@ -281,6 +310,17 @@ export function editTask(
   if (args.catchUp && old && !old.catchUp) throw Error('补写请另起任务，不能更换当前草稿目标')
   if (catchUp && (args.milestones || args.reached))
     throw Error('补写时不推进剧情，请省略 milestones 和 reached')
+  if (
+    args.resume &&
+    (!(old?.journey?.hold || old?.followPause) ||
+      args.hold ||
+      operations.length ||
+      args.milestones ||
+      args.reached ||
+      args.catchUp ||
+      old.session !== session)
+  )
+    throw Error('仅在原会话恢复已暂停的稿件时单独传 resume:true 与 changes:[]。')
   const followPause = old?.settings?.follow && !old.journey && !args.milestones ? args.hold : undefined
   const journey = updateJourney(
     head,
@@ -298,17 +338,21 @@ export function editTask(
     if (settings?.follow) protectVolumes(head, view)
   }
   const test = validTask(db, head, view, checks, requireScene, settings, journey, catchUp)
-  if (followPause && !test.follow?.remaining) throw Error('本稿没有待补场次，无需暂停跟随。')
+  if (followPause && !test.follow?.remaining && !test.follow?.reviews && !test.follow?.order)
+    throw Error('本稿没有待补场次，无需暂停跟随。')
   if (args.catchUp && !test.follow?.remaining && !operations.length)
     throw Error('所选视角没有缺场，无需另建补写稿')
   let viewWrites = old?.viewWrites
-  if (test.follow?.volumes.some((v) => v.isolated)) {
+  // A parent can change scene eligibility in the same edit as a removal.
+  // Keep enforcing the original grants even if the follow queue vanishes.
+  const volumes = test.follow?.volumes ?? (viewWrites?.length && settings ? followTargets(settings) : [])
+  if (volumes.some((v) => v.isolated)) {
     const works = new Map(view.project.works?.map((w) => [w.id, w]))
     const approved = new Map(head.project.works?.map((w) => [w.id, new Map(w.units.map((u) => [u.id, u]))]))
     const revisions = new Map(view.project.passages.map((p) => [p.id, p.version]))
     const proofs = new Map(viewWrites?.map((w) => [JSON.stringify([w.work, w.unit]), w]))
     const next: NonNullable<Draft['viewWrites']> = []
-    for (const { work, isolated } of test.follow.volumes) {
+    for (const { work, isolated } of volumes) {
       if (!isolated) continue
       for (const u of works.get(work)?.units ?? []) {
         const original = approved.get(work)?.get(u.id)
@@ -318,17 +362,19 @@ export function editTask(
             throw Error('已授权独立视角，请勿手动编排跟随场次。用 writeView:true 调度下一场。')
           continue
         }
-        const proof = digest([u.version, u.result, u.result.pages?.map((id) => revisions.get(id))])
+        const proof = viewProof(u, revisions)
         const saved = proofs.get(JSON.stringify([work, u.id]))
         const justWritten = written?.work === work && written.unit === u.id
         if (!justWritten && saved?.proof !== proof)
           throw Error(
             '此稿已开启独立视角。请用 world_edit({draft,writeView:true,changes:[]}) 写稿，勿由主对话代写或替换分卷。'
           )
-        const unheard = justWritten ? written.unheard : saved?.unheard
-        next.push({ work, unit: u.id, proof, ...(unheard && { unheard }) })
+        next.push({ ...(justWritten ? written : saved!), proof })
       }
     }
+    const retained = new Set(next.map((w) => JSON.stringify([w.work, w.unit])))
+    if (viewWrites?.some((w) => !retained.has(JSON.stringify([w.work, w.unit]))))
+      throw Error('不能删除或解绑本稿独立视角已经写出的场次。请按 validation.follow 核对原稿。')
     viewWrites = next
   }
   const data: Draft = {
@@ -365,6 +411,15 @@ export function editTask(
     current: view,
     validation: test
   })
+}
+export function savedStep(db: Library, book: string, task: string, step: number) {
+  const { data } = load(db, book, task, step)
+  return {
+    view: evaluate(data.project, db.registry),
+    ops: data.operations,
+    writes: data.viewWrites,
+    paused: !!(data.followPause || data.journey?.hold)
+  }
 }
 export function candidate(db: Library, book: string, task: string, step?: number) {
   return evaluate(load(db, book, task, step).data.project, db.registry)
@@ -687,6 +742,30 @@ function reviewStep(
         }))
       }),
       confirmed: data.confirmed,
+      research: data.viewWrites?.flatMap(({ work, unit, research }) => {
+        if (!research) return []
+        const w = current.project.works?.find((w) => w.id === work)
+        const scene = w?.units.find((u) => u.id === unit)?.beats[0]
+        return [
+          {
+            volume: w?.title ?? work,
+            scene: current.project.beats?.find((b) => b.id === scene)?.title ?? scene,
+            info: research
+          }
+        ]
+      }),
+      viewReviews: data.viewWrites?.flatMap(({ work, unit, action }) => {
+        if (!action || action === 'write') return []
+        const volume = current.project.works?.find((w) => w.id === work)
+        const beat = volume?.units.find((u) => u.id === unit)?.beats[0]
+        return [
+          {
+            work: volume?.title ?? work,
+            scene: current.project.beats?.find((b) => b.id === beat)?.title ?? beat,
+            action
+          }
+        ]
+      }),
       ...(status !== 'stale' &&
         !row.proposal &&
         row.step === latestStep && {
@@ -798,6 +877,21 @@ function reviewStep(
     }
   }
 }
+export function historyRepair(issue: string) {
+  const id = issue.split(' · ')[0]
+  if (!issue.includes(' · ')) return issue
+  return (
+    issue +
+    '。先用 world_read({draft,script:true,beat:' +
+    JSON.stringify(id) +
+    '}) 核对原节点和来源。' +
+    (issue.includes('简记')
+      ? '沿用同一 id 和 sources，以 beat.put 把这场补成完整的 history.kind="scene"，包括场头、在场人物、起止状态和有依据的连续动作。保留原事件，不要再造 attempt。'
+      : '按现场 version 修订命中的步骤，保留未改部分和来源。') +
+    '修好再继续，勿重复预检或送审。'
+  )
+}
+
 // Tickets are returned only by an explicit review of the latest validated
 // step. The step is immutable and cannot be replaced or reverted in place.
 export function preflightTask(
@@ -815,7 +909,15 @@ export function preflightTask(
         ? '请先读取最新草稿'
         : report.status === 'validated'
           ? '本稿无需剧情复核，可直接送审。'
-          : '请先核对草稿状态和 validation，再复核最新步骤。'
+          : '本步 ' +
+            report.status +
+            '，尚不能预检。请按 validation 修订同稿，未出现 validated 前不要重试预检或送审。' +
+            (report.validation.historyIssue
+              ? historyRepair(report.validation.historyIssue)
+              : (report.validation.follow?.next ??
+                report.validation.journey?.next ??
+                report.validation.production?.[0]?.reason ??
+                report.next))
     )
   const { preflight: check, base } = report
   if (session) db.record(book, session, '送审前复核', call, undefined, base)

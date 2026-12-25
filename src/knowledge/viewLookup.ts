@@ -1,16 +1,17 @@
+import { digest } from '../project/digest.js'
 import { z } from 'zod'
-import { mind, observe, snapshot } from '../engine/index.js'
+import { snapshot } from '../engine/index.js'
 import type { View } from './graph.js'
 import type { FollowView } from '../project/preferences.js'
 import { visibleSetting } from '../project/settingGrants.js'
-import { sourceId } from '../project/evidence.js'
-import { historyLens, historyGaps, stepsOf, stepSource } from '../project/history.js'
+import type { Beat, Unit } from '../project/model.js'
+import { actorMemories, continuity, priorPerceptions, sceneFocus } from './viewContext.js'
 import type { ScriptIndex } from '../project/script.js'
 
 const request = z
   .object({
     query: z.string().trim().max(80).default(''),
-    kind: z.enum(['setting', 'memory', 'perception', 'scene', 'all']).default('all'),
+    kind: z.enum(['setting', 'memory', 'perception', 'manuscript', 'scene', 'all']).default('all'),
     offset: z.number().int().nonnegative().max(1000000).default(0)
   })
   .strict()
@@ -22,17 +23,29 @@ export function viewLookup(
   v: View,
   index: ScriptIndex,
   settings: FollowView,
-  pov: string | undefined,
+  beat: Beat,
+  unit: Unit,
   start: number,
   end: number,
-  scene: { text: string; pick?: number; action?: string; step?: number }[] = []
+  scene: { text: string; pick?: number; action?: string; step?: number }[] = [],
+  manuscript: { at: number; text: string; paragraph: number; part: number }[] = [],
+  visible: { text: string; pick: number }[] = []
 ) {
+  const { pov } = unit
+  const focus = sceneFocus(beat, unit)
   const entities = new Map(v.project.entities?.map((e) => [e.kind + ':' + e.id, e]))
-  const granted = (settings.references ?? []).flatMap((g) => {
-    if (g.from > start || (g.until !== undefined && g.until < end)) return []
-    const entry = visibleSetting(entities.get(g.ref), g)
-    return entry ? [{ kind: 'setting', ...entry }] : []
-  })
+  const names = new Map<string, string>()
+  if (pov) names.set(pov, entities.get('character:' + pov)!.name)
+  const granted = (settings.references ?? [])
+    .flatMap((g) => {
+      if (g.from > start || (g.until !== undefined && g.until < end)) return []
+      const entry = visibleSetting(entities.get(g.ref), g)
+      if (g.related && (!entry || !focus.priority(g.ref, entry.name))) return []
+      if (entry && g.ref.startsWith('character:')) names.set(g.ref.slice('character:'.length), entry.name)
+      return entry ? [{ rank: focus.priority(g.ref, entry.name), row: { kind: 'setting', ...entry } }] : []
+    })
+    .sort((a, b) => b.rank - a.rank)
+    .map(({ row }) => row)
   // Pre-scene knowledge includes reports sent earlier arriving just in
   // time. Concurrent outcomes must be explicitly perceived in this scene.
   const log = {
@@ -41,39 +54,8 @@ export function viewLookup(
     events: v.events.filter((e) => e.at < start),
     through: start
   }
-  const state = pov && mind(log, pov, start)
-  const memories =
-    state && pov
-      ? [
-          ...Object.entries(state.beliefs).map(([key, value]) => ({ kind: 'memory', belief: key, value })),
-          ...state.trust.map((trust) => ({ kind: 'memory', trust })),
-          ...(state.relations ?? []).map((attitude) => ({ kind: 'memory', attitude })),
-          ...observe(log, pov, start)
-            .reverse()
-            .map((row) => ({ kind: 'memory', report: row }))
-        ]
-      : []
-  const perceptions = (
-    pov
-      ? start > 0
-        ? historyLens(index, pov, start - 1)
-        : []
-      : [...index.beats.values()]
-          .flatMap((b) => {
-            if (b.history?.kind !== 'scene' || b.history.stage || historyGaps(b, index).length) return []
-            return stepsOf(b).flatMap((s) => {
-              const at = index.events.get(sourceId(stepSource(b, s)!))!.at
-              if (at >= start) return []
-              if (settings.perspective === 'global') return [{ at, text: s.text }]
-              return (s.facets ?? [])
-                .filter((f) => f.scope === settings.perspective)
-                .map((f) => ({ at, text: f.text }))
-            })
-          })
-          .sort((a, b) => a.at - b.at)
-  )
-    .reverse()
-    .map((row) => ({ kind: 'perception', ...row }))
+  const memories = pov ? actorMemories(log, pov, end, names) : []
+  const perceptions = priorPerceptions(index, beat, start, settings)
   const world =
     settings.perspective === 'global'
       ? [...snapshot({ ...v, world: log.world, branch: log.branch }, end)].map(([fact, { value }]) => ({
@@ -88,19 +70,33 @@ export function viewLookup(
     ...world,
     ...memories,
     ...perceptions,
+    ...manuscript.map((row) => ({ kind: 'manuscript', ...row })),
     ...scene.map((row) => ({ kind: 'scene', ...row }))
   ]
   const searchable = rows.map((row) => ({
     kind: row.kind,
     row,
-    text: JSON.stringify(row).toLocaleLowerCase()
+    text: JSON.stringify(row).toLowerCase()
+  }))
+  // A specific scene search may find an already supplied pick. Keep the
+  // overflow cursor free of duplicates, and never search raw script text.
+  const current = visible.map((v) => ({
+    kind: 'scene',
+    row: { kind: 'scene', ...v },
+    text: JSON.stringify(v).toLowerCase()
   }))
   function lookup(input: unknown) {
     const { query, kind, offset } = request.parse(input)
-    const terms = query.toLocaleLowerCase().split(/\s+/)
-    const selected = searchable.filter(
-      (s) => (kind === 'all' || kind === s.kind) && terms.every((t) => s.text.includes(t))
-    )
+    const terms = query
+      .toLowerCase()
+      .split(/[\s，、,；|]+/u)
+      .filter(Boolean)
+    const available = kind === 'all' ? searchable : searchable.filter((s) => s.kind === kind)
+    const corpus =
+      kind === 'scene' && (terms.length || !scene.length) ? [...available, ...current] : available
+    const matches = corpus.filter((s) => terms.every((t) => s.text.includes(t)))
+    const partial = matches.length === 0 && terms.length > 1
+    const selected = partial ? corpus.filter((s) => terms.some((t) => s.text.includes(t))) : matches
     const results = []
     let used = 0
     for (const entry of selected.slice(offset, offset + 8)) {
@@ -111,11 +107,24 @@ export function viewLookup(
       used += entry.text.length
     }
     const next = offset + results.length
-    return { results, ...(next < selected.length && { nextOffset: next }) }
+    return {
+      results,
+      ...(next < selected.length && { nextOffset: next }),
+      ...(partial && results.length && { match: '部分关键词匹配，核对原文后再使用。' })
+    }
   }
+  const context = continuity(granted, memories, perceptions, world, focus.visible)
+  const included = new Set(context)
   return {
+    scope: digest(rows),
+    continuity: context,
+    supplied: granted
+      .filter((g) => included.has(g))
+      .map((g) => [g.name, g.field].filter(Boolean).join(' · ')),
     hints: {
       settings: [...new Set(granted.map((g) => g.name))].slice(0, 12),
+      settingFields: granted.length,
+      manuscript: manuscript.length,
       worldFacts: world.length,
       known: memories.length,
       perceptions: perceptions.length,

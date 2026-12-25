@@ -131,6 +131,7 @@ export const visibleOnly = (input) => {
   return JSON.stringify({ paragraphs: [quote, '夜风过门。'], uses: [{ pick: 0, row: 1, quote }] })
 }
 
+export const sourcePrompt = '演练同场补感知后复核来源'
 export const samplePrompt = '演练连续推进到约定暗号'
 export const repairPrompt = '演练补写两份视角'
 export const backfillPrompt = '演练从旧对话补齐开篇'
@@ -149,6 +150,8 @@ export const checks = {
   stop: false,
   steered: false,
   lookups: 0,
+  corrected: false,
+  restored: false,
   grants: 0,
   global: 0,
   local: 0,
@@ -167,16 +170,49 @@ function action(req) {
   const messages = req.messages
   const names = req.tools?.map((t) => t.function?.name) ?? []
   if (names.includes('world_lookup')) {
-    const data = asJson(content(messages.find((m) => m.role === 'user')))
+    const prompt = content(messages.find((m) => m.role === 'user'))
+    const data = asJson(prompt.slice(prompt.indexOf('{')))
+    if (
+      !data.visible ||
+      !prompt.startsWith('Agent lead sent a message:') ||
+      !messages.some((m) => m.role === 'system' && content(m).includes('独立的小说视角写作者'))
+    ) {
+      checks.errors.push('Expected a new DSH spawn with its own persona')
+      return ['structured_output', { needs: '未收到本场材料' }]
+    }
     const global = data.view === 'global'
-    if (names.length !== 1 || messages.some((m) => content(m).includes(samplePrompt)))
-      checks.errors.push('Inherited context')
+    const forbidden = [
+      samplePrompt,
+      repairPrompt,
+      backfillPrompt,
+      sourcePrompt,
+      'world_edit',
+      'world_read',
+      'world_submit',
+      'cua_run_code',
+      process.cwd()
+    ]
+    const leaks = messages.flatMap((m) =>
+      forbidden.flatMap((marker, i) => (content(m).includes(marker) ? [m.role + '#' + i] : []))
+    )
+    if (names.sort().join(',') !== 'structured_output,world_lookup' || leaks.length)
+      checks.errors.push('Unexpected child scope: ' + names.join(',') + ' / ' + leaks.join(','))
     if (!messages.some((m) => m.role === 'tool')) {
       if (global) checks.global++
       else checks.local++
       if (!global && /膝盖|旁白专属|约定暗号|柜内|信封的破口/.test(JSON.stringify(data)))
         checks.errors.push('Leaked material')
       return ['world_lookup', { kind: 'setting', query: '柜台' }]
+    }
+    // Force one malformed citation through the real host guard. The same
+    // child should see a precise diagnostic and repair before delivery.
+    if (data.at === 7 && !global && process.argv.includes('--progression')) {
+      const results = messages.filter((m) => m.role === 'tool')
+      if (results.length === 1)
+        return ['structured_output', { paragraphs: ['误引。'], uses: [{ pick: 0, row: 2, quote: '误引。' }] }]
+      if (results.length > 2 || !content(results.at(-1)).includes('uses[0].row'))
+        checks.errors.push('Missing in-child citation correction')
+      checks.corrected = true
     }
     checks.lookups++
     const allowed = content(messages.find((m) => m.role === 'tool')).includes('柜台')
@@ -185,25 +221,38 @@ function action(req) {
     if (process.argv.includes('--backfill')) {
       const n = [1, 2, 3].find((n) => backfillAt(n) === data.at)
       if (!n || /取件条翻|沿着折痕|粉笔写下/.test(JSON.stringify(data))) checks.errors.push('Wrong time')
-      return JSON.stringify(backfillText(n, data.visible[0]))
+      return ['structured_output', backfillText(n, data.visible[0])]
     }
-    return visibleOnly(data)
+    return ['structured_output', JSON.parse(visibleOnly(data))]
   }
   if (!names.includes('world_edit')) return
   const i = messages.findLastIndex(
     (m) =>
       m.role === 'user' &&
-      (content(m).includes(samplePrompt) ||
+      (content(m).includes(sourcePrompt) ||
+        content(m).includes(samplePrompt) ||
         content(m).includes(repairPrompt) ||
         content(m).includes(backfillPrompt))
   )
   if (i < 0) return
+  const restore = content(messages[i]).includes(sourcePrompt)
   const backfill = content(messages[i]).includes(backfillPrompt)
   const repair = backfill || content(messages[i]).includes(repairPrompt)
   const history = messages.slice(i + 1)
   const tools = history.filter((m) => m.role === 'tool')
   const r = asJson(tools.length ? content(tools.at(-1)) : '{}')
   if (!tools.length) return ['world_read', {}]
+  if (restore && tools.length === 1) {
+    return [
+      'world_edit',
+      {
+        objective: '续写第七场',
+        milestones: ['她带回粉笔'],
+        reached: [checkpoint(1, 7)],
+        changes: [sceneAt(7), advanceTo(7)]
+      }
+    ]
+  }
   if (tools.length === 1)
     return repair
       ? [
@@ -224,6 +273,7 @@ function action(req) {
     checks.errors.push(content(tools.at(-1)).slice(0, 190))
     return '测试工具错误。'
   }
+  if (restore && r.status === 'pending') return '已核对原场来源并送审。'
   if (r.status === 'pending')
     return backfill ? '开篇已补齐。' : repair ? '两份手稿已补齐。' : '已推进到约定暗号。'
   if (r.preflightReport) {
@@ -244,6 +294,21 @@ function action(req) {
         )
       }
     ]
+  }
+  if (restore) {
+    const f = r.validation?.follow
+    if (tools.length === 3) {
+      const { attempt, ...b } = sceneAt(7)
+      b.history.steps[1].facets.push({ id: 'extra', scope: 'global', text: '钥匙映出夕光。' })
+      return ['world_edit', { draft: r.draft, changes: [{ ...b, sources: ['event:ev-7'] }] }]
+    }
+    if (f?.repair) {
+      if (f.remaining || f.reviews !== 1 || !r.next.includes('writeView') || r.next.includes('work.write'))
+        checks.errors.push('Wrong source review route')
+      checks.restored = true
+    }
+    if ((f?.remaining || f?.repair) && tools.length < 7)
+      return ['world_edit', { draft: r.draft, writeView: true, changes: [] }]
   }
   if (repair) {
     if (r.validation?.follow?.remaining)

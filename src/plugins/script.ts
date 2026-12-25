@@ -25,7 +25,7 @@ export const script: Domain = {
   commands: {
     'beat.put': operation(
       putBeat,
-      'beat.put(id,threads:[登记线ID或“正文”],intent,choice,stakes,story?,history?,attempt?|sources?,title?,place?,cast?:[{ref,role}],trigger?,turn?:{before,evidence,after},scene?) 整体替换。新行动 attempt={id,at,actor,needs?,sets?,messages?,onFailure?}，已有用 sources:["event:事件ID"]。同批 advance。新剧情用 historyExample 的 history，一场内按动作和回应分步，勿按句拆节点。已登记道具或对象用步骤 links:[{ref,role}] 关联，场地用 place，在场人物 ID 填 present，整场角色分工用 cast。步骤 kind 为 action、dialogue、sound 或 environment，动作和对白给 actor，台词给原话。environment 只放光线、天气和布景，sound 只放非语言声响。人物出入、动作、沉默反应、交流分别拆成 action 或 dialogue，不要藏在环境或声音里。有多来源时每步给 source。依赖结果时核对 outcome 和 changes:[{key,from,to}]、facts:[{key,equals}]。可选 facets 用 viewer 和 via:sight/hearing/touch/smell/taste，或 scope:narrator/external/global。逐字对白标 verbatim:true。简记用 history:{format:1,kind:"note",text}，阶段稿另标 stage:"draft"。编排另加 scene，同 work.plan。',
+      'beat.put(id,threads:[登记线ID或“正文”],intent,choice,stakes,story?,history?,attempt?|sources?,title?,place?,cast?:[{ref,role}],trigger?,turn?:{before,evidence,after},scene?) 整体替换。新行动 attempt={id,at,actor,needs?,sets?,messages?,onFailure?}，已有用 sources:["event:事件ID"]。同批 advance。新剧情用 historyExample 的 history，一场内按动作和回应分步，勿按句拆节点。已登记道具或对象用步骤 links:[{ref,role}] 关联，场地用 place，在场人物 ID 填 present，整场角色分工用 cast。步骤 kind 为 action、dialogue、sound 或 environment，动作和对白给 actor，台词给原话。environment 只放光线、天气和布景，sound 只放非语言声响。人物出入、动作、沉默反应、交流分别拆成 action 或 dialogue，不要藏在环境或声音里。有多来源时每步给 source。依赖结果时核对 outcome 和 changes:[{key,from,to}]、facts:[{key,equals}]。可选 facets 用 viewer 和 via:sight/hearing/touch/smell/taste，或 scope:narrator/external/global。逐字原话只在 facets 数组每个片段内标 verbatim:true，步骤本身不填。简记用 history:{format:1,kind:"note",text}，阶段稿另标 stage:"draft"。编排另加 scene，同 work.plan。',
       (p, { op, attempt, sources, scene: plan, ...item }, version, ctx) => {
         if ([item.intent, item.choice, item.stakes, ...(item.story ? [item.story] : [])].some(placeholder))
           throw Error('请写出剧情人物的目标、选择和代价，不能只写占位文字')
@@ -65,7 +65,7 @@ export const script: Domain = {
         })
         .strict()
         .refine((c) => !!c.replace !== !!c.remove && (!c.remove || !c.before), '指定 replace 或 remove:true'),
-      'beat.step(id,version,step,replace?|remove?,before?) 以节点版本定位，同批改多步均传批前版本。replace 给相同 ID 的完整步骤，新增可用 before 插入。保留其他步骤。删除用 remove:true，先清理作品引用。',
+      'beat.step(id,version,step,replace?|remove?,before?) id 是剧本节点 ID，step 为步骤 ID 字符串，以节点版本定位，同批改多步均传批前版本。replace 给相同 ID 的完整步骤，新增可用 before 插入。保留其他步骤。删除用 remove:true，先清理作品引用。',
       (p, c, version, ctx) => {
         const b = p.beats?.find((b) => b.id === c.id)
         if (!b || b.history?.kind !== 'scene' || (ctx?.stepVersions.get(b) ?? b.version) !== c.version)

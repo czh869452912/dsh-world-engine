@@ -39,12 +39,13 @@ export function readingDirectory(p, index) {
       }
     }
   }
+  return { usage, manuscript, pageIndex, ...sceneDirectory(p) }
+}
+
+export function sceneDirectory(p) {
   const labels = new Map(p.entities?.map((e) => [e.kind + ':' + e.id, e.name]))
   for (const work of p.works ?? []) labels.set('work:' + work.id, work.title)
   return {
-    usage,
-    manuscript,
-    pageIndex,
     name: cast(p),
     track: trackNames(p),
     bySource: beatsBySource(p),
@@ -60,11 +61,20 @@ export function citationLocation(w, e, pages) {
   return '本场第 ' + e.link.row + (w.module === 'comic' ? ' 格' : w.prose ? ' 段' : ' 行')
 }
 
-export function HistoryScene({ beat, index, directory, onStep, follow, showEvent, memory, open }) {
+export function HistoryScene({
+  beat,
+  index,
+  directory,
+  onStep,
+  follow,
+  showEvent,
+  memory,
+  open,
+  info = historyState(beat, index)
+}) {
   const { name } = directory
   const usage = directory.usage.get(beat.id)
   const h = beat.history
-  const info = historyState(beat, index)
   if (!h) return null
   if (h.kind === 'note')
     return (
@@ -93,7 +103,11 @@ export function HistoryScene({ beat, index, directory, onStep, follow, showEvent
       </p>
       {stepsOf(beat).map((step, i) => {
         const source = stepSource(beat, step)
-        const event = source && index.events.get(sourceId(source))
+        const event =
+          source &&
+          (index
+            ? index.events.get(sourceId(source))
+            : beat.evidence.find((e) => e.id === sourceId(source) && e.at != null))
         const lines = usage?.get(step.id) ?? []
         const linked = memory?.targetStep?.beat === beat.id && memory.targetStep.step === step.id
         const speech = step.kind === 'dialogue'
@@ -101,6 +115,7 @@ export function HistoryScene({ beat, index, directory, onStep, follow, showEvent
         return (
           <div
             className="dwHistoryRow"
+            data-step-id={step.id}
             data-source-step={linked || undefined}
             key={step.id}
             data-kind={step.kind}

@@ -1,6 +1,8 @@
 # 自动推进无法送审 · 换机交接
 
-2026-12-25 · 分支 `codex/script-and-works` · [排查基线 c374d19](https://github.com/czh869452912/dsh-world-engine/commit/c374d198cec46ef79012f00f83323aa7aaaf388e) · Windows、Node 24.22.3、官方 TypeScript DSH 0.3.0-rc.1。仅诊断，尚未修复。
+2026-12-25 · 分支 `codex/script-and-works` · [排查基线 c374d19](https://github.com/czh869452912/dsh-world-engine/commit/c374d198cec46ef79012f00f83323aa7aaaf388e) · Windows、Node 24.22.3、官方 TypeScript DSH 0.3.0-rc.1。以下为修复前的诊断记录。
+
+**后续实现**　[多视角跟随与验收](perspectives.md)记录了来源复核、原位修订和 DSH 子会话。当前分支可直接运行 `node --test --test-name-pattern="second POV|changed perception|changed outcome" tests/progression.test.mjs`（先构建）。下方临时用例保留为旧行为说明，当前版无需追加。
 
 **已复现的触发顺序**　独立视角 A 写完首场 → 给同一剧本场次补视角 B 的感知，整场升版 → B 写完。A 的引文仍有效，跟随队列显示已完成，但 A 的成稿仍指向旧版剧本。交付检查要求复核，工具又把主智能体引向被隔离规则禁止的 `work.write`。改走 `writeView` 时队列已空。这个循环足以阻断送审。
 
@@ -72,7 +74,7 @@ test('isolated follow after a second POV facet', async (t) => {
 
 **已验证的对照**　将第一次 `write` 移到 `beat.step` 之后，连续写两次。保留目标完成和缺场为零的断言，后续改查 `r.status === 'validated'`，再执行 `await call('world_submit', await checked(call, r.draft))`，结果为 `pending`。
 
-## 下一轮建议
+## 基线排查时的建议
 
 - 先把上面的复现改成恢复路径回归。区分取材和实际后果均未变、可见材料确实改变两种情况。前者评估为本稿新增明确的复核入口，后者让原独立视角针对原单元修订。同步核对来源、依据与 `viewWrites` 证明，保留隔离和作者审批，不直接放宽版本检查。
 - 让 `next` 只推荐当前有权限执行的操作。同一步反复遇到相同阻塞且无合法操作时，明确暂停并报告卷、场、原因，避免继续试写、删场、绑定或预检。

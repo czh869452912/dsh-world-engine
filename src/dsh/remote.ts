@@ -22,7 +22,8 @@ import { createSketch, sketchInput } from '../application/sketch.js'
 import { trajectory } from '../knowledge/trajectory.js'
 import { network } from '../knowledge/network.js'
 import { reviewMap } from '../knowledge/reviewMap.js'
-import { candidate, editTask, reaffirmTask, confirmSuggestions } from '../application/tasks.js'
+import { draftPreview, previewRequest } from '../application/draftPreview.js'
+import { savedStep, candidate, editTask, reaffirmTask, confirmSuggestions } from '../application/tasks.js'
 import { randomUUID } from 'node:crypto'
 import { storyTracks, threadPreview } from '../project/threads.js'
 import { contrast, lineDetails, planLines, recipe } from '../application/lineage.js'
@@ -52,6 +53,7 @@ const viewGrant = z
   .object({
     ref: z.string().max(240),
     field: z.string().min(1).max(40).optional(),
+    related: z.literal(true).optional(),
     from: z.number().int().nonnegative().max(1000000),
     until: z.number().int().nonnegative().max(1000000).optional(),
     stamp: z
@@ -115,6 +117,7 @@ const request = z.object({
     z.object({ op: z.literal('sketchRead'), book: id, source: id, task: id.optional() }),
     z.object({ op: z.literal('lineMap'), book: id, request: id }),
     z.object({ op: z.literal('network'), book: id, base: z.number().int().nonnegative() }),
+    previewRequest,
     z.object({ op: z.literal('movement'), book: id, base: z.number().int().nonnegative() }),
     z.object({ op: z.literal('reviewNetwork'), book: id, request: id }),
     z.object({ op: z.literal('threads'), book: id, base: z.number().int().nonnegative() }),
@@ -565,11 +568,16 @@ export function dispatch(db: Library, input: unknown) {
       db.record(book, session, '修订暗线', undefined, result.request, report.base)
       return { request: result.request }
     }
-    if (a.op === 'network' || a.op === 'threads' || a.op === 'movement') {
+    if (a.op === 'network' || a.op === 'threads' || a.op === 'movement' || a.op === 'draftPreview') {
       const head = db.workingHead(book)
       if (!head || head.base + 1 !== a.base) throw Error('版本已变化，请刷新后重试')
       const draft = db.liveDraft(book, session, a.base)
       const live = draft && (!draft.status || draft.status === 'pending') ? draft : null
+      if (a.op === 'draftPreview') {
+        if (!live || live.task !== a.task || live.step !== a.step) return { draft: null }
+        const { view, ops, paused, writes } = savedStep(db, book, live.task, live.step)
+        return { draft: { paused, ...draftPreview(head, view, ops, a, writes) } }
+      }
       if (a.op === 'movement') {
         if (!live) return { draft: null }
         return {
@@ -794,6 +802,8 @@ export function dispatch(db: Library, input: unknown) {
   observed.set(db, recent)
   if (a.op === 'state' && a.stamp === stamp) return { unchanged: true }
   const head = book ? db.workingHead(book) : null
+  const latest = head && book && tasks.length ? db.liveDraft(book, session, head.base + 1) : undefined
+  const liveDraft = latest && (!latest.status || latest.status === 'pending') ? latest : undefined
   const reuse = !!head && !!knownHead && knownHead.book === book && knownHead.request === head.request
   const directory = compact && !reuse && head ? workspaceDirectory(head, focus ?? undefined) : undefined
   const panels = head ? db.registry.panels(head, authorContext(db, head, session, tasks)) : []
@@ -813,6 +823,7 @@ export function dispatch(db: Library, input: unknown) {
             pulse: head ? authorPulse(head, head.base > 0 ? db.baseline(head) : undefined) : null
           }),
     tasks,
+    liveDraft,
     library: directory ? [] : library,
     book,
     samples: book ? db.sampleCounts(book) : [],

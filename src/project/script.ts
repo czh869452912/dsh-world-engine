@@ -182,10 +182,12 @@ export function scriptPage(
   v: View,
   {
     thread,
+    limit = 12,
     offset = 0,
     query = ''
   }: {
     thread?: string
+    limit?: number
     offset?: number
     query?: string
   }
@@ -200,7 +202,7 @@ export function scriptPage(
   )
   const beats = []
   let budget = 8000
-  for (const { beat: b, at } of rows.slice(offset, offset + 12)) {
+  for (const { beat: b, at } of rows.slice(offset, offset + Math.min(limit, 12))) {
     const { state, evidence, works } = index.inspect(b)
     const history = historyState(b, index)
     const story = storyText(b, label)

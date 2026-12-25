@@ -16,18 +16,25 @@ export function sessionContext(db: Library, session: string) {
   const focus = book && (db.nodeFocus(book, session) ?? db.focus(book, session))
   return [
     mode,
+    (db.writingMode(session) === 'auto' || (settings && settings.complete)) &&
+      '本轮新增剧本包括场外线都要完整 scene。不得用 note 或阶段稿。新事件的 beat.put、advance 分成 changes 里两项，checks 在顶层。一步标记目标时，parallel 必须是另一场已发生的场外节点 ID，暂缓原因只填 wait。blocked 时先修 next，未达到 validated 不预检、不送审。',
     settings &&
       settings.complete &&
-      '作者设定新增剧本必须交付完整现场。用 history.kind=scene，简记和阶段稿不能送审。',
+      '作者设定新增剧本必须交付完整现场。按 historyExample 补齐动作、对白和反应。',
     settings &&
       settings.follow &&
       '作者已开启手稿自动跟随。各份视角为 ' +
         JSON.stringify(
-          activeViews(settings).map((v) => ({ ...pointOfView(v), ...(v.includeSide && { 支线: true }) }))
+          activeViews(settings).map((v) => ({
+            work: v.work,
+            ...pointOfView(v),
+            ...(v.isolated && { isolated: true }),
+            ...(v.includeSide && { 支线: true })
+          }))
         ) +
-        '。分别给足可感知的 facets，保护各自知情范围。主稿 work=' +
+        '。动笔前先查人物与场地档案、规则和历史正文，核对所知。分别给足可感知的 facets，写清各自确知的称呼、可辨认的场地和物件及对方问答，保护各自知情范围。主稿 work=' +
         JSON.stringify(settings.primary ?? 'main') +
-        '。按 validation.follow 从早到晚补齐各卷缺场，保留 before 与已有原文。先核对 checkPerceptions、dialogueReview、timeReview 和整场取材，既要有本人的感知，也要有听到的问答、可见的反应和转场时地依据。回执用场名、T 时刻和段落范围，scene-编号仅为内部标识。isolated 为真且有 plan 时只用 world_edit({draft,writeView:true,changes:[]}) 调度本场子智能体，可独立查证。否则按回执编排和写稿，每场给准确 uses。',
+        '。按 validation.follow 从早到晚补齐各卷缺场，保留 before 与已有原文。先核对 checkPerceptions、dialogueReview、timeReview 和整场取材，既要有本人的感知，也要有听到的问答、可见的反应和转场时地依据。回执用场名、T 时刻和段落范围，scene-编号仅为内部标识。仅 validation.follow.dispatch=writeView 时用 world_edit({draft,writeView:true,changes:[]}) 调度本场子智能体，可独立查证。dispatch=complete 时已全部写完，不再调度。checkDialogue 时先补足对话感知，确实全程听不见才给 unheard。独立卷没有 plan 时按 next 补感知或暂停，禁止代写。普通卷按回执编排和写稿，每场给准确 uses。',
     book &&
       db.sceneRequired(session, book) &&
       '作者要求本版本新任务交付完整现场。用 world_read({capabilities:["script"]}) 核对 historyExample，写连续步骤和结果依据，简记或阶段稿不能交付。',
@@ -42,13 +49,13 @@ export const scriptGuide =
   '剧情默认只写世界剧本。手稿自动跟随开启时按 validation.follow 同步各卷。先查 world_read({capabilities:["script"]}) 的 historyExample。' +
   'beat.put 用 history.kind=scene 交付一场：场头、在场者、初态、连续动作、原话与反应、收场。同场多步。环境只写场地或天气，声音只写非语言声响。人物动作和发言分别用 action 与 dialogue，写清 actor。' +
   'advance 核对后果。按人物所知、动机和机会推进场外线，交汇列齐 threads，无依据可只写明线。' +
-  '送审前按回执 preflight 复核后果、关系和场外。只要大纲用 history.kind=note。要作品或开启跟随时用 work.plan 按视角选 picks，再用 work.write。'
+  'validated 后按回执复核。仅普通大纲用 history.kind=note。自动推进的场外线也要完整现场。普通作品用 work.plan 按视角选 picks，再用 work.write。独立跟随卷仅按 validation.follow 用 writeView。'
 
 // Keep the runnable example in the opt-in capability response. It demonstrates
 // several actions and turns of speech attached to one resolved event.
 export const historyExample = {
   setup:
-    '先登记 character:lan、character:zhou、location:gate。同一时空内连续的动作与回应写在 steps。切到别处或跳时再分场，同幕沿用 act。场外线用已登记 thread 的 ID，交汇时只写一次。无对白填 silent:true。门铃响用 sound，来人推门用 action，问候原话用 dialogue，门外雾气用 environment。',
+    '新场示例中 beat 与 advance 是 changes 的两个并列操作，check 是首次调用顶层 checks 数组的一项。不要把 advance、check 写进 beat，也不要拆开 beat 的字段。先登记 character:lan、character:zhou、location:gate。同一时空内连续的动作与回应写在 steps。切到别处或跳时再分场，同幕沿用 act。场外线用已登记 thread 的 ID，交汇时只写一次。无对白填 silent:true。门铃响用 sound，来人推门用 action，问候原话用 dialogue，门外雾气用 environment。',
   beat: {
     op: 'beat.put',
     id: 'window',
@@ -187,8 +194,10 @@ export function normalizeRecord(change: Change, project: Project): Change {
     !isEntityKind(item.kind)
   )
     return wrapped
-  const profile = item.profile
-  if (templates[item.kind].core.every((key) => Object.hasOwn(profile, key))) return wrapped
+  const profile = { ...item.profile }
+  if (typeof item.name === 'string' && profile['名称'] === item.name) delete profile['名称']
+  if (templates[item.kind].core.every((key) => Object.hasOwn(profile, key)))
+    return { ...wrapped, item: { ...item, profile } }
   const old = project.entities?.find((e) => e.kind === item.kind && e.id === item.id)
   if (old)
     throw Error(

@@ -1,3 +1,4 @@
+import { Research } from './Research.jsx'
 import { Insertion, Chronology } from './Chronology.jsx'
 import { perspectiveNames } from '../project/preferences.ts'
 import { reference } from './composer.js'
@@ -300,9 +301,30 @@ export function DraftActions({ report, ask, action, inspect, fail }) {
         <details className="dwJourneyReview">
           <summary>
             手稿跟随 · 已定位 {follow.total - follow.remaining} / {follow.total} 场
+            {!!follow.reviews && ' · 来源待复核 ' + follow.reviews + ' 场'}
             {!!follow.backlog && ' · 旧场待补 ' + follow.backlog}
             {follow.volumes?.length > 1 && ' · ' + follow.volumes.length + ' 个视角'}
           </summary>
+          {follow.blocked && <p>{follow.blocked}</p>}
+          {follow.repair && (
+            <p>
+              待核对 · {report.followLabels?.find((v) => v.work === follow.work)?.title} ·{' '}
+              {follow.scene?.title}
+            </p>
+          )}
+          {!!report.research?.length && (
+            <details className="dwPastResearch">
+              <summary>独立视角取材 · {report.research.length} 场</summary>
+              {report.research.map(({ volume, scene, info }, i) => (
+                <Research key={i} title={volume + ' · ' + scene} info={info} />
+              ))}
+            </details>
+          )}
+          {report.viewReviews?.map((r, i) => (
+            <p key={i}>
+              {r.work} · {r.scene} · {r.action === 'refresh' ? '已核对来源，保留原文' : '已由原视角重新成稿'}
+            </p>
+          ))}
           {follow.volumes?.map((v) => {
             const card = report.followLabels?.find((c) => c.work === v.work)
             return (

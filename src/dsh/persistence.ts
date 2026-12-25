@@ -71,15 +71,17 @@ export function trackJourney(ctx: Context, db: Library) {
       })
     )
   })
-  return (agent: Agent | undefined, book: string, r: Report) => {
+  return (agent: Agent | undefined, book: string, r?: Report) => {
     if (!agent) return
     const state = turns.get(agent)
     if (!state || state.interrupted) return
     state.active = undefined
+    if (!r) return
     const j = r.validation.journey
     const f = r.validation.follow
     if (
-      (!j && !(f?.remaining && (r.catchUp || f.isolated))) ||
+      (!j && !((f?.remaining || f?.reviews) && (r.catchUp || f.isolated))) ||
+      f?.blocked ||
       r.followPause ||
       j?.hold ||
       r.latestStep ||
@@ -97,6 +99,7 @@ export function trackJourney(ctx: Context, db: Library) {
       r.changes.to,
       f?.total,
       f?.remaining,
+      f?.reviews,
       r.status
     ])
     const draft = task + '@' + step
@@ -110,9 +113,9 @@ export function trackJourney(ctx: Context, db: Library) {
       text:
         '本轮自动推进尚未完成。先 world_read({draft:"' +
         draft +
-        '"}) 核对最新稿、作者原目标和 validation。' +
+        '"}) 核对最新稿、作者原目标和 validation。优先执行最外层 next。校验未通过先修正，勿重复预检或送审。' +
         (!j || j.complete
-          ? f?.remaining
+          ? f?.remaining || f?.reviews
             ? '沿用 validation.follow，继续补齐手稿。'
             : '核对回执，依作者要求完成复核或送审。'
           : '按 journey.current 自然推进，检查场外机会和角色反应。不要按固定场数收尾。') +

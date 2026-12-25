@@ -33,12 +33,14 @@ export function checkReadRequest(args: Record<string, unknown>) {
       throw Error('请选 beat、event 或 coverage 之一')
     return only(
       'script',
-      [...page, 'script', 'thread', 'query', 'beat', 'event', 'coverage', 'step'],
+      [...page, 'script', 'thread', 'query', 'beat', 'event', 'coverage', 'step', 'limit'],
       '剧本仅供作者查看'
     )
   }
   if (any('focus')) return only('focus', ['focus'], '请单独读取星图引用')
   if (any('sketch')) return only('sketch', ['sketch'], '请在原会话单独读取草图引用')
+  if (any('kind') && !any('related', 'unlinked', 'mentions', 'labels', 'direction', 'followKinds'))
+    return only('search', [...page, 'query', 'limit', 'kind'], '档案分类可用 kind 或 world_query 的 type')
   if (any('related', 'unlinked', 'mentions', 'kind', 'labels', 'direction', 'followKinds'))
     return only(
       'related',
@@ -69,6 +71,15 @@ export function checkReadRequest(args: Record<string, unknown>) {
   if (any('compareTo'))
     return only('compare', ['request', 'compareTo', 'offset', 'limit'], '版本比较需要 request 和 compareTo')
   if (any('since')) return only('since', ['since', 'base', 'offset', 'limit'], 'since 比较已采纳版本')
+  if (
+    args.scene &&
+    typeof args.scene === 'object' &&
+    !('unit' in args.scene) &&
+    args.mode === 'author' &&
+    any('draft') &&
+    !any('request', 'actor', 'cut', 'at')
+  )
+    return only('scene', [...page, 'scene', 'mode'], '作者草稿不能混入回看参数')
   if (any('request', 'mode', 'cut')) {
     only(
       'observation',
@@ -84,7 +95,7 @@ export function checkReadRequest(args: Record<string, unknown>) {
   if (any('scene', 'manuscript', 'shot')) {
     return only(
       'scene',
-      [...version, 'scene', ...(args.manuscript ? ['manuscript', 'shot', 'offset'] : [])],
+      [...page, 'scene', ...(args.manuscript ? ['manuscript', 'shot'] : [])],
       '请只用 scene 和可选的 draft、base 读取本场写稿材料'
     )
   }

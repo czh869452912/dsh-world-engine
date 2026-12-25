@@ -129,6 +129,7 @@
     "@deepseek-ai/dsh-plugin-market-index": "0.3.0-rc.1",
     "@deepseek-ai/dsh-session-data": "0.3.0-rc.1",
     "@deepseek-ai/dsh-session-projection": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-subagent": "0.3.0-rc.1",
     "@deepseek-ai/dsh-system-prompt": "0.3.0-rc.1",
     "@deepseek-ai/dsh-tool-registry-native": "0.3.0-rc.1",
     "@types/node": "22.18.0",

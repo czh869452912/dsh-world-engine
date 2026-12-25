@@ -31,6 +31,7 @@ import { Masthead } from './Observatory.jsx'
 import { Clues, ClueWarnings } from './Pulse.jsx'
 import { Revisions, ReviewTrail } from './Revisions.jsx'
 import { VolumeChoice, ViewReader } from './ViewReader.jsx'
+import { DraftPreview } from './DraftPreview.jsx'
 import { Manuscript } from './Manuscript.jsx'
 import { ContinueWriting } from './ContinueWriting.jsx'
 import { mergeChapter } from '../project/chapters.ts'
@@ -774,6 +775,7 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
           <button onClick={() => run({ op: 'pinNode', book, focus: null })}>取消指定</button>
         </div>
       )}
+      {!draft && !reading && <DraftPreview {...{ data, tab, send, inspect, go }} />}
       {directory && tab === 'activity' && (
         <Directory {...{ data, go, openPassage, inspect, expand }} desk={openDesk} />
       )}
@@ -834,7 +836,7 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
           returning={screen.scroll != null}
           initial={object}
           preferences={preferences}
-          {...{ data, run, action, inspect, ask, open, go, openPassage, showEvent }}
+          {...{ data, send, run, action, inspect, ask, open, go, openPassage, showEvent }}
         />
       )}
       {tab === 'threads' && (

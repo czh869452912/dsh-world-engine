@@ -37,7 +37,14 @@ export function modeGuide(mode: WritingMode) {
 // world line. Freeze a copy in each new creative task, outside canon.
 export const perspectives = ['character', 'external', 'narrator', 'global'] as const
 export type Perspective = { perspective: (typeof perspectives)[number]; actor?: string }
-export type SettingGrant = { ref: string; field?: string; from: number; until?: number; stamp?: string }
+export type SettingGrant = {
+  ref: string
+  field?: string
+  from: number
+  until?: number
+  stamp?: string
+  related?: true
+}
 export type FollowView = Perspective & {
   work: string
   title?: string

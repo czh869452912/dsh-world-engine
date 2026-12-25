@@ -1,4 +1,5 @@
-import { viewpointWriter } from './viewpoint.js'
+import { viewpointWriter, ViewpointStop } from './viewpoint.js'
+import { scriptChanges } from './editInput.js'
 import { trackJourney } from './persistence.js'
 import { authorBrief, deliverySummary } from '../application/brief.js'
 import {
@@ -26,7 +27,15 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import { z } from 'zod'
 import { applyBatch } from '../application/operations.js'
 import { reviewGuide } from '../application/preflight.js'
-import { candidate, preflightTask, review, editTask, submit, changesSince } from '../application/tasks.js'
+import {
+  candidate,
+  historyRepair,
+  preflightTask,
+  review,
+  editTask,
+  submit,
+  changesSince
+} from '../application/tasks.js'
 import type { Library } from '../project/store.js'
 import { query, readNodes } from '../knowledge/query.js'
 import { contextContacts, readRelated } from '../knowledge/related.js'
@@ -55,7 +64,7 @@ const encode = (task: string, step: number) => task + '@' + step
 function decode(draft: string) {
   const i = draft.lastIndexOf('@'),
     step = Number(draft.slice(i + 1))
-  if (i <= 0 || !Number.isSafeInteger(step) || step < 1)
+  if (i <= 0 || !Number.isSafeInteger(step) || step < 1 || draft.slice(i + 1) !== String(step))
     throw Error('草稿引用无效。首次写稿省略 draft，修订照抄上次返回的 draft（包含 @步骤号）。')
   return { task: draft.slice(0, i), step }
 }
@@ -127,7 +136,17 @@ function editError(error: unknown, draft?: string, operations?: Record<string, u
       hints.join('')
   )
 }
-function receipt(r: ReturnType<typeof review>, phase: 'read' | 'edit' | 'submit' = 'read') {
+// Delivery diagnostics also serve manual writing. Preserve the cause, but
+// never tell a parent to perform a write the selected volume forbids.
+function independentIssue(reason: string) {
+  if (!/work\.(write|plan)\b/.test(reason)) return reason
+  const cause = reason.split(/[。，]/)[0]
+  return (
+    (/work\./.test(cause) ? '本场编排或成稿需核对' : cause) +
+    '。独立稿按 validation.follow 核对，无法继续时暂停并报告。'
+  )
+}
+function receipt(r: ReturnType<typeof review>, phase: 'read' | 'edit' | 'submit' = 'read', stopped?: string) {
   const { task, step, next: legacyNext, latestStep, preflight, ...rest } = r
   const { details: _details, ...summary } = preflight ?? {}
   const clock = r.changes
@@ -191,8 +210,23 @@ function receipt(r: ReturnType<typeof review>, phase: 'read' | 'edit' | 'submit'
     delete rest.evolution
   const sent = phase === 'submit' && r.status === 'pending' && !latestStep
   const target = r.production?.next
+  const isolated = new Set(r.validation.follow?.volumes.filter((v) => v.isolated).map((v) => v.work))
+  const restricted = target && isolated.has(target.work)
+  const production = r.validation.production?.map((issue) =>
+    'work' in issue && issue.work && isolated.has(issue.work)
+      ? { ...issue, reason: independentIssue(issue.reason) }
+      : issue
+  )
+  if (isolated.size && rest.production)
+    rest.production = {
+      ...rest.production,
+      units: rest.production.units.map((u) =>
+        u.gaps && isolated.has(u.work) ? { ...u, gaps: u.gaps.map(independentIssue) } : u
+      )
+    }
   const prepare =
     target &&
+    !restricted &&
     !sent &&
     !latestStep &&
     !r.validation.results.some(
@@ -208,30 +242,91 @@ function receipt(r: ReturnType<typeof review>, phase: 'read' | 'edit' | 'submit'
   const follow = r.validation.follow
   // The parent schedules a job. Do not repeatedly serialize a child's
   // selection, film directions or plan back into the main conversation.
+  const paused = r.followPause || journey?.hold
+  // A valid plan can still be unsafe to dispatch. Never advertise an
+  // unconditional write alongside a required dialogue check.
+  const dialogue =
+    follow?.isolated &&
+    follow.plan &&
+    follow.dialogueReview?.some((d) => d.work === follow.work && d.needsReview)
+  const finished = follow && !follow.remaining && !follow.reviews && !follow.order && !follow.blocked
+  const checkDialogue =
+    dialogue && follow
+      ? '先核对 dialogueReview（' +
+        follow.work +
+        '）。当前视角没有任何对方对白。用 world_read({draft,script:true,beat:' +
+        JSON.stringify(follow.plan!.beats[0]) +
+        '}) 读原场。对能听见的问答和动作，用 beat.step 一并补足各卷 facets，保留原片段。确实全程未听见才允许带具体 unheard 理由调用 writeView。'
+      : ''
   const brief =
-    follow?.isolated && follow.plan
+    follow && (paused || stopped || latestStep)
       ? {
           ...follow,
+          plan: undefined,
           profile: undefined,
-          plan: {
-            unit: follow.plan.unit,
-            at: follow.plan.at,
-            beats: follow.plan.beats,
-            before: follow.plan.before,
-            materials: follow.plan.picks.length
-          }
+          next: undefined,
+          blocked: stopped ?? follow.blocked
         }
-      : follow
+      : finished
+        ? { ...follow, dispatch: 'complete', next: '本次跟随已完成，停止调度。按最外层 next 继续。' }
+        : checkDialogue
+          ? { ...follow, plan: undefined, profile: undefined, dispatch: 'checkDialogue', next: checkDialogue }
+          : follow?.isolated && follow.plan
+            ? {
+                ...follow,
+                dispatch: 'writeView',
+                profile: undefined,
+                plan: {
+                  unit: follow.plan.unit,
+                  at: follow.plan.at,
+                  beats: follow.plan.beats,
+                  before: follow.plan.before,
+                  materials: follow.plan.picks.length
+                }
+              }
+            : follow
   const candidates = journey && !journey.complete && preflight?.details
-  const isolatedFollow = r.validation.follow?.volumes.some((v) => v.isolated)
-  const priority = r.followPause
-    ? '手稿跟随已暂停，等待作者决定。'
-    : !latestStep && r.status === 'blocked' && journey && !journey.complete
-      ? journey.next
+  const history =
+    r.status === 'blocked' && r.validation.historyIssue && historyRepair(r.validation.historyIssue)
+  const priority = latestStep
+    ? next
+    : stopped
+      ? stopped
+      : paused
+        ? '已暂停。等待作者要求继续后再用 world_edit({draft,resume:true,changes:[]}) 恢复。'
+        : history
+          ? history
+          : checkDialogue && r.status === 'blocked'
+            ? checkDialogue
+            : follow?.blocked && r.status === 'blocked'
+              ? follow.next
+              : r.status === 'blocked' && journey && !journey.complete
+                ? journey.next
+                : ''
+  const followNext =
+    !latestStep &&
+    r.status === 'blocked' &&
+    follow &&
+    (follow.remaining || follow.reviews || follow.order) &&
+    follow.next
+  const restrictedNext =
+    restricted && target && r.status === 'blocked'
+      ? '独立视角 ' +
+        target.work +
+        ' / ' +
+        target.unit +
+        ' 暂无可自动处理的编排。停止试写、预检和送审，报告原因并请作者核对原稿。'
       : ''
+  if (restricted && rest.production && target)
+    rest.production = { ...rest.production, next: { work: target.work, unit: target.unit } }
   return JSON.stringify({
     ...rest,
-    validation: { ...r.validation, follow: brief, journey: !journey || phase === 'read' ? journey : pulse },
+    validation: {
+      ...r.validation,
+      production,
+      follow: brief,
+      journey: !journey || phase === 'read' ? journey : pulse
+    },
     ...(candidates && {
       parallelCandidates: {
         threads: candidates.threads.slice(0, 2),
@@ -241,9 +336,11 @@ function receipt(r: ReturnType<typeof review>, phase: 'read' | 'edit' | 'submit'
         next: '每次推进前从这些人物的目标、行动机会和已送达消息出发。没有现成线也可建 thread 档案和独立现场，写到下一步影响。有依据再让主角获知。'
       }
     }),
-    ...(preflight && { preflight: summary }),
+    ...(preflight &&
+      !latestStep &&
+      (r.status === 'validated' || 'reviewError' in r) && { preflight: summary }),
     ...(sent && rest.production && { production: { ...rest.production, next: undefined, beats: undefined } }),
-    ...((sent || isolatedFollow) && rest.writing && { writing: { ...rest.writing, ending: undefined } }),
+    ...((sent || isolated.size > 0) && rest.writing && { writing: { ...rest.writing, ending: undefined } }),
     ...(sent && rest.evolution && { evolution: { ...rest.evolution, candidates: undefined } }),
     draft: encode(task, step),
     step,
@@ -251,12 +348,10 @@ function receipt(r: ReturnType<typeof review>, phase: 'read' | 'edit' | 'submit'
     next:
       ('reviewError' in r && r.reviewError) ||
       priority ||
-      (!latestStep &&
-        r.status === 'blocked' &&
-        r.validation.totalProduction === 1 &&
-        (r.validation.follow?.remaining || r.validation.follow?.order) &&
-        'next' in r.validation.follow &&
-        '手稿自动跟随已开启。' + r.validation.follow.next) ||
+      (followNext &&
+        (restricted || follow.isolated || r.validation.totalProduction === 1) &&
+        '手稿自动跟随已开启。' + followNext) ||
+      restrictedNext ||
       prepare ||
       (!preflight && r.evolution?.check && r.status === 'validated' && !latestStep
         ? '尚未送审。检查 evolution.candidates 和场外人物。若有进展，用 world_edit({draft,changes:[{op:"thread.step",id,thread,origin,actor,title,detail}]})，origin 用本场 scene-场景ID，同刻推进，勿提前写入正文。若作者限定只写主线或没有合理变化，用 world_submit({draft,pause:"暂缓理由"})。'
@@ -277,6 +372,13 @@ export function registerCompact(
 ) {
   const write = sessions ? viewpointWriter(ctx, db) : undefined
   const track = sessions && typeof ctx.on === 'function' ? trackJourney(ctx, db) : undefined
+  // Keep a terminal child failure local to the live caller and exact step.
+  // A corrected draft or an explicit pause/resume starts a new attempt.
+  const stopped = new WeakMap<object, { book: string; draft: string; reason: string }>()
+  function stopReason(agent: object | undefined, book: string, draft: string) {
+    const last = agent && stopped.get(agent)
+    return last?.book === book && last.draft === draft ? last.reason : undefined
+  }
   const scriptEnabled = () => db.registry.domains.some((d) => d.id === 'script')
   const visibleCommand = (op: string) => !scriptEnabled() || !['chapter.append', 'thread.step'].includes(op)
   const unbound = (session?: string) => (sessions && session && !db.bound(session) ? session : undefined)
@@ -316,7 +418,7 @@ export function registerCompact(
     defineTool({
       name: 'world_read',
       description:
-        '送审前用 draft 和 preflight:true 单独复核最新剧情。空参读当前版本、剧本、作品和 drafts。script:true 按时间读剧本，可加 thread、query、offset、draft。精读用 beat 和可选 step，原段按 event，补建按 coverage。引用带 line、base 核对版本。draft 查稿件与审阅反馈。scene:{unit,work?} 取作者侧本场写稿预览，可带 draft。' +
+        '先用空参读当前版本、剧本、作品和 drafts。预检仅当最新稿 status 为 validated 且回执要求时用 draft 和 preflight:true。script:true 按时间读剧本，可加 thread、query、offset、draft。精读用 beat 和可选 step，原段按 event，补建按 coverage。引用带 line、base 核对版本。draft 查稿件与审阅反馈。scene:{unit,work?} 取作者侧本场写稿预览，可带 draft。' +
         'threads:true 查故事线。actor 用人物 ID 或唯一全名查最近所知，可带 at、draft。人物、版本比较和回看可传 limit(1–20)，续读 offset=nextOffset，沿用原参数；当前版本另带 base。selected:true 读旧选段。passage 读原段。focus、sketch 分别单独读星图或草图引用。查作者原稿用 scene 加 manuscript:true，可传 shot 镜号或 offset。' +
         '按 refs 数组读对象，related 数组查生效关系，可加 kind、labels、direction、fields、followKinds、query、limit、offset、at、draft。unlinked:true 查孤立档案。removal 或 removals 查删除影响。场次撤销先传 scene 加 removal:"plan"、"unbind" 或 "result"。' +
         'lines:true 查世界线。since 查版本变化。request、at、cut、mode(reader/author/character) 回看，人物加 actor。request 和 compareTo 比较版本。capabilities:[] 列操作，["script"] 或 ["beat.put"] 等领域或操作名查格式。',
@@ -327,7 +429,11 @@ export function registerCompact(
         lines: { type: 'boolean' },
         threads: { type: 'boolean' },
         script: { type: 'boolean' },
-        preflight: { type: 'boolean' },
+        preflight: {
+          type: 'boolean',
+          description:
+            '只在最新回执 status 为 validated 且要求复核时传 true。blocked 时先修复 next 指出的原因。'
+        },
         beat: { ...str, description: '与 script:true 搭配，按节点 ID 精读现场。按 nextOffset 续读。' },
         step: { ...str, description: '与 script:true,beat 搭配，按步骤 ID 核对原文与成稿引用。' },
         event: { ...str, description: '与 script:true 搭配，按原事件 ID 查连续原段、关联线和已建节点。' },
@@ -337,7 +443,13 @@ export function registerCompact(
             '与 script:true 搭配。missing 缺节点、unbound 未关联原稿、summaries 待展开、deferred 暂缓等决定。'
         },
         thread: { ...str, description: '只与 script:true 搭配，用登记线 ID 或“正文”筛选。' },
-        scene: { type: 'object', properties: { work: str, unit: str }, additionalProperties: false },
+        scene: {
+          type: 'object',
+          description:
+            '仅 work 时列本卷场次。读原稿再传 unit，外层 manuscript:true。草稿用 draft，读者回看才用 mode、request、at、cut。',
+          properties: { work: str, unit: str },
+          additionalProperties: false
+        },
         manuscript: { type: 'boolean' },
         shot: str,
         request: str,
@@ -367,7 +479,11 @@ export function registerCompact(
         fields: strings,
         offset: num,
         at: num,
-        draft: str,
+        draft: {
+          ...str,
+          description:
+            '照抄本稿最新回执里的任务号@步骤号。查询有哪些草稿用 world_read()，不填 true 或已采纳稿号。'
+        },
         since: num,
         capabilities: strings
       },
@@ -481,7 +597,7 @@ export function registerCompact(
         }
         if (intent === 'scene') {
           const { work, unit } = z
-            .object({ work: z.string().min(1).default('main'), unit: z.string().min(1) })
+            .object({ work: z.string().min(1).default('main'), unit: z.string().min(1).optional() })
             .strict()
             .parse(args.scene)
           const book = resolve(exec)
@@ -490,6 +606,26 @@ export function registerCompact(
             const { task, step } = decode(draft)
             if (db.task(book, task)?.step !== step) throw Error('请用最新草稿步骤读取本场')
           }
+          if (!unit) {
+            if (!args.scene?.work || args.shot || args.removal || args.manuscript)
+              throw Error('请用 scene:{work,unit} 指定本场。只传 scene:{work} 可查单元目录。')
+            const units = s.view.project.works?.find((w) => w.id === work)?.units ?? []
+            const start = offset ?? 0
+            const rows = units
+              .slice(start, start + 12)
+              .map((u) => ({ unit: u.id, beats: u.beats, at: u.at, written: !!u.result }))
+            const nextOffset = start + rows.length
+            return JSON.stringify({
+              base: s.base,
+              draft,
+              work,
+              total: units.length,
+              units: rows,
+              ...(nextOffset < units.length && { nextOffset }),
+              next: '查原稿用 world_read({draft,scene:{work,unit},manuscript:true})。独立卷只读核对，按 validation.follow 调度。'
+            })
+          }
+          if (offset !== undefined && !args.manuscript) throw Error('按段落翻页须加 manuscript:true')
           if (args.removal !== undefined) {
             const { work: w, unit: u } = unitById(s.view.project, work, unit)
             const impact = unitRemoval(
@@ -526,6 +662,7 @@ export function registerCompact(
           if (fresh) return JSON.stringify({ results: [], hint: newStory })
           return search(resolve(exec), draft, base, {
             query: args.query,
+            ...(args.kind && { type: args.kind }),
             offset,
             ...(limit !== undefined && { limit: Math.min(limit, 20) })
           })
@@ -700,7 +837,7 @@ export function registerCompact(
           const d = decode(draft)
           const result = review(db, book, d.task, d.step)
           if (base !== undefined && result.base !== base) throw Error('草稿基线不一致，请核对草稿版本')
-          return receipt(result)
+          return receipt(result, 'read', stopReason(exec.agent, book, draft))
         }
         if (intent === 'selected' || intent === 'passage')
           return readScene(db, book, exec.agent?.session.id, {
@@ -909,7 +1046,7 @@ export function registerCompact(
       description:
         '原子保存。首次省略 draft，修订用最新 draft 和 changes。自动推进另给 milestones 或 reached。只更新进度、暂停或补写起步可用 changes:[]。' +
         scriptGuide +
-        '新行动给 attempt，已有事件用 sources:["event:pass"]，步骤 links:[{ref,role}] 标明对象和道具。小说用 work.write(unit,paragraphs)。passage.write 只改原段。' +
+        '新行动给 attempt，已有事件用 sources:["event:pass"]，步骤 links:[{ref,role}] 标明对象和道具。普通卷可用 work.write，独立卷仅用 writeView:true。passage.write 只改原段。' +
         '新档 {op:"entity.put",kind:"character",id:"lin",name:"林岚",profile:{性别:"女",身份:"水手"}}。局部 {op:"entity.patch",ref:"character:lin",profile:{身份:"船长"}}。关系 {op:"relation.put",id,from,to,label}。其他格式见 world_read({capabilities:[]})。',
       parameters: {
         base: num,
@@ -933,7 +1070,11 @@ export function registerCompact(
             properties: { index: num, beat: str, step: str, change: str, parallel: str, wait: str }
           },
           description:
-            '按序标记达成项。index 从 1 计，给目标现场的动作或对白 beat、step 和实际 change。另给场外现场 parallel 或暂缓依据 wait。'
+            '按序标记达成项。index 从 1 计，给目标现场的动作或对白 beat、step 和实际 change。有另一个已发生的场外现场才给 parallel（其节点 ID）。没有时只给 wait（具体原因），绝不把解释填进 parallel。'
+        },
+        resume: {
+          type: 'boolean',
+          description: '作者要求继续已暂停的草稿时，传 draft、resume:true、changes:[]，先恢复再操作。'
         },
         hold: { ...str, description: '仅在需要作者决定、被要求暂停或遇阻时记录具体原因。' },
         unheard: {
@@ -944,7 +1085,7 @@ export function registerCompact(
         writeView: {
           type: 'boolean',
           description:
-            '先核对 checkPerceptions、dialogueReview 和 timeReview。仅在 validation.follow.isolated 有 plan 时，用 draft、writeView:true 和 changes:[] 调用授权视角子智能体写下一场。'
+            '先核对 checkPerceptions、dialogueReview 和 timeReview。仅在 validation.follow.dispatch 为 writeView 时传 draft、writeView:true 和 changes:[]。checkDialogue 时先补感知，确实听不见才附 unheard。complete 时停止调度。'
         },
         chapter: {
           ...str,
@@ -970,7 +1111,7 @@ export function registerCompact(
             }
           },
           description:
-            '每项先写 op。大量设定建议每次 4–8 项，不并发写同一草稿，沿用回执 draft，最后合并送审。'
+            '每项先写 op。完整一场用一个 beat.put，下一项单独 {op:"advance",to:时刻}。check 不是操作，checks 仅在首次调用顶层填写。大量设定建议每次 4–8 项，不并发写同一草稿，沿用回执 draft，最后合并送审。'
         }
       },
       output,
@@ -986,6 +1127,7 @@ export function registerCompact(
           milestones,
           reached,
           hold,
+          resume,
           catchUp,
           chapter,
           unheard,
@@ -1003,6 +1145,7 @@ export function registerCompact(
             milestones ||
             reached ||
             hold ||
+            resume ||
             catchUp ||
             title ||
             checks ||
@@ -1013,7 +1156,15 @@ export function registerCompact(
           current(book, base)
           if (line !== undefined && line !== book) throw Error('请重新核对世界线')
           const { task, step } = decode(draft)
-          const report = await write(exec, book, task, step, chapter, unheard)
+          const reason = stopReason(exec.agent, book, draft)
+          if (reason) throw Error(reason)
+          const report = await write(exec, book, task, step, chapter, unheard).catch((error) => {
+            if (exec.agent && error instanceof ViewpointStop) {
+              stopped.set(exec.agent, { book, draft, reason: error.message })
+              track?.(exec.agent, book)
+            }
+            throw error
+          })
           if (exec.agent)
             db.record(book, exec.agent.session.id, exec.name, exec.callId, undefined, report.base)
           track?.(exec.agent, book, report)
@@ -1032,29 +1183,31 @@ export function registerCompact(
             )
           const { task, step } = draft ? decode(draft) : { task: randomUUID(), step: 0 }
           const project = draft ? source(book, draft, base).view.project : head.project
-          const operations = changes.map((raw, index) => {
-            const change = normalizeRecord(raw, project)
-            if (!change.op || (change.op === 'entity.patch' && 'item' in change)) {
-              const path =
-                'changes[' + index + '] ' + (!change.op ? '缺少 op。' : 'entity.patch 不接收 item。')
-              const item = change.item
-              if (item && typeof item === 'object' && 'from' in item && 'to' in item)
-                throw Error(path + '记录关系用 {op:"relation.put",item:{id,from,to,label}}。')
-              throw Error(
-                path +
-                  '新建用 {op:"entity.put",kind,id,name,profile}，局部修改用 {op:"entity.patch",ref:"character:lin",profile:{身份:"船长"}}。缺 ref 时先用 world_query({query:"名称"}) 查找，改草稿加 draft。'
-              )
+          const operations = (scriptEnabled() ? scriptChanges(changes, project) : changes).map(
+            (raw, index) => {
+              const change = normalizeRecord(raw, project)
+              if (!change.op || (change.op === 'entity.patch' && 'item' in change)) {
+                const path =
+                  'changes[' + index + '] ' + (!change.op ? '缺少 op。' : 'entity.patch 不接收 item。')
+                const item = change.item
+                if (item && typeof item === 'object' && 'from' in item && 'to' in item)
+                  throw Error(path + '记录关系用 {op:"relation.put",item:{id,from,to,label}}。')
+                throw Error(
+                  path +
+                    '新建用 {op:"entity.put",kind,id,name,profile}，局部修改用 {op:"entity.patch",ref:"character:lin",profile:{身份:"船长"}}。缺 ref 时先用 world_query({query:"名称"}) 查找，改草稿加 draft。'
+                )
+              }
+              return change.op === 'passage.write'
+                ? {
+                    id: randomUUID(),
+                    chapter:
+                      project.passages.find((p) => p.id === change.id)?.chapter ??
+                      continuationTitle(project.passages),
+                    ...change
+                  }
+                : change
             }
-            return change.op === 'passage.write'
-              ? {
-                  id: randomUUID(),
-                  chapter:
-                    project.passages.find((p) => p.id === change.id)?.chapter ??
-                    continuationTitle(project.passages),
-                  ...change
-                }
-              : change
-          })
+          )
           if (scriptEnabled()) checkScriptInput(operations, project)
           const writes = operations.flatMap((op) => {
             if (op.op === 'passage.write') return [op.id]
@@ -1105,6 +1258,7 @@ export function registerCompact(
                 milestones,
                 reached,
                 hold,
+                resume: resume || undefined,
                 catchUp,
                 operations
               },
@@ -1166,8 +1320,9 @@ export function registerCompact(
             r.request ?? undefined,
             r.base
           )
-        track?.(exec.agent, book, r)
-        return receipt(r, 'submit')
+        const reason = stopReason(exec.agent, book, draft)
+        track?.(exec.agent, book, reason ? undefined : r)
+        return receipt(r, 'submit', reason)
       }
     })
   )

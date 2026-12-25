@@ -276,7 +276,7 @@ world_simulate({draft,until:8,assumptions,related:["character:lin"],kind:"object
 1. 沿用最新 `draft`，按 `validation.journey.current` 发展局面。核对 `parallelCandidates` 给出的线、人物、消息、动机和行动机会。条件具备时主动建立 `thread` 和并行场次。实际已经发生的变化才可推进计数。
 2. 用 `reached` 提交依据，可与 `beat.put`、`advance` 同批。`index` 从 1 计，`beat` 和 `step` 指向本轮已发生的完整现场和动作或对白，`change` 写本次实际改变。给 `parallel` 时指定截至此步已发生的另一场独立支线，同一场不能重复报进度。没有合适行动时用 `wait` 说明具体约束。两者必填其一。
 3. `world_read({draft})` 返回 `validation.journey.records`。目标可以跨场，同一场的不同动作也可依次证明多个目标。改写被引用的动作或事件会重新打开受影响的进度，单独增加视角感知不会清除原有证据。遗漏目标、乱序、复用同一步、未决行动和阶段稿均不能通过。目标列表在首次保存后固定，改变终点时另起草稿。
-4. 尚有未完成的目标或跟随时，继续同稿。按作者要求暂停或需决定重大分岔时用 `world_edit({draft,changes:[],hold:"等待作者决定是否揭露寄信人"})`，说明暂停点。继续编辑同一稿即恢复。完成目标和手稿要求后仍须复核再送审。
+4. 尚有未完成的目标或跟随时，继续同稿。按作者要求暂停或需决定重大分岔时用 `world_edit({draft,changes:[],hold:"等待作者决定是否揭露寄信人"})`，说明暂停点。作者确认继续后，沿用原会话和最新稿，以 `world_edit({draft,resume:true,changes:[]})` 恢复，再按新回执操作。完成目标和手稿要求后仍须复核再送审。
 
 ```json
 {
@@ -295,9 +295,11 @@ world_simulate({draft,until:8,assumptions,related:["character:lin"],kind:"object
 
 ## 送审前复核剧情
 
-在启用剧本领域的 DSH 创作会话中，新任务推进世界时刻或在同一时刻新增已裁决的剧本事件后，草稿回执会附带 `preflight`。纯设定、只编排已发生的现场、改旧段落和预排尚未发生的行动通常不触发。独立写稿会话沿用原来的材料授权。
+在启用剧本领域的 DSH 创作会话中，新任务推进世界时刻或在同一时刻新增已裁决的剧本事件后，只有已校验通过的最新草稿才提示读取 `preflight`。已请求送审却漏填复核项时，按 `reviewError` 修正。纯设定、只编排已发生的现场、改旧段落和预排尚未发生的行动通常不触发。独立写稿会话沿用原来的材料授权。
 
-1. 先读 `validation`，沿用 `draft` 修订。环境、声音中夹入表演会定位到节点和步骤。若有 `validation.follow.remaining`，按[手稿跟随](script.md#手稿自动跟随)在本稿继续。`validated` 表示内容校验通过。
+工具输入不完整时，先按 `changes[i]` 修正同一批操作，失败不会保存其中一部分。登记线名称只有在能唯一确定时才会转成 ID。精读剧本可传 `limit`，按 `nextOffset` 翻页。只知道作品编号时，`world_read({draft,scene:{work}})` 可以返回单元目录。
+
+1. 先读 `validation`，沿用 `draft` 修订。遇到 `historyIssue` 先按顶层 `next` 处理。自动推进的场外线也需要完整现场。把简记补成现场时保留同一节点 ID 和原 `sources`，避免重复生成事件。环境、声音中夹入表演会定位到节点和步骤。若 `validation.follow` 中还有 `remaining` 或 `reviews`，按[手稿跟随](script.md#手稿自动跟随)在本稿继续。`validated` 表示内容校验通过。
 2. 有 `preflight` 时，单独调用 `world_read({draft,preflight:true})`。只有最新且通过内容校验的步骤会返回 `preflightReport.preflight`。普通读稿仅列计数，人物、读者和作品简报不可混读复核材料。
 3. 对照 `details` 中的事件、场外人物、目标、消息和可回收伏笔。通过 `world_read({draft,actor})` 核对知情和行动机会。对未动的线可查 `world_read({draft,threads:true})`。有遗漏就用 `world_edit` 续改，重新读取最新步骤复核。
 4. `world_submit` 回传最新 `draft`、`preflight` 码和 `preflightReport.required` 指定的各项理由。缺码、旧码、缺项、空泛占位或重复理由会返回 `blocked` 和 `reviewError`，不会产生提案。每项应有独立的场内依据，去掉标点至少 6 个字符，全文至多 500 字。理由保存在审阅记录中。

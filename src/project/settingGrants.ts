@@ -17,7 +17,7 @@ export function pinSettings(entities: Entity[], grants: SettingGrant[], old: Set
   return grants.map((g) => {
     const { ref, field, from, until } = g
     if (until !== undefined && until < from) throw Error('设定截止时刻早于生效时刻')
-    const scope = { ref, field, from, until }
+    const scope = { ref, field, from, until, ...(g.related && { related: true as const }) }
     const key = digest(scope)
     if (seen.has(key)) throw Error('请勿重复授权同一设定')
     seen.add(key)
@@ -41,5 +41,6 @@ export function visibleSetting(entity: Entity | undefined, g: SettingGrant) {
   const { ref, field, from, until } = g
   if (!entity || entity.kind + ':' + entity.id !== ref) return
   const value = fact(entity, field)
-  if (value && g.stamp === digest([{ ref, field, from, until }, value])) return value
+  if (value && g.stamp === digest([{ ref, field, from, until, ...(g.related && { related: true }) }, value]))
+    return value
 }

@@ -9,9 +9,9 @@ import { bindingQueue } from './bindings.js'
 export { scriptCoverage } from './coverage.js'
 import { sourceId } from './evidence.js'
 
-function page<T>(items: T[], offset: number, budget = 9400) {
+function page<T>(items: T[], offset: number, budget = 9400, limit = 32) {
   const rows: T[] = []
-  for (const row of items.slice(offset, offset + 32)) {
+  for (const row of items.slice(offset, offset + Math.min(32, limit))) {
     budget -= JSON.stringify(row).length + 1
     if (rows.length && budget < 0) break
     rows.push(row)
@@ -22,9 +22,9 @@ function page<T>(items: T[], offset: number, budget = 9400) {
 
 export function scriptReading(
   v: View,
-  args: { beat?: string; step?: string; event?: string; coverage?: string; offset?: number }
+  args: { beat?: string; step?: string; event?: string; coverage?: string; offset?: number; limit?: number }
 ) {
-  const { beat, step, event, coverage, offset = 0 } = args
+  const { beat, step, event, coverage, offset = 0, limit } = args
   if (!Number.isSafeInteger(offset) || offset < 0) throw Error('offset 须为非负整数')
   if ([beat, event, coverage].filter(Boolean).length !== 1 || (step && !beat))
     throw Error('请选 beat、event 或 coverage 之一，step 只与 beat 搭配')
@@ -38,7 +38,7 @@ export function scriptReading(
     )
       throw Error('coverage 可选 missing、unbound、summaries 或 deferred')
     const rows = coverage === 'unbound' ? bindingQueue(v.project, scriptIndex(v), c.unbound) : c[coverage]
-    return { coverage, ...page<unknown>(rows, offset) }
+    return { coverage, ...page<unknown>(rows, offset, undefined, limit) }
   }
   const index = scriptIndex(v)
   if (event) {
@@ -53,7 +53,7 @@ export function scriptReading(
       actor: e.actor,
       threads: tracks.lanes(e),
       beats: tracks.beats.get(event)?.map((b) => b.id) ?? [],
-      ...page(rows, offset)
+      ...page(rows, offset, undefined, limit)
     }
   }
   const b = index.beats.get(beat!)
@@ -101,7 +101,7 @@ export function scriptReading(
         )
       })
     )
-    return { ...base, step: item, source, at: when, uses: page(links, offset, 1800) }
+    return { ...base, step: item, source, at: when, uses: page(links, offset, 1800, limit) }
   }
   const { id, version, history, sources, cast, ...details } = b
   const { steps, present, ...header } =
@@ -122,6 +122,6 @@ export function scriptReading(
   return {
     ...base,
     ...(h?.kind !== 'scene' && { story: b.story ?? b.choice, history: h }),
-    ...page(parts, offset)
+    ...page(parts, offset, undefined, limit)
   }
 }

@@ -1,3 +1,4 @@
+import { registerViewpoint } from './viewpoint.js'
 import { readScene } from './scene.js'
 import { sessionContext } from './authoring.js'
 import { registerCompact } from './compact.js'
@@ -26,9 +27,14 @@ export async function apply(
     database?: string
     book?: string
     viewer?: string
+    viewpoint?: boolean
     writer?: WriterBinding
   } = {}
 ) {
+  if (config.viewpoint) {
+    ctx.inject(['worldProject'], (ctx) => registerViewpoint(ctx, ctx.worldProject.db))
+    return
+  }
   if (config.writer !== undefined) {
     if (
       !config.writer ||
@@ -57,8 +63,7 @@ export async function apply(
   const viewer = config.viewer ?? process.env.DSH_WORLD_VIEWER
   if (file && (fixed || config.sessions)) {
     if (!config.sessions) await mountWorld(ctx, file, selectDomains(config.disabledDomains))
-    const author = config.sessions && !viewer && !config.legacyTools
-    ctx.inject(author ? ['worldProject', 'llm'] : ['worldProject'], (ctx) => {
+    ctx.inject(['worldProject'], (ctx) => {
       const db = ctx.worldProject.db
       const resolve = (exec: { agent?: { session: { id: string } } }) =>
         config.sessions ? binding(db, exec.agent?.session.id) : fixed!

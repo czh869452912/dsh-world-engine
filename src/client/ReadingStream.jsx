@@ -24,6 +24,7 @@ export function ReadingStream({
   const [near, setNear] = useState(() => new Set(state.near))
   const latest = useRef({})
   const lastJump = useRef()
+  const jumpPosition = useRef()
   useLayoutEffect(() => {
     memory.stream = state
     latest.current = { onRead, current }
@@ -64,6 +65,10 @@ export function ReadingStream({
     const track = () => {
       frame = undefined
       if (!latest.current.onRead) return
+      // At the end of a book the chosen scene can fit on screen without
+      // reaching the top. Don't immediately select the preceding scene.
+      if (jumpPosition.current === port.scrollTop) return
+      jumpPosition.current = undefined
       const y = port.getBoundingClientRect().top + (nav?.offsetHeight ?? 0) + 40
       const nodes = el.querySelectorAll('[data-read-id]')
       for (const node of nodes) {
@@ -96,6 +101,7 @@ export function ReadingStream({
       if (!node) return
       lastJump.current = jump
       reveal(node, 'start')
+      jumpPosition.current = scrollPort(node.closest('.dwBody'))?.scrollTop
     })
     return () => cancelAnimationFrame(frame)
   }, [jump])

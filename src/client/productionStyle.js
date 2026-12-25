@@ -188,6 +188,16 @@ export const productionStyle = `
 .dwProduction .dwReadingLayout .dwBeat:before{content:'';position:absolute;inset:0 0 auto;height:5px;background:repeating-linear-gradient(90deg,var(--edge) 0 1px,transparent 1px 12px)}
 .dwProduction .dwReadingLayout .dwBeat[data-current=true]:after{content:'';position:absolute;inset:0 auto auto 0;width:3px;height:66px;background:var(--flare)}
 .dwProduction .dwBeatTitle{display:flex;align-items:baseline;gap:12px;min-width:0}
+.dwProduction .dwDraftHeading{flex:1;min-width:0;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;column-gap:8px}
+.dwProduction .dwDraftHeading h3{grid-column:1/-1;overflow-wrap:anywhere}
+.dwProduction .dwDraftMark{justify-self:end;background:var(--tint);border:1px solid color-mix(in srgb,var(--accent) 28%,transparent);color:var(--accent);border-radius:5px;padding:1px 8px;white-space:nowrap;font:600 12px/1.55 system-ui;letter-spacing:.03em}
+.dwProduction .dwReadingStream details.dwOriginalScene{margin:2px 0;padding:0;border:0}
+.dwProduction .dwOriginalScene>summary{font:600 13px/1.65 system-ui;color:var(--accent);padding:4px 0}
+.dwProduction .dwPriorBeat{border-left:2px solid var(--rule);padding:12px clamp(10px,2cqw,20px);background:var(--wash);margin:6px 0 12px}
+.dwProduction .dwDraftLocator{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;color:var(--mute);font:12px/1.5 system-ui}
+.dwTerminal .dwProduction .dwDraftLocator button{color:var(--accent);background:transparent;font:600 12px/1.5 system-ui;border:none;padding:5px 0}
+.dwTerminal .dwProduction .dwDraftLocator button:hover{text-decoration:underline}
+.dwProduction .dwSceneList button strong{font:600 11px/1.5 system-ui;color:var(--accent);margin-right:6px}
 .dwProduction .dwSceneNumber{align-self:flex-start;min-width:2ch;color:var(--rule);font:400 clamp(24px,3.3cqw,36px)/1.24 var(--mono);letter-spacing:-.04em}
 .dwProduction .dwBeat[data-current=true] .dwSceneNumber{color:var(--accent)}
 .dwProduction .dwProdSplit .dwBeatTitle h3{font:680 clamp(17px,2cqw,21px)/1.52 system-ui;letter-spacing:.025em;margin:2px 0}
@@ -233,6 +243,11 @@ export const productionStyle = `
  .dwProduction .dwSceneRecord[open] .dwRecordBody{padding:8px}
 }
 
+@container(max-width:385px){
+ .dwProduction .dwDraftHeading .dwSceneMeta{display:contents}
+ .dwProduction .dwDraftHeading .dwSceneMeta span+span{grid-column:1/-1;padding-left:0;border:0}
+ .dwProduction .dwDraftHeading .dwDraftMark{grid-column:2;grid-row:1}
+}
 .dwProduction .dwReadingLayout .dwBeat[data-continuation=true]{padding-block:10px}
 .dwProduction .dwReadingLayout .dwBeat[data-continuation=true]:before,.dwProduction .dwBeat[data-continuation=true] :is(.dwSceneMeta,.dwLegacyPlace){display:none}
 .dwProduction .dwReadingLayout .dwBeat[data-continuation=true] .dwSceneNumber{font-size:14px;padding-top:4px}

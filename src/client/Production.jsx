@@ -7,6 +7,7 @@ import { describeChange } from '../project/evidence.ts'
 import { scriptIndex, scriptTimeline, readableBlocks, unitSources, matchesPages } from '../project/script.ts'
 import { scriptCoverage } from '../project/coverage.ts'
 import { ReadingDetails, ReadingStream } from './ReadingStream.jsx'
+import { ScriptAnchor, useScriptDraft, scriptReading } from './scriptReading.js'
 import { matchesScene, sceneParticipants } from '../project/history.ts'
 import { usageEvidence } from '../project/historyReview.ts'
 import {
@@ -70,7 +71,10 @@ function Evidence({
   visitWork,
   go,
   continuation,
-  manuscript
+  manuscript,
+  draft,
+  original,
+  prior
 }) {
   const { name, track, bySource, label } = directory
   const fact = (key, before, after) => {
@@ -83,10 +87,15 @@ function Evidence({
   }
   const source = (id) => bySource.get(id)?.map(title).join('、') ?? id
   return (
-    <article className="dwBeat" data-current={current} data-continuation={continuation}>
+    <article
+      className={prior ? 'dwPriorBeat' : 'dwBeat'}
+      data-current={current}
+      data-continuation={continuation}
+      data-draft={draft?.change}
+    >
       <div className="dwBeatTitle">
         {ordinal != null && <span className="dwSceneNumber">{String(ordinal).padStart(2, '0')}</span>}
-        <div>
+        <div className={draft ? 'dwDraftHeading' : undefined}>
           <div className="dwSceneMeta">
             {at != null && at >= 0 && <span>T{at}</span>}
             <span>{beat.threads.map(track).join(' / ')}</span>
@@ -96,11 +105,19 @@ function Evidence({
             )}
             {beat.evidence.some((e) => e.status === 'failed' || e.status === 'expired') && <em>受阻</em>}
           </div>
+          {draft && (
+            <span className="dwDraftMark" title={draft.change + ' · 第 ' + draft.step + ' 步'}>
+              草稿 · {draft.change === '移除' ? '拟移除' : draft.state}
+            </span>
+          )}
           <h3>{caption(beat)}</h3>
         </div>
       </div>
       {beat.history ? (
-        <HistoryScene {...{ beat, directory, index, showEvent, onStep, follow, memory, open }} />
+        <HistoryScene
+          info={draft?.info}
+          {...{ beat, directory, index, showEvent, onStep, follow, memory, open }}
+        />
       ) : (
         <>
           {(beat.place || beat.cast?.length > 0) && (
@@ -112,6 +129,16 @@ function Evidence({
           )}
           <div className="dwWorkText">{beat.story || beat.choice}</div>
         </>
+      )}
+      {original && (
+        <ReadingDetails
+          className="dwOriginalScene"
+          title="对照原文"
+          memory={memory}
+          id={JSON.stringify(['original', beat.id, original.beat.version])}
+        >
+          <Evidence {...original} prior />
+        </ReadingDetails>
       )}
       <ReadingDetails
         className="dwSceneRecord"
@@ -555,17 +582,18 @@ function workSummary(w, report) {
 
 const sceneName = (u, index) => unitTitle(u, index.beats)
 
-function SceneIndex({ list, times, beat, selectBeat }) {
+function SceneIndex({ list, times, beat, selectBeat, marked }) {
   const selected = list.indexOf(beat)
   const first = Math.max(0, Math.min(selected - 3, list.length - 10))
   const options = useMemo(
     () =>
       list.map((b, n) => (
         <option key={b.id} value={b.id}>
-          {String(n + 1).padStart(2, '0')}　T{times.get(b.id)}　{caption(b)}
+          {String(n + 1).padStart(2, '0')}　T{times.get(b.id)}　{marked.has(b.id) && '〔草稿〕'}
+          {caption(b)}
         </option>
       )),
-    [list, times]
+    [list, times, marked]
   )
   return (
     <div className="dwJump" data-short={list.length <= 10}>
@@ -581,7 +609,10 @@ function SceneIndex({ list, times, beat, selectBeat }) {
             onClick={() => selectBeat(b.id)}
           >
             <span>{String(first + i + 1).padStart(2, '0')}</span>
-            <span>{caption(b)}</span>
+            <span>
+              {marked.has(b.id) && <strong>草稿</strong>}
+              {caption(b)}
+            </span>
             <span>T{times.get(b.id)}</span>
           </button>
         ))}
@@ -596,6 +627,7 @@ export function Production({
   preferences,
   memory,
   returning,
+  send,
   run,
   action,
   inspect,
@@ -610,7 +642,7 @@ export function Production({
     base = head.base + 1
   const works = p.works ?? []
   const index = useMemo(() => scriptIndex(head), [head])
-  const timeline = useMemo(() => scriptTimeline(index), [index])
+  const accepted = useMemo(() => scriptTimeline(index), [index])
   const directory = useMemo(() => readingDirectory(p, index), [p, index])
   const coverage = useMemo(() => scriptCoverage(head), [head])
   const container = React.useRef(null)
@@ -618,9 +650,17 @@ export function Production({
   const [jump, setJump] = useState(null)
   const [requirement, setRequirement] = useState()
   const required = requirement?.request === head.request ? requirement.enabled : !!data.requireScene
+  const [selection, choose] = usePageState(memory, 'selection', { beat: initial, nodes: true })
+  const { draft, state, loading, refresh } = useScriptDraft(data, send, selection.nodes && !lens)
+  const [hiddenTask, hideTask] = usePageState(memory, 'hiddenTask', null)
+  const hidden = !!draft?.total && draft.task === hiddenTask && accepted.length > 0
+  const {
+    timeline,
+    marked,
+    directory: draftDirectory
+  } = useMemo(() => scriptReading(p, accepted, hidden ? null : draft), [p, accepted, draft, hidden])
   const beats = useMemo(() => timeline.map((r) => r.beat), [timeline])
   const times = useMemo(() => new Map(timeline.map(({ beat, at }) => [beat.id, at])), [timeline])
-  const [selection, choose] = usePageState(memory, 'selection', { beat: initial, nodes: true })
   const [filter, search] = usePageState(memory, 'filter', '')
   const [thread, setThread] = usePageState(memory, 'thread', '')
   const [error, fail] = useState('')
@@ -639,14 +679,20 @@ export function Production({
     work?.units.find((u) => u.id === selection.unit) ??
     work?.units.find((u) => u.beats.includes(selection.beat)) ??
     work?.units[0]
-  const track = directory.track
+  const track = draftDirectory?.track ?? directory.track
   const lines = useMemo(() => [...new Set(beats.flatMap((b) => b.threads))], [beats])
   const list = useMemo(() => {
     const query = filter.trim().toLowerCase()
     return beats.filter(
-      (b) => (!thread || b.threads.includes(thread)) && matchesScene(b, query, directory.label)
+      (b) =>
+        (!thread || b.threads.includes(thread)) &&
+        matchesScene(
+          b,
+          query,
+          marked.has(b.id) && marked.get(b.id).change !== '移除' ? draftDirectory.label : directory.label
+        )
     )
-  }, [beats, filter, thread, directory])
+  }, [beats, filter, thread, directory, draftDirectory, marked])
   const beat = list.find((b) => b.id === selection.beat) ?? list[0]
   const scope = JSON.stringify([head.request, thread, filter])
   const available = work && workModules.some((m) => m.id === work.module && m.version === work.moduleVersion)
@@ -658,7 +704,7 @@ export function Production({
   const missingTarget =
     (selection.work && selection.work !== work?.id) ||
     (selection.unit && selection.unit !== unit?.id) ||
-    (selection.beat && !index.beats.has(selection.beat)) ||
+    (selection.beat && !times.has(selection.beat) && !selection.draft) ||
     (selection.shot && !shot) ||
     (selection.page && !unit?.result?.pages?.includes(selection.page)) ||
     (selection.pageVersion && selection.pageVersion !== index.pages.get(selection.page)?.version) ||
@@ -689,16 +735,40 @@ export function Production({
     if (rail && rail.getBoundingClientRect().top > layout.getBoundingClientRect().top + 2)
       reveal(layout, 'start')
   }
+  const readBeat = (id) => choose({ nodes: true, beat: id, draft: marked.has(id) })
   const selectBeat = (id) => {
-    choose({ nodes: true, beat: id })
+    readBeat(id)
     setJump({ id })
   }
+  const toggleDraft = () => {
+    setJump(null)
+    if (!hidden && thread && !accepted.some(({ beat: b }) => b.threads.includes(thread))) setThread('')
+    hideTask(hidden ? null : draft.task)
+  }
+  const locateDraft = () => {
+    const active = list.findIndex((b) => b === beat)
+    const target = list.find((b, n) => n > active && marked.has(b.id)) ?? list.find((b) => marked.has(b.id))
+    if (!target) {
+      search('')
+      setThread('')
+    }
+    selectBeat((target ?? beats.find((b) => marked.has(b.id))).id)
+  }
+  // A direct preview link lands on the first change. Later saves must
+  // never take the scroll position away from the reader.
+  const focusDraft = React.useRef(!initial && !returning && memory.section === 'draft')
+  React.useLayoutEffect(() => {
+    if (!focusDraft.current || !draft) return
+    focusDraft.current = false
+    const first = list.find((b) => marked.has(b.id))
+    if (first) selectBeat(first.id)
+  }, [draft, marked, list])
   React.useLayoutEffect(() => {
     memory.title = lens ? '视角核对' : (work?.title ?? '世界剧本')
   }, [memory, lens, work])
   React.useLayoutEffect(() => {
     if (returning || missingTarget || lens) return
-    if (!row && !initial && !memory.section) return
+    if (!row && !initial && (!memory.section || memory.section === 'draft')) return
     const id = requestAnimationFrame(() => {
       const selector = { plan: '.dwUnit', samples: '.dwSamples', bindings: '.dwCoverage' }[memory.section]
       const target =
@@ -1132,6 +1202,13 @@ export function Production({
                 ) : (
                   required && <small>作用于此对话新建的任务。已开始的任务沿用原要求，采纳后自动关闭。</small>
                 )}
+                {draft?.error && (
+                  <p role="alert">
+                    草稿读取失败。{draft.error} <button onClick={refresh}>重试</button>
+                  </p>
+                )}
+                {!draft?.total && loading && <small role="status">正在读取剧本草稿…</small>}
+                {draft?.total === 0 && !loading && <small role="status">当前草稿还没有剧本变更。</small>}
                 {hasNodes ? (
                   <div className="dwReadingLayout">
                     <aside className="dwScriptRail" aria-label="场次目录">
@@ -1141,6 +1218,26 @@ export function Production({
                           {list.length} / {beats.length}
                         </span>
                       </div>
+                      {draft?.total > 0 && (
+                        <div className="dwDraftLocator">
+                          {!hidden && (
+                            <button onClick={locateDraft} title="跳到下一处剧本变更">
+                              定位草稿 · {marked.size} 场
+                            </button>
+                          )}
+                          {accepted.length > 0 && (
+                            <button onClick={toggleDraft}>
+                              {hidden ? '显示草稿 · ' + draft.total + ' 场' : '只看正史'}
+                            </button>
+                          )}
+                          <span role="status">
+                            第 {draft.step} 步{loading && ' · 更新中'}
+                          </span>
+                          {data.liveDraft.proposal && (
+                            <button onClick={() => inspect(data.liveDraft.proposal)}>进入审阅 ↗</button>
+                          )}
+                        </div>
+                      )}
                       {(lines.length > 1 || thread) && (
                         <select
                           aria-label="筛选剧本故事线"
@@ -1162,32 +1259,70 @@ export function Production({
                         value={filter}
                         onChange={(e) => changeFilter(search, e.target.value)}
                       />
-                      {list.length > 0 && <SceneIndex {...{ list, times, beat, selectBeat }} />}
+                      {list.length > 0 && <SceneIndex {...{ list, times, beat, selectBeat, marked }} />}
                     </aside>
                     {beat ? (
-                      <ReadingStream
+                      <ScriptAnchor
                         key={scope}
-                        items={list}
-                        memory={memory}
-                        scope={scope}
-                        current={beat.id}
-                        jump={jump}
-                        onRead={missingTarget ? undefined : (id) => choose({ nodes: true, beat: id })}
+                        container={container}
+                        revision={JSON.stringify([
+                          data.liveDraft?.task,
+                          data.liveDraft?.step,
+                          draft?.step,
+                          data.liveDraft?.proposal,
+                          hidden
+                        ])}
                       >
-                        {(b, n) => (
-                          <Evidence
-                            beat={index.inspect(b)}
-                            current={b === beat}
-                            manuscript={manuscriptLink(b)}
-                            continuation={continues(b, list[n - 1])}
-                            ordinal={n + 1}
-                            at={times.get(b.id)}
-                            cite={!!base && !missingTarget && !busy ? cite : undefined}
-                            visitWork={(work, unit, beat) => visit({ work, unit, beat })}
-                            {...{ directory, index, open, showEvent, onStep, follow, memory, go }}
-                          />
-                        )}
-                      </ReadingStream>
+                        <ReadingStream
+                          items={list}
+                          memory={memory}
+                          scope={scope}
+                          current={beat.id}
+                          jump={jump}
+                          onRead={missingTarget ? undefined : readBeat}
+                        >
+                          {(b, n) => {
+                            const mark = marked.get(b.id)
+                            const common = {
+                              memory,
+                              current: b === beat,
+                              continuation: continues(b, list[n - 1]),
+                              ordinal: n + 1,
+                              at: times.get(b.id)
+                            }
+                            if (mark) {
+                              const removed = mark.change === '移除'
+                              return (
+                                <Evidence
+                                  {...common}
+                                  beat={removed ? index.inspect(b) : b}
+                                  directory={removed ? directory : draftDirectory}
+                                  index={removed ? index : undefined}
+                                  draft={{ ...mark, state, step: draft.step }}
+                                  original={
+                                    mark.original && {
+                                      beat: index.inspect(mark.original.beat),
+                                      at: mark.original.at,
+                                      index,
+                                      directory
+                                    }
+                                  }
+                                />
+                              )
+                            }
+                            return (
+                              <Evidence
+                                {...common}
+                                beat={index.inspect(b)}
+                                manuscript={manuscriptLink(b)}
+                                cite={!!base && !missingTarget && !busy ? cite : undefined}
+                                visitWork={(work, unit, beat) => visit({ work, unit, beat })}
+                                {...{ directory, index, open, showEvent, onStep, follow, go }}
+                              />
+                            )
+                          }}
+                        </ReadingStream>
+                      </ScriptAnchor>
                     ) : (
                       <p role="status">没有匹配的场次。请更换关键词或故事线。</p>
                     )}
