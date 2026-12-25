@@ -8,7 +8,7 @@ import { usePagePosition, reveal } from './usePagePosition.js'
 import { AuthorSettings } from './AuthorSettings.jsx'
 import { useReviewNote } from './useReviewNote.js'
 import { requestRevision, ReviewButtons, ReviewNote, ReviewRecord } from './DraftActions.jsx'
-import { Chronology } from './Chronology.jsx'
+import { Chronology, Insertion } from './Chronology.jsx'
 import { deliveryChanges } from '../project/deliveries.ts'
 import { DeliveryChanges } from './DeliveryChanges.jsx'
 import { trackNames } from './story.js'
@@ -1269,16 +1269,24 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
                     />
                   )
               )}
-              {diff && <Revisions changes={diff.passages} />}
+              {diff && (
+                <Insertion
+                  timeline={proposal.timeline}
+                  through={diff.from === diff.to ? diff.to : undefined}
+                />
+              )}
+              {diff && <Chronology timeline={proposal.timeline} />}
+              {diff && <Revisions changes={diff.passages} timeline={proposal.timeline} />}
               {diff && <PassageMoves moves={diff.passageOrder} />}
               {diff && (
                 <>
                   {(!!counts.length || diff.from !== diff.to || !!diff.planned.length) && (
                     <h3>
-                      世界变化 · T{diff.from} → T{diff.to}
+                      {diff.from === diff.to
+                        ? '世界时刻 · T' + diff.to
+                        : '世界变化 · T' + diff.from + ' → T' + diff.to}
                     </h3>
                   )}
-                  <Chronology timeline={proposal.timeline} />
                   <PlannedActions items={diff.planned} through={diff.to} />
                   <DeliveryChanges items={deliveryChanges(proposal.baseline, proposal)} name={proposedName} />
                   {(!!diff.trust.length || !!diff.events.length) && (

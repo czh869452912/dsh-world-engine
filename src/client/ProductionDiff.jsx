@@ -93,11 +93,11 @@ function QuoteLocation({ change, proposal }) {
 function Delta({ change: c, wide, proposal, titles }) {
   const path = [
     titles.get(c.work) ?? (c.work === 'main' ? '原手稿' : c.work),
-    c.unit,
-    c.title ?? c.beat,
+    c.scene ?? c.unit,
+    c.title ?? (!c.scene && c.beat),
     c.step,
     c.facet,
-    c.shot || (c.row && '第 ' + c.row + ' 行')
+    c.shot || (c.position ? '手稿第 ' + c.position + ' 段' : c.row && '本场第 ' + c.row + ' 行')
   ]
     .filter(Boolean)
     .join(' · ')

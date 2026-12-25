@@ -9,7 +9,7 @@ export function followReference(body) {
     '补齐手稿',
     body,
     { catchUp: true },
-    '只补所选视角尚未写到的已发生现场，不推进世界。先用 world_read() 核对 line、base 与在写任务。没有同一补写稿时用 world_edit({line,base,objective:"按时间补齐各卷缺场",catchUp:true,changes:[]})。按 validation.follow 从早到晚补写，保留 before、原段落和事件。遇到 isolated 且有 plan 时仅用 world_edit({draft,writeView:true,changes:[]}) 调用该视角子智能体。沿用最新 draft，全部完成后合稿送审。'
+    '只补所选视角尚未写到的已发生现场，不推进世界。先用 world_read() 核对 line、base 与在写任务。没有同一补写稿时用 world_edit({line,base,objective:"按时间补齐各卷缺场",catchUp:true,changes:[]})。按 validation.follow 从早到晚补写，保留 before、原段落和事件。先核对各视角能感知的问答、动作回应和转场时地。完成后用 changes.paragraphTimes 和 insertion 说明场名、时刻与接回原文的位置，勿把内部编号当场序。遇到 isolated 且有 plan 时仅用 world_edit({draft,writeView:true,changes:[]}) 调用该视角子智能体。沿用最新 draft，全部完成后合稿送审。'
   )
 }
 
@@ -54,7 +54,8 @@ export function passageReference(page, start, end) {
   )
 }
 
-export function productionReference(work, unit, beat, shot, view, linked) {
+export function productionReference(work, unit, beat, shot, view, linked, context = {}) {
+  const at = unit?.at ?? context.time
   if (!unit && beat?.history)
     return reference(
       '世界剧本',
@@ -71,7 +72,11 @@ export function productionReference(work, unit, beat, shot, view, linked) {
     )
   if (linked?.reference) {
     const { row, quote } = linked.link
-    const location = shot || '第 ' + row + (work.prose ? ' 段' : work.module === 'comic' ? ' 格' : ' 行')
+    const location =
+      shot ||
+      (context.index != null && work.id === 'main'
+        ? '手稿第 ' + (context.index + 1) + ' 段'
+        : '本场第 ' + row + (work.prose ? ' 段' : work.module === 'comic' ? ' 格' : ' 行'))
     const position = {
       scene: { work: work.id, unit: unit.id },
       manuscript: true,
@@ -97,7 +102,7 @@ export function productionReference(work, unit, beat, shot, view, linked) {
   }
   return reference(
     shot ? '镜头' : '作品场次',
-    [shot, work.title, '第 ' + (work.units.indexOf(unit) + 1) + ' 场', view, unit.at != null && 'T' + unit.at]
+    [shot, work.title, '第 ' + (work.units.indexOf(unit) + 1) + ' 场', view, at >= 0 && 'T' + at]
       .filter(Boolean)
       .join(' · '),
     { scene: { work: work.id, unit: unit.id }, shot },

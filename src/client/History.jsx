@@ -52,6 +52,14 @@ export function readingDirectory(p, index) {
   }
 }
 
+// Citation rows are local to a unit. The primary ledger uses the actual
+// destination paragraph; other media retain their own row coordinates.
+export function citationLocation(w, e, pages) {
+  if (e.shot) return e.shot
+  if (w.id === 'main' && pages.has(e.page)) return '手稿第 ' + (pages.get(e.page) + 1) + ' 段'
+  return '本场第 ' + e.link.row + (w.module === 'comic' ? ' 格' : w.prose ? ' 段' : ' 行')
+}
+
 export function HistoryScene({ beat, index, directory, onStep, follow, showEvent, memory, open }) {
   const { name } = directory
   const usage = directory.usage.get(beat.id)
@@ -161,9 +169,7 @@ export function HistoryScene({ beat, index, directory, onStep, follow, showEvent
                 {lines.map(({ w, u, e }, j) => (
                   <div key={j}>
                     <small>
-                      {w.title} ·{' '}
-                      {e.shot ??
-                        '第 ' + e.link.row + (w.module === 'comic' ? ' 格' : w.prose ? ' 段' : ' 行')}
+                      {w.title} · {citationLocation(w, e, directory.pageIndex)}
                       {e.active ? '' : ' · 待复核'}
                     </small>
                     {follow ? (

@@ -1,4 +1,4 @@
-import { Chronology } from './Chronology.jsx'
+import { Chronology, Insertion, SceneMark } from './Chronology.jsx'
 import { ProductionDiff, ReaderChange } from './ProductionDiff.jsx'
 import { DeliveryChanges } from './DeliveryChanges.jsx'
 import React, { useEffect, useState } from 'react'
@@ -195,6 +195,7 @@ export function Submission({ receipt, sessionId, send, openWorld, subscribe, ask
   const added = passages.filter((p) => !p.before).length
   const long = chars > 450 || passages.length > 5
   const plain = passages.every((p) => !p.before)
+  const starts = new Map(card.timeline?.insertion && card.timeline.groups.map((g) => [g.first, g]))
   const accepted = card.status === 'accepted'
   return (
     <article className="dwSubmission" aria-label="对话审阅" data-status={card.status} data-mode={mode}>
@@ -209,6 +210,7 @@ export function Submission({ receipt, sessionId, send, openWorld, subscribe, ask
       </header>
       <h3>{chapter || card.label}</h3>
       {chapter && card.label !== chapter && card.label !== '创作草稿' && <small>{card.label}</small>}
+      <Insertion timeline={card.timeline} through={card.from === card.to ? card.to : undefined} />
       {card.moved > 0 && <small>手稿段序变化 · {card.moved} 段，请在详情中核对。</small>}
       {card.production && (
         <div className="dwProof">
@@ -285,7 +287,11 @@ export function Submission({ receipt, sessionId, send, openWorld, subscribe, ask
           openWorld({ book: card.book, review: card.request, preview: { ref, prior } })
         }
         onScene={(m) =>
-          openWorld({ book: card.book, review: card.request, preview: { id: m.id, after: !!m.after } })
+          openWorld({
+            book: card.book,
+            review: card.request,
+            preview: { id: m.id, after: !!m.after && (m.event || m.change !== '移除') }
+          })
         }
       />
       {passages.length > 0 && (
@@ -316,6 +322,7 @@ export function Submission({ receipt, sessionId, send, openWorld, subscribe, ask
               {passages.map(({ id, after }, i) => (
                 <React.Fragment key={id}>
                   {i > 0 && after.chapter !== passages[i - 1].after.chapter && <h4>{after.chapter}</h4>}
+                  <SceneMark group={starts.get(id)} />
                   <p>{after.text}</p>
                 </React.Fragment>
               ))}
@@ -325,7 +332,11 @@ export function Submission({ receipt, sessionId, send, openWorld, subscribe, ask
           )}
           {long && (
             <button className="dwExpandText" aria-expanded={expanded} onClick={() => expand(!expanded)}>
-              {expanded ? '收起正文' : '阅读完整稿件 · ' + passages.length + ' 段'}
+              {expanded
+                ? '收起正文'
+                : (card.timeline?.insertion ? '阅读本次新增 · ' : '阅读完整稿件 · ') +
+                  passages.length +
+                  ' 段'}
             </button>
           )}
         </>
@@ -379,7 +390,16 @@ export function Submission({ receipt, sessionId, send, openWorld, subscribe, ask
         {description && <span>{description}</span>}
         {accepted && passages.some((p) => p.after) && (
           <button onClick={() => openWorld({ book: card.book, passage: passages.find((p) => p.after).id })}>
-            在手稿中读
+            {card.timeline?.insertion ? '读补写' : '在手稿中读'}
+          </button>
+        )}
+        {accepted && card.timeline?.insertion?.anchors[0] && (
+          <button
+            onClick={() =>
+              openWorld({ book: card.book, passage: card.timeline.insertion.anchors[0].passage })
+            }
+          >
+            读原稿接点
           </button>
         )}
         {!pending && <button onClick={() => openWorld(card.request)}>查看详情</button>}

@@ -1,3 +1,5 @@
+import { manuscriptScenes } from '../project/chronology.ts'
+import { SceneJump, SceneMark } from './Chronology.jsx'
 import { downloadWork } from './workDownload.js'
 import { usageEvidence } from '../project/historyReview.ts'
 import { assessDelivery } from '../project/delivery.ts'
@@ -166,16 +168,23 @@ export function Manuscript({
   const options = React.useMemo(() => {
     if (!appending) return null
     const titles = new Map(p.beats?.map((b) => [b.id, b.title]))
+    const position = new Map(main.units.map((u, i) => [u.id, i + 1]))
     return targets.map((u) => (
       <option key={u.id} value={u.id}>
-        {u.id} · {u.beats.map((id) => titles.get(id) ?? id).join('、')}
+        第 {position.get(u.id)} 场 · {u.beats.map((id) => titles.get(id) ?? id).join('、')}
         {u.result?.draft && ' · 阶段稿'}
       </option>
     ))
-  }, [appending, targets, p.beats])
+  }, [appending, targets, p.beats, main])
   const paper = useRef()
   const chapters = React.useMemo(() => chaptersOf(p.passages), [p.passages])
   const chapter = chapters.find((c) => index >= c.start && index < c.start + c.items.length)
+  const scenes = React.useMemo(() => manuscriptScenes(head), [head])
+  const groups = chapter
+    ? scenes.filter((g) => g.from > chapter.start && g.to <= chapter.start + chapter.items.length)
+    : []
+  const starts = new Map(groups.map((g) => [g.first, g]))
+  const selected = groups.find((g) => g.from <= index + 1 && g.to > index)
   const needle = term.trim().toLowerCase()
   const hits = needle
     ? p.passages.flatMap((t, i) => {
@@ -300,51 +309,63 @@ export function Manuscript({
                   字
                 </small>
                 <h2>{chapter.title}</h2>
-                {chapter.items.map((t, n) =>
-                  chapter.start + n === index ? (
-                    <Passage
-                      key={t.id}
-                      {...{ page, pin, pinned, base, size, reading }}
-                      edit={() => edit({ ...page, chapter: chapter.title, base })}
-                    >
-                      {citations.map(({ reference: { beat, step }, link }, i) => (
-                        <button
-                          key={i}
-                          className="dwPassageSource"
-                          title={link.quote}
-                          onClick={() => go('production', beat, { targetStep: { beat, step } })}
-                        >
-                          本段取材 · {p.beats?.find((b) => b.id === beat)?.title ?? beat} · {step} ↗
-                        </button>
-                      ))}
-                      {!!unit?.beats.length && (
-                        <details className="dwPassagePlan">
-                          <summary>
-                            {citations.length ? '同场编排' : '本段未标引文 · 查看编排'} · {unit.beats.length}{' '}
-                            场
-                          </summary>
-                          {unit.beats.map((id) => (
-                            <button key={id} onClick={() => go('production', id)}>
-                              剧情 · {p.beats?.find((b) => b.id === id)?.title ?? id} ↗
-                            </button>
-                          ))}
-                        </details>
-                      )}
-                      {current && (
-                        <button
-                          data-return-key={'passage-event:' + t.id}
-                          onClick={() => showEvent(current.id)}
-                        >
-                          T{current.at} · {label(current)}
-                        </button>
-                      )}
-                    </Passage>
-                  ) : (
-                    <button key={t.id} className="dwProse" onClick={() => pick(chapter.start + n)}>
-                      {t.text}
-                    </button>
-                  )
-                )}
+                {!reading && <SceneJump {...{ groups, index, pick }} />}
+                {chapter.items.map((t, n) => (
+                  <React.Fragment key={t.id}>
+                    {!reading && <SceneMark group={starts.get(t.id)} />}
+                    {chapter.start + n === index ? (
+                      <Passage
+                        key={t.id}
+                        {...{ page, pin, pinned, base, size, reading }}
+                        edit={() => edit({ ...page, chapter: chapter.title, base })}
+                      >
+                        {!reading && selected?.checkDialogue && (
+                          <button
+                            className="dwDialogueCheck"
+                            onClick={() => go('production', selected.checkDialogue.beat)}
+                          >
+                            对方 {selected.checkDialogue.count} 句对白均未选入本场 · 核对取材 ↗
+                          </button>
+                        )}
+                        {citations.map(({ reference: { beat, step }, link }, i) => (
+                          <button
+                            key={i}
+                            className="dwPassageSource"
+                            title={link.quote}
+                            onClick={() => go('production', beat, { targetStep: { beat, step } })}
+                          >
+                            本段取材 · {p.beats?.find((b) => b.id === beat)?.title ?? beat} · {step} ↗
+                          </button>
+                        ))}
+                        {!!unit?.beats.length && (
+                          <details className="dwPassagePlan">
+                            <summary>
+                              {citations.length ? '同场编排' : '本段未标引文 · 查看编排'} ·{' '}
+                              {unit.beats.length} 场
+                            </summary>
+                            {unit.beats.map((id) => (
+                              <button key={id} onClick={() => go('production', id)}>
+                                剧情 · {p.beats?.find((b) => b.id === id)?.title ?? id} ↗
+                              </button>
+                            ))}
+                          </details>
+                        )}
+                        {current && (
+                          <button
+                            data-return-key={'passage-event:' + t.id}
+                            onClick={() => showEvent(current.id)}
+                          >
+                            T{current.at} · {selected?.title ?? label(current)}
+                          </button>
+                        )}
+                      </Passage>
+                    ) : (
+                      <button key={t.id} className="dwProse" onClick={() => pick(chapter.start + n)}>
+                        {t.text}
+                      </button>
+                    )}
+                  </React.Fragment>
+                ))}
               </article>
             )}
             {!page && (

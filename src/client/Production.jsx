@@ -1,3 +1,4 @@
+import { unitTitle } from '../project/chronology.ts'
 import { pointOfView, defaultSettings } from '../project/preferences.ts'
 import React, { useMemo, useState } from 'react'
 import { changes } from '../project/changes.ts'
@@ -8,7 +9,14 @@ import { scriptCoverage } from '../project/coverage.ts'
 import { ReadingDetails, ReadingStream } from './ReadingStream.jsx'
 import { matchesScene, sceneParticipants } from '../project/history.ts'
 import { usageEvidence } from '../project/historyReview.ts'
-import { HistoryScene, HistoryLens, Coverage, stepReference, readingDirectory } from './History.jsx'
+import {
+  HistoryScene,
+  HistoryLens,
+  Coverage,
+  stepReference,
+  readingDirectory,
+  citationLocation
+} from './History.jsx'
 import { WritingPreview } from './WritingPreview.jsx'
 import { LocalSamples } from './LocalSamples.jsx'
 import { downloadWork } from './workDownload.js'
@@ -289,11 +297,14 @@ function Plan({ u, w, p, index, save, expanded }) {
   const name = cast(p)
   const current = matchesPages(u, index.pageVersions)
   const uses = usageEvidence(p, w, u)
+  const pageIndex = useMemo(() => new Map(p.passages.map((t, i) => [t.id, i])), [p])
+  let at = u.at
   let reports = [],
     facets = [],
     problem
   try {
     const sources = unitSources(u, index)
+    at = sources.at
     reports = sources.reports
     facets = sources.facets
   } catch (e) {
@@ -312,7 +323,7 @@ function Plan({ u, w, p, index, save, expanded }) {
               ? '全局视角'
               : '讲述者'}
         　·　{u.result ? '已写' : '待写'}
-        {u.tellingAt != null && ' · T' + u.tellingAt + ' 回忆 T' + u.at}
+        {at != null && (u.tellingAt != null ? ' · T' + u.tellingAt + ' 回忆 T' + at : ' · T' + at)}
       </small>
       {u.spec && (
         <p>
@@ -346,8 +357,7 @@ function Plan({ u, w, p, index, save, expanded }) {
               {!linked.length && <small>尚无成稿引文</small>}
               {linked.map((e, j) => (
                 <small key={j}>
-                  {e.active ? '已使用' : '待复核'} ·{' '}
-                  {e.shot ?? '第 ' + e.link.row + (w.module === 'comic' ? ' 格' : w.prose ? ' 段' : ' 行')}　“
+                  {e.active ? '已使用' : '待复核'} · {citationLocation(w, e, pageIndex)}　“
                   {e.link.quote}”
                 </small>
               ))}
@@ -543,10 +553,7 @@ function workSummary(w, report) {
     .join(' · ')
 }
 
-const sceneName = (u, index) =>
-  index.beats.get(u.id)?.title ??
-  (u.beats.length === 1 ? index.beats.get(u.beats[0])?.title : undefined) ??
-  u.id
+const sceneName = (u, index) => unitTitle(u, index.beats)
 
 function SceneIndex({ list, times, beat, selectBeat }) {
   const selected = list.indexOf(beat)
@@ -729,7 +736,10 @@ export function Production({
             )
           : work && !unit
             ? reference('作品', work.title, { refs: ['work:' + work.id] })
-            : productionReference(work, unit, selected, shot, unit?.pov && cast(p)(unit.pov), linked)
+            : productionReference(work, unit, selected, shot, unit?.pov && cast(p)(unit.pov), linked, {
+                time: unit && Math.max(...unit.beats.map((b) => times.get(b) ?? -1)),
+                index: directory.pageIndex.get(linked?.page)
+              })
       )
     } catch (e) {
       fail(String(e))
@@ -831,7 +841,12 @@ export function Production({
     const uses = Array.from(directory.usage.get(b.id)?.values() ?? [])
       .flat()
       .filter(({ w, e }) => w.id === 'main' && e.active && directory.pageIndex.has(e.page))
-      .map(({ e }) => directory.pageIndex.get(e.page))
+      .map(({ e, u }) => {
+        // Enter a single-scene adaptation at its opening, including any
+        // uncited prelude. A multi-scene cut keeps its exact cited page.
+        const start = u.beats.length === 1 && u.result?.pages?.[0]
+        return directory.pageIndex.get(start) ?? directory.pageIndex.get(e.page)
+      })
       .sort((a, b) => a - b)
     const existing = directory.manuscript.get(b.id)
     if (uses.length)
@@ -843,7 +858,7 @@ export function Production({
             data-return-key={'manuscript:' + b.id}
             onClick={() => openPassage(uses[0])}
           >
-            手稿 · 第 {uses[0] + 1} 段{new Set(uses).size > 1 ? ' 等' : ''} ↗
+            手稿 · 第 {uses[0] + 1} 段{uses.length > 1 ? ' 起' : ''} ↗
           </button>
         )
       }

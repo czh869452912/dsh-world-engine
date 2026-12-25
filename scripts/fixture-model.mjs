@@ -10,7 +10,7 @@ export const model = createServer(async (req, res) => {
   const chunks = []
   for await (const c of req) chunks.push(c)
   const r = JSON.parse(Buffer.concat(chunks).toString())
-  if (process.argv.includes('--progression') && progressionResponse(r, res)) return
+  if ((process.argv.includes('--progression') || process.argv.includes('--backfill')) && progressionResponse(r, res)) return
   const messages = r.messages || []
   // The host also delivers context updates as user-role blocks between tool calls.
   const pinned = messages.some(

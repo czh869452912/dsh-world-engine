@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { Library } from '../dist/project/store.js'
 import { blank } from '../dist/project/model.js'
 import { applyBatch } from '../dist/application/operations.js'
-import { candidate } from '../dist/application/tasks.js'
+import { candidate, review } from '../dist/application/tasks.js'
 import { registerCompact } from '../dist/dsh/compact.js'
 import { prepareView } from '../dist/application/viewWriter.js'
 import { dispatch } from '../dist/dsh/remote.js'
@@ -801,4 +801,173 @@ test('long scenes keep their last pick, page only projected material and can cit
   assert.ok(global.input.length <= 24576)
   assert.match(JSON.stringify(global.lookup({ kind: 'scene', query: '膝盖' })), /膝盖/)
   assert.match(JSON.stringify(global.lookup({ kind: 'scene', query: '木纹' })), /木纹/)
+})
+
+const isolatedMain = { ...single, primary: 'main', views: [lan] }
+function conversation() {
+  const scene = sceneAt(1)
+  const h = scene.history
+  h.silent = false
+  h.heading = '内景 · 柜台 · 密信到达的清晨'
+  h.steps.push(
+    {
+      id: 'reply-time',
+      kind: 'dialogue',
+      actor: 'zhou',
+      text: '三天后开门。'
+    },
+    {
+      id: 'question',
+      kind: 'dialogue',
+      actor: 'lan',
+      text: '我再来一趟。',
+      facets: [{ id: 'own', viewer: 'lan', via: 'hearing', text: '我再来一趟。', verbatim: true }]
+    }
+  )
+  return scene
+}
+
+test('catch-up checks the other half of a dialogue before dispatch without granting ambient knowledge', async (t) => {
+  const ops = [conversation(), sceneAt(2), advanceTo(2), ...adapt(2)]
+  const { edit, write, view, requests, db, book } = fixture(t, { ops, settings: isolatedMain })
+  const first = await edit([], undefined, { catchUp: true })
+  assert.equal(first.validation.follow.checkPerceptions, undefined)
+  assert.deepEqual(first.validation.follow.dialogueReview, [
+    { work: 'main', pov: 'lan', other: 1, selected: 0, needsReview: true }
+  ])
+  assert.match(first.validation.follow.next, /dialogueReview/)
+  assert.deepEqual(first.validation.follow.timeReview, [
+    { work: 'main', context: true, steps: ['reply-time'] }
+  ])
+  await assert.rejects(write(first.draft), /对方.*对白/)
+  assert.equal(requests.length, 0)
+  const b = view(first).project.beats[0]
+  const line = b.history.steps.find((s) => s.id === 'reply-time')
+  const filled = await edit(
+    [
+      {
+        op: 'beat.step',
+        id: b.id,
+        version: b.version,
+        step: line.id,
+        replace: {
+          ...line,
+          facets: [{ id: 'heard', viewer: 'lan', via: 'hearing', text: line.text, verbatim: true }]
+        }
+      }
+    ],
+    first.draft
+  )
+  assert.equal(filled.validation.follow.dialogueReview, undefined)
+  assert.deepEqual(filled.validation.follow.timeReview, [{ work: 'main', context: true, steps: [] }])
+  await assert.rejects(
+    edit([], filled.draft, { writeView: true, unheard: '不该由父对话补写' }),
+    /无需 unheard/
+  )
+  const result = await write(filled.draft)
+  assert.equal(result.status, 'validated', JSON.stringify(result.validation))
+  const input = JSON.parse(requests[0].messages[0].content[0].text)
+  assert.deepEqual(input.visible.slice(-2), ['三天后开门。', '我再来一趟。'])
+  assert.equal(input.at, 1)
+  assert.doesNotMatch(JSON.stringify(input), /密信到达|膝盖|柜台右侧有一道新划痕/)
+  const after = view(result)
+  assert.equal(after.project.works[0].units[0].at, 1)
+  assert.deepEqual(after.project.passages.slice(2), db.head(book).project.passages)
+})
+
+test('a justified inaudible reply stays out of child context and its basis is recorded for author review only', async (t) => {
+  const { edit, requests, db, book, call } = fixture(t, {
+    ops: [conversation(), advanceTo(1)],
+    settings: isolatedMain
+  })
+  const first = await edit([], undefined, { catchUp: true })
+  const unheard = '玻璃已合拢，窗外只能看到口型。'
+  await assert.rejects(edit([], first.draft, { unheard }), /仅用于/)
+  const result = await edit([], first.draft, { writeView: true, unheard })
+  assert.equal(result.status, 'validated')
+  assert.doesNotMatch(JSON.stringify(requests), /玻璃已合拢|三天后开门/)
+  assert.doesNotMatch(JSON.stringify(await call('world_read', { draft: result.draft })), /玻璃已合拢/)
+  const report = review(db, book, result.draft.split('@')[0], undefined, true)
+  assert.equal(report.dialogueNotes[0].unheard, unheard)
+})
+
+test('catch-up rejects changed clocks on new and accepted scenes and repairs insertions before earlier material', async (t) => {
+  const { edit, view, call } = fixture(t, {
+    ops: [...scenes(1, 4), advanceTo(4), ...adapt(1), ...adapt(4)],
+    settings: single
+  })
+  const first = await edit([], undefined, { catchUp: true })
+  const [plan, prose] = adapt(2)
+  await assert.rejects(edit([{ ...plan, at: 4 }], first.draft), /现场时刻 T2/)
+  await assert.rejects(edit([{ ...adapt(1)[0], at: 4 }], first.draft), /已有正文的时刻/)
+  const early = await edit([{ ...plan, before: 'old-1' }, prose], first.draft)
+  assert.equal(early.validation.follow.order.unit, plan.unit)
+  assert.equal(early.validation.follow.order.before, 'old-4')
+  assert.equal((await call('world_submit', { draft: early.draft })).status, 'blocked')
+  const corrected = await edit([early.validation.follow.order], early.draft)
+  assert.equal(corrected.validation.follow.order, undefined)
+  assert.deepEqual(
+    view(corrected).project.works[0].units.map((u) => u.id),
+    ['old-1', 'old-2', 'old-4']
+  )
+})
+
+test('new catch-up units cannot duplicate a covered scene, import another POV or import an excluded thread', async (t) => {
+  const { edit, write } = fixture(t, { ops: opening, settings: single })
+  const initial = await edit([], undefined, { catchUp: true })
+  const duplicate = adapt(4).map((o) => ({ ...o, unit: 'extra' }))
+  await assert.rejects(edit(duplicate, initial.draft), /重复补写/)
+  await assert.rejects(
+    edit(
+      [{ ...adapt(1)[0], pov: 'zhou', picks: [{ beat: 'main-1', step: 'reply', facet: 'other' }] }],
+      initial.draft
+    ),
+    /所选视角/
+  )
+  const outside = parallelAt(5)
+  const { edit: part } = fixture(t, {
+    ops: [...opening.slice(0, 6), outside, advanceTo(6)],
+    settings: single
+  })
+  const f = await part([], undefined, { catchUp: true })
+  await assert.rejects(
+    part([{ ...adapt(1)[0], beats: [outside.id], picks: undefined, show: ['手上记着编号'] }], f.draft),
+    /跟随范围/
+  )
+  await assert.rejects(write(initial.draft), /没有可交给/)
+})
+
+test('sampling a long scene protects its only available reply and never authorizes other steps', async (t) => {
+  const scene = conversation()
+  const steps = scene.history.steps
+  const reply = steps.find((s) => s.id === 'reply-time')
+  reply.facets = [{ viewer: 'lan', via: 'hearing', id: 'reply', text: reply.text, verbatim: true }]
+  const extra = Array.from({ length: 126 }, (_, n) => ({
+    kind: 'action',
+    id: 'touch-' + n,
+    actor: 'lan',
+    text: '她数着木板上的细纹。',
+    facets: [{ id: 'detail', viewer: 'lan', via: 'touch', text: '木板上第' + n + '道细纹。' }]
+  }))
+  steps.push(...extra)
+  const { edit, write, requests } = fixture(t, { ops: [scene, advanceTo(1)], settings: isolatedMain })
+  const first = await edit([], undefined, { catchUp: true })
+  assert.equal(first.validation.follow.plan.materials, 64)
+  assert.equal(first.validation.follow.dialogueReview, undefined)
+  await write(first.draft)
+  const { visible } = JSON.parse(requests[0].messages[0].content[0].text)
+  assert.equal(visible[1], reply.text)
+  assert.equal(visible.at(-1), extra.at(-1).facets[0].text)
+  assert.doesNotMatch(JSON.stringify(visible), /膝盖|密信到达/)
+})
+
+test('an already selected action may lose a time cue without granting it to the isolated writer', async (t) => {
+  const scene = sceneAt(1)
+  scene.history.steps[0].text = '她把三日后取信的单子折好。'
+  const { edit, write, requests } = fixture(t, { ops: [scene, advanceTo(1)], settings: isolatedMain })
+  const first = await edit([], undefined, { catchUp: true })
+  assert.deepEqual(first.validation.follow.timeReview[0].steps, ['observe'])
+  assert.match(first.validation.follow.next, /timeReview/)
+  assert.equal((await write(first.draft)).status, 'validated')
+  assert.doesNotMatch(JSON.stringify(requests), /三日后|timeReview/)
 })

@@ -367,6 +367,7 @@ export function dispatch(db: Library, input: unknown) {
       timeline: chronology(
         item,
         new Set(diff.passages.map((p) => p.id)),
+        original.project,
         db.previousSubmission(book, item) ?? original.project
       ),
       deliveries: deliveryChanges(original, item).map((m) => ({ ...m, actor: name(m.actor) })),
@@ -455,6 +456,7 @@ export function dispatch(db: Library, input: unknown) {
       const entities = new Map(head.project.entities?.map((e) => [e.kind + ':' + e.id, e]))
       return {
         volumes: q?.volumes ?? [],
+        scene: q?.scene,
         remaining: q?.remaining ?? 0,
         cards: next.views?.map((v) => ({
           work: v.work,
@@ -702,6 +704,7 @@ export function dispatch(db: Library, input: unknown) {
             chronology(
               item,
               new Set(diff.passages.map((p) => p.id)),
+              baseline.project,
               db.previousSubmission(book, item) ?? baseline.project
             ),
           baseline

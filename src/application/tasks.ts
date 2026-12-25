@@ -48,7 +48,7 @@ const edit = (db: Library) =>
     )
 type Draft = {
   settings?: AuthorSettings
-  viewWrites?: { work: string; unit: string; proof: string }[]
+  viewWrites?: { work: string; unit: string; proof: string; unheard?: string }[]
   followVersion?: 2
   auto?: boolean
   journey?: Journey
@@ -222,7 +222,7 @@ export function editTask(
   automatic = false,
   session?: string,
   writer?: WriterSuggestions,
-  written?: { work: string; unit: string }
+  written?: { work: string; unit: string; unheard?: string }
 ) {
   const args = edit(db).parse(input)
   const { task, step, base, operations } = args
@@ -306,7 +306,7 @@ export function editTask(
     const works = new Map(view.project.works?.map((w) => [w.id, w]))
     const approved = new Map(head.project.works?.map((w) => [w.id, new Map(w.units.map((u) => [u.id, u]))]))
     const revisions = new Map(view.project.passages.map((p) => [p.id, p.version]))
-    const proofs = new Map(viewWrites?.map((w) => [JSON.stringify([w.work, w.unit]), w.proof]))
+    const proofs = new Map(viewWrites?.map((w) => [JSON.stringify([w.work, w.unit]), w]))
     const next: NonNullable<Draft['viewWrites']> = []
     for (const { work, isolated } of test.follow.volumes) {
       if (!isolated) continue
@@ -319,14 +319,14 @@ export function editTask(
           continue
         }
         const proof = digest([u.version, u.result, u.result.pages?.map((id) => revisions.get(id))])
-        if (
-          !(written?.work === work && written.unit === u.id) &&
-          proofs.get(JSON.stringify([work, u.id])) !== proof
-        )
+        const saved = proofs.get(JSON.stringify([work, u.id]))
+        const justWritten = written?.work === work && written.unit === u.id
+        if (!justWritten && saved?.proof !== proof)
           throw Error(
             '此稿已开启独立视角。请用 world_edit({draft,writeView:true,changes:[]}) 写稿，勿由主对话代写或替换分卷。'
           )
-        next.push({ work, unit: u.id, proof })
+        const unheard = justWritten ? written.unheard : saved?.unheard
+        next.push({ work, unit: u.id, proof, ...(unheard && { unheard }) })
       }
     }
     viewWrites = next
@@ -579,6 +579,7 @@ function reviewStep(
   const time = chronology(
     current,
     new Set(diff.passages.map((p) => p.id)),
+    original.project,
     db.previousSubmission(book, row) ?? original.project
   )
   const mail = deliveryChanges(original, current)
@@ -700,6 +701,19 @@ function reviewStep(
           )
         }),
       passageChanges: diff.passages,
+      timeline: time,
+      dialogueNotes: data.viewWrites?.flatMap(({ work, unit, unheard }) => {
+        if (!unheard) return []
+        const volume = current.project.works?.find((w) => w.id === work)
+        const beat = volume?.units.find((u) => u.id === unit)?.beats[0]
+        return [
+          {
+            work: volume?.title ?? work,
+            scene: current.project.beats?.find((b) => b.id === beat)?.title ?? beat,
+            unheard
+          }
+        ]
+      }),
       // Keep film bodies out of the task list. Fetch only the scene opened
       // by the author, at this exact draft step, via the native remote.
       ...(production && {
@@ -750,8 +764,11 @@ function reviewStep(
       stepRemoved: data.removed,
       from: diff.from,
       to: diff.to,
+      ...(time.insertion && { insertion: time.insertion }),
       ...(time.groups.length && {
-        paragraphTimes: time.groups.slice(0, 10).map(({ at, from, to }) => ({ at, from, to }))
+        paragraphTimes: time.groups
+          .slice(0, 10)
+          .map(({ at, from, to, title }) => ({ at, from, to, ...(data.catchUp && { title }) }))
       }),
       ...(time.warnings.length && { earlyQuotes: time.warnings }),
       ...(time.scenes.length && {

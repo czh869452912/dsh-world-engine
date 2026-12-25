@@ -56,6 +56,11 @@ try {
     const size = process.argv[process.argv.indexOf('--workspace') + 1]
     measure = workspaceFixture(env.DSH_WORLD_DB, Number(!size || size.startsWith('--') ? 5000 : size))
   }
+  if (process.argv.includes('--backfill')) {
+    assert.ok(!live && !workspace)
+    const { seedBackfill } = await import('./check-backfill.mjs')
+    seedBackfill(env.DSH_WORLD_DB)
+  }
   if (process.argv.includes('--progression')) {
     assert.ok(!live && !workspace)
     const { seedProgression } = await import('./check-progression.mjs')
@@ -167,6 +172,11 @@ try {
   if (workspace) {
     await measure.check(page)
     assert.deepEqual(errors, [])
+  } else if (process.argv.includes('--backfill')) {
+    const { checkBackfill } = await import('./check-backfill.mjs')
+    await checkBackfill(page, env.DSH_WORLD_DB)
+    assert.deepEqual(errors, [])
+    console.log('Official DSH Web passed: backfill review, preserved text, scene clocks, paragraph links and navigation')
   } else if (process.argv.includes('--progression')) {
     const { checkProgression } = await import('./check-progression.mjs')
     await checkProgression(page, env.DSH_WORLD_DB)

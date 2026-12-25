@@ -1,3 +1,4 @@
+import { SceneJump, SceneMark } from './Chronology.jsx'
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Stations } from './DestinationIndex.jsx'
 import { CurrentTasks } from './Insights.jsx'
@@ -162,6 +163,7 @@ export function PagedManuscript({
     <button onClick={() => pick(d.passages - 1)}>回到手稿末段</button>
   )
   const current = view?.chapter
+  const selected = view?.scenes?.find((g) => g.from <= view.index + 1 && g.to > view.index)
   useLayoutEffect(() => {
     if (!view) return
     const passage = view.items[view.index - view.first].id
@@ -227,30 +229,49 @@ export function PagedManuscript({
               第 {current.number} 章　/　{current.count} 段 · {current.characters} 字
             </small>
             <h2>{current.title}</h2>
+            {!reading && <SceneJump groups={view.scenes} index={view.index} pick={pick} />}
             {view.first > current.start && <button onClick={() => pick(view.first - 1)}>↑ 读前文</button>}
-            {view.items.map((page, i) =>
-              index === view.first + i ? (
-                <Passage
-                  key={page.id}
-                  {...{ page, pin, pinned, size, reading }}
-                  base={d.base + 1}
-                  edit={() => expand({ edit: { id: page.id, version: page.version } })}
-                >
-                  {view.event && (
-                    <button
-                      data-return-key={'passage-event:' + page.id}
-                      onClick={() => showEvent(view.event.id)}
-                    >
-                      T{view.event.at} · {view.event.title}
-                    </button>
-                  )}
-                </Passage>
-              ) : (
-                <button key={page.id} className="dwProse" onClick={() => pick(view.first + i)}>
-                  {page.text}
-                </button>
-              )
-            )}
+            {view.items.map((page, i) => (
+              <React.Fragment key={page.id}>
+                {!reading && (
+                  <SceneMark
+                    group={view.scenes?.find(
+                      (g) => g.first === page.id || (!i && g.from <= view.first && g.to > view.first)
+                    )}
+                    continued={!i && !view.scenes?.some((g) => g.first === page.id)}
+                  />
+                )}
+                {view.index === view.first + i ? (
+                  <Passage
+                    key={page.id}
+                    {...{ page, pin, pinned, size, reading }}
+                    base={d.base + 1}
+                    edit={() => expand({ edit: { id: page.id, version: page.version } })}
+                  >
+                    {!reading && selected?.checkDialogue && (
+                      <button
+                        className="dwDialogueCheck"
+                        onClick={() => expand({ go: ['production', selected.checkDialogue.beat] })}
+                      >
+                        对方 {selected.checkDialogue.count} 句对白均未选入本场 · 核对取材 ↗
+                      </button>
+                    )}
+                    {view.event && (
+                      <button
+                        data-return-key={'passage-event:' + page.id}
+                        onClick={() => showEvent(view.event.id)}
+                      >
+                        T{view.event.at} · {selected?.title ?? view.event.title}
+                      </button>
+                    )}
+                  </Passage>
+                ) : (
+                  <button key={page.id} className="dwProse" onClick={() => pick(view.first + i)}>
+                    {page.text}
+                  </button>
+                )}
+              </React.Fragment>
+            ))}
             {view.first + view.items.length < current.start + current.count && (
               <button onClick={() => pick(view.first + view.items.length)}>继续读 ↓</button>
             )}

@@ -169,10 +169,11 @@ function receipt(r: ReturnType<typeof review>, phase: 'read' | 'edit' | 'submit'
                 ? ''
                 : '本步校验已通过。未完成就用最新 draft 继续，目标已达再用 world_submit({draft})，无需 pause。') +
             (preflight ? legacyNext : ''),
-          pending:
-            '已送审，等作者决定。若要求修改，作者可点“退回并修订”引用原稿。正史未变。' +
-            (scheduled || '草稿世界时刻 T' + clock.to + '。') +
-            '请区分推演结果和未来安排。',
+          pending: r.catchUp
+            ? '已送审，等待作者决定。世界时刻不变。按 changes.paragraphTimes 说明场名与段落，有 insertion 时说明保留的原文与接点。不要用内部编号表示先后。'
+            : '已送审，等作者决定。若要求修改，作者可点“退回并修订”引用原稿。正史未变。' +
+              (scheduled || '草稿世界时刻 T' + clock.to + '。') +
+              '请区分推演结果和未来安排。',
           rejected:
             '此稿已解锁。按作者要求和 feedback 用 world_edit({draft,changes}) 修订同一草稿，完成后按回执复核，用最新 draft 重新 world_submit。',
           blocked:
@@ -214,6 +215,7 @@ function receipt(r: ReturnType<typeof review>, phase: 'read' | 'edit' | 'submit'
           profile: undefined,
           plan: {
             unit: follow.plan.unit,
+            at: follow.plan.at,
             beats: follow.plan.beats,
             before: follow.plan.before,
             materials: follow.plan.picks.length
@@ -934,10 +936,15 @@ export function registerCompact(
             '按序标记达成项。index 从 1 计，给目标现场的动作或对白 beat、step 和实际 change。另给场外现场 parallel 或暂缓依据 wait。'
         },
         hold: { ...str, description: '仅在需要作者决定、被要求暂停或遇阻时记录具体原因。' },
+        unheard: {
+          type: 'string',
+          description:
+            '仅 writeView:true 且当前卷 dialogueReview.needsReview 为真，核实后确实未听见任何对方对白时说明具体依据。4–240 字，仅供审阅。'
+        },
         writeView: {
           type: 'boolean',
           description:
-            '先核对 checkPerceptions。仅在 validation.follow.isolated 有 plan 时，用 draft、writeView:true 和 changes:[] 调用授权视角子智能体写下一场。'
+            '先核对 checkPerceptions、dialogueReview 和 timeReview。仅在 validation.follow.isolated 有 plan 时，用 draft、writeView:true 和 changes:[] 调用授权视角子智能体写下一场。'
         },
         chapter: {
           ...str,
@@ -981,10 +988,12 @@ export function registerCompact(
           hold,
           catchUp,
           chapter,
+          unheard,
           writeView
         },
         exec
       ) {
+        if (unheard !== undefined && !writeView) throw Error('unheard 仅用于独立视角写稿。')
         if (chapter !== undefined && !writeView) throw Error('普通写稿请把 chapter 放在 work.write 操作内。')
         if (writeView) {
           if (
@@ -1004,7 +1013,7 @@ export function registerCompact(
           current(book, base)
           if (line !== undefined && line !== book) throw Error('请重新核对世界线')
           const { task, step } = decode(draft)
-          const report = await write(exec, book, task, step, chapter)
+          const report = await write(exec, book, task, step, chapter, unheard)
           if (exec.agent)
             db.record(book, exec.agent.session.id, exec.name, exec.callId, undefined, report.base)
           track?.(exec.agent, book, report)

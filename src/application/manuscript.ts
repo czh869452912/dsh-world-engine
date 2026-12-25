@@ -72,16 +72,19 @@ export function writingSummary(before: View, after: View, changes: Pages) {
   return {
     added,
     ...(added &&
-after.through > before.through && {
-      scenes: countScenes(after, before.through),
-      currentChapter: lastChapter(after.project.passages)
-    }),
+      after.through > before.through && {
+        scenes: countScenes(after, before.through),
+        currentChapter: lastChapter(after.project.passages)
+      }),
     revised: changes.filter((c) => c.before && c.after && c.before.text !== c.after.text).length,
     relinked: changes.filter((c) => c.relink).length,
     removed: changes.filter((c) => !c.after).length,
     characters: edited.reduce((n, p) => n + Array.from(p.text.trim()).length, 0),
     chapters: chapters.slice(0, 4),
-    ...(last && { ending: { id: last.id, text: last.text.slice(-220).replace(/^[\uDC00-\uDFFF]/, '') } }),
+    ...(last &&
+      last.id === after.project.passages.at(-1)?.id && {
+        ending: { id: last.id, text: last.text.slice(-220).replace(/^[\uDC00-\uDFFF]/, '') }
+      }),
     ...(clues.length && { promises: clues.slice(0, 6), morePromises: Math.max(0, clues.length - 6) })
   }
 }

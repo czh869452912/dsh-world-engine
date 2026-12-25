@@ -1,5 +1,6 @@
 import type { View } from '../knowledge/graph.js'
 import type { Registry } from '../services/registry.js'
+import { unitTitle } from '../project/chronology.js'
 import { scriptIndex } from '../project/script.js'
 import { storyText, historyState } from '../project/history.js'
 import { describeChange } from '../project/evidence.js'
@@ -87,13 +88,14 @@ export function productionSummary(
     works.flatMap((w) => (w.after ? [[w.id, assessDelivery(w.after, {}, problems.get(w.id))] as const] : []))
   )
   const scenes = works.flatMap((w) =>
-    (w.after?.units ?? []).flatMap((u) => {
+    (w.after?.units ?? []).flatMap((u, i) => {
       if (!changedUnits.get(w.id)?.has(u.id)) return []
       const issues = reports.get(w.id)?.byUnit.get(u.id)
       return [
         {
           work: w.id,
           unit: u.id,
+          ...(w.after?.prose && { number: i + 1, title: unitTitle(u, index.beats).slice(0, 80) }),
           written: !!u.result,
           ...(u.result?.draft && { draft: true }),
           ready: !issues,

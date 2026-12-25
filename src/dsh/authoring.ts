@@ -27,7 +27,7 @@ export function sessionContext(db: Library, session: string) {
         ) +
         '。分别给足可感知的 facets，保护各自知情范围。主稿 work=' +
         JSON.stringify(settings.primary ?? 'main') +
-        '。按 validation.follow 从早到晚补齐各卷缺场，保留 before 与已有原文。checkPerceptions 提示漏标的本人动作与对白，写稿前核对各卷取材。isolated 为真且有 plan 时只用 world_edit({draft,writeView:true,changes:[]}) 调度本场子智能体，可独立查证。否则按回执编排和写稿，每场给准确 uses。',
+        '。按 validation.follow 从早到晚补齐各卷缺场，保留 before 与已有原文。先核对 checkPerceptions、dialogueReview、timeReview 和整场取材，既要有本人的感知，也要有听到的问答、可见的反应和转场时地依据。回执用场名、T 时刻和段落范围，scene-编号仅为内部标识。isolated 为真且有 plan 时只用 world_edit({draft,writeView:true,changes:[]}) 调度本场子智能体，可独立查证。否则按回执编排和写稿，每场给准确 uses。',
     book &&
       db.sceneRequired(session, book) &&
       '作者要求本版本新任务交付完整现场。用 world_read({capabilities:["script"]}) 核对 historyExample，写连续步骤和结果依据，简记或阶段稿不能交付。',

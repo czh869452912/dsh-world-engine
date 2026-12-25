@@ -71,6 +71,7 @@ export function scriptReading(
     const item = rows[0]
     const source = stepSource(b, item)
     const when = source && index.events.get(sourceId(source))?.at
+    const positions = new Map(v.project.passages.map((p, i) => [p.id, i + 1]))
     const links = (v.project.works ?? []).flatMap((w) =>
       w.units.flatMap((u) => {
         if (!u.beats.includes(b.id) || !u.result?.uses?.length) return []
@@ -89,6 +90,7 @@ export function scriptReading(
                   pick: e.link.pick,
                   quote: e.link.quote,
                   page: e.page,
+                  ...(e.page && { position: positions.get(e.page) }),
                   pageVersion: u.result?.pageVersions?.[e.link.row - 1],
                   row: e.link.row,
                   shot: e.shot,

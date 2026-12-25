@@ -109,7 +109,12 @@ function checkpoint(v, totals) {
       ? moments
           .filter((m) => Number.isInteger(m?.at) && Number.isInteger(m.from) && Number.isInteger(m.to))
           .slice(0, 10)
-          .map(({ at, from, to }) => ({ at, from, to }))
+          .map(({ at, from, to, title }) => ({
+            at,
+            from,
+            to,
+            ...(typeof title === 'string' && { title: title.slice(0, 60) })
+          }))
       : []
   }
 }
@@ -215,6 +220,7 @@ export function outcome(name, message, result) {
           : '',
       v.writing?.characters ? v.writing.characters + ' 字' : '',
       v.writing?.added ? '新增 ' + v.writing.added + ' 段' : '',
+      clock?.insertion?.retained ? '保留原稿 ' + clock.insertion.retained + ' 段' : '',
       v.writing?.revised ? '改写 ' + v.writing.revised + ' 段' : '',
       v.writing?.relinked ? '调整场景 ' + v.writing.relinked + ' 段' : '',
       clock?.totalEvents ? clock.totalEvents + ' 个事件' : '',

@@ -50,7 +50,8 @@ export function prepareView(
   book: string,
   task: string,
   step: number,
-  chapter?: string
+  chapter?: string,
+  unheard?: string
 ) {
   const r = review(db, book, task)
   const f = r.validation.follow
@@ -60,6 +61,13 @@ export function prepareView(
   const { base, settings } = authorized(db, session, book, task, step, workId)
   if (chapter !== undefined && workId !== 'main')
     throw Error('只有原手稿 main 可以指定章名，其他视角按场次写入。')
+  const missingDialogue = f.dialogueReview?.some((r) => r.work === workId && r.needsReview)
+  if (missingDialogue && !unheard?.trim())
+    throw Error(
+      '本场有双方对白，但该视角没有任何对方的对白取材。先读现场，用 beat.step 补足能感知的回应与转场依据。确实全程听不见时才在 writeView 同级给出具体的 unheard 理由。未调用子智能体。'
+    )
+  if (unheard !== undefined && !missingDialogue) throw Error('当前视角无需 unheard，请省略。')
+  const note = unheard === undefined ? undefined : z.string().trim().min(4).max(240).parse(unheard)
   const heading = chapter !== undefined ? id.parse(chapter) : undefined
   const operations = f.unit ? [] : profile ? [profile, plan] : [plan]
   const parsed = operations.map((o) => db.registry.parser('op').parse(o))
@@ -154,6 +162,7 @@ export function prepareView(
     lookup,
     operations,
     chapter: heading,
+    unheard: note,
     work: workId,
     unit: plan.unit,
     base,
@@ -219,6 +228,6 @@ export function saveView(
     true,
     session,
     undefined,
-    { work, unit }
+    { work, unit, unheard: job.unheard }
   )
 }

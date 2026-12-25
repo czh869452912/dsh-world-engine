@@ -1,3 +1,4 @@
+import { Insertion, Chronology } from './Chronology.jsx'
 import { perspectiveNames } from '../project/preferences.ts'
 import { reference } from './composer.js'
 import React, { useState } from 'react'
@@ -230,14 +231,24 @@ export function DraftActions({ report, ask, action, inspect, fail }) {
             新增 {writing.added} 段 · 改写 {writing.revised} 段 · 移除 {writing.removed} 段
             {!!writing.relinked && ' · 调整场景 ' + writing.relinked + ' 段'}
           </small>
+          <Insertion
+            timeline={report.timeline}
+            through={report.changes?.from === report.changes?.to ? report.changes?.to : undefined}
+          />
           {report.passageChanges?.length > 0 && (
             <details>
               <summary>查看草稿正文</summary>
-              <Revisions changes={report.passageChanges} />
+              <Chronology timeline={report.timeline} />
+              <Revisions changes={report.passageChanges} timeline={report.timeline} />
             </details>
           )}
         </>
       )}
+      {report.dialogueNotes?.map((n, i) => (
+        <small key={i}>
+          {n.work} · {n.scene} · 未听到对方对白的依据　{n.unheard}
+        </small>
+      ))}
       {report.historyChange && (
         <p>
           涉及 T{report.historyChange.through} 及之前的 {report.historyChange.count} 个事件。
@@ -307,7 +318,11 @@ export function DraftActions({ report, ask, action, inspect, fail }) {
               </div>
             )
           })}
-          {!!follow.checkPerceptions?.length && <p>写稿前请核对视角人物的感知和对白。</p>}
+          {!!(
+            follow.checkPerceptions?.length ||
+            follow.dialogueReview?.length ||
+            follow.timeReview?.length
+          ) && <p>写稿前请核对本场能感知的问答、动作回应和转场线索。</p>}
         </details>
       )}
       {report.preflight && status === 'validated' && !report.latestStep && (

@@ -1,3 +1,5 @@
+import { unitTitle } from '../project/chronology.ts'
+import { sourceId } from '../project/evidence.ts'
 import React, { useLayoutEffect, useRef } from 'react'
 import { viewCards, perspectiveNames } from '../project/preferences.ts'
 import { assessDelivery } from '../project/delivery.ts'
@@ -53,7 +55,16 @@ export function ViewReader({
   const w = head.project.works?.find((w) => w.id === id && w.prose)
   const v = viewCards(settings).find((v) => v.work === id)
   const units = w?.units ?? []
-  const label = new Map(head.project.beats?.map((b) => [b.id, b.title ?? b.history?.heading ?? b.id]))
+  const beats = new Map(head.project.beats?.map((b) => [b.id, b]))
+  const events = new Map(head.events.map((e) => [e.id, e.at]))
+  const time = (u) => {
+    const at =
+      u.at ??
+      Math.max(
+        ...u.beats.flatMap((id) => (beats.get(id)?.sources ?? []).map((s) => events.get(sourceId(s)) ?? -1))
+      )
+    return at < 0 ? '' : 'T' + at + (u.tellingAt != null ? ' · 叙述 T' + u.tellingAt : '')
+  }
   const focus = selection?.unit ?? units.find((u) => u.beats.includes(selection?.beat))?.id
   const pos = units.findIndex((u) => u.id === focus)
   useLayoutEffect(() => {
@@ -89,7 +100,7 @@ export function ViewReader({
           {!reading && (
             <header>
               <small>
-                第 {i + 1} 场　{label.get(u.beats[0])}
+                第 {i + 1} 场　{time(u)}　{unitTitle(u, beats)}
               </small>
               <button
                 data-return-key={'volume-' + u.id}

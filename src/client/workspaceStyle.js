@@ -95,6 +95,7 @@ export const workspaceStyle = `
 .dwTerminal .dwTools .line button{padding-inline:8px}
 .dwTerminal .dwBody .dwBook .dwSelected .line{gap:6px}
 .dwTerminal .dwBody .dwBook .dwSelected .line button{border:1px solid var(--edge);background:var(--card);color:var(--ink);font:500 13px/1.5 system-ui;padding:5px 9px}
+.dwTerminal .dwBody .dwBook .dwSelected .line button.dwDialogueCheck{color:var(--accent);flex-basis:100%;text-align:start}
 .dwTerminal .dwBody .dwBook .dwSelected .line button:is(:hover,:focus-visible){border-color:var(--accent);color:var(--accent);background:var(--tint)}
 .dwTerminal :is(.dwEmpty,.dwJournal,.dwProposalHead,.dwViewSwitch,.dwCheck),.dwTerminal .dwTasks>.dwFlex{
   box-sizing:border-box;min-width:0;background:var(--card);border:1px solid var(--edge);

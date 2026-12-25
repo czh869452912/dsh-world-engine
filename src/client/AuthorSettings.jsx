@@ -121,7 +121,17 @@ export function AuthorSettings({ data, action, run, ask, running, close }) {
                 update={(changes) => update(i, changes)}
               />
             ))}
-            {follow && <p>保存后在下次推进时跟随。补写引用发出后只填缺场，不推进剧情。</p>}
+            {follow && (
+              <p>
+                保存后在下次推进时跟随。补写只填缺场，不推进世界时间。
+                {forecast?.scene && (
+                  <>
+                    将从 T{forecast.scene.at}「{forecast.scene.title}
+                    」开始，按剧本顺序插入。原文保留，段号会随插入位置顺延。
+                  </>
+                )}
+              </p>
+            )}
           </>
         )}
         <div className="dwOption">

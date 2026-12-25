@@ -133,6 +133,17 @@ export const visibleOnly = (input) => {
 
 export const samplePrompt = '演练连续推进到约定暗号'
 export const repairPrompt = '演练补写两份视角'
+export const backfillPrompt = '演练从旧对话补齐开篇'
+export const backfillSizes = [7, 15, 8, 16, 17, 16]
+export const backfillAt = (n) => n * 6 - 3
+export function backfillText(n, quote) {
+  const paragraphs = Array.from(
+    { length: backfillSizes[n - 1] },
+    (_, i) => '柜台边，信纸又翻过一页。' + n + '·' + (i + 1)
+  )
+  paragraphs[1] = quote
+  return { paragraphs, uses: [{ pick: 0, row: 2, quote }] }
+}
 export const checks = {
   reset: false,
   stop: false,
@@ -171,21 +182,34 @@ function action(req) {
     const allowed = content(messages.find((m) => m.role === 'tool')).includes('柜台')
     if (global && allowed) checks.errors.push('Shared per-view field')
     if (!global && allowed) checks.grants++
+    if (process.argv.includes('--backfill')) {
+      const n = [1, 2, 3].find((n) => backfillAt(n) === data.at)
+      if (!n || /取件条翻|沿着折痕|粉笔写下/.test(JSON.stringify(data))) checks.errors.push('Wrong time')
+      return JSON.stringify(backfillText(n, data.visible[0]))
+    }
     return visibleOnly(data)
   }
   if (!names.includes('world_edit')) return
   const i = messages.findLastIndex(
-    (m) => m.role === 'user' && (content(m).includes(samplePrompt) || content(m).includes(repairPrompt))
+    (m) =>
+      m.role === 'user' &&
+      (content(m).includes(samplePrompt) ||
+        content(m).includes(repairPrompt) ||
+        content(m).includes(backfillPrompt))
   )
   if (i < 0) return
-  const repair = content(messages[i]).includes(repairPrompt)
+  const backfill = content(messages[i]).includes(backfillPrompt)
+  const repair = backfill || content(messages[i]).includes(repairPrompt)
   const history = messages.slice(i + 1)
   const tools = history.filter((m) => m.role === 'tool')
   const r = asJson(tools.length ? content(tools.at(-1)) : '{}')
   if (!tools.length) return ['world_read', {}]
   if (tools.length === 1)
     return repair
-      ? ['world_edit', { base: r.base, objective: '补齐两份手稿', catchUp: true, changes: [] }]
+      ? [
+          'world_edit',
+          { base: r.base, objective: backfill ? '补齐开篇' : '补齐两份手稿', catchUp: true, changes: [] }
+        ]
       : [
           'world_edit',
           {
@@ -200,7 +224,8 @@ function action(req) {
     checks.errors.push(content(tools.at(-1)).slice(0, 190))
     return '测试工具错误。'
   }
-  if (r.status === 'pending') return repair ? '两份手稿已补齐。' : '已推进到约定暗号。'
+  if (r.status === 'pending')
+    return backfill ? '开篇已补齐。' : repair ? '两份手稿已补齐。' : '已推进到约定暗号。'
   if (r.preflightReport) {
     return [
       'world_submit',

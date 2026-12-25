@@ -5,6 +5,18 @@ import { placeholder, summaryOnly } from './delivery.js'
 
 export const senses = { sight: '所见', hearing: '所闻', touch: '触感', smell: '气味', taste: '味道' }
 export const stepsOf = (b: Beat) => (b.history?.kind === 'scene' ? (b.history.steps ?? []) : [])
+// Count only steps that were intentionally projected into the character's
+// selection. A missing reply is a cue to check access, not permission to hear.
+export function dialogueCoverage(beat: Beat, pov: string, picks: Unit['picks']) {
+  const dialogue = stepsOf(beat).filter((s) => s.kind === 'dialogue')
+  const others = dialogue.filter((s) => s.actor !== pov)
+  if (!others.length) return
+  const picked = new Set(picks?.filter((p) => p.beat === beat.id).map((p) => p.step))
+  const selected = others.filter((s) => picked.has(s.id)).length
+  if (selected === others.length) return
+  return { other: others.length, selected, needsReview: !selected && dialogue.some((s) => s.actor === pov) }
+}
+
 // Author-only index. A prop mentioned during an exchange does not change
 // hands, nor does being in the room grant knowledge of every line.
 export function sceneParticipants(b: Beat, event?: string) {

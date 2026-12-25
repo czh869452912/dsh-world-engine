@@ -1,4 +1,5 @@
 import { perspectiveNames } from './preferences.js'
+import { unitTitle } from './chronology.js'
 import type { Project, Unit, Work, Beat } from './model.js'
 import type { Blocks } from '../services/outputs.js'
 import { stepsOf, storyText, pickKey, senses } from './history.js'
@@ -11,6 +12,8 @@ export type ProductionChange = {
   kind: 'beat' | 'decision' | 'work' | 'unit' | 'use' | 'report'
   work?: string
   unit?: string
+  scene?: string
+  position?: number
   beat?: string
   step?: string
   facet?: string
@@ -177,6 +180,8 @@ function beatText(b: Beat | undefined, other?: Beat) {
 }
 
 function side(p: Project) {
+  const beats = new Map(p.beats?.map((b) => [b.id, b]))
+  const positions = new Map(p.passages.map((page, i) => [page.id, i + 1]))
   const pages = new Map(p.passages.map((page) => [page.id, page]))
   const versions = new Map(p.passages.map((page) => [page.id, page.version]))
   const units = (w?: Work) => w?.units ?? []
@@ -194,7 +199,7 @@ function side(p: Project) {
       return r ? [{ id: JSON.stringify([r.source, r.index]), label: r.source + ' / ' + r.index, active }] : []
     })
   }
-  return { units, content, links, reports, versions }
+  return { units, content, links, reports, versions, beats, positions }
 }
 
 type Link = ReturnType<typeof usageEvidence>[number]
@@ -261,6 +266,7 @@ export function productionChanges(a: Project, b: Project) {
         !v?.result?.pages?.some((id) => old.versions.get(id) !== next.versions.get(id))
       )
         return
+      const scene = excerpt(unitTitle(v ?? u!, v ? next.beats : old.beats))
       pairs(old.links(l, u), next.links(r, v), linkId, (a, b) => {
         const before = useState(a),
           after = useState(b)
@@ -271,7 +277,9 @@ export function productionChanges(a: Project, b: Project) {
           work,
           unit,
           ...reference,
+          scene,
           page,
+          ...(page && { position: (b ? next : old).positions.get(page) }),
           shot,
           row: link.row,
           quote: excerpt(link.quote),
@@ -286,6 +294,7 @@ export function productionChanges(a: Project, b: Project) {
           kind: 'report',
           work,
           unit,
+          scene,
           title: (b ?? a!).label,
           before: a && (a.active ? '有效' : '未披露'),
           after: b && (b.active ? '有效' : '未披露')
@@ -305,6 +314,14 @@ export function productionChanges(a: Project, b: Project) {
         kind: 'unit',
         work,
         unit,
+        scene,
+        ...(edited &&
+          work === 'main' && {
+            position:
+              (v?.result?.pages?.[i] && next.positions.get(v.result.pages[i])) ||
+              (u?.result?.pages?.[i] && old.positions.get(u.result.pages[i])) ||
+              undefined
+          }),
         ...moved,
         ...(edited && { row: i + 1, shot: second[i]?.shot?.id ?? first[i]?.shot?.id }),
         removal,

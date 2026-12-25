@@ -1,5 +1,6 @@
 import type { Library } from '../project/store.js'
 import { manuscriptTotals, participants } from '../project/overview.js'
+import { manuscriptScenes } from '../project/chronology.js'
 import { chaptersOf } from '../project/chapters.js'
 import { storyTracks } from '../project/threads.js'
 import { coverageCounts } from '../project/coverage.js'
@@ -93,11 +94,21 @@ export function manuscriptPage(head: Head, index: number, menu?: number, term?: 
     size += item.text.length
     end++
   }
+  // Keep even a single very long chapter bounded. The selected scene
+  // and every heading on this window fit within this sliding menu.
+  const scenes = manuscriptScenes(head).filter(
+    (g) => g.from > current.start && g.to <= current.start + current.items.length
+  )
+  const active = scenes.findIndex((g) => g.from <= index + 1 && g.to > index)
+  const sceneStart = Math.max(0, Math.min(active - 11, scenes.length - limit))
   const event = head.events.find((e) => e.id === page.event)
   return {
     request: head.request,
     index,
     first,
+    ...(scenes.length > 0 && {
+      scenes: scenes.slice(sceneStart, sceneStart + limit).map((g) => ({ ...g, title: short(g.title, 100) }))
+    }),
     chapter: {
       number: number + 1,
       start: current.start,
