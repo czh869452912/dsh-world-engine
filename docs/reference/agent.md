@@ -2,17 +2,17 @@
 
 默认作者预设提供五个工具。使用哪几个、按什么顺序、何时继续调查由模型结合作者意图决定。讨论可以完全不调用工具。引擎保护版本、权限和正史审批。
 
-新故事和续写优先参照[剧本、编排与作品](script.md)。设计剧情、编排故事和写剧本默认用 `beat.put` 记录作者视角的世界历史，`advance` 推演到指定时刻，确认后送审。仅在作者要求小说或其他作品时，再做场次编排和 `work.write`。要求影视剧本或分镜时按[影视交付](film.md)给出正式稿，首步声明 `work.delivery`。
+新故事和续写优先参照[剧本、编排与作品](script.md)。设计剧情、编排故事和写剧本默认用 `beat.put` 记录作者视角的世界历史，`advance` 推演到指定时刻，按草稿回执复核后送审。作者要求作品或开启手稿自动跟随时，再做场次编排和 `work.write`。要求影视剧本或分镜时按[影视交付](film.md)给出正式稿，首步声明 `work.delivery`。
 
 明确要求写完整现场时，读取 `world_read({capabilities:["script"]})` 中的 `historyExample`，使用 `history` 与 `history.delivery`。精读用 `world_read({script:true,beat,step})`，局部修订用 `beat.step`。盘点旧稿用 `script:true` 配 `coverage` 或 `event`。选材和原句证据分别用 `work.plan.picks` 与 `work.write.uses`。[取信示例](history.md)给出从空书开始的参数、错位修复与复核方式。
 
 | 入口 | 常见参数 | 返回 |
 | --- | --- | --- |
-| `world_read` | 空参数、`line`、`base`、`focus`、`sketch`、`manuscript`、`shot`、`scene`、`script`、`thread`、`threads`、`selected`、`actor`、`passage`、`refs`、`related`、`unlinked`、`removal`、`removals`、`since`、`draft` 或 `capabilities` | 当前场景与最近五个任务、作品简报、线索、选段、角色投影、对象、当前联系、独立档案、删除影响、版本增量、审核状态或能力说明 |
+| `world_read` | 空参数、`line`、`base`、`focus`、`sketch`、`manuscript`、`shot`、`scene`、`script`、`thread`、`threads`、`selected`、`actor`、`passage`、`refs`、`related`、`unlinked`、`removal`、`removals`、`since`、`draft`、`preflight` 或 `capabilities` | 当前场景与最近五个任务、作品简报、线索、选段、角色投影、对象、当前联系、独立档案、删除影响、版本增量、审核状态或能力说明 |
 | `world_query` | `query`、`type`、`state`、`from`、`to`、`depth`、`at`、`draft` | 每页最多 20 条，过大的 `limit` 按 20 返回。用 `offset=nextOffset` 继续 |
 | `world_simulate` | `until`、可选 `assumptions` 与 `draft` | 下一次变化，或将假设与原方案推演至同一时刻并比较 |
 | `world_edit` | `changes`，可选 `base`、`draft`，首次可带 `objective`、`checks`，新会话起稿可带 `title` | 草稿引用、验收证据及变化摘要 |
-| `world_submit` | `draft` | 待审回执或阻塞原因。只有作者能采纳 |
+| `world_submit` | `draft`，需复核时加 `preflight` 和要求的 `offstage`、`relations`、`effects` | 待审回执或阻塞原因。只有作者能采纳 |
 
 ## 对话倾向与指令优先级
 
@@ -26,7 +26,7 @@
 
 未绑定作品时，`world_read()` 返回空的起点和下一步提示，`world_query` 可返回空结果。讨论、查询和读取能力说明不会建书。作者要求创作新故事时，第一次 `world_edit` 同时给出 `title` 和 `changes`，可按[末班渡船示例](script.md#一份可以从空书执行的示例)建档、写剧本和编排场次。首次编辑与会话绑定一起保存，非法操作会回滚。已有作品的会话请省略 `title`。
 
-首稿以 `base: 0` 起步，校验后使用 `world_submit({draft})` 送审。作者在对话卡片或侧栏采纳、退回或退回并修订。首次采纳前，书库里没有已发布版本，首稿与退回意见可从原会话找回。首次采纳建立 v1，此后可在其他会话绑定该作品。
+首稿以 `base: 0` 起步，通过校验和所需复核后调用 `world_submit` 送审。作者在对话卡片或侧栏采纳、退回或退回并修订。首次采纳前，书库里没有已发布版本，首稿与退回意见可从原会话找回。首次采纳建立 v1，此后可在其他会话绑定该作品。
 
 ### 实体档案
 
@@ -263,13 +263,30 @@ world_simulate({draft,until:8,assumptions,related:["character:lin"],kind:"object
 - 每场支持 1 到 100 个非空段落。示例新段 ID 为 `c2-1`、`c2-2`，共用事件 `visit`。同一场追加用 `append:true`。只有时间推进和事件推演才改变世界状态。
 - 若有意改写既有历史，请分开新建普通草稿，重新核对受影响的剧本、作品和既有伏笔。`passage.write` 只修改已有段落。
 - 回收省略 passage 时，原句必须在同批写入的段落中唯一匹配。若只得到新线索，可以暂不回收。退回时可在原草稿中用 `{"op":"promise.defer","id":"knot"}` 撤销回收标记，再用 `passage.write` 按原段 ID 修改文字。该操作本身不会改正文。
-- 新建省略 draft。保存后看回执中的 `writing`、`validation`、`next`，核对增改段数、结尾和伏笔引用。已通过的稿件可直接 `world_submit({draft})`。审核中无需反复调用工具。用 `world_read({draft})` 查决定和意见，`latestDraft` 指向后续步骤，`world_read({draft,passage:"c2-2"})` 可取该稿原段。修订只需 draft 和 changes。
+- 新建省略 draft。保存后看回执中的 `writing`、`validation`、`next`，核对增改段数、结尾和伏笔引用。有 `preflight` 时先完成下文的剧情复核。审核中无需反复调用工具。用 `world_read({draft})` 查决定和意见，`latestDraft` 指向后续步骤，`world_read({draft,passage:"c2-2"})` 可取该稿原段。修订只需 draft 和 changes。
 
 自动推进的场数是提示。手稿中明确指定连续多场时，首步可传 `checks:[{"kind":"scenes","after":8,"count":3}]`，其中 `after` 为起稿时的正史时刻。计数范围为该时刻之后已有正文的成功主场景，同一事件的多段只算一场，场外事件不计。场数不足时继续同一草稿。验收通过代表达到最低场数，内容与节奏由作者判断。成功送审的回执省去已展示的结尾和候选暗线，`world_read({draft})` 仍能查完整摘要。
 
+## 送审前复核剧情
+
+在启用剧本领域的 DSH 创作会话中，新任务推进世界时刻或在同一时刻新增已裁决的剧本事件后，草稿回执会附带 `preflight`。纯设定、只编排已发生的现场、改旧段落和预排尚未发生的行动通常不触发。独立写稿会话沿用原来的材料授权。
+
+1. 先读 `validation`，沿用 `draft` 修订。环境、声音中夹入表演会定位到节点和步骤。若有 `validation.follow.remaining`，按[手稿跟随](script.md#手稿自动跟随)在本稿继续。`validated` 表示内容校验通过。
+2. 有 `preflight` 时，单独调用 `world_read({draft,preflight:true})`。只有最新且通过内容校验的步骤会返回 `preflightReport.preflight`。普通读稿仅列计数，人物、读者和作品简报不可混读复核材料。
+3. 对照 `details` 中的事件、场外人物、目标、消息和可回收伏笔。通过 `world_read({draft,actor})` 核对知情和行动机会。对未动的线可查 `world_read({draft,threads:true})`。有遗漏就用 `world_edit` 续改，重新读取最新步骤复核。
+4. `world_submit` 回传最新 `draft`、`preflight` 码和 `preflightReport.required` 指定的各项理由。缺码、旧码、缺项、空泛占位或重复理由会返回 `blocked` 和 `reviewError`，不会产生提案。每项应有独立的场内依据，去掉标点至少 6 个字符，全文至多 500 字。理由保存在审阅记录中。
+
+| 字段 | 复核范围 | 怎样处理 |
+| --- | --- | --- |
+| `offstage` | 场外没有实际变化或送达，或有未动的登记线 | 核对相关人物是否有动机、知情和机会。交汇的明线场可推进故事线，但单独计算场外事件。没有机会可说明为什么要等 |
+| `relations` | 没有关系、信任或态度变化，或本稿新改了未标生效事件的关系 | 初始关系可以不填事件。新变化用 `relation.put` 的新 ID，`event` 传本次成功事件的原始 ID。关系未变可说明人物仍受哪些约束 |
+| `effects` | 有只记录经过的事件，或没有其他状态变化与消息送达 | 核对事件实际结果、物品去向、所知和送达时刻。角色说出口的承诺可保留为对白，必要时说明尚未履约 |
+
+复核比较正史基线与本稿的实际推演，包含旧事件本轮才到达的消息。`details` 是有限摘要，`recordOnly` 等总数可能更大。系统能核验结构、证据和提交步骤，动机与理由的可信度由作者审阅。只有采纳后才进入正史。
+
 ## Agent 如何接续场外变化
 
-当 `evolution.check` 为真，先核对候选线索。若有依据则补充场外进展，否则送审时用 `pause` 简述暂缓理由。已推进场外时不保存多余的暂缓理由。
+旧稿若没有 `preflight` 且 `evolution.check` 为真，先核对候选线索。若有依据则补充场外进展，否则送审时用 `pause` 简述暂缓理由。已推进场外时不保存多余的暂缓理由。
 
 作者视角的 `world_read({})` 和 `world_simulate` 可返回 `signals`。消息送达后，人物判断发生变化、同时收到不同说法或留下记忆，都可能成为线索。摘要按送达时间从近到远，每人看最新一条，最多提示三人。Agent 可结合原文、意图和其他情节决定跟进或留白。宿主空闲时不会启动模型。
 

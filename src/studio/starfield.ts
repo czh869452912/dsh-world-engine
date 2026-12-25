@@ -8,7 +8,17 @@ type Sky = ReturnType<typeof constellation>
 export type Lens = { yaw?: number; pitch?: number; scale?: number }
 const tau = Math.PI * 2
 const caption = (s: Star) => (s.target.kind === 'event' ? 'T' + s.target.entry.at + ' · ' + s.title : s.title)
-const fallback = ['#86c7de', '#f5a370', '#8adac6', '#c3b7fc', '#dbc38c', '#89acee', '#67edd8', '#ffca76']
+const fallback = [
+  '#86c7de',
+  '#f5a370',
+  '#8adac6',
+  '#c3b7fc',
+  '#dbc38c',
+  '#89acee',
+  '#67edd8',
+  '#ffca76',
+  '#c9a2e5'
+]
 
 // A perspective camera projects model coordinates into CSS pixels. The HTML
 // targets share these coordinates with the canvas, including after a resize.
@@ -30,7 +40,7 @@ function paint(canvas: HTMLCanvasElement, sky: Sky, lens: Lens, hover?: Star, mo
     cy = h * 0.48
   const style = getComputedStyle(canvas)
   const tone = (name: string, original: string) => style.getPropertyValue('--' + name).trim() || original
-  const colors = ['blue', 'accent', 'mark', 'org', 'gold', 'rose', 'mark', 'gold'].map((key, i) =>
+  const colors = ['blue', 'accent', 'mark', 'org', 'gold', 'rose', 'mark', 'gold', 'org'].map((key, i) =>
     tone(key, fallback[i])
   )
   const hot = tone('light', '#ff955e')
@@ -122,9 +132,16 @@ function paint(canvas: HTMLCanvasElement, sky: Sky, lens: Lens, hover?: Star, mo
     const a = positions.get(edge.from)!,
       b = positions.get(edge.to)!
     const selected = edge.from === active || edge.to === active
-    ctx.strokeStyle = selected ? hot : edge.kind === 'relation' ? glowColor + 'a0' : lineColor + '59'
-    ctx.lineWidth = selected ? 1.65 : 0.85
-    ctx.setLineDash(edge.kind === 'message' || edge.kind === 'person' ? [4, 4] : [])
+    const causal = edge.kind === 'cause' || edge.kind === 'message'
+    ctx.strokeStyle = selected
+      ? causal
+        ? hot
+        : glowColor
+      : edge.kind === 'relation'
+        ? glowColor + '80'
+        : lineColor + '49'
+    ctx.lineWidth = selected ? (causal ? 2 : 1.55) : 0.85
+    ctx.setLineDash(edge.kind === 'cause' ? [] : edge.kind === 'message' ? [7, 4] : [2, 3])
     ctx.beginPath()
     ctx.moveTo(a.x, a.y)
     ctx.quadraticCurveTo((a.x + b.x) * 0.53, (a.y + b.y) * 0.5 - radius * 0.075, b.x, b.y)
@@ -148,7 +165,8 @@ function paint(canvas: HTMLCanvasElement, sky: Sky, lens: Lens, hover?: Star, mo
           ctx.stroke()
           ctx.globalAlpha = 1
         }
-      } else (n.target.kind === 'person' ? persons : places).set(n.title, n)
+      } else if (n.target.kind !== 'entity')
+        (n.target.kind === 'person' ? persons : places).set(n.target.name, n)
     }
     for (const c of motion.changes) {
       const origin = eventNodes.get(c.entry)
@@ -199,7 +217,15 @@ function paint(canvas: HTMLCanvasElement, sky: Sky, lens: Lens, hover?: Star, mo
     }
     const r = (n === active ? 6 : 4.2) * scale
     if (n.target.kind === 'person') dot(0, 0, r + 1, ink)
-    else {
+    else if (n.target.kind === 'entity') {
+      ctx.beginPath()
+      ctx.moveTo(0, -r - 2)
+      ctx.lineTo(r + 2, r)
+      ctx.lineTo(-r - 2, r)
+      ctx.closePath()
+      ctx.fillStyle = ink
+      ctx.fill()
+    } else {
       if (n.target.kind === 'event') ctx.rotate(Math.PI / 4)
       ctx.fillStyle = ink
       ctx.fillRect(-r, -r, 2 * r, 2 * r)
@@ -226,11 +252,12 @@ export function starfield(
     'dwLegend',
     el('span', '', '◆ 事件'),
     el('span', '', '● 人物'),
-    el('span', '', '■ 地点')
+    el('span', '', '■ 地点'),
+    el('span', '', '▲ 档案')
   )
   const bearing = el('div', 'dwBearing')
   const stats = hint('')
-  const footer = bar(stats, hint('拖动旋转 · 点击追溯'))
+  const footer = bar(stats, hint('实线 因果　虚线 消息　点线 关联'))
   root.append(canvas, points, legend, bearing)
   let sky: Sky
   let hover: Star | undefined
@@ -256,9 +283,13 @@ export function starfield(
       { x: 0, y: 0, w: 190, h: 30 },
       { x: w - 150, y: 0, w: 150, h: 30 }
     ]
+    const connected = new Set(
+      sky.arcs.flatMap((a) => (a.from === active ? [a.to] : a.to === active ? [a.from] : []))
+    )
     const labels = [...sky.stars].sort(
       (a, b) =>
         Number(b === active) - Number(a === active) ||
+        Number(connected.has(b)) - Number(connected.has(a)) ||
         b.band - a.band ||
         positions.get(b)!.depth - positions.get(a)!.depth
     )
@@ -324,7 +355,7 @@ export function starfield(
     buttons.clear()
     hover = undefined
     stats.textContent =
-      sky.tracks.size +
+      new Set(entries.flatMap((e) => (e.scene?.moments.length ? e.scene.tracks : [e.track]))).size +
       ' 条故事线 · ' +
       sky.stars.length +
       (sky.total > sky.stars.length ? ' / ' + sky.total : '') +
@@ -334,10 +365,17 @@ export function starfield(
       b.setAttribute(
         'aria-label',
         '追溯' +
-          (n.target.kind === 'person' ? '人物' : n.target.kind === 'place' ? '地点' : '事件') +
+          (n.target.kind === 'person'
+            ? '人物'
+            : n.target.kind === 'place'
+              ? '地点'
+              : n.target.kind === 'entity'
+                ? '档案'
+                : '事件') +
           ' · ' +
           caption(n)
       )
+      b.setAttribute('aria-pressed', String(n === sky.active))
       b.title = caption(n)
       b.append(el('span', '', caption(n)))
       b.onfocus = b.onpointerenter = () => {

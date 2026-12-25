@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { Library } from '../dist/project/store.js'
-import { editTask, submit } from '../dist/application/tasks.js'
+import { editTask, preflightTask, submit } from '../dist/application/tasks.js'
 import { dispatch } from '../dist/dsh/remote.js'
 
 export async function checkNetwork(page, file) {
@@ -20,8 +20,14 @@ export async function checkNetwork(page, file) {
         true,
         session
       )
-    const accept = ({ task, step }) => {
-      const { request } = submit(db, book, task, step)
+    const accept = ({ task, step, preflight }) => {
+      const input = preflight && {
+        preflight: preflightTask(db, book, task, step, session).preflight,
+        offstage: '信件尚未交给下一位行动者。',
+        relations: '现有的师门关系没有新的转折。',
+        effects: '暂时没有新的物品交接或消息送达。'
+      }
+      const { request } = submit(db, book, task, step, undefined, input)
       assert.ok(request)
       dispatch(db, { session, action: { op: 'decide', book, request, approve: true } })
     }

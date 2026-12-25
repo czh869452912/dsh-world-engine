@@ -238,4 +238,16 @@ export const productionStyle = `
 .dwProduction .dwReadingLayout .dwBeat[data-continuation=true] .dwSceneNumber{font-size:14px;padding-top:4px}
 .dwProduction .dwReadingLayout .dwBeat[data-continuation=true] h3{font-size:15px;font-weight:600;margin:0}
 .dwProduction .dwReadingLayout .dwBeat[data-continuation=true] .dwWorkText{padding-top:4px;margin-bottom:2px}
+
+.dwTerminal .dwPreflight{display:grid;gap:6px;padding:12px;border-left:2px solid var(--flare);background:var(--wash);overflow-wrap:anywhere}
+.dwTerminal .dwPreflight p{font-size:13px;margin:0}
+.dwTerminal .dwPreflight label{font-size:13px;display:grid;gap:6px}
+.dwTerminal .dwPreflight textarea{width:100%;min-height:4em;margin:0;background:var(--card)}
+.dwTerminal .dwReviewRecord summary{color:var(--accent)}
+
+.dwe.dwTerminal button.dwSceneManuscript,.dwe.dwTerminal button.dwAuthorShortcut{font:600 12px/1.6 system-ui;color:var(--accent);background:transparent;border:0;border-radius:0;min-height:24px;padding:0 2px}
+.dwe.dwTerminal button.dwSceneManuscript:hover,.dwe.dwTerminal button.dwAuthorShortcut:hover{box-shadow:inset 0 -1px var(--accent)}
+.dwTerminal .dwHistoryRow[data-source-step=true]{box-shadow:inset 3px 0 var(--flare);background:var(--wash)}
+.dwTerminal .dwPassagePlan{font-size:13px;color:var(--mute);margin:0}
+.dwTerminal .dwPassagePlan summary{padding:4px;cursor:pointer}
 `

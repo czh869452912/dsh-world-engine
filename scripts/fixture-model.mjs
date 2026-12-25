@@ -2,6 +2,7 @@ import { createServer } from 'node:http'
 import { inventoryFixture } from './fixture-inventory.mjs'
 import { filmFixture, shotFixture } from './fixture-film.mjs'
 import { productionFixture } from './fixture-production.mjs'
+import { followFixture } from './fixture-follow.mjs'
 import { letterFixture } from './fixture-history.mjs'
 import { scriptedScene } from './fixture-scene.mjs'
 export const model = createServer(async (req, res) => {
@@ -30,17 +31,29 @@ export const model = createServer(async (req, res) => {
   const resume=refs.findLast((r)=>r.draft)
   const focus=refs.findLast((r)=>r.focus)?.focus
   const plan=refs.findLast((r)=>r.sketch)
-  const tools = messages
+  const results = messages
     .slice(
       messages.findLastIndex(
         (m) =>
           m.role === 'user' &&
-          /新建故事《末班车》|补充人物和车站|细写发现车票|删除误建的周临|编排车站的明暗线|让沈澄在灯塔修灯|沿用前文|请推演世界线草图|保留纸条误会|核对星图选中对象|继续修订指定草稿|自动推进故事，共写|"续写"|核对本场道具|试写关印剧本|演练渡口取信|修订取信的木响|演绎取信两版|只调整周叔动机|只改第三镜的机位|旗讯.*12 ?秒|修订草稿 · |推演草图 · /.test(
+          /新建故事《末班车》|补充人物和车站|细写发现车票|删除误建的周临|编排车站的明暗线|让沈澄在灯塔修灯|沿用前文|请推演世界线草图|保留纸条误会|核对星图选中对象|继续修订指定草稿|自动推进故事，共写|"续写"|核对本场道具|试写关印剧本|推进渡口取件的剧情|写成手稿 · |补手稿对照 · |演练渡口取信|修订取信的木响|演绎取信两版|只调整周叔动机|只改第三镜的机位|旗讯.*12 ?秒|修订草稿 · |推演草图 · /.test(
             JSON.stringify(m.content)
           )
       ) + 1
     )
     .filter((m) => m.role === 'tool')
+  // Keep the fixture's scripted indices stable across the additional review read.
+  const checks = new Map()
+  const tools = results.filter((m) => {
+    try {
+      const value = JSON.parse(m.content)
+      if (value.preflightReport) {
+        checks.set(value.draft, value.preflightReport)
+        return false
+      }
+    } catch { /* tool error rather than a review */ }
+    return true
+  })
   const enabled =
     r.tools
       ?.map((t) => t.function?.name)
@@ -215,7 +228,7 @@ export const model = createServer(async (req, res) => {
   const kit = inventory ? inventoryFixture(read, base) : null
   const film = messages.some((m) => m.role === 'user' && /旗讯.*12 ?秒/.test(JSON.stringify(m.content)))
   const camera = userText.some((s) => s.includes('只改第三镜的机位'))
-  const letter = letterFixture(read,base,userText,resume)
+  const letter = followFixture(read, base, userText, refs.at(-1)) ?? letterFixture(read, base, userText, resume)
   const production = letter ?? (camera ? shotFixture(read,refs.findLast((r) => r.shot)) : film ? filmFixture(read,base) : messages.some((m) => m.role === 'user' && JSON.stringify(m.content).includes('试写关印剧本'))
     ? productionFixture(read, base, messages)
     : null)
@@ -475,9 +488,24 @@ export const model = createServer(async (req, res) => {
                     ['world_submit', { draft: read(5).draft }],
                     ...prior
                   ])
-  const [name, args] = steps[tools.length] ?? []
+  let [name, args] = steps[tools.length] ?? []
+  if (name === 'world_submit' && tools.some((_, i) => read(i).draft === args.draft && read(i).preflight)) {
+    const check = checks.get(args.draft)
+    if (!check) {
+      name = 'world_read'
+      args = { draft: args.draft, preflight: true }
+    } else {
+      const reasons = {
+        offstage: '场外人物暂未获得新的行动机会。',
+        relations: '当事人仍然按照原先的约定行动。',
+        effects: '短暂的接触没有改变事实或送达新的消息。'
+      }
+      args = { ...args, preflight: check.preflight }
+      for (const key of check.required) args[key] = reasons[key]
+    }
+  }
   const call = enabled && !!name
-  if (call && dossier && [2, 3].includes(tools.length) && model.listenerCount('savedStep'))
+  if (call && dossier && !checks.size && [2, 3].includes(tools.length) && model.listenerCount('savedStep'))
     await new Promise((resolve) => model.emit('savedStep', tools.length - 1, resolve))
   const firstResult =
     setting && resume && !revision

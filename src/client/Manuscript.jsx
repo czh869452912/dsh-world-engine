@@ -1,4 +1,5 @@
 import { downloadWork } from './workDownload.js'
+import { usageEvidence } from '../project/historyReview.ts'
 import { assessDelivery } from '../project/delivery.ts'
 import React, { useState, useRef, useLayoutEffect } from 'react'
 import { chaptersOf } from '../project/chapters.ts'
@@ -153,6 +154,10 @@ export function Manuscript({
   const download = () => downloadWork(action, head, 'main', p.world, staged)
   const [term, find] = usePageState(memory, 'term', '')
   const unit = React.useMemo(() => main?.units.find((u) => u.result?.pages?.includes(page?.id)), [main, page])
+  const citations = React.useMemo(
+    () => (unit ? usageEvidence(p, main, unit).filter((e) => e.active && e.page === page?.id) : []),
+    [unit, main, page, p]
+  )
   const targets = React.useMemo(
     () => (scripted && main ? main.units.filter((u) => (u.result?.pages?.length ?? 0) < 100) : []),
     [scripted, main]
@@ -302,11 +307,29 @@ export function Manuscript({
                       {...{ page, pin, pinned, base, size, reading }}
                       edit={() => edit({ ...page, chapter: chapter.title, base })}
                     >
-                      {unit?.beats.map((id) => (
-                        <button key={id} onClick={() => go('production', id)}>
-                          剧情 · {p.beats?.find((b) => b.id === id)?.title ?? id} ↗
+                      {citations.map(({ reference: { beat, step }, link }, i) => (
+                        <button
+                          key={i}
+                          className="dwPassageSource"
+                          title={link.quote}
+                          onClick={() => go('production', beat, { targetStep: { beat, step } })}
+                        >
+                          本段取材 · {p.beats?.find((b) => b.id === beat)?.title ?? beat} · {step} ↗
                         </button>
                       ))}
+                      {!!unit?.beats.length && (
+                        <details className="dwPassagePlan">
+                          <summary>
+                            {citations.length ? '同场编排' : '本段未标引文 · 查看编排'} · {unit.beats.length}{' '}
+                            场
+                          </summary>
+                          {unit.beats.map((id) => (
+                            <button key={id} onClick={() => go('production', id)}>
+                              剧情 · {p.beats?.find((b) => b.id === id)?.title ?? id} ↗
+                            </button>
+                          ))}
+                        </details>
+                      )}
                       {current && (
                         <button
                           data-return-key={'passage-event:' + t.id}

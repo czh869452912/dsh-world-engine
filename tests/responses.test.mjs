@@ -1,3 +1,4 @@
+import { checkedTask } from './preflight-fixture.mjs'
 import { highlights } from '../dist/plugins/responses.js'
 import { query } from '../dist/knowledge/query.js'
 import assert from 'node:assert/strict'
@@ -85,7 +86,7 @@ test('blocked drafts can repair the response; approval rechecks the basis indepe
       true
     )
     assert.equal(fixed.status, 'validated')
-    const sent = submit(db, book, '试探', 2)
+    const sent = submit(db, book, '试探', 2, undefined, checkedTask(db, book, '试探', 2))
     assert.equal(db.head(book).through, 3)
     db.decide(sent.request, true)
     assert.equal(db.head(book).events.at(-1).response.reason, response.reason)

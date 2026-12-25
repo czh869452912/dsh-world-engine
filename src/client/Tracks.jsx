@@ -9,6 +9,7 @@ export function Tracks({
   head,
   showEvent,
   compact = false,
+  scripted = false,
   track = '',
   select,
   selected,
@@ -27,7 +28,8 @@ export function Tracks({
     observer.observe(root.current)
     return () => observer.disconnect()
   }, [!!head.events.length])
-  const label = trackNames(head.project)
+  const trackName = trackNames(head.project)
+  const label = (id) => (scripted && id === '正文' ? '明线' : trackName(id))
   const tracks = head.project.passages && storyTracks(head)
   const title = (e) =>
     tracks?.beats?.get(e.id)?.[0]?.title || e.title || e.fragment?.title || e.decision?.rule || e.id

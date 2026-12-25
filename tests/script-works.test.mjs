@@ -1,3 +1,4 @@
+import { checked, checkedTask } from './preflight-fixture.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { applyBatch, validate } from '../dist/application/operations.js'
@@ -267,7 +268,7 @@ test('one DSH draft, filtered POV of a failed action, two approvals and no early
   assert.equal(after.through, 3)
   assert.deepEqual(after.review.stale, [])
   assert.equal(db.head(book).through, 0)
-  const { request } = await call('world_submit', { draft: second.draft })
+  const { request } = await call('world_submit', await checked(call, second.draft))
   assert.ok(request)
   assert.equal(db.head(book).through, 0)
   db.decide(request, true)
@@ -654,7 +655,7 @@ test('seventeen threads keep their motive and a quiet scene needs no offstage fi
   })
   assert.equal(next.evolution.check, false)
   assert.equal(next.evolution.changedThreads, 0)
-  assert.equal((await call('world_submit', { draft: next.draft })).status, 'pending')
+  assert.equal((await call('world_submit', await checked(call, next.draft))).status, 'pending')
 })
 
 test('reader cuts, disclosure and source positions are independent per work and immune to other same-event reports', async (t) => {
@@ -879,7 +880,7 @@ test('the next writing brief and style recover from a reopened database and trac
       /步骤/
     )
     assert.equal(second.production.remaining, 0)
-    const result = submit(db, book, 'resume', 2)
+    const result = submit(db, book, 'resume', 2, undefined, checkedTask(db, book, 'resume', 2))
     db.decide(result.request, true)
     db.close()
     db = new Library(file)
@@ -909,7 +910,7 @@ test('the published script guide runs verbatim from an unbound DSH author sessio
   const call = async (name, args = {}, id = session) =>
     JSON.parse(await tools.get(name).execute(args, { name, agent: { session: { id } }, callId: name }))
   const script = await call('world_edit', history, 'history-only')
-  const pending = await call('world_submit', { draft: script.draft }, 'history-only')
+  const pending = await call('world_submit', await checked(call, script.draft, 'history-only'), 'history-only')
   const story = db.read(pending.request)
   assert.equal(story.project.beats.length, 1)
   assert.equal(story.project.passages.length, 0)
@@ -927,7 +928,14 @@ test('the published script guide runs verbatim from an unbound DSH author sessio
   const next = await call('world_edit', { ...blocks[1], draft: first.draft })
   assert.equal(next.status, 'validated', JSON.stringify(next.validation))
   assert.equal(blocks[2].draft, 'DRAFT_2')
-  const proposal = await call('world_submit', { ...blocks[2], draft: next.draft })
+  assert.equal(blocks[2].preflight, 'REVIEW_CODE')
+  const { preflightReport } = await call('world_read', { draft: next.draft, preflight: true })
+  assert.deepEqual(preflightReport.required, ['relations'])
+  const proposal = await call('world_submit', {
+    ...blocks[2],
+    draft: next.draft,
+    preflight: preflightReport.preflight
+  })
   const book = db.bound(session)
   assert.ok(proposal.request)
   assert.ok(!db.head(book))
@@ -1121,7 +1129,7 @@ test('long author batches preserve the next scene and whole references without r
   const one = await call('world_edit', { draft: batch.draft, changes: [{ ...write, unit: items[0].id }] })
   assert.equal(one.production.next.unit, items[1].id)
   assert.equal(one.production.remaining, items.length - 1)
-  const { request } = await call('world_submit', { draft: one.draft })
+  const { request } = await call('world_submit', await checked(call, one.draft))
   db.decide(request, true)
   const card = await read()
   assert.ok(JSON.stringify(card).length <= briefLimit)

@@ -20,7 +20,7 @@ export async function requestRevision({ task, step, head, status, request }, ask
       '修订草稿',
       latest.objective + ' · 第 ' + step + ' 步',
       { draft: task + '@' + step },
-      '先用 world_read({line,base,draft}) 核对原稿和作者意见。按本轮要求用 world_edit({draft,changes}) 直接修订这份草稿，保留无关内容，再用最新 draft 一次 world_submit 重新送审。仅讨论时不改稿，版本已变时先告知作者。'
+      '先用 world_read({line,base,draft}) 核对原稿和作者意见。按本轮要求用 world_edit({draft,changes}) 直接修订这份草稿，保留无关内容，回执有 preflight 则先用 world_read({draft,preflight:true}) 复核，再用最新 draft 和复核结果一次 world_submit 重新送审。仅讨论时不改稿，版本已变时先告知作者。'
     )
   )
   return true
@@ -66,17 +66,148 @@ export function ReviewButtons({ decide, deciding, revision, blocked }) {
   )
 }
 
+const topics = { offstage: '场外行动', relations: '关系与态度', effects: '事实与消息' }
+export function ReviewRecord({ notes }) {
+  if (!notes) return null
+  const rows = Object.entries(topics).filter(([key]) => notes[key])
+  return (
+    <details className="dwReviewRecord">
+      <summary>送审前复核 · {rows.length ? rows.length + ' 项说明' : '已核对变化'}</summary>
+      {rows.length ? (
+        rows.map(([key, label]) => (
+          <p key={key}>
+            <b>{label}</b>　{notes[key]}
+          </p>
+        ))
+      ) : (
+        <p>场外行动、关系和事实消息均有变化依据。</p>
+      )}
+    </details>
+  )
+}
+
+function Preflight({ check, ticket, notes, setNotes, busy }) {
+  return (
+    <div className="dwProof dwPreflight">
+      <strong>
+        剧情复核　T{check.from} → T{check.to}
+      </strong>
+      <small>
+        场外进展 {check.offstage} · 故事线进展 {check.progressed} · 关系变化 {check.relations} · 状态变化{' '}
+        {check.effects} · 消息送达 {check.delivered}
+      </small>
+      {!!check.untimed && (
+        <details>
+          <summary>{check.untimed} 条关系未标明生效事件，请确认属于初始设定</summary>
+          {check.details.untimed.map((r) => (
+            <p key={r.id}>
+              {r.source} → {r.target} · {r.label}
+            </p>
+          ))}
+        </details>
+      )}
+      {!!check.recordOnly && <p>{check.recordOnly} 个事件未记录事实、关系或消息变化。</p>}
+      {!!check.idle && (
+        <p>
+          待核对的故事线　{check.details.threads.map((t) => t.name).join('、')}
+          {check.idle > check.details.threads.length ? ' 等' : ''}
+        </p>
+      )}
+      {!!check.details.moments.length && (
+        <details>
+          <summary>哪些事件仅有记录</summary>
+          {check.details.moments.map((e) => (
+            <p key={e.id}>
+              T{e.at}　{e.title}
+            </p>
+          ))}
+        </details>
+      )}
+      {!!(
+        check.details.outside.length ||
+        check.details.goals.length ||
+        check.details.signals.length ||
+        check.details.promises.length
+      ) && (
+        <details>
+          <summary>场外人物、待回应消息与伏笔</summary>
+          {check.details.outside.map((e) => (
+            <p key={e.id}>
+              {e.name}
+              {e.lastSeen != null ? ' · 上次出场 T' + e.lastSeen : ''}
+              {e.goal ? ' · ' + e.goal : ''}
+            </p>
+          ))}
+          {check.details.goals.map((g) => (
+            <p key={g.id}>
+              {g.name} · 目标 T{g.at}–T{g.until}　{g.target.join('、')}
+            </p>
+          ))}
+          {check.details.signals.map((s, i) => (
+            <p key={i}>
+              T{s.basis.delivered}　{s.name} · {s.summary || s.basis.via}
+            </p>
+          ))}
+          {check.details.promises.map((title, i) => (
+            <p key={i}>可回收 · {title}</p>
+          ))}
+        </details>
+      )}
+      {!!(check.details.evidence.length || check.details.deliveries.length) && (
+        <details>
+          <summary>查看变化依据</summary>
+          {check.details.evidence.map((e, i) => (
+            <p key={i}>
+              T{e.at}　{e.detail}
+            </p>
+          ))}
+          {check.details.deliveries.map((m, i) => (
+            <p key={i}>
+              T{m.at}　{m.name} 收到 · {m.via}
+            </p>
+          ))}
+        </details>
+      )}
+      {ticket && (
+        <>
+          {!!check.required.length && <p>如有遗漏，请引用到对话修订。未变的部分请分别说明本场依据。</p>}
+          {check.required.map((key) => (
+            <label key={key}>
+              {topics[key]}
+              <textarea
+                disabled={busy}
+                maxLength={500}
+                value={notes[key] ?? ''}
+                onChange={(e) => setNotes({ ...notes, [key]: e.target.value })}
+                rows={2}
+              />
+            </label>
+          ))}
+        </>
+      )}
+    </div>
+  )
+}
+
 export function DraftActions({ report, ask, action, inspect, fail }) {
   const [busy, setBusy] = useState(false)
   const [selected, choose] = useState([])
   const { task, step, status, writing } = report
+  const [check, setCheck] = useState(null)
+  const [notes, setNotes] = useState({})
+  const ticket = check?.preflight
   const resume = async (submit) => {
     if (busy) return
     setBusy(true)
     try {
       if (submit) {
-        const ticket = await action({ op: 'taskSubmit', task, step })
-        if (ticket) await inspect(ticket.request)
+        if (report.preflight && !ticket) {
+          const checked = await action({ op: 'taskPreflight', task, step })
+          if (checked) setCheck(checked)
+          return
+        }
+        const sent = await action({ op: 'taskSubmit', task, step, preflight: ticket, ...notes })
+        if (sent) await inspect(sent.request)
         return
       }
       if (!(await requestRevision(report, ask, action))) return
@@ -108,6 +239,16 @@ export function DraftActions({ report, ask, action, inspect, fail }) {
         </p>
       )}
       {report.feedback && <p>作者意见 · {report.feedback}</p>}
+      {!!report.validation.follow && (
+        <small>
+          手稿跟随 · 已定位 {report.validation.follow.total - report.validation.follow.remaining} /{' '}
+          {report.validation.follow.total} 场
+        </small>
+      )}
+      {report.preflight && status === 'validated' && !report.latestStep && (
+        <Preflight check={check ?? report.preflight} {...{ ticket, notes, setNotes, busy }} />
+      )}
+      <ReviewRecord notes={report.review} />
       {report.requireScene && <small>本任务要求完整现场</small>}
       {report.validation.production?.map(({ work, unit, beat, reason }, i) => (
         <p key={i}>{[work, unit, beat, reason].filter(Boolean).join(' · ')}</p>
@@ -199,7 +340,7 @@ export function DraftActions({ report, ask, action, inspect, fail }) {
         )}
         {!report.latestStep && status === 'validated' && (
           <button className="primary" disabled={busy} onClick={() => resume(true)}>
-            送审此稿
+            {report.preflight && !ticket ? '复核剧情' : '送审此稿'}
           </button>
         )}
         {ask && !report.latestStep && ['rejected', 'blocked', 'validated'].includes(status) && (

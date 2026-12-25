@@ -5,6 +5,7 @@ import { productionIssues, verifyProductionVersions } from './productionReview.j
 import { publicationCounts } from './publication.js'
 import { completeHistory, requestedHistory, repeatedOutcome, idsOf } from './historyReview.js'
 import { retainedReview, type RetainedQuote } from './retainedQuotes.js'
+import { sceneCueIssues } from './sceneChecks.js'
 import { digest } from './digest.js'
 import { Registry, type Command } from '../services/registry.js'
 import { builtin } from '../plugins/index.js'
@@ -13,7 +14,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { blank, evaluate, id } from './schema.js'
-import { modeIds, type WritingMode } from './preferences.js'
+import { defaultSettings, type AuthorSettings, modeIds, type WritingMode } from './preferences.js'
 
 // Older sketches contain a plain report. Replay frames belong only to the
 // author UI. Keep them separate from the agent's path recipes.
@@ -111,6 +112,9 @@ export class Library {
     CREATE TABLE IF NOT EXISTS writing_approvals(
       scope TEXT PRIMARY KEY, preview TEXT NOT NULL, session TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS author_settings(
+      session TEXT NOT NULL, book TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(session, book)
+    );
     CREATE TABLE IF NOT EXISTS scene_requests(
       session TEXT PRIMARY KEY, book TEXT NOT NULL, base INTEGER NOT NULL
     );
@@ -134,14 +138,41 @@ export class Library {
   }
   approvedBrief(scope: string) {
     return this.db.prepare('SELECT preview FROM writing_approvals WHERE scope=?').get(scope)?.preview as
-      | string
-      | undefined
+      string | undefined
   }
   decideBrief(session: string, book: string, scope: string, preview: string, allow: boolean) {
     if (this.bound(session) !== book) throw Error('请切回原书后核对取材')
     if (allow)
       this.db.prepare('INSERT OR REPLACE INTO writing_approvals VALUES(?,?,?)').run(scope, preview, session)
     else this.db.prepare('DELETE FROM writing_approvals WHERE scope=?').run(scope)
+  }
+  authorSettings(session: string | undefined, book: string): AuthorSettings {
+    const row =
+      session &&
+      this.db.prepare('SELECT payload FROM author_settings WHERE session=? AND book=?').get(session, book)
+    return row ? JSON.parse(String(row.payload)) : { ...defaultSettings }
+  }
+  setAuthorSettings(session: string, book: string, base: number, settings: AuthorSettings) {
+    const head = this.workingHead(book)
+    if (this.bound(session) !== book || !head || head.base + 1 !== base)
+      throw Error('版本已变，请重新核对创作设置')
+    if (
+      settings.perspective === 'character' &&
+      !head.project.entities?.some((e) => e.kind === 'character' && e.id === settings.actor)
+    )
+      throw Error('请先指定本线已登记的视角人物')
+    const { follow, perspective } = settings
+    this.db.prepare('INSERT OR REPLACE INTO author_settings VALUES (?,?,?)').run(
+      session,
+      book,
+      JSON.stringify({
+        follow,
+        perspective,
+        ...(settings.complete && { complete: true }),
+        ...(perspective === 'character' && { actor: settings.actor })
+      })
+    )
+    this.record(book, session, '更新创作设置', undefined, undefined, base)
   }
   requireScene(session: string, book: string, base: number, enabled: boolean) {
     if (this.bound(session) !== book || this.workingHead(book)?.base !== base - 1)
@@ -459,12 +490,26 @@ export class Library {
       }
     })
   }
+  reviewNotes(request: string) {
+    const row = this.db
+      .prepare("SELECT json_extract(payload,'$.review') notes FROM creative_tasks WHERE proposal=?")
+      .get(request)
+    return row?.notes ? (JSON.parse(String(row.notes)) as Record<string, string>) : undefined
+  }
   pauseReason(request: string) {
     return this.db
       .prepare("SELECT json_extract(payload,'$.pause') reason FROM creative_tasks WHERE proposal=?")
       .get(request)?.reason
   }
-  submitStep(book: string, task: string, step: number, label: string, project: unknown, pause?: string) {
+  submitStep(
+    book: string,
+    task: string,
+    step: number,
+    label: string,
+    project: unknown,
+    pause?: string,
+    review?: Record<string, string>
+  ) {
     return this.tx(() => {
       const row = this.task(book, task)
       if (!row || row.step !== step) throw Error('任务步骤已更新')
@@ -474,9 +519,9 @@ export class Library {
       })
       this.db
         .prepare(
-          "UPDATE creative_tasks SET proposal=?,payload=CASE WHEN ? IS NULL THEN payload ELSE json_set(payload,'$.pause',?) END WHERE book=? AND task=? AND step=?"
+          'UPDATE creative_tasks SET proposal=?,payload=json_patch(payload,?) WHERE book=? AND task=? AND step=?'
         )
-        .run(saved.request, pause ?? null, pause ?? null, book, task, step)
+        .run(saved.request, JSON.stringify({ pause, review }), book, task, step)
       return saved
     })
   }
@@ -682,8 +727,7 @@ export class Library {
   }
   bound(session: string) {
     return this.db.prepare('SELECT book FROM world_sessions WHERE session=?').get(session)?.book as
-      | string
-      | undefined
+      string | undefined
   }
   createBound(session: string, project: unknown) {
     return this.tx(() => {
@@ -779,8 +823,7 @@ export class Library {
         ? this.db.prepare(fields + 'writing_focus WHERE book=?').get(book)
         : this.db.prepare(fields + 'session_focus WHERE book=? AND session=?').get(book, session)
     return row as
-      | { base: number; passage: string; actor: string | null; start: number; end: number }
-      | undefined
+      { base: number; passage: string; actor: string | null; start: number; end: number } | undefined
   }
   setFocus(
     book: string,
@@ -929,6 +972,8 @@ export class Library {
       const last = this.head(book)
       if (base !== (last ? last.base + 1 : 0)) throw Error('版本已过期，请重新载入')
       verifyProductionVersions(last?.project, result.project)
+      const cue = last && sceneCueIssues(last.project, result.project)[0]
+      if (cue) throw Error(cue.beat + ' · ' + cue.reason)
       this.scriptIdentities(book, last, result, false)
       if (requireScene) {
         const issue = completeHistory(last?.project, result)
@@ -980,8 +1025,7 @@ export class Library {
   }
   feedback(request: string) {
     return this.db.prepare('SELECT note FROM review_notes WHERE request=?').get(request)?.note as
-      | string
-      | undefined
+      string | undefined
   }
   decide(request: string, approve: boolean, note?: string, confirmLocks = false) {
     return this.tx(() => {
@@ -994,6 +1038,8 @@ export class Library {
         if (row.base !== (head ? head.base + 1 : 0)) throw Error('版本已过期，请重新载入')
         const replay = evaluate(row.project, this.registry)
         verifyProductionVersions(head?.project, replay.project)
+        const cue = head && sceneCueIssues(head.project, replay.project)[0]
+        if (cue) throw Error(cue.beat + ' · ' + cue.reason)
         const needsScene = this.db
           .prepare(
             "SELECT 1 FROM creative_tasks WHERE book=? AND proposal=? AND json_extract(payload,'$.requireScene')=1"

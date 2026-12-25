@@ -175,4 +175,14 @@ export const lineStyle = `
 .dwReplay>div{display:grid;grid-template-columns:32px minmax(0,1fr) 32px;align-items:center;gap:10px;margin:6px 0}
 .dwReplay input[type=range]{padding:0;width:100%;accent-color:var(--accent);min-width:0}
 .dwReplay>div button{padding:0;font-size:20px}
+
+.dwe.dwTerminal .dwLineDesk .dwEvidence{margin:10px 0 14px;border-left:3px solid var(--flare);background:var(--card);padding:12px 16px;overflow-wrap:anywhere}
+.dwTerminal .dwEvidence>small{font:600 12px/1.65 var(--mono);color:var(--mark)}
+.dwTerminal .dwEventTitleRow{display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 14px;border-bottom:1px solid var(--edge);margin:2px 0 6px;padding-bottom:4px}
+.dwTerminal .dwEventTitleRow>strong{flex:1 1 auto;font:680 18px/1.6 system-ui;margin:2px 0}
+.dwTerminal .dwEvidence .dwEventNarrative{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(258px,100%),1fr));gap:12px 22px;font:14px/1.72 system-ui}
+.dwTerminal .dwEvidence .dwEventNarrative>div{min-width:0}
+.dwTerminal .dwEventNarrative p{margin:4px 0 8px}
+.dwTerminal .dwEventNarrative b{font-size:13px;color:var(--accent)}
+.dwTerminal .dwEventTitleRow .dwEventLinks{gap:4px 16px}
 `

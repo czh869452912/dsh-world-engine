@@ -21,9 +21,11 @@ export function requestedHistory(label: string) {
 }
 
 // A new explicit request applies to the changed nodes, never every old beat in a book.
-export function completeHistory(before: Project | undefined, v: View) {
+export function completeHistory(before: Project | undefined, v: View, addedOnly = false) {
   const old = new Map(before?.beats?.map((b) => [b.id, b]))
-  const changed = v.project.beats?.filter((b) => b.version !== old.get(b.id)?.version) ?? []
+  const changed =
+    v.project.beats?.filter((b) => (addedOnly ? !old.has(b.id) : b.version !== old.get(b.id)?.version)) ?? []
+  if (!changed.length && addedOnly) return
   if (!changed.length) return '本次要求完整现场，请先用 beat.put 写入 history'
   const index = scriptIndex(v)
   for (const b of changed) {

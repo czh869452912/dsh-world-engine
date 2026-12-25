@@ -1,3 +1,4 @@
+import { checked } from './preflight-fixture.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Library } from '../dist/project/store.js'
@@ -27,7 +28,10 @@ function fixture(t, project) {
   const run = (action, session = 'author') => dispatch(db, { session, action: { book: book(), ...action } })
   const read = (args) => invoke('world_read', args)
   const edit = (changes, args) => invoke('world_edit', { ...args, changes })
-  const submit = (draft, call) => invoke('world_submit', { draft }, call)
+  const submit = async (draft, call) => {
+    const r = await read({ draft })
+    return invoke('world_submit', r.preflight ? await checked(invoke, draft) : { draft }, call)
+  }
   const accept = (request, call) => run({ op: 'decide', approve: true, request, call })
   return { db, book, run, read, edit, submit, accept, tools }
 }
@@ -435,7 +439,7 @@ test('new DSH story beats require an explicit form, including siblings of a reso
   assert.equal(future.status, 'validated')
 })
 
-test('the published scene example can be adopted with only one thread, with an optional offstage check', async (t) => {
+test('the published scene example can be adopted with only one thread, with a recorded offstage decision', async (t) => {
   const { edit, read, book, db, submit, accept } = fixture(t)
   const { beat, advance } = historyExample
   const draft = await edit([

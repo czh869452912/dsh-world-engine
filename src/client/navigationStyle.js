@@ -64,4 +64,23 @@ export const navigationStyle = `
 }
 @container(max-width:256px){.dwTerminal .dwStations svg{display:none}}
 @media(prefers-reduced-motion:reduce){.dwTerminal *{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
+
+.dwTerminal .dwIndex.dwAuthorSettings{width:min(490px,94vw);font:14px/1.65 system-ui}
+.dwTerminal .dwAuthorSettings>div{padding:22px clamp(16px,4vw,28px)}
+.dwTerminal .dwAuthorSettings header{justify-content:space-between;margin-bottom:6px}
+.dwTerminal .dwAuthorSettings header small{max-width:56%}
+.dwTerminal .dwAuthorSettings .dwOption{margin-top:16px;padding:14px;background:var(--wash);border-left:2px solid var(--edge)}
+.dwTerminal .dwAuthorSettings .dwOption:has(input:checked){border-color:var(--flare)}
+.dwTerminal .dwAuthorSettings label,.dwTerminal .dwMandatory{display:flex;align-items:center;gap:12px;font-weight:600}
+.dwTerminal .dwAuthorSettings .dwOption label+label,.dwTerminal .dwAuthorSettings .dwOption p+label{margin-top:12px}
+.dwTerminal .dwAuthorSettings p{font-size:13px;color:var(--mute);margin:5px 0 0;line-height:1.65}
+.dwTerminal .dwAuthorSettings .dwOption small{display:block;margin-top:10px;color:var(--mark)}
+.dwTerminal .dwAuthorSettings select{flex:1;min-width:0;max-width:72%;width:auto;margin-left:auto}
+.dwe.dwTerminal .dwAuthorSettings input[role=switch]{appearance:none;flex:none;cursor:pointer;width:34px;height:18px;border-radius:3px;padding:3px;border:0;margin:0;background:var(--mute)}
+.dwe.dwTerminal .dwAuthorSettings input[role=switch]:before{display:block;content:"";width:12px;height:12px;background:var(--card);border-radius:1px}
+.dwe.dwTerminal .dwAuthorSettings input[role=switch]:checked{background:var(--accent)}
+.dwe.dwTerminal .dwAuthorSettings input[role=switch]:checked:before{transform:translateX(16px)}
+.dwTerminal .dwMandatory{margin-top:18px}
+.dwTerminal .dwMandatory small{color:var(--accent);font-size:12px}
+.dwTerminal .dwAuthorSettings footer{display:flex;justify-content:flex-end;gap:8px;border-top:1px solid var(--edge);margin-top:20px;padding-top:16px}
 `

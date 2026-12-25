@@ -5,8 +5,9 @@ import { Directory, PagedManuscript, PagedTimeline, TimelineRows } from './Direc
 import { deskPages, landingPage, networkViews, routeTitle } from './navigation.js'
 import { More, WorkspaceNavigation } from './WorkspaceNavigation.jsx'
 import { usePagePosition, reveal } from './usePagePosition.js'
+import { AuthorSettings } from './AuthorSettings.jsx'
 import { useReviewNote } from './useReviewNote.js'
-import { requestRevision, ReviewButtons, ReviewNote } from './DraftActions.jsx'
+import { requestRevision, ReviewButtons, ReviewNote, ReviewRecord } from './DraftActions.jsx'
 import { Chronology } from './Chronology.jsx'
 import { deliveryChanges } from '../project/deliveries.ts'
 import { DeliveryChanges } from './DeliveryChanges.jsx'
@@ -224,7 +225,14 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
       }
     }
     const entry = ++sequence.current
-    if (tab === id && ref === object && !options.wide && !options.display && !options.selection) {
+    if (
+      tab === id &&
+      ref === object &&
+      !options.wide &&
+      !options.display &&
+      !options.selection &&
+      !options.atlas
+    ) {
       if (options.review?.preview) {
         route((prev) => [...prev.slice(0, -1), { entry, id, object: ref, memory: options }])
       }
@@ -232,7 +240,7 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
       return
     }
     const memory = { ...options }
-    if (id === 'atlas') {
+    if (id === 'atlas' && !options.atlas) {
       const times = [...new Set(head.events.map((e) => e.at))]
       const at = tab === 'timeline' && head.events.find((e) => e.id === selected)?.at
       if (typeof at === 'number' && !viewState.current.viewer) {
@@ -303,6 +311,9 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
     }
     state.inspectPerson = (name) => open('character:' + name)
     state.inspectEvent = (id) => open('event:' + id)
+    state.inspectRef = open
+    state.openScene = (id) => go('production', id)
+    state.openLine = (event, at) => openDesk({ event, at })
     if (state.time === state.horizon) delete state.time
     state.horizon = head.through
     target.replaceChildren(
@@ -321,6 +332,9 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
       delete state.pinNode
       delete state.inspectPerson
       delete state.inspectEvent
+      delete state.inspectRef
+      delete state.openScene
+      delete state.openLine
       target.replaceChildren()
     }
   }, [version.request, screen])
@@ -388,7 +402,22 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
   }
   const inspect = (request, preview) => go('review', request, { review: { request, preview } })
   const [desk, setDesk] = useState(null)
-  const openDesk = (target) => (head ? setDesk(target) : expand({ desk: target }))
+  const openDesk = (target) => {
+    const chart = viewState.current
+    const event =
+      tab === 'atlas' &&
+      !chart.viewer &&
+      !target.event &&
+      (!target.kind || target.kind === 'read') &&
+      head?.events.find((e) => e.id === chart.key)
+    const selection = event ? { ...target, event: event.id, at: event.at } : target
+    return head ? setDesk(selection) : expand({ desk: selection })
+  }
+  const fromLine = (tab, id, at) => {
+    setDesk(null)
+    if (tab === 'atlas') go(tab, id, { atlas: { key: id, time: at, camera: { sky: true } } })
+    else go(tab, id)
+  }
   useEffect(
     () =>
       followCards?.((link) => {
@@ -563,6 +592,8 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
     () => (!head ? [] : track ? head.events.filter((e) => lanes(e).includes(track)) : head.events),
     [head, track]
   )
+  const [showSettings, setSettings] = useState(false)
+  const preferences = () => (head ? setSettings(true) : expand({ settings: true }))
   const [showIndex, setIndex] = useState(false)
   const navigate = (id, term) => {
     setIndex(false)
@@ -592,6 +623,7 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
     if (opening.screen !== screen) return
     if (opening.request !== head.request) return note('正史已更新，请重新选择。')
     if (opening.go) go(...opening.go)
+    if (opening.settings) setSettings(true)
     if (opening.desk) setDesk(opening.desk)
     if (opening.writing) compose(true)
     if (opening.passage) {
@@ -664,12 +696,20 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
         >
           索引
         </button>
-        <More panels={data.panels} {...{ tab, navigate }} />
+        <More
+          panels={data.panels}
+          {...{ tab, navigate }}
+          preferences={data.scriptEnabled ? preferences : undefined}
+        />
       </Masthead>
+      {showSettings && head && (
+        <AuthorSettings key={head.request} {...{ data, action, run }} close={() => setSettings(false)} />
+      )}
       {showIndex && <DestinationIndex {...{ data, tab, navigate }} close={() => setIndex(false)} />}
       {desk && (
         <LineDesk
           {...{ send, data, run, draft, ask, inspect }}
+          fromLine={fromLine}
           trial={desk.trial}
           initial={desk}
           close={() => setDesk(null)}
@@ -771,6 +811,7 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
           memory={screen.memory}
           returning={screen.scroll != null}
           initial={object}
+          preferences={preferences}
           {...{ data, run, action, inspect, ask, open, go, openPassage, showEvent }}
         />
       )}
@@ -1132,6 +1173,7 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
                   </button>
                 )}
               </header>
+              <ReviewRecord notes={proposal.reviewNotes} />
               {proposal.pause && <p>场外暂缓 · {proposal.pause}</p>}
               {bound && proposal.base !== base && (
                 <p className="dwWarnings" role="status">

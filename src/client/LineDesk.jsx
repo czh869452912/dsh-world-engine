@@ -118,6 +118,11 @@ function Observation({ book, version, send, at, clock, map }) {
         />
       </div>
       {error && <p role="alert">{error}</p>}
+      {mode === 'reader' && !maximum && (
+        <p className="dwMuted">
+          这版还没有读者可见的手稿。作者可在故事脉络中点选事件，查看剧本和已登记的变化。
+        </p>
+      )}
       {mode !== 'author' && at < version.time && (
         <div className="line">
           <small>按已读段数截取，再隐藏较晚的叙述。倒叙时，前文可能暂时不可见。</small>
@@ -504,6 +509,7 @@ export function LineDesk({
   data: { lines, book, head },
   trial: inputTrial,
   initial = {},
+  fromLine,
   run,
   send,
   close,
@@ -541,14 +547,27 @@ export function LineDesk({
   // away from it clears the evidence so it cannot describe a future state.
   const clock = (at) => {
     seek({ request: looking.request, at })
-    focus((prev) => (prev?.request === looking.request && prev.value?.at === at ? prev : null))
+    const event = mapped.data?.events.findLast((e) => e.at === at && e.scene?.moments.length)
+    focus((prev) =>
+      prev?.request === looking.request && prev.value?.at === at
+        ? prev
+        : event
+          ? { request: looking.request, value: { ...event, kind: '事件' } }
+          : null
+    )
   }
   const entry = useRef(initial.event)
   useEffect(() => {
-    if (!entry.current || !mapped.data) return
-    const event = mapped.data.events.find((e) => e.id === entry.current)
+    if (!mapped.data || !looking || mapped.data.request !== looking.request) return
+    const event =
+      entry.current && source === looking.request
+        ? mapped.data.events.find((e) => e.id === entry.current)
+        : mapped.data.events.findLast((e) => e.at === at && e.scene?.moments.length)
     entry.current = null
-    if (event) focus({ request: source, value: { ...event, kind: '事件' } })
+    if (event) {
+      focus({ request: looking.request, value: { ...event, kind: '事件' } })
+      if (event.at !== at) seek({ request: looking.request, at: event.at })
+    }
   }, [mapped.data])
   const choose = (n) => {
     tell('')
@@ -659,6 +678,7 @@ export function LineDesk({
                     ))
                 : null
             }
+            navigate={looking?.request === head.request && kind === 'read' ? fromLine : undefined}
             projection={mapped.data}
             error={mapped.error}
             focus={point && point.request === looking?.request ? point.value : null}

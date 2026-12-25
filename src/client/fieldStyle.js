@@ -91,7 +91,8 @@ export const fieldStyle = `
 .dwTerminal .dwBearing,.dwTerminal .dwLegend{position:absolute;top:10px;right:12px;font:11px/1.5 var(--mono);color:var(--mute);pointer-events:none}
 .dwTerminal .dwLegend{left:12px;right:auto;display:flex;gap:14px;color:var(--mute)}
 .dwTerminal .dwLegend span:nth-child(2){color:var(--mark)}
-.dwTerminal .dwLegend span:last-child{color:var(--gold)}
+ .dwTerminal .dwLegend span:nth-child(3){color:var(--gold)}
+.dwTerminal .dwLegend span:last-child{color:var(--org)}
 .dwTerminal .dwField>.bar button[aria-pressed]{color:var(--light);background:var(--card);border-color:var(--edge)}
 .dwTerminal .dwField:has(.dwSky:not([hidden])) .dwViewport{height:clamp(325px,41vh,560px)}
 @container(max-width:420px){.dwTerminal .dwBearing{display:none}}
@@ -127,4 +128,28 @@ export const fieldStyle = `
 .dwe .dwPathLine i{display:block;width:7px;height:7px;background:var(--accent);position:absolute;transform:translate(-50%,-50%) rotate(45deg)}
 .dwTerminal .dwAnchors section{padding:7px 0}
 .dwTerminal .dwAnchors label{cursor:pointer}
+
+.dwTerminal .dwMapGrid .dwInspector>.panel{background:var(--card);border-top:2px solid var(--flare);padding:16px;gap:9px;overflow-wrap:anywhere}
+.dwTerminal .dwInspector .prose{font:15px/1.85 system-ui;white-space:pre-wrap;margin:0}
+.dwTerminal .dwInspector .dwEventChanges{padding:10px 12px;background:var(--wash);border-left:2px solid var(--accent);font-size:13px}
+.dwTerminal .dwEventChanges p{margin:3px 0;line-height:1.65}
+.dwTerminal .dwEventEnding{margin:4px 0;padding-left:10px;border-left:2px solid var(--edge);font-size:13px;line-height:1.65;color:var(--mute)}
+.dwTerminal .dwCredits,.dwTerminal .dwEventLinks{display:flex;gap:5px 8px;flex-wrap:wrap;align-items:baseline}
+.dwe.dwTerminal .dwCredits :is(button,span){background:var(--wash);border:1px solid var(--edge);font:12px/1.55 system-ui;padding:3px 6px;max-width:100%;color:var(--ink);overflow-wrap:anywhere;white-space:normal}
+.dwe.dwTerminal .dwCredits button:hover{border-color:var(--accent);color:var(--accent)}
+.dwTerminal .dwEventLinks button,.dwTerminal .atlas .dwAtlasLinks button{background:transparent;color:var(--accent);border:0;font-size:13px;font-weight:600;padding:4px 0;text-align:left;white-space:normal}
+.dwTerminal .dwEventLinks button:hover,.dwTerminal .atlas .dwAtlasLinks button:hover{text-decoration:underline;text-underline-offset:4px}
+.dwTerminal .atlas .dwOtherScene summary{cursor:pointer;font-size:13px}
+.dwTerminal .dwField .dwPlane path.entity{stroke:var(--org)}
+
+.dwTerminal .dwMapReading{padding:10px 15px;border-top:1px solid var(--edge);border-left:3px solid var(--flare);background:var(--card);overflow-wrap:anywhere}
+.dwe.dwTerminal .atlas .dwMapReading>button{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;padding:0;text-align:left;background:none;border:0}
+.dwTerminal .dwMapReading>button span{flex:none;color:var(--mute);font:12px/1.5 system-ui}
+.dwTerminal .dwMapReading>button:hover span{color:var(--accent)}
+.dwTerminal .dwMapReading b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--accent);font:650 14px/1.5 system-ui}
+.dwTerminal .dwMapReading p{margin:4px 0 0;font:14px/1.65 system-ui;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.dwTerminal .dwMapReading small{font:600 12px/1.8 system-ui;color:var(--mark)}
+@container(min-width:900px){.dwTerminal .dwMapReading{display:none}}
+@container(max-width:899px){.dwTerminal .dwMapGrid .dwInspector{max-height:none;overflow:visible}}
+@container(max-width:360px){.dwTerminal .dwLegend{gap:8px}.dwTerminal .dwMapReading{padding:8px 10px}}
 `

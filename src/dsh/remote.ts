@@ -39,7 +39,7 @@ import { promiseChanges } from '../application/manuscript.js'
 import type { Context } from '@deepseek-ai/cordis'
 import { TypertRemoteService, Remote, principalOf } from '@deepseek-ai/dsh-typert-protocol'
 import { z } from 'zod'
-import { review, submit } from '../application/tasks.js'
+import { preflightTask, review, submit } from '../application/tasks.js'
 import { binding } from './binding.js'
 import { Library } from '../project/store.js'
 import { blank, id } from '../project/schema.js'
@@ -169,7 +169,7 @@ const request = z.object({
           base: z.number().int().positive(),
           viewer: z.string().max(1200),
           time: z.number().int().nonnegative(),
-          kind: z.enum(['event', 'person', 'place']),
+          kind: z.enum(['event', 'person', 'place', 'entity']),
           key: z.string().min(1).max(1200)
         })
         .nullable()
@@ -222,7 +222,36 @@ const request = z.object({
       work: id,
       unit: id
     }),
-    z.object({ op: z.literal('taskSubmit'), book: id, task: id, step: z.number().int().positive() }),
+    z
+      .object({
+        op: z.literal('authorSettings'),
+        book: id,
+        base: z.number().int().nonnegative(),
+        settings: z
+          .object({
+            complete: z.boolean().optional(),
+            follow: z.boolean(),
+            perspective: z.enum(['external', 'narrator', 'character']),
+            actor: id.optional()
+          })
+          .strict()
+      })
+      .strict(),
+    z
+      .object({ op: z.literal('taskPreflight'), book: id, task: id, step: z.number().int().positive() })
+      .strict(),
+    z
+      .object({
+        op: z.literal('taskSubmit'),
+        book: id,
+        task: id,
+        step: z.number().int().positive(),
+        preflight: id.optional(),
+        offstage: z.string().optional(),
+        relations: z.string().optional(),
+        effects: z.string().optional()
+      })
+      .strict(),
     z
       .object({
         op: z.literal('confirmQuotes'),
@@ -291,6 +320,7 @@ export function dispatch(db: Library, input: unknown) {
       book,
       request: key,
       label: item.label,
+      reviewNotes: db.reviewNotes(key),
       pause: db.pauseReason(key),
       world: item.project.world,
       branch: item.project.branch,
@@ -386,6 +416,11 @@ export function dispatch(db: Library, input: unknown) {
     if (a.op === 'reaffirmTask') return reaffirmTask(db, session, book, a.task, a.step, a.token)
     if (a.op === 'confirmQuotes') return confirmSuggestions(db, session, book, a.task, a.step, a.selected)
     if (a.op === 'approveWriting') return approveWriting(db, session, book, a.target, a.token, a.allow)
+    if (a.op === 'authorSettings') {
+      db.setAuthorSettings(session, book, a.base, a.settings)
+      return { settings: db.authorSettings(session, book) }
+    }
+    if (a.op === 'taskPreflight') return preflightTask(db, book, a.task, a.step, session)
     if (a.op === 'requireScene') {
       db.requireScene(session, book, a.base, a.enabled)
       return { required: a.enabled }
@@ -591,7 +626,8 @@ export function dispatch(db: Library, input: unknown) {
       const current = review(db, book, a.task, a.step)
       if (current.latestStep || !['validated', 'pending'].includes(current.status))
         throw Error('只能送审当前正史上最新且校验通过的草稿')
-      const result = submit(db, book, a.task, a.step)
+      const result = submit(db, book, a.task, a.step, undefined, a)
+      if ('reviewError' in result) throw Error(result.reviewError)
       if (!result.request || result.status !== 'pending') throw Error('草稿状态已变化，请重新读取')
       if (!current.request) db.record(book, session, '草稿送审', undefined, result.request, result.base)
       return { request: result.request }
@@ -610,6 +646,7 @@ export function dispatch(db: Library, input: unknown) {
           revision: item.status === 'pending' && db.revisionTarget(book, item.request),
           productionIssues: productionIssues(item),
           movement: baseline && diff && reviewMap(baseline, item, diff),
+          reviewNotes: db.reviewNotes(item.request),
           pause: db.pauseReason(item.request),
           feedback: db.feedback(item.request),
           timeline:
@@ -729,6 +766,7 @@ export function dispatch(db: Library, input: unknown) {
     library: directory ? [] : library,
     book,
     samples: book ? db.sampleCounts(book) : [],
+    authorSettings: book ? db.authorSettings(session, book) : undefined,
     requireScene: !!(head && book && db.sceneRequired(session, book, head.base + 1)),
     workModules: db.registry.workModules.map(({ id, version, prose }) => ({ id, version, prose })),
     panels: directory ? panels.map(({ rows, ...p }) => ({ ...p, count: rows?.length })) : panels,

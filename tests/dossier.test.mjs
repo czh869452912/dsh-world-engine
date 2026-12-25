@@ -1,3 +1,4 @@
+import { checked } from './preflight-fixture.mjs'
 import { scriptedScene } from '../scripts/fixture-scene.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -229,7 +230,7 @@ test('draft, step replay and approval project different baselines and honor visi
   const replay = (step) => run({ op: 'task', task, step }).movement
   assert.equal(replay(1).nodes.find((n) => n.ref === 'character:h').fields.length, 2)
   assert.equal(replay(2).nodes.find((n) => n.ref === 'character:h').fields, undefined)
-  const submitted = await invoke('world_submit', { draft: second.draft })
+  const submitted = await invoke('world_submit', await checked(invoke, second.draft))
   assert.deepEqual(replay(2).moments, movement.moments)
   const get = { op: 'read', request: submitted.request }
   assert.deepEqual(run(get).movement, movement)

@@ -97,7 +97,18 @@ async function trial(task, full) {
     const revised = await call('world_edit', { ...(draft ? { draft } : startTask), changes: [write] })
     assert.equal(revised.status, 'validated', JSON.stringify(revised.validation))
     assert.equal(!!revised.requireScene, full && !!setup)
-    const submitted = await call('world_submit', { draft: revised.draft })
+    const audit =
+      revised.preflight &&
+      (await call('world_read', { draft: revised.draft, preflight: true })).preflightReport
+    const submitted = await call('world_submit', {
+      draft: revised.draft,
+      ...(audit && {
+        preflight: audit.preflight,
+        offstage: '值守人尚未把消息传出寄存处。',
+        relations: '取件人与值守人仍然隔窗办事。',
+        effects: '信件留在原处，没有交付给取件人。'
+      })
+    })
     assert.equal(submitted.status, 'pending')
     stats.submitted = 1
     stats.toolMs = Math.round(performance.now() - start)

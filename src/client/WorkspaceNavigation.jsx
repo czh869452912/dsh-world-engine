@@ -10,7 +10,7 @@ const symbols = {
   review: 'M4 2h12v16H4zM7 6h6M7 11l2 2 4-4'
 }
 
-export function More({ panels, navigate, tab }) {
+export function More({ panels, navigate, tab, preferences }) {
   const ref = useRef(null)
   const [open, set] = useState(false)
   useEffect(() => {
@@ -42,6 +42,18 @@ export function More({ panels, navigate, tab }) {
     >
       <summary aria-label="更多选项">•••</summary>
       <div>
+        {preferences && (
+          <button
+            aria-haspopup="dialog"
+            onClick={() => {
+              ref.current.open = false
+              ref.current.querySelector('summary').focus()
+              preferences()
+            }}
+          >
+            创作设置
+          </button>
+        )}
         {panels
           .filter((p) => p.placement === 'diagnostics')
           .map((p) => (

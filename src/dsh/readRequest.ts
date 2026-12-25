@@ -12,12 +12,16 @@ export function checkReadRequest(args: Record<string, unknown>) {
   if (args.draft !== undefined && !args.draft) throw Error('读取草稿须提供有效的 draft')
   if (args.base !== undefined && (!Number.isSafeInteger(args.base) || Number(args.base) < 0))
     throw Error('base 须为非负整数')
-  for (const key of ['selected', 'lines', 'threads', 'script']) {
+  for (const key of ['selected', 'lines', 'threads', 'script', 'preflight']) {
     if (any(key) && args[key] !== true) throw Error(key + ' 须为 true，或省略此参数')
   }
   if (any('offset', 'limit')) readWindow(args.offset as number | undefined, args.limit as number | undefined)
   for (const key of ['actor', 'passage', 'request', 'compareTo', 'beat', 'event', 'thread', 'step', 'shot']) {
     if (any(key) && !String(args[key]).trim()) throw Error(key + ' 不能为空')
+  }
+  if (any('preflight')) {
+    if (!args.draft) throw Error('复核需要最新 draft')
+    return only('preflight', ['draft', 'base', 'preflight'], '复核仅供作者查看，请单独读取')
   }
   const version = ['base', 'draft']
   const page = [...version, 'offset']

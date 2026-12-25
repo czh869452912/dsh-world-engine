@@ -1,3 +1,4 @@
+import { checkedTask } from './preflight-fixture.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
@@ -191,7 +192,7 @@ test('A · a trusted author request for a complete scene survives changing the m
   )
   const fixed = editTask(db, book, { base: 1, task: 'required', step: 2, operations: [link()] }, true, actor)
   assert.equal(fixed.status, 'validated')
-  const requested = submit(db, book, 'required', 3)
+  const requested = submit(db, book, 'required', 3, undefined, checkedTask(db, book, 'required', 3))
   run(db, book, { op: 'requireScene', base: 1, enabled: true })
   assert.equal(db.head(book).through, 0)
   db.decide(requested.request, true)

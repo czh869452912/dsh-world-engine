@@ -17,6 +17,7 @@ export function describeCall(name, raw) {
 
   switch (name) {
     case 'world_read':
+      if (args.preflight) return '送审前复核'
       if (args.script) return '查阅世界剧本'
       if (args.threads) return '梳理故事线'
       if (args.scene) return '读取写稿材料'
@@ -133,12 +134,39 @@ export function outcome(name, message, result) {
       detail: 'T' + v.at + ' · ' + v.total + unit + (v.nextOffset != null ? ' · 后续还有分页' : '')
     }
   }
+  if (name === 'world_read' && v.preflightReport) {
+    const r = v.preflightReport
+    return {
+      state: 'done',
+      detail:
+        '场外进展 ' +
+        r.offstage +
+        ' · 故事线进展 ' +
+        r.progressed +
+        ' · 关系变化 ' +
+        r.relations +
+        ' · 状态变化 ' +
+        r.effects +
+        ' · 消息送达 ' +
+        r.delivered
+    }
+  }
   if (name === 'world_read' && Number.isInteger(v.blockers) && Number.isInteger(v.relations))
     return { state: 'done', detail: v.blockers + ' 处引用待核对 · 关联 ' + v.relations + ' 条关系' }
   if (name === 'world_edit' || name === 'world_submit') {
     const scenes = v.validation?.results?.find?.((r) => r.check?.kind === 'scenes')
     const delivery = v.validation?.results?.filter?.((r) => r.check?.kind === 'work.delivery') ?? []
     const pendingScenes = delivery.filter(awaitingScenes)
+    const follow = v.validation?.follow
+    const following =
+      !!follow?.remaining &&
+      name === 'world_edit' &&
+      v.status === 'blocked' &&
+      v.validation.totalProduction === 1 &&
+      !v.validation.stale?.length &&
+      !v.validation.responses?.length &&
+      !v.validation.anchors?.some((a) => a.blocked) &&
+      v.validation.results.every((r) => r.ok)
     const advancing =
       v.status === 'blocked' &&
       ((scenes && !scenes.ok) || (name === 'world_edit' && pendingScenes.length > 0)) &&
@@ -147,9 +175,10 @@ export function outcome(name, message, result) {
       !v.validation.responses?.length &&
       !v.validation.anchors?.some((a) => a.blocked) &&
       v.validation.results.every((r) => r.ok || r === scenes || pendingScenes.includes(r))
-    const blocked = !advancing && (v.status === 'blocked' || v.status === 'stale')
+    const blocked = !following && !advancing && (v.status === 'blocked' || v.status === 'stale')
     const clock = v.changes
     const parts = [
+      follow ? '手稿跟随 ' + (follow.total - follow.remaining) + '/' + follow.total + ' 场' : '',
       scenes
         ? '正文 ' + scenes.actual + '/' + scenes.check.count + ' 场'
         : v.writing?.scenes
@@ -189,6 +218,9 @@ export function outcome(name, message, result) {
     ]
     const totals = parts.filter(Boolean).join(' · ')
     const marker = checkpoint(v, totals)
+    if (marker && following) marker.stage = '继续写手稿'
+    if (marker && v.preflight && v.status === 'validated') marker.stage = '待复核剧情'
+    if (marker && v.reviewError) marker.stage = '复核未完成'
     if (marker && advancing) marker.stage = '继续推进'
     return {
       state: blocked ? 'error' : 'done',

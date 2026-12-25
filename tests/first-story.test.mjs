@@ -1,3 +1,4 @@
+import { checked } from './preflight-fixture.mjs'
 import { Registry, selectDomains } from '../dist/services/world.js'
 import { scriptedScene } from '../scripts/fixture-scene.mjs'
 import test from 'node:test'
@@ -64,7 +65,7 @@ test('writing preferences follow the conversation before and after binding, with
   assert.equal(one.writing.scenes, 1)
   assert.match(one.next, /可沿用最新 draft 继续到约 3 场/)
   assert.equal(context('a'), before)
-  const pending = await invoke('world_submit', { draft: one.draft })
+  const pending = await invoke('world_submit', await checked(invoke, one.draft))
   assert.equal(pending.status, 'pending', 'the author may stop after a single scene')
   assert.match(context('a'), /提案待审/)
   assert.equal(db.head(book).request, request)
@@ -104,7 +105,7 @@ test('continuation spans turns and scenes, with one reviewed draft and optional 
     })
   const first = await invoke('world_edit', { title: '海口', changes: [...scene(1)] })
   const book = db.bound('a')
-  const { request } = await invoke('world_submit', { draft: first.draft })
+  const { request } = await invoke('world_submit', await checked(invoke, first.draft))
   run({ op: 'decide', book, request, approve: true })
   const brief = await invoke('world_read')
   assert.deepEqual(brief.currentChapter, { title: '第一章', characters: 6, paragraphs: 2 })
@@ -127,7 +128,7 @@ test('continuation spans turns and scenes, with one reviewed draft and optional 
   assert.equal(db.list().length, 1)
   const done = await invoke('world_edit', { draft: saved.draft, changes: [...scene(3), ...scene(4)] })
   assert.equal(done.validation.results[0].actual, 3)
-  const pending = await invoke('world_submit', { draft: done.draft })
+  const pending = await invoke('world_submit', await checked(invoke, done.draft))
   assert.equal(pending.status, 'pending')
   assert.equal(pending.writing.ending, undefined)
   assert.equal(pending.writing.added, 6)
@@ -140,7 +141,7 @@ test('continuation spans turns and scenes, with one reviewed draft and optional 
   run({ op: 'decide', book, request: pending.request, approve: true })
   assert.equal((await invoke('world_read')).currentChapter.characters, 24)
   const split = await invoke('world_edit', { changes: [...scene(5, '第二章'), ...scene(6)] })
-  const another = await invoke('world_submit', { draft: split.draft })
+  const another = await invoke('world_submit', await checked(invoke, split.draft))
   const p = db.read(another.request).project
   const parts = chaptersOf(p.passages)
   assert.deepEqual(
@@ -242,7 +243,7 @@ test('the agent previews and corrects a mistaken actor across drafts, review, re
     ]
   })
   const book = db.bound('a')
-  const initial = await invoke('world_submit', { draft: first.draft }, 'a', 'opening')
+  const initial = await invoke('world_submit', await checked(invoke, first.draft), 'a', 'opening')
   run({ op: 'decide', book, request: initial.request, approve: true })
   const graph = (base) => run({ op: 'network', book, base })
   const plan = await invoke('world_read', { removal, base: 1 })
@@ -434,7 +435,7 @@ test('a future action is a plan until explicitly simulated, including on a rejec
   assert.equal(draft.changes.to, 1)
   assert.match(draft.next, /尚未发生.*advance/)
   assert.equal(draft.changes.totalPlanned, 1)
-  const submitted = await invoke('world_submit', { draft: draft.draft })
+  const submitted = await invoke('world_submit', await checked(invoke, draft.draft))
   assert.match(submitted.next, /T1.*尚未发生/)
   const card = { op: 'card', call: 'world_submit' }
   assert.equal(run(card).planned[0].title, '握住钟绳')
@@ -604,7 +605,7 @@ test('an author can search a draft by chapter without loosening scoped reads', a
   await assert.rejects(invoke('world_read', find, 'b'), /此会话/)
   for (const limited of [{ actor: 'zhou' }, { mode: 'reader' }, { cut: 0 }, { at: 0 }])
     await assert.rejects(invoke('world_read', { ...find, ...limited }), /request、at、cut、mode/)
-  const { request } = await invoke('world_submit', { draft })
+  const { request } = await invoke('world_submit', await checked(invoke, draft))
   run({ op: 'decide', book: db.bound('a'), request, approve: true })
   const reader = { request, mode: 'reader', at: 1, cut: 0, query: '钥匙' }
   assert.deepEqual((await invoke('world_read', reader)).passages, [])

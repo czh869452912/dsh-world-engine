@@ -4,7 +4,7 @@ import { DeliveryChanges } from './DeliveryChanges.jsx'
 import React, { useEffect, useState } from 'react'
 import { useAppearance } from './Observatory.jsx'
 import { PlannedActions } from './PlannedActions.jsx'
-import { requestRevision, ReviewButtons, ReviewNote } from './DraftActions.jsx'
+import { requestRevision, ReviewButtons, ReviewNote, ReviewRecord } from './DraftActions.jsx'
 import { useReviewNote } from './useReviewNote.js'
 import { describeCall, outcome } from './progress.js'
 import { resultOf } from './turn.js'
@@ -45,7 +45,7 @@ export function ToolRow({ label, tool, phase, block, inspect, openWorld, ActiveE
     done &&
     (error ||
       ['world_edit', 'world_query', 'world_simulate', 'world_submit'].includes(tool) ||
-      (tool === 'world_read' && (value?.passage || value?.mind || value?.results)))
+      (tool === 'world_read' && (value?.passage || value?.mind || value?.results || value?.preflightReport)))
       ? outcome(tool, block, value).detail
       : null
   const request = tool === 'world_submit' && value?.request
@@ -331,6 +331,7 @@ export function Submission({ receipt, sessionId, send, openWorld, subscribe, ask
       )}
       <Chronology timeline={card.timeline} />
       <SettingChanges compact rows={card.settings} movement={card.movement} />
+      <ReviewRecord notes={card.reviewNotes} />
       {card.pause && <p>场外暂缓 · {card.pause}</p>}
       <PlannedActions items={card.planned} through={card.to} />
       <DeliveryChanges items={card.deliveries} />

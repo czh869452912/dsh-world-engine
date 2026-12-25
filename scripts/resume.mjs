@@ -67,6 +67,18 @@ export async function resume({ page, click, wait, inspectBook }) {
     .locator('.dwReadThrough')
     .getByText(/陆七承认/)
     .waitFor()
+  assert.equal(await first.getByRole('button', { name: '送审此稿' }).count(), 0)
+  await click('复核剧情')
+  const review = first.locator('.dwPreflight')
+  await first.getByRole('button', { name: '送审此稿' }).waitFor()
+  for (const [label, reason] of Object.entries({
+    场外行动: '来客在塔下停步，门外尚无人收到信号。',
+    关系与态度: '陆七认下绳结，沈澄只开了一道门缝，尚未表态。',
+    事实与消息: '绳结来历仅有陆七的说法，尚待查证。'
+  })) {
+    const field = review.getByLabel(label)
+    if (await field.count()) await field.fill(reason)
+  }
   await click('送审此稿')
   await wait('采纳本稿')
   const initial = inspectBook((db) => db.read(db.task(before.book, task).proposal))

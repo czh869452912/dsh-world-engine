@@ -1,3 +1,4 @@
+import { eventScenes, sceneHeadline, sceneSummary } from './eventScenes.js'
 import { graph } from './graph.js'
 import { network } from './network.js'
 import { storyTracks } from '../project/threads.js'
@@ -14,6 +15,7 @@ export function trajectory(db: Library, book: string, request: string) {
     'object',
     'faction',
     'thread',
+    'lore',
     'holding',
     'goal',
     'drive',
@@ -28,17 +30,21 @@ export function trajectory(db: Library, book: string, request: string) {
     .filter((n) => trackable.has(n.type))
     .map(({ ref, type, title }) => ({ ref, type, title }))
   const known = new Set(entities.map((n) => n.ref))
-  const { lane, lanes, hidden, beats } = storyTracks(view)
+  const tracks = storyTracks(view)
+  const { lane, lanes, hidden, beats } = tracks
+  const scenes = eventScenes(view, view.through, tracks)
   const happened = new Map(view.events.map((e) => [e.id, e.at]))
   const editable = new Set(view.project.actions.map((a) => a.id))
   const events = view.events.map((e) => {
     const ref = 'event:' + e.id
-    const refs = new Set<string>()
+    const scene = scenes.get(e.id)!
+    const refs = new Set(scene.credits.map((c) => c.ref).filter((ref) => known.has(ref)))
+    for (const id of tracks.linked(e)) if (known.has('thread:' + id)) refs.add('thread:' + id)
     for (const link of g.links.get(ref) ?? []) {
       if (link.kind === 'informs') continue
       const peer = link.from === ref ? link.to : link.from
       if (known.has(peer)) refs.add(peer)
-      if (peer.startsWith('journey:') || peer.startsWith('deal:') || peer.startsWith('beat:')) {
+      if (peer.startsWith('journey:') || peer.startsWith('deal:')) {
         for (const other of g.links.get(peer) ?? []) {
           const next = other.from === peer ? other.to : other.from
           if (known.has(next)) refs.add(next)
@@ -47,6 +53,7 @@ export function trajectory(db: Library, book: string, request: string) {
     }
     return {
       id: e.id,
+      scene,
       editable: editable.has(e.id),
       track: lane(e),
       ...(beats.has(e.id) && { tracks: lanes(e), beats: beats.get(e.id)!.map((b) => b.id) }),
@@ -55,16 +62,18 @@ export function trajectory(db: Library, book: string, request: string) {
         e.fragment?.origin && (happened.get(e.fragment.origin) ?? Infinity) <= e.at
           ? e.fragment.origin
           : undefined,
-      causes: [...new Set([...e.causes, ...e.informedBy])],
+      causes: e.causes,
+      informedBy: e.informedBy,
       at: e.at,
-      title: beats.get(e.id)?.[0]?.title ?? e.fragment?.title ?? e.id,
-      detail: beats.get(e.id)?.[0]?.choice ?? e.fragment?.detail,
+      title: sceneHeadline(scene, e.fragment?.title ?? e.decision?.rule ?? e.id),
+      detail: sceneSummary(scene, e.fragment?.detail),
       actor: e.actor,
       status: e.status,
       refs: [...refs],
       sets: e.sets
     }
   })
+  const names = new Map(entities.map((e) => [e.ref, e.title]))
   const receipts = view.events.flatMap((e) =>
     e.messages.flatMap((m, i) => {
       const at = e.at + (m.delay ?? 0)
@@ -76,6 +85,7 @@ export function trajectory(db: Library, book: string, request: string) {
           at,
           title: m.via,
           actor: m.to,
+          recipient: names.get('character:' + m.to) ?? m.to,
           detail: m.memory?.note ?? m.fragment?.detail,
           refs: ['character:' + m.to],
           sets: m.believes

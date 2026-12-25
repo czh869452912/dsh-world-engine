@@ -23,7 +23,8 @@ import type { Context } from '@deepseek-ai/cordis'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { z } from 'zod'
 import { applyBatch } from '../application/operations.js'
-import { candidate, review, editTask, submit, changesSince } from '../application/tasks.js'
+import { reviewGuide } from '../application/preflight.js'
+import { candidate, preflightTask, review, editTask, submit, changesSince } from '../application/tasks.js'
 import type { Library } from '../project/store.js'
 import { query, readNodes } from '../knowledge/query.js'
 import { contextContacts, readRelated } from '../knowledge/related.js'
@@ -125,7 +126,8 @@ function editError(error: unknown, draft?: string, operations?: Record<string, u
   )
 }
 function receipt(r: ReturnType<typeof review>, phase: 'read' | 'edit' | 'submit' = 'read', auto = false) {
-  const { task, step, next: legacyNext, latestStep, ...rest } = r
+  const { task, step, next: legacyNext, latestStep, preflight, ...rest } = r
+  const { details: _details, ...summary } = preflight ?? {}
   const clock = r.changes
   const scheduled =
     clock.totalPlanned &&
@@ -140,16 +142,16 @@ function receipt(r: ReturnType<typeof review>, phase: 'read' | 'edit' | 'submit'
     r.production?.totalBeats && clock.to > clock.from && !r.evolution?.events.length
       ? '本轮尚无已记录的场外进展。核对已登记故事线与场外人物所知、目标和行动机会；无依据可保留单线，无需凑暗线。'
       : r.evolution?.events.length && r.evolution.threads && clock.to > clock.from
-      ? '本轮有成功记录的故事线 ' +
-        r.evolution.successfulThreads +
-        '/' +
-        r.evolution.threads +
-        '。有实际变化 ' +
-        r.evolution.changedThreads +
-        ' 条，出现后续影响 ' +
-        r.evolution.usedThreads +
-        ' 条。核对动机、知情范围和未来安排。只有记录时想一想，谁接下来多了或失去了什么选择？允许暂缓。'
-      : ''
+        ? '本轮有成功记录的故事线 ' +
+          r.evolution.successfulThreads +
+          '/' +
+          r.evolution.threads +
+          '。有实际变化 ' +
+          r.evolution.changedThreads +
+          ' 条，出现后续影响 ' +
+          r.evolution.usedThreads +
+          ' 条。核对动机、知情范围和未来安排。只有记录时想一想，谁接下来多了或失去了什么选择？允许暂缓。'
+        : ''
   const next = latestStep
     ? '该步骤已有修订，用 world_read 读取 latestDraft。'
     : ((
@@ -160,14 +162,17 @@ function receipt(r: ReturnType<typeof review>, phase: 'read' | 'edit' | 'submit'
               ? scheduled +
                 '若本章应包含这些行动，先 world_edit({draft,changes:[{op:"advance",to:' +
                 clock.lastPlanned +
-                '}]}) 推演到作者要求的时刻，确认后再送审。仅预排未来行动可直接送审。'
-              : '本步校验已通过。未完成就用最新 draft 继续，目标已达再用 world_submit({draft})，无需 pause。'),
+                '}]}) 推演到作者要求的时刻，确认后再送审。仅预排未来行动时无需推进。'
+              : preflight
+                ? ''
+                : '本步校验已通过。未完成就用最新 draft 继续，目标已达再用 world_submit({draft})，无需 pause。') +
+            (preflight ? legacyNext : ''),
           pending:
             '已送审，等作者决定。若要求修改，作者可点“退回并修订”引用原稿。正史未变。' +
             (scheduled || '草稿世界时刻 T' + clock.to + '。') +
             '请区分推演结果和未来安排。',
           rejected:
-            '此稿已解锁。按作者要求和 feedback 用 world_edit({draft,changes}) 修订同一草稿，完成后用最新 draft 重新 world_submit。',
+            '此稿已解锁。按作者要求和 feedback 用 world_edit({draft,changes}) 修订同一草稿，完成后按回执复核，用最新 draft 重新 world_submit。',
           blocked:
             '按 validation 用 world_edit({draft,changes}) 修订同一草稿。' +
             (r.validation.production?.length
@@ -207,6 +212,7 @@ function receipt(r: ReturnType<typeof review>, phase: 'read' | 'edit' | 'submit'
       : ''
   return JSON.stringify({
     ...rest,
+    ...(preflight && { preflight: summary }),
     ...(sent && rest.production && { production: { ...rest.production, next: undefined, beats: undefined } }),
     ...(sent && rest.writing && { writing: { ...rest.writing, ending: undefined } }),
     ...(sent && rest.evolution && { evolution: { ...rest.evolution, candidates: undefined } }),
@@ -214,16 +220,24 @@ function receipt(r: ReturnType<typeof review>, phase: 'read' | 'edit' | 'submit'
     step,
     ...(latestStep && { latestDraft: encode(task, latestStep) }),
     next:
+      ('reviewError' in r && r.reviewError) ||
+      (!latestStep &&
+        r.status === 'blocked' &&
+        r.validation.totalProduction === 1 &&
+        r.validation.follow?.remaining &&
+        'next' in r.validation.follow &&
+        '手稿自动跟随已开启。' + r.validation.follow.next) ||
       pace +
-      (prepare ||
-        (r.evolution?.check && r.status === 'validated' && !latestStep
-          ? '尚未送审。检查 evolution.candidates 和场外人物。若有进展，用 world_edit({draft,changes:[{op:"thread.step",id,thread,origin,actor,title,detail}]})，origin 用本场 scene-场景ID，同刻推进，勿提前写入正文。若作者限定只写主线或没有合理变化，用 world_submit({draft,pause:"暂缓理由"})。'
-          : clock.earlyQuotes?.length && r.status === 'validated'
-            ? '有段落早于人物收到的消息却出现其中的原句，见 changes.earlyQuotes。核对段落时刻，用 passage.link 将段落关联到正确时刻的事件。若有意倒叙可保留。'
-            : clock.scenes?.some((s) => s.check) && r.status === 'validated' && !latestStep
-              ? '正文有改动，changes.scenes 中 check 是摘要未变的首个改写段号。如情节变化，请用 scene.describe 同步场景摘要。' +
+        (prepare ||
+          (!preflight && r.evolution?.check && r.status === 'validated' && !latestStep
+            ? '尚未送审。检查 evolution.candidates 和场外人物。若有进展，用 world_edit({draft,changes:[{op:"thread.step",id,thread,origin,actor,title,detail}]})，origin 用本场 scene-场景ID，同刻推进，勿提前写入正文。若作者限定只写主线或没有合理变化，用 world_submit({draft,pause:"暂缓理由"})。'
+            : clock.earlyQuotes?.length && r.status === 'validated'
+              ? '有段落早于人物收到的消息却出现其中的原句，见 changes.earlyQuotes。核对段落时刻，用 passage.link 将段落关联到正确时刻的事件。若有意倒叙可保留。' +
                 next
-              : next))
+              : clock.scenes?.some((s) => s.check) && r.status === 'validated' && !latestStep
+                ? '正文有改动，changes.scenes 中 check 是摘要未变的首个改写段号。如情节变化，请用 scene.describe 同步场景摘要。' +
+                  next
+                : next))
   })
 }
 export function registerCompact(
@@ -271,7 +285,7 @@ export function registerCompact(
     defineTool({
       name: 'world_read',
       description:
-        '空参读当前版本、剧本、作品和 drafts。script:true 按时间读剧本，可加 thread、query、offset、draft。精读用 beat 和可选 step，原段按 event，补建按 coverage。引用带 line、base 核对版本。draft 查稿件与审阅反馈。scene:{unit,work?} 取作者侧本场写稿预览，可带 draft。' +
+        '送审前用 draft 和 preflight:true 单独复核最新剧情。空参读当前版本、剧本、作品和 drafts。script:true 按时间读剧本，可加 thread、query、offset、draft。精读用 beat 和可选 step，原段按 event，补建按 coverage。引用带 line、base 核对版本。draft 查稿件与审阅反馈。scene:{unit,work?} 取作者侧本场写稿预览，可带 draft。' +
         'threads:true 查故事线。actor 用人物 ID 或唯一全名查最近所知，可带 at、draft。人物、版本比较和回看可传 limit(1–20)，续读 offset=nextOffset，沿用原参数；当前版本另带 base。selected:true 读旧选段。passage 读原段。focus、sketch 分别单独读星图或草图引用。查作者原稿用 scene 加 manuscript:true，可传 shot 镜号或 offset。' +
         '按 refs 数组读对象，related 数组查生效关系，可加 kind、labels、direction、fields、followKinds、query、limit、offset、at、draft。unlinked:true 查孤立档案。removal 或 removals 查删除影响。场次撤销先传 scene 加 removal:"plan"、"unbind" 或 "result"。' +
         'lines:true 查世界线。since 查版本变化。request、at、cut、mode(reader/author/character) 回看，人物加 actor。request 和 compareTo 比较版本。capabilities:[] 列操作，["script"] 或 ["beat.put"] 等领域或操作名查格式。',
@@ -282,6 +296,7 @@ export function registerCompact(
         lines: { type: 'boolean' },
         threads: { type: 'boolean' },
         script: { type: 'boolean' },
+        preflight: { type: 'boolean' },
         beat: { ...str, description: '与 script:true 搭配，按节点 ID 精读现场。按 nextOffset 续读。' },
         step: { ...str, description: '与 script:true,beat 搭配，按步骤 ID 核对原文与成稿引用。' },
         event: { ...str, description: '与 script:true 搭配，按原事件 ID 查连续原段、关联线和已建节点。' },
@@ -348,6 +363,18 @@ export function registerCompact(
           (since !== undefined || capabilities || draft)
         )
           current(resolve(exec), base)
+        if (intent === 'preflight' && draft) {
+          const { task, step } = decode(draft)
+          const preflightReport = preflightTask(
+            db,
+            resolve(exec),
+            task,
+            step,
+            exec.agent?.session.id,
+            exec.callId
+          )
+          return JSON.stringify({ draft, preflightReport, next: reviewGuide })
+        }
         if (since !== undefined) {
           if (fresh) throw Error('首稿尚未采纳，暂无可比较的正史版本')
           return JSON.stringify(changesSince(db, resolve(exec), since, readWindow(offset, limit)))
@@ -387,7 +414,7 @@ export function registerCompact(
           if (Object.keys(args).length !== 1) throw Error('请单独读取星图引用')
           const focus = z
             .object({
-              kind: z.enum(['event', 'person', 'place']),
+              kind: z.enum(['event', 'person', 'place', 'entity']),
               key: z.string().min(1),
               viewer: z.string(),
               time: z.number().int(),
@@ -653,7 +680,7 @@ export function registerCompact(
             offset,
             limit
           })
-        return authorBrief(db, current(book, base))
+        return authorBrief(db, current(book, base), exec.agent?.session.id)
       }
     })
   )
@@ -993,26 +1020,40 @@ export function registerCompact(
   ctx.tools.register(
     defineTool({
       name: 'world_submit',
-      description: '把指定版本的草稿送给作者审阅。pending 等待作者决定，正史尚未改变。',
+      description:
+        '有 preflight 时先 world_read({draft,preflight:true})。把复核码和 required 中各项理由随草稿送给作者审阅。pending 等待作者决定，正史尚未改变。',
       parameters: {
         draft: { ...str, required: true },
+        preflight: { ...str, description: '复核回执 preflightReport.preflight。改稿后重新读取。' },
+        offstage: { ...str, description: '场外和未动故事线为何暂缓' },
+        relations: { ...str, description: '关系或态度未改变的原因，区分初始设定' },
+        effects: { ...str, description: '事实与消息未改变的依据' },
         pause: { ...str, description: '仅当回执 evolution.check 为真且决定暂缓场外进展时，简述理由。' }
       },
       output,
-      async execute({ draft, pause }, exec) {
+      async execute({ draft, pause, ...input }, exec) {
         const book = resolve(exec),
           { task, step } = decode(draft)
         const report = review(db, book, task, step)
-        if (report.status === 'validated' && report.evolution?.check && !pause?.trim()) return receipt(report)
+        if (report.status === 'validated' && !report.preflight && report.evolution?.check && !pause?.trim())
+          return receipt(report)
         const r = submit(
           db,
           book,
           task,
           step,
-          report.evolution?.check ? pause?.trim().slice(0, 500) : undefined
+          !report.preflight && report.evolution?.check ? pause?.trim().slice(0, 500) : undefined,
+          input
         )
         if (exec.agent)
-          db.record(book, exec.agent.session.id, exec.name, exec.callId, r.request ?? undefined, r.base)
+          db.record(
+            book,
+            exec.agent.session.id,
+            r.status === 'blocked' ? '送审拦截' : exec.name,
+            exec.callId,
+            r.request ?? undefined,
+            r.base
+          )
         return receipt(r, 'submit')
       }
     })

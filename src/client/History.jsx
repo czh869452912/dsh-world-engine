@@ -17,8 +17,15 @@ const label = { deferred: '暂缓', uncertain: '存疑', archived: '归档' }
 // events, units and character sheets for each displayed node.
 export function readingDirectory(p, index) {
   const usage = new Map()
+  const manuscript = new Map()
+  const pageIndex = new Map(p.passages.map((row, i) => [row.id, i]))
   for (const w of p.works ?? []) {
     for (const u of w.units) {
+      if (w.id === 'main')
+        for (const id of u.beats) {
+          if (!manuscript.has(id) || u.result?.pages?.length)
+            manuscript.set(id, { unit: u.id, written: !!u.result?.pages?.length })
+        }
       if (!u.result?.uses?.length) continue
       for (const e of usageEvidence(p, w, u, index.pages)) {
         if (!e.reference) continue
@@ -35,6 +42,8 @@ export function readingDirectory(p, index) {
   for (const work of p.works ?? []) labels.set('work:' + work.id, work.title)
   return {
     usage,
+    manuscript,
+    pageIndex,
     name: cast(p),
     track: trackNames(p),
     bySource: beatsBySource(p),
@@ -77,13 +86,20 @@ export function HistoryScene({ beat, index, directory, onStep, follow, showEvent
         const source = stepSource(beat, step)
         const event = source && index.events.get(sourceId(source))
         const lines = usage?.get(step.id) ?? []
+        const linked = memory?.targetStep?.beat === beat.id && memory.targetStep.step === step.id
         const speech = step.kind === 'dialogue'
         const stepKey = JSON.stringify([beat.id, beat.version, step.id])
         return (
-          <div className="dwHistoryRow" key={step.id} data-kind={step.kind}>
+          <div
+            className="dwHistoryRow"
+            data-source-step={linked || undefined}
+            key={step.id}
+            data-kind={step.kind}
+          >
             <ReadingDetails
               memory={memory}
               id={stepKey}
+              expanded={linked}
               title={
                 <>
                   <span className="dwHistoryNo">{String(i + 1).padStart(2, '0')}</span>

@@ -3,7 +3,7 @@ import type { Domain } from '../services/registry.js'
 import { z } from 'zod'
 import { isEntityKind, profileFor, templates } from '../project/dossier.js'
 import type { Library } from '../project/store.js'
-import { modeGuide } from '../project/preferences.js'
+import { modeGuide, pointOfView } from '../project/preferences.js'
 import { threadNames } from '../project/threads.js'
 
 // DSH appends a complete runtime snapshot whenever its text changes, even
@@ -12,9 +12,18 @@ import { threadNames } from '../project/threads.js'
 export function sessionContext(db: Library, session: string) {
   const mode = modeGuide(db.writingMode(session))
   const book = db.bound(session)
+  const settings = book && db.authorSettings(session, book)
   const focus = book && (db.nodeFocus(book, session) ?? db.focus(book, session))
   return [
     mode,
+    settings &&
+      settings.complete &&
+      '作者设定新增剧本必须交付完整现场。用 history.kind=scene，简记和阶段稿不能送审。',
+    settings &&
+      settings.follow &&
+      '作者已开启手稿自动跟随。推进时给新增明线现场写足本视角可用 facets，视角为 ' +
+        JSON.stringify(pointOfView(settings)) +
+        '。沿用本稿完成主手稿编排、成稿和每场 uses，按 validation.follow 继续，无需再问。排除未决、暗线独有内容，禁止越权取材。',
     book &&
       db.sceneRequired(session, book) &&
       '作者要求本版本新任务交付完整现场。用 world_read({capabilities:["script"]}) 核对 historyExample，写连续步骤和结果依据，简记或阶段稿不能交付。',
@@ -26,16 +35,16 @@ export function sessionContext(db: Library, session: string) {
 }
 
 export const scriptGuide =
-  '剧情默认只写世界剧本。先查 world_read({capabilities:["script"]}) 的 historyExample。' +
-  'beat.put 用 history.kind=scene 交付一场：场头、在场者、初态、连续动作、原话与反应、收场。同场多步，勿逐句拆节点或写散文。' +
+  '剧情默认只写世界剧本。手稿自动跟随开启时同步主手稿。先查 world_read({capabilities:["script"]}) 的 historyExample。' +
+  'beat.put 用 history.kind=scene 交付一场：场头、在场者、初态、连续动作、原话与反应、收场。同场多步。环境只写场地或天气，声音只写非语言声响。人物动作和发言分别用 action 与 dialogue，写清 actor。' +
   'advance 核对后果。按人物所知、动机和机会推进场外线，交汇列齐 threads，无依据可只写明线。' +
-  '只要大纲用 history.kind=note。明确要作品才用 work.plan 按视角选 picks，再用 work.write。'
+  '送审前按回执 preflight 复核后果、关系和场外。只要大纲用 history.kind=note。要作品或开启跟随时用 work.plan 按视角选 picks，再用 work.write。'
 
 // Keep the runnable example in the opt-in capability response. It demonstrates
 // several actions and turns of speech attached to one resolved event.
 export const historyExample = {
   setup:
-    '先登记 character:lan、character:zhou、location:gate。同一时空内连续的动作与回应写在 steps。切到别处或跳时再分场，同幕沿用 act。场外线用已登记 thread 的 ID，交汇时只写一次。无对白填 silent:true。',
+    '先登记 character:lan、character:zhou、location:gate。同一时空内连续的动作与回应写在 steps。切到别处或跳时再分场，同幕沿用 act。场外线用已登记 thread 的 ID，交汇时只写一次。无对白填 silent:true。门铃响用 sound，来人推门用 action，问候原话用 dialogue，门外雾气用 environment。',
   beat: {
     op: 'beat.put',
     id: 'window',

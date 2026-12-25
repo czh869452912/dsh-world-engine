@@ -21,6 +21,10 @@ import {
   retainOriginalEvidence,
   verifyProductionVersions
 } from '../project/productionReview.js'
+import type { AuthorSettings } from '../project/preferences.js'
+import { manuscriptFollow } from './follow.js'
+import { sceneReview, ticketFor, reviewNotes, type ReviewNotes, type ReviewInput } from './preflight.js'
+import { sceneCueIssues } from '../project/sceneChecks.js'
 import { digest } from '../project/digest.js'
 import { unitById } from '../project/script.js'
 
@@ -36,6 +40,8 @@ const edit = (db: Library) =>
     })
     .strict()
 type Draft = {
+  settings?: AuthorSettings
+  review?: ReviewNotes
   suggestions?: ReturnType<typeof prepareSuggestions>
   requireScene?: boolean
   session?: string
@@ -134,21 +140,29 @@ function validTask(
   prior: ReturnType<typeof evaluate> & { request: string },
   current: ReturnType<typeof evaluate>,
   checks: Check[],
-  requireScene?: boolean
+  requireScene?: boolean,
+  settings?: AuthorSettings
 ) {
   const result = validate(current, checks, db.registry)
-  const gap = requireScene && completeHistory(prior.project, current)
-  const problems = db.quoteIssues(prior, current)
+  const gap = (requireScene || settings?.complete) && completeHistory(prior.project, current, !requireScene)
+  const problems = [...db.quoteIssues(prior, current), ...sceneCueIssues(prior.project, current.project)]
+  const follow = manuscriptFollow(prior, current, settings)
+  if (follow?.remaining)
+    problems.push({
+      reason:
+        '手稿自动跟随 · 另有 ' + follow.remaining + ' 场缺少本视角有效的成稿引用。见 validation.follow。'
+    })
   try {
     verifyProductionVersions(prior.project, current.project)
   } catch (error) {
     problems.push({ reason: (error as Error).message })
   }
   if (gap) problems.push({ reason: gap })
-  if (!problems.length) return result
+  if (!problems.length) return { ...result, follow }
   const issues = [...problems, ...(result.production ?? [])]
   return {
     ...result,
+    follow,
     ok: false,
     production: issues.slice(0, 12),
     totalProduction: problems.length + (result.totalProduction ?? 0)
@@ -206,8 +220,14 @@ export function editTask(
   if (preserveHistory) protectPast(head, view)
   const requireScene =
     old?.requireScene ?? (requestedHistory(objective) || (!!session && db.sceneRequired(session, book, base)))
-  const test = validTask(db, head, view, checks, requireScene)
+  const settings = old
+    ? old.settings
+    : automatic && !writer && db.registry.domains.some((d) => d.id === 'script')
+      ? db.authorSettings(session, book)
+      : undefined
+  const test = validTask(db, head, view, checks, requireScene, settings)
   const data: Draft = {
+    settings,
     objective,
     checks,
     operations,
@@ -351,7 +371,7 @@ export function reaffirmTask(
     unit.result = { ...unit.result!, version, basis: item.basis, sources: item.sources }
   }
   const candidate = evaluate(current.project, db.registry)
-  const test = validTask(db, head, candidate, data.checks, data.requireScene)
+  const test = validTask(db, head, candidate, data.checks, data.requireScene, data.settings)
   db.saveStep(book, task, row.base, step + 1, {
     ...data,
     input: JSON.stringify({ token, step }),
@@ -397,13 +417,21 @@ function reviewStep(
   const current = saved ?? cached?.current ?? evaluate(data.project, db.registry)
   const outdated = head.base + 1 !== row.base
   const original = outdated ? db.baseline({ book, base: row.base }) : head
-  const validation = cached?.validation ?? validTask(db, original, current, data.checks, data.requireScene)
+  const validation =
+    cached?.validation ?? validTask(db, original, current, data.checks, data.requireScene, data.settings)
   const status =
     saved?.status === 'accepted'
       ? 'accepted'
       : outdated
         ? 'stale'
         : (saved?.status ?? (validation.ok ? 'validated' : 'blocked'))
+  const preflight = data.settings
+    ? sceneReview(
+        original,
+        current,
+        db.registry.domains.some((d) => d.id === 'responses')
+      )
+    : undefined
   const diff = compare(original, current)
   const edited = new Set(
     data.operations.flatMap((op) => {
@@ -468,6 +496,8 @@ function reviewStep(
   )
   return {
     task,
+    preflight,
+    review: data.review,
     ...(latestStep > row.step && { latestStep }),
     objective: data.objective,
     ...(data.requireScene && { requireScene: true }),
@@ -485,7 +515,9 @@ function reviewStep(
         pending: '等待作者决定',
         rejected: '根据反馈继续 world_edit',
         blocked: '根据证据修订 world_edit',
-        validated: 'world_submit 送审'
+        validated: preflight
+          ? '先用 world_read({draft,preflight:true}) 复核场外、关系、事实与消息。修订后重新复核。'
+          : 'world_submit 送审'
       } as Record<string, string>
     )[status],
     validation,
@@ -603,16 +635,57 @@ function reviewStep(
     }
   }
 }
-export function submit(db: Library, book: string, task: string, step: number, pause?: string) {
+// Tickets are returned only by an explicit review of the latest validated
+// step. The step is immutable and cannot be replaced or reverted in place.
+export function preflightTask(
+  db: Library,
+  book: string,
+  task: string,
+  step: number,
+  session?: string,
+  call?: string
+) {
+  const report = review(db, book, task, step)
+  if (report.latestStep || report.status !== 'validated' || !report.preflight)
+    throw Error(
+      report.latestStep
+        ? '请先读取最新草稿'
+        : report.status === 'validated'
+          ? '本稿无需剧情复核，可直接送审。'
+          : '请先核对草稿状态和 validation，再复核最新步骤。'
+    )
+  const { preflight: check, base } = report
+  if (session) db.record(book, session, '送审前复核', call, undefined, base)
+  return { step, base, preflight: ticketFor(book, task, base, step, check), ...check }
+}
+export function submit(
+  db: Library,
+  book: string,
+  task: string,
+  step: number,
+  pause?: string,
+  input?: ReviewInput
+) {
   const { data, row } = load(db, book, task)
   if (step !== row.step) throw Error('请提交最新任务步骤')
   const report = review(db, book, task)
   if (!row.proposal && report.status === 'validated') {
-    db.submitStep(book, task, step, data.objective, data.project, pause)
+    let notes: ReviewNotes | undefined
+    if (report.preflight) {
+      const result = reviewNotes(
+        report.preflight,
+        ticketFor(book, task, row.base, step, report.preflight),
+        input
+      )
+      if (result.error) return { ...report, status: 'blocked', next: result.error, reviewError: result.error }
+      notes = result.notes
+    }
+    db.submitStep(book, task, step, data.objective, data.project, pause, notes)
     return review(db, book, task)
   }
   return report
 }
+
 export function changesSince(db: Library, book: string, since: number, window = { offset: 0, limit: 20 }) {
   const head = db.head(book)
   if (!head) throw Error('首稿尚未采纳，暂无可比较的正史版本')

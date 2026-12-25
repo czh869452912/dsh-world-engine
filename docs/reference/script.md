@@ -29,7 +29,7 @@
 
 用 `world_read({script:true})` 按节点最后一个来源的时刻读剧本，用 `thread` 指定登记线 ID 或「正文」，还可加 `query`、`offset` 和 `draft`。`world_read({threads:true})` 返回行内的节点引用和筛选参数。要核对全文，使用 `world_read({refs:["beat:pass"]})`。
 
-以下是 `world_edit` 的参数。只设计剧情时可将这一步的 `draft` 直接送审，无需 `scene`、`work.plan` 或 `work.write`。
+以下是 `world_edit` 的参数。关闭手稿自动跟随且只设计剧情时，对这一步的 `draft` 完成[剧情复核](agent.md#送审前复核剧情)即可送审，无需 `scene`、`work.plan` 或 `work.write`。
 
 ```json
 {
@@ -159,11 +159,19 @@
 }
 ```
 
-最后调用 `world_submit`，只送审一次。作者明确只要剧情大纲或场次计划时，可在第一步只提交节点与编排。
+最后用 `world_read({draft:"DRAFT_2",preflight:true})` [复核最新稿](agent.md#送审前复核剧情)，把返回的 `preflightReport.preflight` 替换到下例。陆七取走关印，旗讯也已送达，尚未发生人物之间的关系更新。按 `required` 补充理由，调用 `world_submit` 一次送审。
 
 ```json
-{ "draft": "DRAFT_2" }
+{ "draft": "DRAFT_2", "preflight": "REVIEW_CODE", "relations": "罗岚刚发现关印不在匣中，尚不知道谁拿走了印。" }
 ```
+
+## 手稿自动跟随
+
+「创作设置」中可授权主对话在推进剧情的同一份草稿中同步写主手稿。默认关闭。按会话与世界线保存，新任务固定当时的视角和要求。切换设置不改变已开始的草稿。独立写稿者仍须逐场核准材料。
+
+- `world_read()` 的 `script.manuscriptFollow` 提供 `view:"external"`、`view:"narrator"` 或 `pov` 人物 ID。为每个新增且已裁决的明线现场准备匹配的独立 `facets`。人物只能使用自己的感知。缺少合适材料时保留草稿，核对人物是否在场。
+- `validation.follow` 提供 `total`、`remaining` 和首批 `missing`。如有 `plan`，按需要整合相邻场次，使用 `work.plan` 和 `world_read({draft,scene:{unit}})`。用 `work.write` 写主手稿，用 `uses` 将每场实际使用的片段对应到段落与原句。只列在 `beats`、只有阶段稿、仅有过期引文或其他视角都不满足。
+- 纯场外、未来安排、简记和补建既有事件不触发。旧稿在「场记与关联」按需引用到对话。已有原文只补实际采用的引文，保留原文、其他引文和世界事件。作品证据变更后仍按原流程复核。
 
 ## 作者读什么，写稿者读什么
 

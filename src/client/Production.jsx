@@ -1,3 +1,4 @@
+import { pointOfView, defaultSettings } from '../project/preferences.ts'
 import React, { useMemo, useState } from 'react'
 import { changes } from '../project/changes.ts'
 import { blockChanges } from '../project/productionChanges.ts'
@@ -60,7 +61,8 @@ function Evidence({
   cite,
   visitWork,
   go,
-  continuation
+  continuation,
+  manuscript
 }) {
   const { name, track, bySource, label } = directory
   const fact = (key, before, after) => {
@@ -114,6 +116,7 @@ function Evidence({
             <small>
               {beat.state}
               {beat.works.length > 0 && ' · ' + beat.works.length + ' 场改编'}
+              {manuscript && <span className="dwManuscriptState"> · {manuscript.label}</span>}
             </small>
           </span>
         }
@@ -121,6 +124,7 @@ function Evidence({
         <div className="dwRecordBody">
           {(cite || visitWork || go) && (
             <div className="dwProdLinks dwSceneActions">
+              {manuscript?.action}
               {cite && <button onClick={() => cite(false, beat)}>引用到对话</button>}
               {visitWork &&
                 beat.works.map(({ work, unit }) => (
@@ -575,6 +579,7 @@ function SceneIndex({ list, times, beat, selectBeat }) {
 export function Production({
   data,
   initial,
+  preferences,
   memory,
   returning,
   run,
@@ -682,9 +687,9 @@ export function Production({
     if (!row && !initial && !memory.section) return
     const id = requestAnimationFrame(() => {
       const selector = { plan: '.dwUnit', samples: '.dwSamples', bindings: '.dwCoverage' }[memory.section]
-      const target = container.current?.querySelector(
-        selector ?? (row ? '[data-linked=true]' : '[data-current=true]')
-      )
+      const target =
+        container.current?.querySelector('[data-source-step=true]') ??
+        container.current?.querySelector(selector ?? (row ? '[data-linked=true]' : '[data-current=true]'))
       if (target) reveal(target, row ? 'nearest' : 'start')
     })
     return () => cancelAnimationFrame(id)
@@ -723,6 +728,71 @@ export function Production({
       fail(String(e))
     } finally {
       lock(false)
+    }
+  }
+  const adapt = async (b, existing) => {
+    fail('')
+    try {
+      const perspective = JSON.stringify(pointOfView(data.authorSettings ?? defaultSettings))
+      await ask(
+        reference(
+          existing?.written ? '补手稿对照' : '写成手稿',
+          caption(b),
+          { script: true, beat: b.id },
+          '用 world_read({line,base,script:true,beat}) 核对这场已采纳剧本和现有编排，保留事件和时序，不重复推演。' +
+            (existing?.written
+              ? '用 world_read({line,base,scene:{unit},manuscript:true}) 对照主手稿场次 ' +
+                JSON.stringify(existing.unit) +
+                ' 的原段，补充实际取材的 picks 和 uses，逐条给出 pick、row 和 quote。保留已有引文和手稿原文，缺少对应文字时说明，勿补造。'
+              : '将本场写成主手稿，视角 ' +
+                perspective +
+                '。核对现有编排和章节顺序，按需用 beat.step 补足本视角能感知的 facets，用 work.plan 选 picks，按简报用 work.write 写完整段落，uses 按实际原句定位。保留已有手稿。') +
+            '沿用同一草稿完成后按回执送审。'
+        )
+      )
+    } catch (e) {
+      fail(String(e))
+    }
+  }
+  const manuscriptLink = (b) => {
+    if (
+      b.history?.kind !== 'scene' ||
+      b.history.stage ||
+      !b.threads.includes('正文') ||
+      !b.sources.every((ref) => index.events.has(ref.slice(6)))
+    )
+      return null
+    const uses = Array.from(directory.usage.get(b.id)?.values() ?? [])
+      .flat()
+      .filter(({ w, e }) => w.id === 'main' && e.active && directory.pageIndex.has(e.page))
+      .map(({ e }) => directory.pageIndex.get(e.page))
+      .sort((a, b) => a - b)
+    const existing = directory.manuscript.get(b.id)
+    if (uses.length)
+      return {
+        label: '手稿第 ' + (uses[0] + 1) + ' 段',
+        action: (
+          <button
+            className="dwSceneManuscript"
+            data-return-key={'manuscript:' + b.id}
+            onClick={() => openPassage(uses[0])}
+          >
+            手稿 · 第 {uses[0] + 1} 段{new Set(uses).size > 1 ? ' 等' : ''} ↗
+          </button>
+        )
+      }
+    if (!ask || !base || missingTarget) return null
+    return {
+      label: existing?.written ? '已编排 · 待对照' : '写成手稿',
+      action: (
+        <button
+          className="dwSceneManuscript"
+          title="引用本场和写作要求到对话，确认后发送"
+          onClick={() => adapt(b, existing)}
+        >
+          {existing?.written ? '已编排 · 补对照' : '写成手稿'} ↗
+        </button>
+      )
     }
   }
   const onStep = async (b, s) => {
@@ -784,6 +854,11 @@ export function Production({
           </select>
         ) : (
           <strong>{work?.title ?? (hasNodes ? '世界剧本' : '剧本与作品')}</strong>
+        )}
+        {!lens && !work && preferences && data.scriptEnabled && (
+          <button className="dwAuthorShortcut" aria-haspopup="dialog" onClick={preferences}>
+            手稿跟随 · {data.authorSettings?.follow ? '开' : '关'}
+          </button>
         )}
         {!!base && !lens && !missingTarget && !!work && (
           <button className="primary" disabled={busy} onClick={() => cite()}>
@@ -1010,6 +1085,7 @@ export function Production({
                           <Evidence
                             beat={index.inspect(b)}
                             current={b === beat}
+                            manuscript={manuscriptLink(b)}
                             continuation={continues(b, list[n - 1])}
                             ordinal={n + 1}
                             at={times.get(b.id)}

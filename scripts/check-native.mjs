@@ -56,6 +56,11 @@ try {
     const size = process.argv[process.argv.indexOf('--workspace') + 1]
     measure = workspaceFixture(env.DSH_WORLD_DB, Number(!size || size.startsWith('--') ? 5000 : size))
   }
+  if (process.argv.includes('--follow')) {
+    assert.ok(!live && !workspace)
+    const { seedFollow } = await import('./check-follow.mjs')
+    seedFollow(env.DSH_WORLD_DB)
+  }
   if (process.argv.includes('--reading')) {
     assert.ok(!live && !workspace)
     const { seedReading } = await import('./check-reading.mjs')
@@ -157,6 +162,11 @@ try {
   if (workspace) {
     await measure.check(page)
     assert.deepEqual(errors, [])
+  } else if (process.argv.includes('--follow')) {
+    const { checkFollow } = await import('./check-follow.mjs')
+    await checkFollow(page, env.DSH_WORLD_DB)
+    assert.deepEqual(errors, [])
+    console.log('Official DSH Web passed: settings, manuscript follow, preflight, paragraph and map links')
   } else if (process.argv.includes('--reading')) {
     const { checkReading } = await import('./check-reading.mjs')
     await checkReading(page)
@@ -213,9 +223,11 @@ try {
       const processLog = page.locator('.dwHistoryRun').first()
       await processLog.getByText('创作过程').click()
       await processLog.getByRole('button', { name: /第 2 次操作/ }).click()
-      await processLog.locator('.dwRunFocus').getByText(/校验通过/).waitFor()
+      await processLog.locator('.dwRunFocus').getByText(/待复核剧情/).waitFor()
+      await processLog.getByRole('button', { name: /第 3 次操作/ }).click()
+      await processLog.locator('.dwRunFocus').getByText(/送审前复核/).waitFor()
       await processLog.getByText('逐项记录').click()
-      assert.equal(await processLog.locator('li').count(), 3)
+      assert.equal(await processLog.locator('li').count(), 4)
       await processLog.locator('.dwCheckpoint').getByText('已送审', { exact: true }).waitFor()
       await processLog.getByText('创作过程').click()
       await page.setViewportSize({ width: 390, height: 844 })

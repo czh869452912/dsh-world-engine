@@ -1,3 +1,4 @@
+import { checked } from './preflight-fixture.mjs'
 import { scriptedScene } from '../scripts/fixture-scene.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -245,7 +246,7 @@ test('direct dossier and passage reads carry small time-bound previews only on t
   assert.equal(findHero(await read({ draft, passage: 'late-1' })).counts.object, 19)
   assert.equal(findHero(await read({ draft, refs: [hero], at: 1 })).counts.object, 20)
   assert.equal(findHero(await read({ draft, refs: [hero] })).counts.object, 19)
-  const result = await invoke('world_submit', { draft, pause: '本次只核对船上物品交接。' })
+  const result = await invoke('world_submit', await checked(invoke, draft))
   assert.equal(result.status, 'pending', JSON.stringify(result))
   db.decide(result.request, true)
   assert.equal(db.head(book).through, 2)

@@ -1,3 +1,4 @@
+import { pointOfView } from '../project/preferences.js'
 import { workReview } from '../project/workReview.js'
 import { scriptIndex, scriptTimeline } from '../project/script.js'
 import { coverageCounts } from '../project/coverage.js'
@@ -204,10 +205,11 @@ function priorityThreads(v: View) {
     .sort((a, b) => Number(!!b.why) - Number(!!a.why))
 }
 
-export function authorBrief(db: Library, head: NonNullable<ReturnType<Library['head']>>) {
+export function authorBrief(db: Library, head: NonNullable<ReturnType<Library['head']>>, session?: string) {
   const { book, project: p, through } = head
   const base = head.base + 1
   const coverage = coverageCounts(head)
+  const settings = db.authorSettings(session, book)
   const active = new Set(db.registry.forView(head).map((d) => d.id))
   const focus = new Set(db.origin(book)?.anchors ?? [])
   const omitted: Record<string, number> = {}
@@ -223,7 +225,14 @@ export function authorBrief(db: Library, head: NonNullable<ReturnType<Library['h
         count: p.beats?.length ?? 0,
         unboundScenes: coverage.unbound,
         coverage,
-        next: '用 world_read({script:true}) 查剧本。新场用 beat.put 的 history.kind=scene 连写动作、原话和回应。仅按作者要求用 work.plan、work.write 演绎作品。'
+        ...(settings.complete && { requireCompleteScene: true }),
+        ...(settings.follow && { manuscriptFollow: pointOfView(settings) }),
+        next:
+          '用 world_read({script:true}) 查剧本。新场用 beat.put 的 history.kind=scene 连写动作、原话和回应。' +
+          (settings.follow
+            ? '已开启手稿自动跟随，按 manuscriptFollow 视角补足 facets 并沿用同稿写主手稿。'
+            : '仅按作者要求用 work.plan、work.write 演绎作品。') +
+          '推进后按回执 preflight 复核最新稿再送审。'
       }
     }),
     currentChapter: lastChapter(p.passages),

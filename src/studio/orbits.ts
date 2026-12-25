@@ -1,3 +1,4 @@
+import { nodeFor } from '../knowledge/neighborhood.js'
 import type { Entry, Target, neighborhood } from '../knowledge/neighborhood.js'
 
 export type SpacePoint = { x: number; y: number; z: number }
@@ -27,7 +28,7 @@ export interface Star {
 export interface Arc {
   from: Star
   to: Star
-  kind: 'cause' | 'message' | 'person' | 'place' | 'relation'
+  kind: 'cause' | 'message' | 'person' | 'place' | 'relation' | 'entity'
 }
 
 // Indices depend only on first appearance, so replay adds to an existing sky.
@@ -37,7 +38,9 @@ export function constellation(entries: Entry[], graph: ReturnType<typeof neighbo
   const events = new Map<Entry, Star>(),
     ids = new Map<string, Star>()
   const people = new Map<string, Star>(),
-    sites = new Map<string, Star>()
+    sites = new Map<string, Star>(),
+    entities = new Map<string, Star>()
+  const nodes = { person: people, place: sites, entity: entities }
   const arcs: Arc[] = []
   const step = 2.399963229728653
   const used = new Map<number, number>()
@@ -59,14 +62,15 @@ export function constellation(entries: Entry[], graph: ReturnType<typeof neighbo
   }
   for (const [kind, refs, dest] of [
     ['person', graph.people, people],
-    ['place', graph.sites, sites]
+    ['place', graph.sites, sites],
+    ['entity', graph.entities, entities]
   ] as const) {
     for (const name of refs.keys()) {
-      const band = kind === 'person' ? 6 : 7
+      const band = kind === 'person' ? 6 : kind === 'place' ? 7 : 8
       const { r, y } = bands[band]
       const star: Star = {
         target: { kind, name },
-        title: name,
+        title: graph.title({ kind, name }),
         band,
         point: orbit(step * dest.size + (band === 6 ? -0.32 : 0.85), r, y)
       }
@@ -75,21 +79,27 @@ export function constellation(entries: Entry[], graph: ReturnType<typeof neighbo
     }
   }
   const active =
-    selected.kind === 'event'
-      ? events.get(selected.entry)
-      : selected.kind === 'person'
-        ? people.get(selected.name)
-        : sites.get(selected.name)
+    selected.kind === 'event' ? events.get(selected.entry) : nodes[selected.kind].get(selected.name)
   function link(from: Star | undefined, to: Star | undefined, kind: Arc['kind']) {
     if (from && to && from !== to) arcs.push({ from, to, kind })
+  }
+  const node = (ref: string) => {
+    const { kind, name } = nodeFor(ref)
+    return nodes[kind].get(name)
   }
   for (const [entry, star] of events) {
     for (const id of entry.event?.causes ?? []) link(ids.get(id), star, 'cause')
     for (const id of entry.event?.informedBy ?? []) link(ids.get(id), star, 'message')
-    if (entry.relation) link(people.get(entry.relation[0]), people.get(entry.relation[1]), 'relation')
+    for (const tie of entry.scene?.ties ?? []) link(node(tie.from), node(tie.to), 'relation')
+    for (const place of entry.scene?.credits ?? [])
+      if (place.ref.startsWith('location:')) link(star, node(place.ref), 'place')
+    if (!entry.scene && entry.relation)
+      link(people.get(entry.relation[0]), people.get(entry.relation[1]), 'relation')
   }
   for (const [name, refs] of graph.people)
     for (const e of refs) link(people.get(name), events.get(e), 'person')
+  for (const [name, refs] of graph.entities)
+    for (const e of refs) link(entities.get(name), events.get(e), 'entity')
   for (const [name, site] of graph.here) link(people.get(name), sites.get(site), 'place')
   // Bound rendering cost while retaining the active neighborhood and recent records.
   const adjacent = arcs.filter((a) => a.from === active || a.to === active)
@@ -99,7 +109,7 @@ export function constellation(entries: Entry[], graph: ReturnType<typeof neighbo
     visible.add(a.from)
     visible.add(a.to)
   }
-  for (const list of [people, sites]) for (const s of [...list.values()].slice(-12)) visible.add(s)
+  for (const list of [people, sites, entities]) for (const s of [...list.values()].slice(-12)) visible.add(s)
   for (let i = stars.length - 1; i >= 0 && visible.size < 96; i--) visible.add(stars[i])
   const links = arcs.filter((a) => visible.has(a.from) && visible.has(a.to))
   return {
@@ -123,5 +133,6 @@ export const bands = [
   { r: 0.92, y: 0.18 },
   { r: 0.51, y: -0.04 },
   { r: 0.63, y: -0.36 },
-  { r: 0.79, y: 0.37 }
+  { r: 0.79, y: 0.37 },
+  { r: 0.5, y: 0.29 }
 ]
