@@ -260,11 +260,12 @@ export function Submission({ receipt, sessionId, send, openWorld, subscribe, ask
             <small>另有 {card.production.omitted.units} 场，请在详情中核对。</small>
           )}
           <ProductionDiff
+            works={card.production.works}
             rows={card.production.diff?.changes}
             omitted={card.production.diff?.omitted}
             lossCount={card.production.diff?.losses}
           />
-          {card.fields.length === 1 && card.fields[0] === 'works' && <small>主手稿正文与世界事件不变</small>}
+          {card.fields.length === 1 && card.fields[0] === 'works' && <small>原手稿段落与世界事件不变</small>}
           {!!(card.production.totalBeats || card.production.remaining) && (
             <small>
               {[

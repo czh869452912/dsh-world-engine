@@ -1,3 +1,5 @@
+import { viewpointWriter } from './viewpoint.js'
+import { trackJourney } from './persistence.js'
 import { authorBrief, deliverySummary } from '../application/brief.js'
 import {
   checkScriptInput,
@@ -125,7 +127,7 @@ function editError(error: unknown, draft?: string, operations?: Record<string, u
       hints.join('')
   )
 }
-function receipt(r: ReturnType<typeof review>, phase: 'read' | 'edit' | 'submit' = 'read', auto = false) {
+function receipt(r: ReturnType<typeof review>, phase: 'read' | 'edit' | 'submit' = 'read') {
   const { task, step, next: legacyNext, latestStep, preflight, ...rest } = r
   const { details: _details, ...summary } = preflight ?? {}
   const clock = r.changes
@@ -200,44 +202,69 @@ function receipt(r: ReturnType<typeof review>, phase: 'read' | 'edit' | 'submit'
         (target.brief ? '按 production.next.brief 的可见材料' : '先 world_read({scene:{work,unit},draft})') +
           '，仅在交付范围内沿用最新 draft 写 work.write。仅要大纲或编排才可停在节点。影视剧本写 screenplay，分镜写 storyboard。')
       : ''
-  const scenes = r.writing?.scenes
-  const pace =
-    auto &&
-    phase === 'edit' &&
-    scenes &&
-    scenes < 3 &&
-    r.status === 'validated' &&
-    !r.validation.results.some((v) => v.check.kind === 'scenes')
-      ? '本稿已写 ' + scenes + ' 场。若作者未限定场数且情节尚未收束，可沿用最新 draft 继续到约 3 场。'
+  const journey = r.validation.journey
+  const { records, ...pulse } = journey ?? {}
+  const follow = r.validation.follow
+  // The parent schedules a job. Do not repeatedly serialize a child's
+  // selection, film directions or plan back into the main conversation.
+  const brief =
+    follow?.isolated && follow.plan
+      ? {
+          ...follow,
+          profile: undefined,
+          plan: {
+            unit: follow.plan.unit,
+            beats: follow.plan.beats,
+            before: follow.plan.before,
+            materials: follow.plan.picks.length
+          }
+        }
+      : follow
+  const candidates = journey && !journey.complete && preflight?.details
+  const isolatedFollow = r.validation.follow?.volumes.some((v) => v.isolated)
+  const priority = r.followPause
+    ? '手稿跟随已暂停，等待作者决定。'
+    : !latestStep && r.status === 'blocked' && journey && !journey.complete
+      ? journey.next
       : ''
   return JSON.stringify({
     ...rest,
+    validation: { ...r.validation, follow: brief, journey: !journey || phase === 'read' ? journey : pulse },
+    ...(candidates && {
+      parallelCandidates: {
+        threads: candidates.threads.slice(0, 2),
+        outside: candidates.outside.slice(0, 3),
+        signals: candidates.signals.slice(0, 2),
+        goals: candidates.goals.slice(0, 2),
+        next: '每次推进前从这些人物的目标、行动机会和已送达消息出发。没有现成线也可建 thread 档案和独立现场，写到下一步影响。有依据再让主角获知。'
+      }
+    }),
     ...(preflight && { preflight: summary }),
     ...(sent && rest.production && { production: { ...rest.production, next: undefined, beats: undefined } }),
-    ...(sent && rest.writing && { writing: { ...rest.writing, ending: undefined } }),
+    ...((sent || isolatedFollow) && rest.writing && { writing: { ...rest.writing, ending: undefined } }),
     ...(sent && rest.evolution && { evolution: { ...rest.evolution, candidates: undefined } }),
     draft: encode(task, step),
     step,
     ...(latestStep && { latestDraft: encode(task, latestStep) }),
     next:
       ('reviewError' in r && r.reviewError) ||
+      priority ||
       (!latestStep &&
         r.status === 'blocked' &&
         r.validation.totalProduction === 1 &&
-        r.validation.follow?.remaining &&
+        (r.validation.follow?.remaining || r.validation.follow?.order) &&
         'next' in r.validation.follow &&
         '手稿自动跟随已开启。' + r.validation.follow.next) ||
-      pace +
-        (prepare ||
-          (!preflight && r.evolution?.check && r.status === 'validated' && !latestStep
-            ? '尚未送审。检查 evolution.candidates 和场外人物。若有进展，用 world_edit({draft,changes:[{op:"thread.step",id,thread,origin,actor,title,detail}]})，origin 用本场 scene-场景ID，同刻推进，勿提前写入正文。若作者限定只写主线或没有合理变化，用 world_submit({draft,pause:"暂缓理由"})。'
-            : clock.earlyQuotes?.length && r.status === 'validated'
-              ? '有段落早于人物收到的消息却出现其中的原句，见 changes.earlyQuotes。核对段落时刻，用 passage.link 将段落关联到正确时刻的事件。若有意倒叙可保留。' +
-                next
-              : clock.scenes?.some((s) => s.check) && r.status === 'validated' && !latestStep
-                ? '正文有改动，changes.scenes 中 check 是摘要未变的首个改写段号。如情节变化，请用 scene.describe 同步场景摘要。' +
-                  next
-                : next))
+      prepare ||
+      (!preflight && r.evolution?.check && r.status === 'validated' && !latestStep
+        ? '尚未送审。检查 evolution.candidates 和场外人物。若有进展，用 world_edit({draft,changes:[{op:"thread.step",id,thread,origin,actor,title,detail}]})，origin 用本场 scene-场景ID，同刻推进，勿提前写入正文。若作者限定只写主线或没有合理变化，用 world_submit({draft,pause:"暂缓理由"})。'
+        : clock.earlyQuotes?.length && r.status === 'validated'
+          ? '有段落早于人物收到的消息却出现其中的原句，见 changes.earlyQuotes。核对段落时刻，用 passage.link 将段落关联到正确时刻的事件。若有意倒叙可保留。' +
+            next
+          : clock.scenes?.some((s) => s.check) && r.status === 'validated' && !latestStep
+            ? '正文有改动，changes.scenes 中 check 是摘要未变的首个改写段号。如情节变化，请用 scene.describe 同步场景摘要。' +
+              next
+            : next)
   })
 }
 export function registerCompact(
@@ -246,6 +273,8 @@ export function registerCompact(
   resolve: (exec: { agent?: { session: { id: string } } }) => string,
   sessions = false
 ) {
+  const write = sessions ? viewpointWriter(ctx, db) : undefined
+  const track = sessions && typeof ctx.on === 'function' ? trackJourney(ctx, db) : undefined
   const scriptEnabled = () => db.registry.domains.some((d) => d.id === 'script')
   const visibleCommand = (op: string) => !scriptEnabled() || !['chapter.append', 'thread.step'].includes(op)
   const unbound = (session?: string) => (sessions && session && !db.bound(session) ? session : undefined)
@@ -876,7 +905,7 @@ export function registerCompact(
     defineTool({
       name: 'world_edit',
       description:
-        '原子保存。首次省略 draft，修订只传最新 draft 和 changes。' +
+        '原子保存。首次省略 draft，修订用最新 draft 和 changes。自动推进另给 milestones 或 reached。只更新进度、暂停或补写起步可用 changes:[]。' +
         scriptGuide +
         '新行动给 attempt，已有事件用 sources:["event:pass"]，步骤 links:[{ref,role}] 标明对象和道具。小说用 work.write(unit,paragraphs)。passage.write 只改原段。' +
         '新档 {op:"entity.put",kind:"character",id:"lin",name:"林岚",profile:{性别:"女",身份:"水手"}}。局部 {op:"entity.patch",ref:"character:lin",profile:{身份:"船长"}}。关系 {op:"relation.put",id,from,to,label}。其他格式见 world_read({capabilities:[]})。',
@@ -891,6 +920,30 @@ export function registerCompact(
           }
         }),
         objective: { ...str, description: '仅首步填写本轮目标，后续沿用。' },
+        milestones: {
+          ...strings,
+          description: '自动推进首次按顺序列出本轮要发生的变化，末项为作者预期停笔处。每项可跨多场。'
+        },
+        reached: {
+          ...objects,
+          items: {
+            ...objects.items,
+            properties: { index: num, beat: str, step: str, change: str, parallel: str, wait: str }
+          },
+          description:
+            '按序标记达成项。index 从 1 计，给目标现场的动作或对白 beat、step 和实际 change。另给场外现场 parallel 或暂缓依据 wait。'
+        },
+        hold: { ...str, description: '仅在需要作者决定、被要求暂停或遇阻时记录具体原因。' },
+        writeView: {
+          type: 'boolean',
+          description:
+            '先核对 checkPerceptions。仅在 validation.follow.isolated 有 plan 时，用 draft、writeView:true 和 changes:[] 调用授权视角子智能体写下一场。'
+        },
+        chapter: {
+          ...str,
+          description: '仅 writeView:true 且当前视角 work 为 main 时，用于另起新章。省略则接续原章。'
+        },
+        catchUp: { type: 'boolean', description: '仅补写手稿时传 true，不新增剧情。' },
         checks: {
           ...objects,
           items: { ...objects.items, properties: { kind: str } },
@@ -914,7 +967,49 @@ export function registerCompact(
         }
       },
       output,
-      async execute({ title, line, base, draft, objective, checks, changes }, exec) {
+      async execute(
+        {
+          title,
+          line,
+          base,
+          draft,
+          objective,
+          checks,
+          changes,
+          milestones,
+          reached,
+          hold,
+          catchUp,
+          chapter,
+          writeView
+        },
+        exec
+      ) {
+        if (chapter !== undefined && !writeView) throw Error('普通写稿请把 chapter 放在 work.write 操作内。')
+        if (writeView) {
+          if (
+            !write ||
+            !draft ||
+            changes.length ||
+            milestones ||
+            reached ||
+            hold ||
+            catchUp ||
+            title ||
+            checks ||
+            objective
+          )
+            throw Error('独立视角写稿只需最新 draft、writeView:true 和 changes:[]。')
+          const book = resolve(exec)
+          current(book, base)
+          if (line !== undefined && line !== book) throw Error('请重新核对世界线')
+          const { task, step } = decode(draft)
+          const report = await write(exec, book, task, step, chapter)
+          if (exec.agent)
+            db.record(book, exec.agent.session.id, exec.name, exec.callId, undefined, report.base)
+          track?.(exec.agent, book, report)
+          return receipt(report, 'edit')
+        }
         const save = (book: string) => {
           const head = current(book, base)
           if (
@@ -993,8 +1088,15 @@ export function registerCompact(
                   ? sessions
                     ? undefined
                     : objective
-                  : (objective ?? draftObjective(operations, writes.length > 0)),
+                  : (objective ??
+                    (catchUp
+                      ? '补齐所选视角手稿'
+                      : (milestones?.at(-1) ?? draftObjective(operations, writes.length > 0)))),
                 checks: criteria,
+                milestones,
+                reached,
+                hold,
+                catchUp,
                 operations
               },
               true,
@@ -1005,7 +1107,8 @@ export function registerCompact(
           }
           if (exec.agent)
             db.record(book, exec.agent.session.id, exec.name, exec.callId, undefined, report.base)
-          return receipt(report, 'edit', sessions && db.writingMode(exec.agent?.session.id) === 'auto')
+          track?.(exec.agent, book, report)
+          return receipt(report, 'edit')
         }
         const session = unbound(exec.agent?.session.id)
         if (session && !draft && line === undefined && (base === undefined || base === 0))
@@ -1054,6 +1157,7 @@ export function registerCompact(
             r.request ?? undefined,
             r.base
           )
+        track?.(exec.agent, book, r)
         return receipt(r, 'submit')
       }
     })

@@ -252,9 +252,9 @@ export function Manuscript({
           <div className="dwDraft">
             {draft.unit && (
               <label>
-                追加到主手稿场次
+                追加到本稿场次
                 <select
-                  aria-label="追加到主手稿场次"
+                  aria-label="追加到本稿场次"
                   value={draft.unit}
                   onChange={(e) => edit({ ...draft, unit: e.target.value })}
                 >

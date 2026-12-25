@@ -1,3 +1,4 @@
+import { perspectiveNames } from '../project/preferences.ts'
 import { reference } from './composer.js'
 import React, { useState } from 'react'
 import { Revisions } from './Revisions.jsx'
@@ -20,7 +21,10 @@ export async function requestRevision({ task, step, head, status, request }, ask
       '修订草稿',
       latest.objective + ' · 第 ' + step + ' 步',
       { draft: task + '@' + step },
-      '先用 world_read({line,base,draft}) 核对原稿和作者意见。按本轮要求用 world_edit({draft,changes}) 直接修订这份草稿，保留无关内容，回执有 preflight 则先用 world_read({draft,preflight:true}) 复核，再用最新 draft 和复核结果一次 world_submit 重新送审。仅讨论时不改稿，版本已变时先告知作者。'
+      (latest.validation?.journey
+        ? '沿用本稿的 validation.journey，从未完成的目标继续，保留已完成的场和人物视角。'
+        : '') +
+        '先用 world_read({line,base,draft}) 核对原稿和作者意见。按本轮要求用 world_edit({draft,changes}) 直接修订这份草稿，保留无关内容，回执有 preflight 则先用 world_read({draft,preflight:true}) 复核，再用最新 draft 和复核结果一次 world_submit 重新送审。仅讨论时不改稿，版本已变时先告知作者。'
     )
   )
   return true
@@ -193,6 +197,7 @@ export function DraftActions({ report, ask, action, inspect, fail }) {
   const [busy, setBusy] = useState(false)
   const [selected, choose] = useState([])
   const { task, step, status, writing } = report
+  const follow = report.validation.follow
   const [check, setCheck] = useState(null)
   const [notes, setNotes] = useState({})
   const ticket = check?.preflight
@@ -239,11 +244,71 @@ export function DraftActions({ report, ask, action, inspect, fail }) {
         </p>
       )}
       {report.feedback && <p>作者意见 · {report.feedback}</p>}
-      {!!report.validation.follow && (
-        <small>
-          手稿跟随 · 已定位 {report.validation.follow.total - report.validation.follow.remaining} /{' '}
-          {report.validation.follow.total} 场
-        </small>
+      {report.followPause && <p>跟随暂停 · {report.followPause}</p>}
+      {report.validation.journey && (
+        <details className="dwJourneyReview">
+          <summary>
+            推进目标 · {report.validation.journey.done} / {report.validation.journey.total}　明线{' '}
+            {report.validation.journey.scenes} 场 · 支线 {report.validation.journey.sideScenes} 场
+          </summary>
+          {report.validation.journey.hold && <p>暂停 · {report.validation.journey.hold}</p>}
+          {report.validation.journey.records.map((r, i) => (
+            <div key={i}>
+              <b>
+                {r.beat ? '已完成' : i === report.validation.journey.done ? '当前' : '待推进'}　{r.goal}
+              </b>
+              {r.beat && (
+                <p>
+                  {r.change}
+                  <br />
+                  <small>
+                    {report.journeyLabels?.[i] ? (
+                      <>
+                        T{report.journeyLabels[i].at} · {report.journeyLabels[i].scene} ·{' '}
+                        {report.journeyLabels[i].actor}
+                        {r.change !== report.journeyLabels[i].action && (
+                          <>
+                            <br />
+                            {report.journeyLabels[i].action}
+                          </>
+                        )}
+                      </>
+                    ) : (
+                      r.beat + ' / ' + r.step
+                    )}
+                  </small>
+                </p>
+              )}
+              {r.parallel && <small>并行现场 · {report.journeyLabels?.[i]?.parallel ?? r.parallel}</small>}
+              {r.wait && <small>场外暂缓 · {r.wait}</small>}
+            </div>
+          ))}
+        </details>
+      )}
+      {follow && (
+        <details className="dwJourneyReview">
+          <summary>
+            手稿跟随 · 已定位 {follow.total - follow.remaining} / {follow.total} 场
+            {!!follow.backlog && ' · 旧场待补 ' + follow.backlog}
+            {follow.volumes?.length > 1 && ' · ' + follow.volumes.length + ' 个视角'}
+          </summary>
+          {follow.volumes?.map((v) => {
+            const card = report.followLabels?.find((c) => c.work === v.work)
+            return (
+              <div key={v.work}>
+                <b>
+                  {card?.title ?? perspectiveNames[v.view] ?? v.pov}
+                  {card?.primary && ' · 主稿'}
+                </b>
+                <p>
+                  {v.total - v.remaining} / {v.total} 场{v.backlog > 0 && ' · 待补 ' + v.backlog + ' 场'}
+                  {v.isolated && ' · 独立写作'}
+                </p>
+              </div>
+            )
+          })}
+          {!!follow.checkPerceptions?.length && <p>写稿前请核对视角人物的感知和对白。</p>}
+        </details>
       )}
       {report.preflight && status === 'validated' && !report.latestStep && (
         <Preflight check={check ?? report.preflight} {...{ ticket, notes, setNotes, busy }} />
@@ -269,7 +334,7 @@ export function DraftActions({ report, ask, action, inspect, fail }) {
               />
               <span>
                 <small>
-                  T{at} · {perception[via] ?? (scope === 'external' ? '外部观察' : '叙述者')} · {source}
+                  T{at} · {perception[via] ?? perspectiveNames[scope]} · {source}
                 </small>
                 {link.shot ? '镜头 ' + link.shot : '第 ' + link.row + ' 行'} · “{link.quote}”
               </span>

@@ -52,7 +52,7 @@ test('writing preferences follow the conversation before and after binding, with
   assert.match(context('b'), /创作倾向「通用」/)
   run({ op: 'writingMode', mode: 'auto' })
   run({ op: 'writingMode', mode: 'story' }, 'b')
-  assert.match(context('a'), /创作倾向「自动推进」.*约 3 场.*明确要求优先.*讨论时不建稿/)
+  assert.match(context('a'), /创作倾向「自动推进」.*milestones.*不预设场数.*明确要求优先.*讨论时不建稿/)
   assert.match(context('b'), /创作倾向「故事推进」/)
   assert.doesNotMatch(context(), /创作倾向/)
   assert.doesNotMatch(context('a'), /accepted/)
@@ -60,10 +60,38 @@ test('writing preferences follow the conversation before and after binding, with
   assert.equal(db.list().length, 1)
   const scene = scriptedScene({ actor: 'zhou', id: 'dawn', at: 1, paragraphs: ['司机醒了。', '天还没亮。'] })
   const before = context('a')
-  const one = await invoke('world_edit', { changes: scene })
+  scene[0].scene.view = 'external'
+  scene[0].scene.picks = [{ beat: 'dawn', step: 'rise', facet: 'awake' }]
+  scene[0].history = {
+    format: 1,
+    kind: 'scene',
+    act: 'day',
+    heading: '内景 · 车站 · 黎明',
+    present: ['zhou'],
+    start: '车站还没开门。',
+    silent: true,
+    steps: [
+      {
+        id: 'rise',
+        kind: 'action',
+        actor: 'zhou',
+        text: '周宁揉了揉眼睛，从长椅上坐起来。',
+        facets: [{ id: 'awake', scope: 'external', text: '司机醒了。' }]
+      }
+    ],
+    end: '周宁醒了。'
+  }
+  const one = await invoke('world_edit', {
+    changes: scene,
+    milestones: ['司机醒来'],
+    reached: [
+      { index: 1, beat: 'dawn', step: 'rise', change: '司机醒来坐起', wait: '车站尚未开门，其他人未到班' }
+    ]
+  })
   assert.equal(one.status, 'validated')
   assert.equal(one.writing.scenes, 1)
-  assert.match(one.next, /可沿用最新 draft 继续到约 3 场/)
+  assert.equal(one.validation.journey.complete, true)
+  assert.doesNotMatch(one.next, /约 3 场/)
   assert.equal(context('a'), before)
   const pending = await invoke('world_submit', await checked(invoke, one.draft))
   assert.equal(pending.status, 'pending', 'the author may stop after a single scene')

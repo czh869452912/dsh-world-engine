@@ -2,6 +2,7 @@ import { createServer } from 'node:http'
 import { inventoryFixture } from './fixture-inventory.mjs'
 import { filmFixture, shotFixture } from './fixture-film.mjs'
 import { productionFixture } from './fixture-production.mjs'
+import { progressionResponse } from './fixture-progression.mjs'
 import { followFixture } from './fixture-follow.mjs'
 import { letterFixture } from './fixture-history.mjs'
 import { scriptedScene } from './fixture-scene.mjs'
@@ -9,6 +10,7 @@ export const model = createServer(async (req, res) => {
   const chunks = []
   for await (const c of req) chunks.push(c)
   const r = JSON.parse(Buffer.concat(chunks).toString())
+  if (process.argv.includes('--progression') && progressionResponse(r, res)) return
   const messages = r.messages || []
   // The host also delivers context updates as user-role blocks between tool calls.
   const pinned = messages.some(
@@ -220,10 +222,27 @@ export const model = createServer(async (req, res) => {
     .find((t) => t.includes('自动推进故事，共写'))
   const discuss = !auto && messages.some((m) => m.role === 'user' && JSON.stringify(m.content).includes('只讨论潮汐'))
   const spontaneous = auto && messages.some((m) => m.role === 'user' && JSON.stringify(m.content).includes('"续写"'))
-  const scene = (i) => scriptedScene({
-    actor: 'p0', at: read(0).horizon + i, id: (spontaneous ? 'dock-' : 'ride-') + i,
-    scene: ['候船', '逆流', '灯塔'][i - 1], paragraphs: ['渡船航行的第 ' + i + ' 场。', '灯光闪过。']
-  })
+  const scene = (i) => {
+    const ops = scriptedScene({
+      actor: 'p0', at: read(0).horizon + i, id: (spontaneous ? 'dock-' : 'ride-') + i,
+      scene: ['候船', '逆流', '灯塔'][i - 1], paragraphs: ['渡船航行的第 ' + i + ' 场。', '灯光闪过。']
+    })
+    if (spontaneous) {
+      const b = ops[0]
+      b.history = {
+        format: 1, kind: 'scene', act: 'river', order: i, heading: '外景 · 船头 · 夜',
+        present: ['p0'], silent: true, start: '渡船迎着上游的水。',
+        steps: [{
+          kind: 'action', id: 'turn', actor: 'p0', text: '他推过舵柄，渡船调转了方向。',
+          facets: [{ id: 'seen', scope: 'external', text: '灯光闪过。' }]
+        }],
+        end: '渡船越过水面的亮处。'
+      }
+      b.scene.view = 'external'
+      b.scene.picks = [{ beat: b.id, step: 'turn', facet: 'seen' }]
+    }
+    return ops
+  }
   const inventory = messages.some((m) => m.role === 'user' && JSON.stringify(m.content).includes('核对本场道具'))
   const kit = inventory ? inventoryFixture(read, base) : null
   const film = messages.some((m) => m.role === 'user' && /旗讯.*12 ?秒/.test(JSON.stringify(m.content)))
@@ -256,9 +275,14 @@ export const model = createServer(async (req, res) => {
     ['world_read', {}],
     ['world_edit', {
       base, line: read(0).line, objective: '逆水行舟',
+      ...(spontaneous && { milestones: ['渡船逆流驶近灯塔'] }),
       checks: spontaneous ? undefined : JSON.parse(auto.replaceAll('\\','').match(/checks:(\[\{.+?\}\])/)?.[1] ?? '[]'), changes: scene(1)
     }],
-    ['world_edit', { draft: read(1).draft, changes: [...scene(2), ...scene(3)] }],
+    ['world_edit', { draft: read(1).draft, changes: [...scene(2), ...scene(3)],
+      ...(spontaneous && {
+        reached: [{ index: 1, beat: 'dock-3', step: 'turn', change: '渡船转向灯塔', wait: '岸上尚无人看见渡船' }]
+      })
+    }],
     ['world_submit', { draft: read(2).draft, pause: '聚焦渡船' }]
   ] : dossier ? [
     ['world_read', {}],
@@ -521,7 +545,7 @@ export const model = createServer(async (req, res) => {
     : production ? production.ok : inventory ? kit.ok :
     discuss ? latestMode === '自动推进' && JSON.stringify(messages).includes('只讨论时不建稿') :
     spontaneous ? latestMode === '自动推进' && JSON.stringify(messages).includes('创作倾向仅补足未说明的偏好') &&
-      read(0).currentChapter?.paragraphs === 7 && read(1).status === 'validated' &&
+      read(0).currentChapter?.paragraphs === 7 && read(1).validation?.journey?.done === 0 && read(1).status === 'blocked' &&
       read(2).status === 'validated' && read(3).status === 'pending' :
     auto ? latestMode === '设定优先' && read(1).status === 'blocked' && read(2).status === 'validated' &&
     read(3).status === 'pending' && auto.includes('接续末章') && userText.some((s) => s.includes('沿河而上')) :

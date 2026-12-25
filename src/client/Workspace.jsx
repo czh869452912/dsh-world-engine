@@ -30,6 +30,7 @@ import { PassageMoves } from './ProductionDiff.jsx'
 import { Masthead } from './Observatory.jsx'
 import { Clues, ClueWarnings } from './Pulse.jsx'
 import { Revisions, ReviewTrail } from './Revisions.jsx'
+import { VolumeChoice, ViewReader } from './ViewReader.jsx'
 import { Manuscript } from './Manuscript.jsx'
 import { ContinueWriting } from './ContinueWriting.jsx'
 import { mergeChapter } from '../project/chapters.ts'
@@ -154,6 +155,8 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
   ])
   const screen = stack.at(-1)
   const { id: tab, object } = screen
+  const primary = data.authorSettings?.primary ?? 'main'
+  const volume = tab === 'manuscript' ? (screen.memory?.selection?.work ?? primary) : 'main'
   const { root, reset, position } = usePagePosition(screen)
   const [search, change] = useState({ query: '', type: '', start: 0, dossiers: true })
   const last = Math.max(0, total - 1)
@@ -196,13 +199,25 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
   React.useLayoutEffect(() => {
     activeScreen.current = screen
   }, [screen])
+  const previousPrimary = useRef(primary)
+  React.useLayoutEffect(() => {
+    if (previousPrimary.current === primary) return
+    previousPrimary.current = primary
+    if (tab === 'manuscript' && !draft) {
+      route((prev) => [...prev.slice(0, -1), { id: 'manuscript', entry: ++sequence.current, memory: {} }])
+      reset()
+    }
+  }, [primary])
   const go = (id, ref, options = {}) => {
     // A completed submission should not redirect a reader who has moved on.
     if (activeScreen.current !== screen) return
     if (
       !head &&
       (!['activity', 'manuscript', 'timeline', 'history', 'tasks'].includes(id) ||
-        (id === 'manuscript' && !total))
+        (id === 'manuscript' &&
+          (!total ||
+            (options.selection?.work ?? primary) !== 'main' ||
+            data.authorSettings?.views?.length > 1)))
     )
       return expand({ go: [id, ref, options] })
     compose(null)
@@ -284,7 +299,7 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
     choose('')
   }
   const openPassage = (index) => {
-    go('manuscript')
+    go('manuscript', undefined, { selection: { work: 'main' } })
     if (draft) return note('有一段正文正在编辑。请先送审或取消编辑，再定位原文。')
     jump(index)
     requestAnimationFrame(() => reveal(root.current?.querySelector('.dwSelected')))
@@ -445,7 +460,7 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
     if (!draft?.text.trim()) return
     if (!draft.id && data.scriptEnabled) {
       const unit = p.works?.find((w) => w.id === 'main')?.units.find((u) => u.id === draft.unit)
-      if (!unit) return fail('请选择要追加正文的主手稿场次。')
+      if (!unit) return fail('请选择要追加正文的手稿场次。')
       const request = crypto.randomUUID()
       if (
         await run({
@@ -609,7 +624,7 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
     }
     if (id === 'catalog' && term !== undefined)
       return go(id, undefined, { station: term === '全部资料' ? 'all' : true })
-    if (id === 'manuscript' && term === '指定场数' && version.base >= 0 && !draft) {
+    if (id === 'manuscript' && term === '续写范围' && version.base >= 0 && !draft) {
       if (!head) return expand({ writing: true })
       go(id)
       compose(true)
@@ -703,7 +718,12 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
         />
       </Masthead>
       {showSettings && head && (
-        <AuthorSettings key={head.request} {...{ data, action, run }} close={() => setSettings(false)} />
+        <AuthorSettings
+          key={head.request}
+          {...{ data, action, run, ask }}
+          running={turn?.status === 'open'}
+          close={() => setSettings(false)}
+        />
       )}
       {showIndex && <DestinationIndex {...{ data, tab, navigate }} close={() => setIndex(false)} />}
       {desk && (
@@ -731,6 +751,8 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
           {...{ head, book, ask }}
           initial={continuation}
           settings={settingsDraft}
+          primary={primary}
+          profiles={data.authorSettings?.views}
           save={saveSettings}
           close={() => compose(null)}
           running={turn?.status === 'open'}
@@ -852,6 +874,24 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
         </p>
       )}
       {head && tab === 'manuscript' && (
+        <VolumeChoice
+          head={head}
+          settings={data.authorSettings}
+          id={volume}
+          disabled={!!draft}
+          choose={(work) => go('manuscript', undefined, { selection: { work } })}
+        />
+      )}
+      {head && tab === 'manuscript' && volume !== 'main' && (
+        <ViewReader
+          key={volume}
+          {...{ head, action, go, preferences, size, resize, reading, read }}
+          id={volume}
+          settings={data.authorSettings}
+          selection={screen.memory?.selection}
+        />
+      )}
+      {head && tab === 'manuscript' && volume === 'main' && (
         <Manuscript
           memory={screen.memory}
           {...{ action, head }}
@@ -1294,7 +1334,9 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
                         {part.units?.map((u) => (
                           <div key={JSON.stringify([u.work, u.unit])}>
                             <b>
-                              {u.work === 'main' ? '主手稿' : u.work} · {u.unit}
+                              {p.works?.find((w) => w.id === u.work)?.title ??
+                                (u.work === 'main' ? '原手稿' : u.work)}{' '}
+                              · {u.unit}
                             </b>
                             {u.links?.map((link, i) => (
                               <p key={i}>

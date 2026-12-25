@@ -55,6 +55,7 @@
     "docs/progress/images/interaction-320.png",
     "docs/progress/handoff.md",
     "docs/progress/roadmap.md",
+    "docs/progress/perspectives.md",
     "docs/progress/script-and-works.md",
     "docs/progress/world-script-history.md",
     "docs/progress/world-script-handoff.md",
@@ -110,18 +111,21 @@
     "test:dossiers": "npm run build && node scripts/check-native.mjs --dossiers",
     "test:navigation": "npm run build && node scripts/check-native.mjs --navigation",
     "test:production": "npm run build && node scripts/check-native.mjs --production",
+    "test:progression": "npm run build && node scripts/check-native.mjs --progression",
     "test:follow": "npm run build && node scripts/check-native.mjs --follow",
     "test:reading": "npm run build && node scripts/check-native.mjs --reading",
     "test:history": "npm run build && node scripts/check-native.mjs --history",
-    "test:native": "npm run test:navigation && node scripts/check-native.mjs --production && node scripts/check-native.mjs --history && node scripts/check-native.mjs --reading && node scripts/check-native.mjs --follow && node scripts/check-native.mjs --dossiers && node scripts/check-native.mjs --network && node scripts/check-native.mjs --continuation && node scripts/check-native.mjs --first-story && node scripts/check-native.mjs && node scripts/check-native.mjs --tide && node scripts/check-native.mjs --pact && node scripts/check-native.mjs --campus && node scripts/check-native.mjs --open-writing && node scripts/check-native.mjs --open-campus && node scripts/check-native.mjs --resume",
+    "test:native": "npm run test:navigation && node scripts/check-native.mjs --production && node scripts/check-native.mjs --history && node scripts/check-native.mjs --reading && node scripts/check-native.mjs --follow && node scripts/check-native.mjs --progression && node scripts/check-native.mjs --dossiers && node scripts/check-native.mjs --network && node scripts/check-native.mjs --continuation && node scripts/check-native.mjs --first-story && node scripts/check-native.mjs && node scripts/check-native.mjs --tide && node scripts/check-native.mjs --pact && node scripts/check-native.mjs --campus && node scripts/check-native.mjs --open-writing && node scripts/check-native.mjs --open-campus && node scripts/check-native.mjs --resume",
     "test:studio": "npm run build && node scripts/check-studio.mjs && node scripts/measure-studio.mjs"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "~4.2.0",
+    "@deepseek-ai/dsh-llm": ">=0.3.0-rc.1 <=0.3.0-rc.3",
     "@deepseek-ai/dsh-tools": ">=0.3.0-rc.1 <=0.3.0-rc.3",
     "@deepseek-ai/dsh-typert-protocol": ">=0.3.0-rc.1 <=0.3.0-rc.3"
   },
   "devDependencies": {
+    "@deepseek-ai/dsh-llm": "0.3.0-rc.1",
     "@deepseek-ai/dsh-plugin-market-index": "0.3.0-rc.1",
     "@deepseek-ai/dsh-session-data": "0.3.0-rc.1",
     "@deepseek-ai/dsh-session-projection": "0.3.0-rc.1",

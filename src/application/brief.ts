@@ -1,4 +1,5 @@
-import { pointOfView } from '../project/preferences.js'
+import { manuscriptFollow } from './follow.js'
+import { pointOfView, activeViews } from '../project/preferences.js'
 import { workReview } from '../project/workReview.js'
 import { scriptIndex, scriptTimeline } from '../project/script.js'
 import { coverageCounts } from '../project/coverage.js'
@@ -210,6 +211,9 @@ export function authorBrief(db: Library, head: NonNullable<ReturnType<Library['h
   const base = head.base + 1
   const coverage = coverageCounts(head)
   const settings = db.authorSettings(session, book)
+  const primary = settings.primary ?? 'main'
+  const primaryWork = p.works?.find((w) => w.id === primary)
+  const isolated = activeViews(settings).some((v) => v.work === primary && v.isolated)
   const active = new Set(db.registry.forView(head).map((d) => d.id))
   const focus = new Set(db.origin(book)?.anchors ?? [])
   const omitted: Record<string, number> = {}
@@ -226,16 +230,33 @@ export function authorBrief(db: Library, head: NonNullable<ReturnType<Library['h
         unboundScenes: coverage.unbound,
         coverage,
         ...(settings.complete && { requireCompleteScene: true }),
-        ...(settings.follow && { manuscriptFollow: pointOfView(settings) }),
+        ...(settings.follow && {
+          manuscriptFollow: pointOfView(settings),
+          missingScenes: manuscriptFollow(head, head, settings, true)?.remaining ?? 0,
+          volumes: activeViews(settings).length,
+          primary: settings.primary,
+          ...(activeViews(settings).some((v) => v.isolated) && { isolated: true })
+        }),
         next:
           '用 world_read({script:true}) 查剧本。新场用 beat.put 的 history.kind=scene 连写动作、原话和回应。' +
           (settings.follow
-            ? '已开启手稿自动跟随，按 manuscriptFollow 视角补足 facets 并沿用同稿写主手稿。'
+            ? '已开启手稿自动跟随。补足各视角感知并按 validation.follow 续写。只补缺场时 world_edit({catchUp:true,changes:[]})。'
             : '仅按作者要求用 work.plan、work.write 演绎作品。') +
           '推进后按回执 preflight 复核最新稿再送审。'
       }
     }),
-    currentChapter: lastChapter(p.passages),
+    currentChapter: primary === 'main' ? lastChapter(p.passages) : undefined,
+    ...(primary !== 'main' && {
+      primaryManuscript: {
+        work: primary,
+        title: primaryWork?.title,
+        lastUnit: primaryWork?.units
+          .slice()
+          .reverse()
+          .find((u) => !!u.result && !u.result.draft)?.id,
+        next: '此稿按作品场次存储，续写给对应 work，不指定 chapter。'
+      }
+    }),
     passages: [],
     promises: [],
     events: [],
@@ -356,7 +377,30 @@ export function authorBrief(db: Library, head: NonNullable<ReturnType<Library['h
       16,
       500
     )
-  add('passages', chapterTail(head), 4, 3400, true, p.passages.length)
+  if (primary === 'main' && !isolated) add('passages', chapterTail(head), 4, 3400, true, p.passages.length)
+  if (primary !== 'main' && primaryWork && !isolated)
+    add(
+      'primaryTail',
+      primaryWork.units
+        .slice(-4)
+        .reverse()
+        .flatMap((u) =>
+          u.result?.blocks?.length && !u.result.draft
+            ? [
+                {
+                  work: primary,
+                  unit: u.id,
+                  text: u.result.blocks
+                    .at(-1)!
+                    .text.slice(-1000)
+                    .replace(/^[\uDC00-\uDFFF]/, '')
+                }
+              ]
+            : []
+        ),
+      4,
+      2600
+    )
   add('promises', promises(head), 6, 1550)
   if (active.has('responses')) add('signals', highlights(head.events, through), 3, 950)
   add('facts', upcoming.facts, 12, 1250)

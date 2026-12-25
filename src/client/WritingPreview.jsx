@@ -1,3 +1,4 @@
+import { perspectiveNames } from '../project/preferences.ts'
 import React, { useState } from 'react'
 import { perception } from './characters.js'
 
@@ -60,9 +61,7 @@ function Fields({ value, indexed }) {
                   : key === 'via' && Object.hasOwn(perception, item)
                     ? perception[item]
                     : key === 'view'
-                      ? item === 'external'
-                        ? '外部观察'
-                        : '叙述者'
+                      ? perspectiveNames[item]
                       : key === 'verbatim' && item
                         ? '须保留完整原话'
                         : item

@@ -65,7 +65,7 @@ export const navigationStyle = `
 @container(max-width:256px){.dwTerminal .dwStations svg{display:none}}
 @media(prefers-reduced-motion:reduce){.dwTerminal *{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
 
-.dwTerminal .dwIndex.dwAuthorSettings{width:min(490px,94vw);font:14px/1.65 system-ui}
+.dwTerminal .dwIndex.dwAuthorSettings{width:min(536px,94vw);font:14px/1.65 system-ui}
 .dwTerminal .dwAuthorSettings>div{padding:22px clamp(16px,4vw,28px)}
 .dwTerminal .dwAuthorSettings header{justify-content:space-between;margin-bottom:6px}
 .dwTerminal .dwAuthorSettings header small{max-width:56%}
@@ -82,5 +82,48 @@ export const navigationStyle = `
 .dwe.dwTerminal .dwAuthorSettings input[role=switch]:checked:before{transform:translateX(16px)}
 .dwTerminal .dwMandatory{margin-top:18px}
 .dwTerminal .dwMandatory small{color:var(--accent);font-size:12px}
-.dwTerminal .dwAuthorSettings footer{display:flex;justify-content:flex-end;gap:8px;border-top:1px solid var(--edge);margin-top:20px;padding-top:16px}
+.dwTerminal .dwAuthorSettings footer{position:sticky;bottom:0;z-index:2;background:var(--card);display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;border-top:1px solid var(--edge);margin:16px -4px -10px;padding:12px 4px}
+.dwTerminal .dwJourneyReview{margin:12px 0;overflow-wrap:anywhere}
+.dwTerminal .dwJourneyReview>div{padding:10px 12px;border-left:2px solid var(--edge);background:var(--wash);margin-top:6px}
+.dwTerminal .dwJourneyReview>div p{margin:4px 0}
+.dwTerminal .dwVolumeChoice,.dwTerminal .dwVolumeReader article header{display:flex;gap:10px;align-items:center;justify-content:space-between;margin:10px 0}
+.dwTerminal .dwVolumeChoice select{flex:1;min-width:0}
+.dwTerminal .dwVolumeReader{margin:12px auto 64px;max-width:700px;overflow-wrap:anywhere}
+.dwTerminal .dwVolumeReader article{border-top:1px solid var(--edge);padding:10px 0;content-visibility:auto;contain-intrinsic-height:auto 400px}
+.dwTerminal .dwVolumeReader p{font-family:Georgia,"Noto Serif SC","Songti SC",serif;line-height:1.95;text-indent:2em;white-space:pre-wrap;margin:.7em 0}
+.dwTerminal .dwVolumeReader article header button{flex:none}
+.dwTerminal .dwViewsHeading,.dwTerminal .dwViewTop,.dwTerminal .dwViewActions,.dwTerminal .dwAuthorSettings .dwGrant{display:flex;align-items:center;gap:10px;justify-content:space-between;min-width:0;overflow-wrap:anywhere}
+.dwTerminal .dwViewsHeading{border-top:1px solid var(--edge);margin:12px 0;padding-top:14px}
+.dwTerminal .dwViewsHeading span{margin-right:auto;color:var(--mute);font-size:12px}
+.dwTerminal .dwAuthorSettings .dwViewCard,.dwTerminal .dwViewEmpty{border-left:2px solid var(--edge);background:var(--wash);padding:0 12px;margin-top:10px}
+.dwTerminal .dwAuthorSettings .dwViewEmpty{padding:18px;line-height:1.8}
+.dwTerminal .dwAuthorSettings .dwViewCard[data-primary=true]{border-color:var(--flare)}
+.dwTerminal .dwViewTop{padding-block:6px}
+.dwTerminal .dwViewTop .dwViewExpand{display:flex;flex:1;min-width:0;text-align:left;align-items:center;gap:9px;padding:6px 0;border:0;background:none;color:var(--ink);box-shadow:none;white-space:normal}
+.dwTerminal .dwViewExpand b{font:12px ui-monospace,monospace;color:var(--mark)}
+.dwTerminal .dwViewExpand span:first-of-type{font-weight:650;overflow-wrap:anywhere;flex:1}
+.dwTerminal .dwViewExpand small{display:block;font-size:12px;font-weight:400;color:var(--mute)}
+.dwTerminal .dwViewExpand>small{flex:none;color:var(--accent)}
+.dwTerminal .dwAuthorSettings .dwPrimaryChoice{gap:6px;font-size:13px;border-left:1px solid var(--edge);padding-left:12px;cursor:pointer}
+.dwe.dwTerminal .dwAuthorSettings input[type=radio]{height:15px;width:15px;margin:0;accent-color:var(--accent);cursor:pointer}
+.dwTerminal .dwViewBody{padding:14px 0;border-top:1px solid var(--edge)}
+.dwTerminal .dwViewBody>label+label,.dwTerminal .dwViewBody>p+label{margin-top:10px}
+.dwTerminal .dwAuthorSettings .dwViewBody input[aria-label=手稿名称]{flex:1;min-width:0;max-width:72%;margin-left:auto}
+.dwTerminal .dwViewActions{padding-top:12px;margin-top:12px;border-top:1px solid var(--edge)}
+.dwTerminal .dwAuthorSettings .dwViewBody .dwIsolate{margin-top:14px}
+.dwTerminal .dwAuthorSettings .dwSettingFold{margin:12px 0 0;border-top:1px solid var(--edge);padding:10px 0 0;min-width:0;overflow-wrap:anywhere}
+.dwTerminal .dwAuthorSettings .dwSettingFold summary{cursor:pointer;font-weight:650}
+.dwTerminal .dwAuthorSettings .dwSettingFold summary span{float:right;font-weight:400;color:var(--mute);font-size:12px}
+.dwTerminal .dwAuthorSettings .dwGrant{justify-content:space-between;font-size:12px;color:var(--mute);margin-top:10px}
+.dwTerminal .dwAuthorSettings .dwGrant strong{color:var(--ink)}
+.dwTerminal .dwAuthorSettings .dwGrant b{color:var(--mark)}
+.dwTerminal .dwAuthorSettings .dwGrantForm{padding-top:12px}
+.dwTerminal .dwAuthorSettings .dwGrantPreview{background:var(--card);padding:8px 12px;margin:12px 0;font-size:13px}
+.dwTerminal .dwAuthorSettings .dwVoiceField{align-items:flex-start;flex-direction:column;gap:4px}
+.dwTerminal .dwAuthorSettings textarea{width:100%;box-sizing:border-box;resize:vertical;font:13px/1.55 system-ui;min-height:62px}
+.dwTerminal .dwAuthorSettings .dwGrantTime{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:8px}
+.dwTerminal .dwAuthorSettings .dwGrantTime label{margin:0!important;gap:6px;font-size:12px}
+.dwTerminal .dwAuthorSettings .dwGrantTime input{width:5.4em;min-width:0}
+.dwTerminal .dwAuthorSettings .dwGrantTime button{margin-left:auto}
+@media(max-width:410px){.dwTerminal .dwAuthorSettings .dwOption{padding:10px}.dwTerminal .dwAuthorSettings label{gap:6px}.dwTerminal .dwAuthorSettings footer{gap:4px}.dwTerminal .dwAuthorSettings footer button{padding:6px 8px}}
 `

@@ -1,3 +1,4 @@
+import { perspectiveNames } from '../project/preferences.ts'
 import React, { useEffect, useMemo, useState } from 'react'
 import { ReadingDetails, ReadingStream } from './ReadingStream.jsx'
 import { historyState, stepsOf, stepSource } from '../project/history.ts'
@@ -141,13 +142,7 @@ export function HistoryScene({ beat, index, directory, onStep, follow, showEvent
                 )}
                 {step.facets?.map((f) => (
                   <p key={f.id}>
-                    <b>
-                      {f.viewer
-                        ? name(f.viewer) + ' · ' + channel[f.via]
-                        : f.scope === 'narrator'
-                          ? '叙述者'
-                          : '外部观察'}
-                    </b>
+                    <b>{f.viewer ? name(f.viewer) + ' · ' + channel[f.via] : perspectiveNames[f.scope]}</b>
                     {f.text}
                     {f.verbatim && '（逐字）'}
                   </p>

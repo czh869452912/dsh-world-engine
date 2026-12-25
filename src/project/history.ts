@@ -223,7 +223,10 @@ export function selectedFacets(u: Unit, beats: Beat[], index: ScriptIndex, at: n
     const facet = step.facets!.find((f) => f.id === pick.facet)!
     const source = stepSource(beat, step)!
     const when = index.events.get(sourceId(source))!.at
-    if (when > at || !(u.pov ? facet.viewer === u.pov : !!u.view && facet.scope === u.view))
+    if (
+      when > at ||
+      !(u.pov ? facet.viewer === u.pov : !!u.view && (u.view === 'global' || facet.scope === u.view))
+    )
       throw Error('片段不属于本场视角或时刻 ' + pick.facet)
     return { source, at: when, facet }
   })

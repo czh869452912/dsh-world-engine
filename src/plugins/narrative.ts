@@ -264,11 +264,16 @@ export const narrative: Domain = {
   checks: {
     scenes: condition(
       z
-        .object({ kind: z.literal('scenes'), after: fields.horizon, count: z.number().int().min(1).max(8) })
+        .object({
+          kind: z.literal('scenes'),
+          work: id.optional(),
+          after: fields.horizon,
+          count: z.number().int().min(1).max(8)
+        })
         .strict(),
-      'scenes(after,count) 约定最低场数时使用。after 填起稿时正史 horizon，按此后主手稿已写场次计数，含剧本中有依据的失败场次。多段仍算一场，不计无正文的场外行动。',
+      'scenes(after,count,work?) 约定最低场数时使用。after 填起稿时正史 horizon，按此后选定手稿的已写场次计数，含剧本中有依据的失败场次。多段仍算一场，不计无正文的场外行动。',
       (view, c) => {
-        const actual = countScenes(view, c.after)
+        const actual = countScenes(view, c.after, c.work)
         return {
           ok: actual >= c.count,
           actual,

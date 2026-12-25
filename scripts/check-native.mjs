@@ -56,6 +56,11 @@ try {
     const size = process.argv[process.argv.indexOf('--workspace') + 1]
     measure = workspaceFixture(env.DSH_WORLD_DB, Number(!size || size.startsWith('--') ? 5000 : size))
   }
+  if (process.argv.includes('--progression')) {
+    assert.ok(!live && !workspace)
+    const { seedProgression } = await import('./check-progression.mjs')
+    seedProgression(env.DSH_WORLD_DB)
+  }
   if (process.argv.includes('--follow')) {
     assert.ok(!live && !workspace)
     const { seedFollow } = await import('./check-follow.mjs')
@@ -162,6 +167,11 @@ try {
   if (workspace) {
     await measure.check(page)
     assert.deepEqual(errors, [])
+  } else if (process.argv.includes('--progression')) {
+    const { checkProgression } = await import('./check-progression.mjs')
+    await checkProgression(page, env.DSH_WORLD_DB)
+    assert.deepEqual(errors, [])
+    console.log('Official DSH Web passed: turn steering, parallel history, viewpoint agents, scoped world lookup and switching manuscripts')
   } else if (process.argv.includes('--follow')) {
     const { checkFollow } = await import('./check-follow.mjs')
     await checkFollow(page, env.DSH_WORLD_DB)

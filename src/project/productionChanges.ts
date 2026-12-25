@@ -1,3 +1,4 @@
+import { perspectiveNames } from './preferences.js'
 import type { Project, Unit, Work, Beat } from './model.js'
 import type { Blocks } from '../services/outputs.js'
 import { stepsOf, storyText, pickKey, senses } from './history.js'
@@ -132,7 +133,7 @@ function beatText(b: Beat | undefined, other?: Beat) {
   if (step) {
     if (!prior || step.text !== prior.text) text = step.text
     else if (facet) {
-      const scope = facet.via ? senses[facet.via] : facet.scope === 'external' ? '外部观察' : '叙述者'
+      const scope = facet.via ? senses[facet.via] : perspectiveNames[facet.scope!]
       text = ['片段 ' + facet.id, facet.viewer, scope, facet.verbatim && '逐字', facet.text]
         .filter(Boolean)
         .join(' · ')

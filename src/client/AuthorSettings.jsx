@@ -1,38 +1,88 @@
-import React, { useLayoutEffect, useRef, useState } from 'react'
-import { defaultSettings } from '../project/preferences.ts'
+import React, { useLayoutEffect, useEffect, useRef, useState } from 'react'
+import { defaultSettings, viewCards, perspectiveNames } from '../project/preferences.ts'
+import { fromWork, ViewCard } from './ViewCard.jsx'
+import { followReference } from './composer.js'
 
-export function AuthorSettings({ data, action, run, close }) {
+export function AuthorSettings({ data, action, run, ask, running, close }) {
   const { head, authorSettings = defaultSettings } = data
-  const [form, set] = useState(authorSettings)
+  const [views, setViews] = useState(() => viewCards(authorSettings))
+  const [primary, pin] = useState(authorSettings.primary ?? views[0]?.work)
+  const [complete, requireComplete] = useState(!!authorSettings.complete)
+  const [selected, select] = useState(views.length === 1 ? 0 : -1)
   const [busy, lock] = useState(false)
   const [error, fail] = useState('')
+  const [preview, show] = useState()
   const ref = useRef(null)
-  const people = head.project.entities?.filter((e) => e.kind === 'character') ?? []
+  const entities = head.project.entities ?? []
+  const people = entities.filter((e) => e.kind === 'character')
+  const valid = views.every((v) => v.perspective !== 'character' || people.some((p) => p.id === v.actor))
+  const follow = views.some((v) => !v.paused)
+  const settings = {
+    follow,
+    primary,
+    complete,
+    perspective: 'external',
+    views: views.map((v) => ({
+      ...v,
+      title:
+        v.title?.trim() ||
+        (people.find((e) => e.id === v.actor)?.name ?? perspectiveNames[v.perspective]).slice(0, 188) +
+          ' · 手稿',
+      voice: v.voice?.trim() || undefined
+    }))
+  }
+  const add = () => {
+    const first = !views.some((v) => v.work === 'main')
+    const existing = first && head.project.works?.find((w) => w.id === 'main')
+    const next = fromWork(existing || undefined, first ? 'main' : 'view-' + crypto.randomUUID())
+    if (!primary) pin(next.work)
+    setViews([...views, next])
+    select(views.length)
+  }
+  const update = (i, changes) => {
+    const next = views.map((v, j) => (i === j ? { ...v, ...changes } : v))
+    if (views[i].work === primary) pin(next[i].work)
+    fail('')
+    setViews(next)
+  }
+  const remove = (i) => {
+    const next = views.filter((_, j) => i !== j)
+    if (primary === views[i].work) pin(next[0]?.work)
+    setViews(next)
+    select(-1)
+    fail('')
+  }
+  const base = head.base + 1
+  const key = JSON.stringify([primary, views.map(({ title, voice, ...v }) => v)])
+  const forecast = preview?.key === key ? preview : undefined
   useLayoutEffect(() => {
     const dialog = ref.current
     dialog.showModal()
     return () => dialog.close()
   }, [])
-  const valid = !form.follow || form.perspective !== 'character' || people.some((e) => e.id === form.actor)
-  const save = async () => {
+  useEffect(() => {
+    if (!follow || !valid) return
+    let ignore = false
+    action({ op: 'followPreview', base, settings }).then((result) => {
+      if (!ignore && result) show({ ...result, key })
+    })
+    return () => {
+      ignore = true
+    }
+  }, [key, base, valid])
+  const save = async (catchUp = false) => {
     if (busy || !valid) return
     lock(true)
     try {
-      if (
-        !(await action({
-          op: 'authorSettings',
-          base: head.base + 1,
-          settings:
-            !form.follow && form.perspective === 'character' && !people.some((e) => e.id === form.actor)
-              ? { ...form, perspective: 'external' }
-              : form
-        }))
-      ) {
-        fail('保存失败，请确认当前世界线和版本。')
+      if (!(await action({ op: 'authorSettings', base, settings }))) {
+        fail('保存失败，请核对当前世界线、所选人物和版本。')
         return
       }
       await run({ op: 'state' })
+      if (catchUp) await ask(followReference('按时间补齐 ' + forecast.remaining + ' 处缺场，保留现有段落。'))
       close()
+    } catch (e) {
+      fail(String(e))
     } finally {
       lock(false)
     }
@@ -44,85 +94,64 @@ export function AuthorSettings({ data, action, run, close }) {
           <strong>创作设置</strong>
           <small>AUTHOR / {head.project.branch}</small>
         </header>
-        <small>只作用于本会话、本世界线的新任务。已有草稿沿用开始时的设置。</small>
-        <div className="dwOption">
-          <label>
-            <input
-              type="checkbox"
-              role="switch"
-              checked={form.follow}
-              onChange={(e) => set({ ...form, follow: e.target.checked })}
-            />
-            手稿自动跟随
-          </label>
-          <p>
-            推进剧本时，在同一份草稿中写出新增明线现场的主手稿，标注每场对应的段落。不会补写旧稿或自动采纳。
-          </p>
-          {form.follow && (
-            <>
-              <label>
-                手稿视角
-                <select
-                  value={form.perspective}
-                  onChange={(e) => set({ ...form, perspective: e.target.value })}
-                >
-                  <option value="external">外部观察</option>
-                  <option value="narrator">叙述者</option>
-                  <option value="character" disabled={!people.length}>
-                    指定人物
-                  </option>
-                </select>
-              </label>
-              {form.perspective === 'character' && (
-                <label>
-                  视角人物
-                  <select
-                    value={valid ? form.actor : ''}
-                    onChange={(e) => set({ ...form, actor: e.target.value })}
-                  >
-                    <option value="" disabled>
-                      选择已登记人物
-                    </option>
-                    {people.map((e) => (
-                      <option key={e.id} value={e.id}>
-                        {e.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-              <small>
-                {form.perspective === 'character'
-                  ? '只能使用该人物实际感知的片段。若人物不在场，需调整场景或另起任务。'
-                  : '只使用该视角获准的场内片段。'}{' '}
-                同步撰写会增加模型用量。
-              </small>
-            </>
-          )}
+        <div className="dwViewsHeading">
+          <strong>手稿跟随</strong>
+          <span>{views.filter((v) => !v.paused).length} 个视角跟随中</span>
+          <button className="primary" onClick={add} disabled={views.length >= 32} aria-label="添加视角">
+            ＋ 视角
+          </button>
         </div>
+        {views.length === 0 ? (
+          <p className="dwViewEmpty">
+            添加一个视角，让剧本随剧情写成手稿。可以同时跟随多位人物，也可以选择讲述者或全局视角。
+          </p>
+        ) : (
+          <>
+            <p>选择一份主稿作为默认读本。每个视角独立跟随，暂停或移除会保留手稿。</p>
+            {views.map((v, i) => (
+              <ViewCard
+                key={v.work}
+                {...{ head, views, v, i, valid }}
+                preview={forecast}
+                open={selected === i}
+                toggle={() => select(selected === i ? -1 : i)}
+                primary={v.work === primary}
+                makePrimary={() => pin(v.work)}
+                remove={() => remove(i)}
+                update={(changes) => update(i, changes)}
+              />
+            ))}
+            {follow && <p>保存后在下次推进时跟随。补写引用发出后只填缺场，不推进剧情。</p>}
+          </>
+        )}
         <div className="dwOption">
           <label>
             <input
               type="checkbox"
               role="switch"
-              checked={!!form.complete}
-              onChange={(e) => set({ ...form, complete: e.target.checked })}
+              checked={complete}
+              onChange={(e) => requireComplete(e.target.checked)}
             />
             新增剧本须交付完整现场
           </label>
-          <p>新场须有场头、在场者、初态、动作与对白、收场和事件依据。写大纲、简记前可关闭。</p>
+          <p>新场须有场头、在场者、初态、动作与对白、收场和事件依据。自动推进始终核对完整现场。</p>
         </div>
         <div className="dwMandatory">
           <strong>送审前复核</strong>
           <small>始终开启</small>
         </div>
-        <p>剧情推进后，复核场外行动、关系和事实消息。没有变化时，记录原因供你审阅。</p>
+        <p>复核场外行动、关系与消息。设置仅影响本会话、本线的新任务，撤销授权会暂停旧稿的独立写作。</p>
         {error && <p role="alert">{error}</p>}
         <footer>
           <button disabled={busy} onClick={close}>
             取消
           </button>
-          <button className="primary" onClick={save} disabled={!valid || busy}>
+          {follow && valid && !!forecast?.remaining && ask && (
+            <button disabled={busy || running} onClick={() => save(true)} title="插入补写引用，发送后开始">
+              保存并引用补写
+            </button>
+          )}
+          <button className="primary" onClick={() => save()} disabled={!valid || busy}>
             {busy ? '正在保存…' : '保存设置'}
           </button>
         </footer>

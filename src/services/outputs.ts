@@ -8,7 +8,7 @@ export interface VisibleScene {
   at: number
   tellingAt?: number
   pov?: string
-  view?: 'external' | 'narrator'
+  view?: 'external' | 'narrator' | 'global'
   entry?: string
   visible: string[]
   // Zero-based position in visible, never a source, viewer or global step ID.

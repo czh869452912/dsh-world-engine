@@ -1,3 +1,5 @@
+import { manuscriptFollow } from '../application/follow.js'
+import { visibleSetting } from '../project/settingGrants.js'
 import { chronology } from '../project/chronology.js'
 import { digest } from '../project/digest.js'
 import { manuscriptPage, timelinePage, workspaceDirectory } from '../application/workspace.js'
@@ -13,7 +15,7 @@ import { scriptIndex } from '../project/script.js'
 import { applyBatch } from '../application/operations.js'
 import { productionIssues } from '../project/productionReview.js'
 import { productionSummary } from '../application/production.js'
-import { modeIds } from '../project/preferences.js'
+import { modeIds, perspectives } from '../project/preferences.js'
 import { importMedia, previewMedia, proposeMedia, readMedia } from './media.js'
 import { deliveryChanges } from '../project/deliveries.js'
 import { createSketch, sketchInput } from '../application/sketch.js'
@@ -46,6 +48,49 @@ import { blank, id } from '../project/schema.js'
 import { livingHarbor, edition } from '../sample/harbor.js'
 import { harborDossiers, sampleDossiers } from '../sample/dossiers.js'
 const attachment = z.object({ event: id, origin: id, thread: id.optional(), sync: z.boolean() })
+const viewGrant = z
+  .object({
+    ref: z.string().max(240),
+    field: z.string().min(1).max(40).optional(),
+    from: z.number().int().nonnegative().max(1000000),
+    until: z.number().int().nonnegative().max(1000000).optional(),
+    stamp: z
+      .string()
+      .regex(/^[0-9a-f]{64}$/)
+      .optional()
+  })
+  .strict()
+const followView = z
+  .object({
+    work: id,
+    title: id.optional(),
+    perspective: z.enum(perspectives),
+    actor: id.optional(),
+    isolated: z.boolean().optional(),
+    paused: z.boolean().optional(),
+    includeSide: z.boolean().optional(),
+    voice: z.string().trim().min(1).max(600).optional(),
+    references: z.array(viewGrant).max(256).optional(),
+    range: z.literal('new').optional(),
+    since: z.number().int().nonnegative().optional()
+  })
+  .strict()
+const preferenceRequest = z
+  .object({
+    book: id,
+    base: z.number().int().nonnegative(),
+    settings: z
+      .object({
+        complete: z.boolean().optional(),
+        follow: z.boolean(),
+        perspective: z.enum(perspectives),
+        actor: id.optional(),
+        primary: id.optional(),
+        views: z.array(followView).max(32).optional()
+      })
+      .strict()
+  })
+  .strict()
 const request = z.object({
   session: id,
   workspace: z.literal('directory').optional(),
@@ -222,21 +267,8 @@ const request = z.object({
       work: id,
       unit: id
     }),
-    z
-      .object({
-        op: z.literal('authorSettings'),
-        book: id,
-        base: z.number().int().nonnegative(),
-        settings: z
-          .object({
-            complete: z.boolean().optional(),
-            follow: z.boolean(),
-            perspective: z.enum(['external', 'narrator', 'character']),
-            actor: id.optional()
-          })
-          .strict()
-      })
-      .strict(),
+    preferenceRequest.extend({ op: z.literal('authorSettings') }),
+    preferenceRequest.extend({ op: z.literal('followPreview') }),
     z
       .object({ op: z.literal('taskPreflight'), book: id, task: id, step: z.number().int().positive() })
       .strict(),
@@ -416,6 +448,21 @@ export function dispatch(db: Library, input: unknown) {
     if (a.op === 'reaffirmTask') return reaffirmTask(db, session, book, a.task, a.step, a.token)
     if (a.op === 'confirmQuotes') return confirmSuggestions(db, session, book, a.task, a.step, a.selected)
     if (a.op === 'approveWriting') return approveWriting(db, session, book, a.target, a.token, a.allow)
+    if (a.op === 'followPreview') {
+      const next = db.previewSettings(session, book, a.base, a.settings)
+      const head = db.workingHead(book)!
+      const q = manuscriptFollow(head, head, next, true)
+      const entities = new Map(head.project.entities?.map((e) => [e.kind + ':' + e.id, e]))
+      return {
+        volumes: q?.volumes ?? [],
+        remaining: q?.remaining ?? 0,
+        cards: next.views?.map((v) => ({
+          work: v.work,
+          since: v.since,
+          expired: v.references?.flatMap((g, i) => (visibleSetting(entities.get(g.ref), g) ? [] : [i]))
+        }))
+      }
+    }
     if (a.op === 'authorSettings') {
       db.setAuthorSettings(session, book, a.base, a.settings)
       return { settings: db.authorSettings(session, book) }

@@ -33,6 +33,11 @@ export function describeCall(name, raw) {
       if (args.draft) return '回看草稿'
       return '查阅世界'
     case 'world_edit':
+      if (args.writeView) return '独立视角写稿'
+      if (args.catchUp) return '核对手稿缺场'
+      if (args.hold) return '保存暂停点'
+      if (args.reached && !args.changes?.length) return '核对推进目标'
+      if (args.milestones && !args.changes?.length) return '安排推进目标'
       if (args.changes?.some?.((c) => c?.op === 'work.bind')) return '关联旧手稿与剧本'
       if (args.changes?.some?.((c) => c?.op === 'work.write')) return '写入作品草稿'
       if (args.changes?.some?.((c) => c?.op === 'beat.put')) return '安排剧情节点'
@@ -158,6 +163,17 @@ export function outcome(name, message, result) {
     const delivery = v.validation?.results?.filter?.((r) => r.check?.kind === 'work.delivery') ?? []
     const pendingScenes = delivery.filter(awaitingScenes)
     const follow = v.validation?.follow
+    const journey = v.validation?.journey
+    const progressing =
+      name === 'world_edit' &&
+      v.status === 'blocked' &&
+      journey &&
+      !journey.complete &&
+      v.validation.totalProduction === 1 + Number(!!follow?.remaining) &&
+      !v.validation.stale?.length &&
+      !v.validation.responses?.length &&
+      !v.validation.anchors?.some((a) => a.blocked) &&
+      v.validation.results.every((r) => r.ok || r === scenes)
     const following =
       !!follow?.remaining &&
       name === 'world_edit' &&
@@ -175,9 +191,22 @@ export function outcome(name, message, result) {
       !v.validation.responses?.length &&
       !v.validation.anchors?.some((a) => a.blocked) &&
       v.validation.results.every((r) => r.ok || r === scenes || pendingScenes.includes(r))
-    const blocked = !following && !advancing && (v.status === 'blocked' || v.status === 'stale')
+    const blocked =
+      !progressing && !following && !advancing && (v.status === 'blocked' || v.status === 'stale')
     const clock = v.changes
     const parts = [
+      journey
+        ? journey.total
+          ? '目标 ' +
+            journey.done +
+            '/' +
+            journey.total +
+            ' · 剧本 ' +
+            (journey.scenes + (journey.sideScenes ?? 0)) +
+            ' 场'
+          : '待规划目标'
+        : '',
+      follow?.backlog ? '待补旧场 ' + follow.backlog : '',
       follow ? '手稿跟随 ' + (follow.total - follow.remaining) + '/' + follow.total + ' 场' : '',
       scenes
         ? '正文 ' + scenes.actual + '/' + scenes.check.count + ' 场'
@@ -221,7 +250,9 @@ export function outcome(name, message, result) {
     if (marker && following) marker.stage = '继续写手稿'
     if (marker && v.preflight && v.status === 'validated') marker.stage = '待复核剧情'
     if (marker && v.reviewError) marker.stage = '复核未完成'
+    if (marker && progressing) marker.stage = journey.hold ? '已暂停' : '继续推进'
     if (marker && advancing) marker.stage = '继续推进'
+    if (marker && v.followPause) marker.stage = '跟随暂停'
     return {
       state: blocked ? 'error' : 'done',
       detail: [totals, marker?.stage].filter(Boolean).join(' · ') || '已返回',

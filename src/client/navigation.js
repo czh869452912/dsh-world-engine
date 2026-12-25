@@ -135,7 +135,7 @@ export function destinations(data) {
 // The first visible result is the Enter target. Prefer a named page over a
 // match in another page's description, even when that group comes first.
 const aliases = {
-  manuscript: ['正文', '写作', '指定场数'],
+  manuscript: ['正文', '写作', '续写范围'],
   production: ['剧本', '改编', '文风', '作品', '漫画', '分镜'],
   network: ['关系沙盘', ...networkViews.map(([, label]) => label)],
   threads: ['暗线', '明线', '多线', '故事线'],

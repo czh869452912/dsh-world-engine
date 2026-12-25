@@ -57,7 +57,8 @@ export async function apply(
   const viewer = config.viewer ?? process.env.DSH_WORLD_VIEWER
   if (file && (fixed || config.sessions)) {
     if (!config.sessions) await mountWorld(ctx, file, selectDomains(config.disabledDomains))
-    ctx.inject(['worldProject'], (ctx) => {
+    const author = config.sessions && !viewer && !config.legacyTools
+    ctx.inject(author ? ['worldProject', 'llm'] : ['worldProject'], (ctx) => {
       const db = ctx.worldProject.db
       const resolve = (exec: { agent?: { session: { id: string } } }) =>
         config.sessions ? binding(db, exec.agent?.session.id) : fixed!

@@ -20,7 +20,7 @@ import { usePageState, reveal } from './usePagePosition.js'
 import { cast } from './characters.js'
 
 import { assessDelivery } from '../project/delivery.ts'
-import { productionReference, reference } from './composer.js'
+import { productionReference, reference, followReference } from './composer.js'
 import { WorkText, medium } from './WorkText.jsx'
 const status = {
   success: '成功',
@@ -303,7 +303,14 @@ function Plan({ u, w, p, index, save, expanded }) {
     <details className="dwUnit" open={expanded}>
       <summary>本场计划与披露材料</summary>
       <small>
-        {medium(w.module)}　·　{u.pov ? name(u.pov) + ' 视角' : u.view === 'external' ? '外部观察' : '叙述者'}
+        {medium(w.module)}　·　
+        {u.pov
+          ? name(u.pov) + ' 视角'
+          : u.view === 'external'
+            ? '外部观察'
+            : u.view === 'global'
+              ? '全局视角'
+              : '讲述者'}
         　·　{u.result ? '已写' : '待写'}
         {u.tellingAt != null && ' · T' + u.tellingAt + ' 回忆 T' + u.at}
       </small>
@@ -755,10 +762,69 @@ export function Production({
     }
   }
   const manuscriptLink = (b) => {
+    const primary = data.authorSettings?.primary ?? 'main'
+    const chosen = data.authorSettings?.views?.find((v) => v.work === primary) ?? data.authorSettings
+    const followAction = () => {
+      if (
+        !ask ||
+        !base ||
+        missingTarget ||
+        !chosen ||
+        chosen.paused ||
+        b.history?.kind !== 'scene' ||
+        b.history.stage ||
+        !b.sources.every((ref) => index.events.has(ref.slice(6))) ||
+        (chosen.perspective === 'character' && !b.history.present?.includes(chosen.actor)) ||
+        (!chosen.includeSide && !b.threads.includes('正文')) ||
+        (chosen.range === 'new' && times.get(b.id) <= chosen.since)
+      )
+        return null
+      const catchUp = async () => {
+        fail('')
+        try {
+          await ask(followReference('含「' + caption(b) + '」，按时间补齐跟随中的各视角，保留原稿。'))
+        } catch (e) {
+          fail(String(e))
+        }
+      }
+      return {
+        label: '补齐手稿',
+        action: (
+          <button
+            className="dwSceneManuscript"
+            title="引用补写要求，按时间补齐跟随中的所有缺场"
+            onClick={catchUp}
+          >
+            补齐手稿 ↗
+          </button>
+        )
+      }
+    }
+    if (primary !== 'main') {
+      const match = Array.from(directory.usage.get(b.id)?.values() ?? [])
+        .flat()
+        .find(({ w, e }) => w.id === primary && e.active)
+      if (!match) return followAction()
+      const { w: target, u: linked } = match
+      return {
+        label: '主稿 · ' + target.title,
+        action: (
+          <button
+            className="dwSceneManuscript"
+            data-return-key={'manuscript:' + b.id}
+            onClick={() =>
+              go('manuscript', undefined, { selection: { work: primary, unit: linked.id, beat: b.id } })
+            }
+          >
+            主稿 · {target.title} ↗
+          </button>
+        )
+      }
+    }
     if (
       b.history?.kind !== 'scene' ||
       b.history.stage ||
-      !b.threads.includes('正文') ||
+      (!b.threads.includes('正文') && !chosen?.includeSide) ||
       !b.sources.every((ref) => index.events.has(ref.slice(6)))
     )
       return null
@@ -781,6 +847,8 @@ export function Production({
           </button>
         )
       }
+    if (chosen?.perspective === 'character' && !b.history.present?.includes(chosen.actor)) return null
+    if (chosen?.isolated) return followAction()
     if (!ask || !base || missingTarget) return null
     return {
       label: existing?.written ? '已编排 · 待对照' : '写成手稿',
@@ -849,6 +917,7 @@ export function Production({
             {works.map((w) => (
               <option value={w.id} key={w.id}>
                 {w.title} · {medium(w.module)}
+                {w.id === data.authorSettings?.primary ? ' · 主稿' : ''}
               </option>
             ))}
           </select>
@@ -936,6 +1005,15 @@ export function Production({
                   selected={shot}
                   row={row}
                 />
+                {work.prose && work.id !== 'main' && unit.result && (
+                  <button
+                    onClick={() =>
+                      go('manuscript', undefined, { selection: { work: work.id, unit: unit.id } })
+                    }
+                  >
+                    在手稿中读 ↗
+                  </button>
+                )}
                 {page && (
                   <button
                     data-return-key="production:manuscript"
@@ -1286,7 +1364,7 @@ export function ProductionReview({ proposal, diff }) {
         <small>
           {beats.length > 0 && '剧情节点 ' + beats.length + (works.length ? '　·　' : '')}
           {!!works.length && '作品 ' + works.length}
-          {diff.fields.length === 1 && diff.fields[0] === 'works' && '　·　主手稿正文与世界事件不变'}
+          {diff.fields.length === 1 && diff.fields[0] === 'works' && '　·　原手稿段落与世界事件不变'}
         </small>
       </header>
       <ProductionDiff

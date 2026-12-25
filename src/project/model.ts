@@ -282,7 +282,7 @@ const perception = z
     text: note,
     viewer: id.optional(),
     via: z.enum(['sight', 'hearing', 'touch', 'smell', 'taste']).optional(),
-    scope: z.enum(['narrator', 'external']).optional(),
+    scope: z.enum(['narrator', 'external', 'global']).optional(),
     verbatim: z.literal(true).optional()
   })
   .strict()
@@ -416,7 +416,7 @@ export const arrangement = z
   .object({
     beats: list(id),
     pov: id.optional(),
-    view: z.enum(['narrator', 'external']).optional(),
+    view: z.enum(['narrator', 'external', 'global']).optional(),
     picks: z.array(pick).min(1).max(64).optional(),
     requires: z
       .array(pick.extend({ unit: id }))

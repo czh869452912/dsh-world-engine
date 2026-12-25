@@ -217,7 +217,7 @@ export const workCommands = {
   ),
   'work.plan': operation(
     plan.extend({ op: z.literal('work.plan') }),
-    'work.plan(work?,unit,beats:[剧情节点ID],pov?,view?,at?,tellingAt?,entry?,picks?:[{beat,step,facet}],show?:string[],reports?:[{source:"event:事件ID",index:0}],requires?:[{unit,beat,step,facet}],goal,stop,direction?,before?,spec?) 现场选人物 pov 或 view:narrator/external。按视角选 picks，或选已送达本人的 reports，show 只补正面要求。缺省时刻取最后来源。事后转述另给 tellingAt，不能把证词写成亲历。requires 指本作前场实际披露。影视可选 spec={speech?:"silent"|"dialogue",cues?:[指定动作]，分镜另可填 seconds、fps、keyPoses:true}。',
+    'work.plan(work?,unit,beats:[剧情节点ID],pov?,view?,at?,tellingAt?,entry?,picks?:[{beat,step,facet}],show?:string[],reports?:[{source:"event:事件ID",index:0}],requires?:[{unit,beat,step,facet}],goal,stop,direction?,before?,spec?) 现场选人物 pov 或 view:narrator/external/global。全局视角允许全场片段，须由作者指定。按视角选 picks，或选已送达本人的 reports，show 只补正面要求。缺省时刻取最后来源。事后转述另给 tellingAt，不能把证词写成亲历。requires 指本作前场实际披露。影视可选 spec={speech?:"silent"|"dialogue",cues?:[指定动作]，分镜另可填 seconds、fps、keyPoses:true}。',
     (p, { op, ...item }, version, ctx) => arrange(p, item, version, ctx!)
   ),
   'work.bind': operation(
@@ -401,7 +401,12 @@ export const workCommands = {
         used.add(pageId)
         return {
           id: pageId,
-          chapter: c.chapter ?? old?.chapter ?? continuationTitle(p.passages.slice(0, position)),
+          chapter:
+            c.chapter ??
+            old?.chapter ??
+            (position === 0 && p.passages.length
+              ? p.passages[0].chapter
+              : continuationTitle(p.passages.slice(0, position))),
           version: old?.text === b.text ? old.version : version,
           text: b.text,
           event: anchor.id,

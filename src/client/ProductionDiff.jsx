@@ -90,9 +90,9 @@ function QuoteLocation({ change, proposal }) {
   )
 }
 
-function Delta({ change: c, wide, proposal }) {
+function Delta({ change: c, wide, proposal, titles }) {
   const path = [
-    c.work === 'main' ? '主手稿' : c.work,
+    titles.get(c.work) ?? (c.work === 'main' ? '原手稿' : c.work),
     c.unit,
     c.title ?? c.beat,
     c.step,
@@ -138,10 +138,11 @@ export function ReaderChange({ work, reader }) {
   )
 }
 
-export function ProductionDiff({ rows = [], wide = false, omitted = 0, lossCount, proposal }) {
+export function ProductionDiff({ rows = [], wide = false, omitted = 0, lossCount, proposal, works }) {
   const [count, show] = useState(20)
   const [expanded, expand] = useState(false)
   if (!rows.length && !omitted) return null
+  const titles = new Map((works ?? proposal?.project.works)?.map((w) => [w.id, w.title]))
   const losses = rows.filter(lostDisclosure)
   const totalLosses = lossCount ?? losses.length
   const transitions = rows.filter((c) => c.removal || c.publication)
@@ -150,7 +151,9 @@ export function ProductionDiff({ rows = [], wide = false, omitted = 0, lossCount
   const first = wide ? 0 : Math.min(3, losses.length + transitions.length)
   const details =
     (wide || expanded) &&
-    sorted.slice(first, count).map((c, i) => <Delta key={i} change={c} wide={wide} proposal={proposal} />)
+    sorted
+      .slice(first, count)
+      .map((c, i) => <Delta key={i} change={c} titles={titles} wide={wide} proposal={proposal} />)
   const more = count < rows.length && (
     <button type="button" onClick={() => show(count + 20)}>
       再看 {Math.min(rows.length - count, 20)} 项
@@ -160,7 +163,7 @@ export function ProductionDiff({ rows = [], wide = false, omitted = 0, lossCount
     <div className="dwProdChanges">
       {totalLosses > 0 && <strong>请核对 · {totalLosses} 条原有披露失效或移除</strong>}
       {sorted.slice(0, first).map((c, i) => (
-        <Delta key={i} change={c} proposal={proposal} />
+        <Delta key={i} change={c} titles={titles} proposal={proposal} />
       ))}
       {wide ? (
         <>

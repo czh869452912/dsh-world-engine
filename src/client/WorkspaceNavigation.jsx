@@ -140,7 +140,7 @@ export function WorkspaceNavigation({
           )}
           {head.base >= 0 && !draft && ['activity', 'manuscript'].includes(tab) && (
             <button className="dwWriteMode" aria-expanded={expanded} onClick={toggleWriting}>
-              指定场数
+              续写范围
             </button>
           )}
           {draft && tab !== 'manuscript' && (

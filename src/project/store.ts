@@ -6,6 +6,8 @@ import { publicationCounts } from './publication.js'
 import { completeHistory, requestedHistory, repeatedOutcome, idsOf } from './historyReview.js'
 import { retainedReview, type RetainedQuote } from './retainedQuotes.js'
 import { sceneCueIssues } from './sceneChecks.js'
+import { viewCards } from './preferences.js'
+import { pinSettings } from './settingGrants.js'
 import { digest } from './digest.js'
 import { Registry, type Command } from '../services/registry.js'
 import { builtin } from '../plugins/index.js'
@@ -152,26 +154,76 @@ export class Library {
       this.db.prepare('SELECT payload FROM author_settings WHERE session=? AND book=?').get(session, book)
     return row ? JSON.parse(String(row.payload)) : { ...defaultSettings }
   }
-  setAuthorSettings(session: string, book: string, base: number, settings: AuthorSettings) {
+  previewSettings(session: string, book: string, base: number, settings: AuthorSettings): AuthorSettings {
     const head = this.workingHead(book)
     if (this.bound(session) !== book || !head || head.base + 1 !== base)
       throw Error('版本已变，请重新核对创作设置')
-    if (
-      settings.perspective === 'character' &&
-      !head.project.entities?.some((e) => e.kind === 'character' && e.id === settings.actor)
-    )
-      throw Error('请先指定本线已登记的视角人物')
-    const { follow, perspective } = settings
-    this.db.prepare('INSERT OR REPLACE INTO author_settings VALUES (?,?,?)').run(
-      session,
-      book,
-      JSON.stringify({
+    const entities = head.project.entities ?? []
+    const people = new Set(entities.filter((e) => e.kind === 'character').map((e) => e.id))
+    const validate = (p: Pick<AuthorSettings, 'perspective' | 'actor'>) => {
+      if (p.perspective === 'character' && (!p.actor || !people.has(p.actor)))
+        throw Error('请先指定本线已登记的视角人物')
+    }
+    const complete = settings.complete ? { complete: true } : {}
+    if (!settings.views) {
+      validate(settings)
+      const { follow, perspective } = settings
+      return {
         follow,
         perspective,
-        ...(settings.complete && { complete: true }),
+        ...complete,
         ...(perspective === 'character' && { actor: settings.actor })
-      })
-    )
+      }
+    }
+    const old = viewCards(this.authorSettings(session, book))
+    const taken = new Set<string>()
+    const views = settings.views.map((v) => {
+      validate(v)
+      if (taken.has(v.work)) throw Error('一份手稿只能对应一个跟随视角')
+      taken.add(v.work)
+      const prior = old.find((o) => o.work === v.work)
+      const work = head.project.works?.find((w) => w.id === v.work)
+      if (work && (work.module !== 'novel' || !work.prose)) throw Error('跟随只适用于小说手稿')
+      if (
+        work?.units.length &&
+        !work.units.some((u) =>
+          v.perspective === 'character' ? u.pov === v.actor : u.view === v.perspective
+        ) &&
+        !(prior && prior.perspective === v.perspective && prior.actor === v.actor)
+      )
+        throw Error('这份手稿已有其他视角，请添加新视角写成另一份手稿。')
+      const since = prior?.range === 'new' && prior.since !== undefined ? prior.since : head.through
+      const references = pinSettings(entities, v.references ?? [], prior?.references ?? [])
+      return {
+        work: v.work,
+        perspective: v.perspective,
+        ...(v.perspective === 'character' && { actor: v.actor }),
+        ...(v.title && { title: v.title }),
+        ...(v.paused && { paused: true }),
+        ...(v.includeSide && { includeSide: true }),
+        ...(v.range && { range: v.range, since }),
+        ...(v.isolated && { isolated: true }),
+        ...(v.voice && { voice: v.voice }),
+        ...(references.length && { references })
+      }
+    })
+    const primary = settings.primary ?? views[0]?.work
+    const selected = views.find((v) => v.work === primary)
+    if (primary && !selected) throw Error('请选择已有视角作为主稿')
+    return {
+      ...complete,
+      views,
+      follow: views.some((v) => !v.paused),
+      primary,
+      perspective: selected?.perspective ?? 'external',
+      ...(selected?.actor && { actor: selected.actor })
+    }
+  }
+  setAuthorSettings(session: string, book: string, base: number, settings: AuthorSettings) {
+    const next = this.previewSettings(session, book, base, settings)
+    this.db
+      .prepare('INSERT OR REPLACE INTO author_settings VALUES (?,?,?)')
+      .run(session, book, JSON.stringify(next))
     this.record(book, session, '更新创作设置', undefined, undefined, base)
   }
   requireScene(session: string, book: string, base: number, enabled: boolean) {

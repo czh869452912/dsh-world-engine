@@ -1,3 +1,4 @@
+import { sourceId } from './evidence.js'
 import type { Project } from './model.js'
 import type { View } from '../knowledge/graph.js'
 import { publishedPages } from './publication.js'
@@ -11,7 +12,20 @@ export const continuationTitle = (pages: Pages) => (pages.length ? titleOf(pages
 
 // A scene can contain many paragraphs. Only events that actually occurred
 // and carry prose contribute to a writing target.
-export function countScenes(view: View, after: number) {
+export function countScenes(view: View, after: number, workId = 'main') {
+  if (workId !== 'main') {
+    const work = view.project.works?.find((w) => w.id === workId)
+    if (!work?.prose) return 0
+    const at = new Map(view.events.map((e) => [e.id, e.at]))
+    const times = new Map(
+      view.project.beats?.map((b) => [b.id, Math.max(...b.sources.map((s) => at.get(sourceId(s)) ?? -1))])
+    )
+    return work.units.filter((u) => {
+      if (!u.result?.blocks?.length || u.result.draft) return false
+      const time = u.tellingAt ?? u.at ?? Math.max(...u.beats.map((b) => times.get(b) ?? -1))
+      return time > after && time <= view.through
+    }).length
+  }
   const times = passageTimes(view)
   const scripted = new Map(
     view.project.works

@@ -27,7 +27,7 @@ export function UnitRemoval({ w, u, p, index, samples = [], save }) {
                 {mode === 'unbind'
                   ? '保留原文与段落版本，解除场次关联。'
                   : impact.pages
-                    ? '将从主手稿移除本场全部 ' + impact.pages + ' 段正文。'
+                    ? '将从原手稿移除本场全部 ' + impact.pages + ' 段正文。'
                     : '将从本作移除本场全部 ' + impact.blocks + ' 行成稿。'}
               </p>
               <p>
