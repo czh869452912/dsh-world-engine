@@ -2,6 +2,7 @@ import type { View } from './graph.js'
 import { memberships } from '../plugins/society.js'
 import { affiliation, orderedProfile, type Profile } from '../project/dossier.js'
 import { threadNames } from '../project/threads.js'
+import { sceneParticipants } from '../project/history.js'
 import { beatsBySource } from '../project/evidence.js'
 import { passageTimes } from '../project/chapters.js'
 
@@ -197,7 +198,7 @@ export function network(view: View, includeMentions = true) {
     for (const beat of beats ?? [])
       for (const t of beat.threads)
         if (t !== '正文') {
-          for (const part of beat.cast ?? [])
+          for (const part of sceneParticipants(beat, event))
             if (part.ref !== person(e.actor ?? ''))
               add({ from: part.ref, to: 'thread:' + t, at, layer: '参与', label: part.role, source, event })
           if (beat.place)

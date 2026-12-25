@@ -776,6 +776,8 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
       )}
       {tab === 'threads' && (
         <ThreadDesk
+          key={screen.entry}
+          returning={screen.scroll != null}
           data={data}
           {...{ head, book, send, go, showEvent, ask, inspect, open }}
           memory={screen.memory}

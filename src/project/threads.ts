@@ -1,6 +1,7 @@
 import type { View } from '../knowledge/graph.js'
 import type { Outcome } from '../engine/index.js'
 import { beatsBySource, describeChange, eventEvidence } from './evidence.js'
+import { sceneOrder } from './sceneOrder.js'
 import { storyText } from './history.js'
 
 export function threadNames(project: View['project']) {
@@ -282,20 +283,57 @@ export function threadPage(v: View, offset = 0, query = '') {
   }
 }
 
+// Each scene is read once, at its last source. Do not use the event's
+// short label as script text: one event can support several distinct scenes.
+export function threadScript(v: View) {
+  const times = new Map(v.events.map((e) => ['event:' + e.id, e.at]))
+  const rows = sceneOrder(v.project.beats ?? [], (ref) => times.get(ref) ?? Infinity)
+  return rows.flatMap(({ beat, at }) => {
+    if (at > v.through) return []
+    const h = beat.history?.kind === 'scene' ? beat.history : undefined
+    const source = beat.sources.find((ref) => times.get(ref) === at)!
+    return [
+      {
+        id: beat.id,
+        event: source.slice(6),
+        at,
+        title: beat.title ?? (beat.choice.length <= 42 ? beat.choice : beat.id),
+        threads: beat.threads,
+        stage: beat.history?.stage,
+        ...(h
+          ? {
+              heading: h.heading,
+              start: h.start,
+              end: h.end,
+              steps: h.steps?.map(({ kind, actor, text }) => ({ kind, actor, text }))
+            }
+          : { text: storyText(beat) })
+      }
+    ]
+  })
+}
+
 /** Send only what is visible in the author's read-only draft ledger. */
 export function threadPreview(v: View, changed: Set<string>) {
   const { editable, rows, scenes, ...summary } = threadLedger(v)
   type Action = View['project']['actions'][number]
+  const script = threadScript(v)
+  const shown = new Set(script.map((s) => s.event))
   const item = (e: Outcome | Action) => ({
     id: e.id,
     at: e.at,
     actor: e.actor,
-    fragment: e.fragment && { title: e.fragment.title, detail: e.fragment.detail, origin: e.fragment.origin },
+    fragment: e.fragment && {
+      title: e.fragment.title,
+      ...(!shown.has(e.id) && { detail: e.fragment.detail }),
+      origin: e.fragment.origin
+    },
     ...('status' in e && { status: e.status }),
     changed: changed.has(e.id)
   })
   return {
     through: v.through,
+    script,
     names: (v.project.entities ?? [])
       .filter((x) => x.kind === 'character')
       .map(({ id, kind, name }) => ({ id, kind, name })),

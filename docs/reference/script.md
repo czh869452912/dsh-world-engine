@@ -6,7 +6,7 @@
 
 剧情节点说明因果，场次计划限定本场写什么。需要给演员或分镜师的稿件时，请交付[影视剧本与文字分镜](film.md)。
 
-要写连续动作、原话、无声场面，或让不同作品从同一个动作取用不同材料，参照[现场正文与取信示例](history.md)。普通剧情设计仍支持原格式。
+要写连续动作、原话、无声场面，或让不同作品从同一个动作取用不同材料，参照[现场正文与取信示例](history.md)。新剧情以场为单位。旧节点仍按原文读取。
 
 ## 先写清谁改变了什么
 
@@ -15,8 +15,8 @@
 | 字段 | 写法 |
 | --- | --- |
 | `id`、`threads` | 稳定的节点编号，所属登记线 ID 数组。明线包含 `"正文"`，关联暗线或其他登记线时可写 `["正文","seal","watch"]`。仅场外情节只填登记线 ID。同一节点最多涉及 8 条线 |
-| `story` | 作者可读的剧本正文，最多 4000 字。旧节点可沿用 `choice`。角色认知和作品简报不会自动继承这里的内容 |
-| `history` | 显式要求完整现场时使用，保存场头、起止状态、有序步骤、可选片段和结果依据。摘要自动取自现场，无需再写 `story` |
+| `story` | 兼容旧书的剧情文字，最多 4000 字。旧节点可沿用 `choice`。角色认知和作品简报不会自动继承这里的内容 |
+| `history` | 新剧情默认用 scene 保存场头、起止状态、有序步骤、可选片段和结果依据。大纲或背景用 note。摘要自动取自现场，无需再写 `story` |
 | `intent`、`choice`、`stakes` | 想做什么，在什么压力下采取什么行动，还有谁要面对怎样的选择或代价 |
 | `attempt` 或 `sources` | 给一个新的行动定义，或引用已有行动与实际结果，如 `["event:check"]`。两者只选其一。节点中只保存引用 |
 | `title`、`place`、`cast` | 按需补标题、已登记地点、参与或受影响的实体及角色。行动者从行动取，额外角色用 `{ref,role}`。无行动者的外力事件写 `trigger` 和受影响的 `cast` |
@@ -35,11 +35,28 @@
 {
   "objective": "编排渡口的剧情",
   "changes": [
+    {"op":"entity.put","item":{"kind":"character","id":"lin","name":"林岚","profile":{"性别":"女","身份":"旅客"}}},
+    {"op":"entity.put","item":{"kind":"character","id":"clerk","name":"检票员","profile":{"性别":"待定","身份":"检票员"}}},
+    {"op":"entity.put","item":{"kind":"object","id":"pass","name":"通行证","profile":{"类别":"证件","用途":"登船"}}},
+    {"op":"entity.put","item":{"kind":"location","id":"pier","name":"渡口栈桥","profile":{"类型":"渡口","方位":"码头","特征":"栅栏旁有检票窗"}}},
+    {"op":"domain.set","key":"持有/pass","values":["lin","clerk"]},
     {
       "op":"beat.put", "id":"pass", "title":"最后一班船", "threads":["正文"],
-      "story":"汽笛催着收缆，林岚把仅有的通行证递进窗口，换来一张单程船票。",
+      "history":{
+        "format":1,"kind":"scene","act":"boarding","heading":"外景 · 渡口栈桥 · 傍晚",
+        "present":["lin","clerk"],"start":"林岚攥着通行证，检票员的一只手搭在栅栏上。","silent":false,
+        "steps":[
+          {"id":"horn","kind":"sound","text":"汽笛响了第二遍。"},
+          {"id":"ask","kind":"dialogue","actor":"clerk","text":"押在这儿，回来怎么办？","links":[{"ref":"character:lin","role":"问话对象"}]},
+          {"id":"give","kind":"action","actor":"lin","text":"林岚把通行证按进检票员手里。","links":[{"ref":"object:pass","role":"交出"}],"changes":[{"key":"持有/pass","to":"clerk"}]},
+          {"id":"reply","kind":"dialogue","actor":"lin","text":"先让我上船。"},
+          {"id":"lift","kind":"action","actor":"clerk","text":"检票员抬起栅栏，撕给她一张单程票。"}
+        ],
+        "end":"林岚跨过栅栏，通行证留在检票员手里。"
+      },
       "intent":"赶在封港前离开", "choice":"交出通行证", "stakes":"回程将无法过关",
-      "attempt":{"id":"board","at":1,"actor":"lin"}
+      "place":"location:pier",
+      "attempt":{"id":"board","at":1,"actor":"lin","sets":{"持有/pass":"clerk"}}
     },
     {"op":"advance","to":1}
   ]
@@ -95,6 +112,15 @@
       "choice": "陆七不愿让妹妹发现自己在跟踪她，等师父离开才从匣中取印。",
       "stakes": "若罗岚因此受查，他肯把印交回来吗？",
       "cast": [{ "ref": "object:seal", "role": "争夺物" }],
+      "history": {
+        "format":1, "kind":"scene", "act":"permit", "heading":"内景 · 签放室 · 傍晚",
+        "present":["lu"], "start":"匣盖虚掩。", "silent":true,
+        "steps":[
+          {"id":"open","kind":"action","actor":"lu","text":"陆七用袖子托住匣盖。"},
+          {"id":"lift","kind":"action","actor":"lu","text":"他抓起关印，塞进口袋。","links":[{"ref":"object:seal","role":"取走"}],"changes":[{"key":"持有/seal","from":"lan","to":"lu"}]}
+        ],
+        "end":"匣子空了，关印在陆七口袋里。"
+      },
       "attempt": { "id": "lift", "at": 2, "actor": "lu", "needs": { "持有/seal": "lan" }, "sets": { "持有/seal": "lu" } }
     },
     {

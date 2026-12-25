@@ -5,11 +5,50 @@ import { placeholder, summaryOnly } from './delivery.js'
 
 export const senses = { sight: '所见', hearing: '所闻', touch: '触感', smell: '气味', taste: '味道' }
 export const stepsOf = (b: Beat) => (b.history?.kind === 'scene' ? (b.history.steps ?? []) : [])
-export function storyText(b: Beat) {
+// Author-only index. A prop mentioned during an exchange does not change
+// hands, nor does being in the room grant knowledge of every line.
+export function sceneParticipants(b: Beat, event?: string) {
+  const roles = [...(b.cast ?? [])]
+  const seen = new Set(roles.map((r) => r.ref))
+  for (const step of stepsOf(b)) {
+    if (event && stepSource(b, step) !== 'event:' + event) continue
+    for (const link of step.links ?? []) {
+      if (!seen.has(link.ref)) roles.push(link)
+      seen.add(link.ref)
+    }
+  }
+  if (b.history?.kind === 'scene' && (!event || b.sources.length === 1)) {
+    for (const id of b.history.present ?? []) {
+      const ref = 'character:' + id
+      if (!seen.has(ref)) roles.push({ ref, role: '在场' })
+    }
+  }
+  return roles
+}
+const cues = { action: '动作', dialogue: '对白', sound: '声音', environment: '环境' }
+export function storyText(b: Beat, label?: (ref: string) => string | undefined) {
   const h = b.history
   if (!h) return b.story ?? b.choice
   if (h.kind === 'note') return h.text ?? ''
-  return [h.heading, h.start, ...stepsOf(b).map((s) => s.text), h.end].filter(Boolean).join('\n')
+  const steps = stepsOf(b).map((s) => {
+    const actor = s.actor && (label?.('character:' + s.actor) ?? s.actor)
+    return (actor ? actor + ' · ' : '') + cues[s.kind] + '　' + s.text
+  })
+  return [h.heading, h.start, ...steps, h.end].filter(Boolean).join('\n')
+}
+
+// Match the same author-visible text and reference labels in the UI and DSH.
+export function matchesScene(b: Beat, key: string, label: (ref: string) => string | undefined) {
+  if (!key) return true
+  const match = (value?: string) => !!value?.toLowerCase().includes(key)
+  const linked = (ref: string) => match(ref) || match(label(ref))
+  return (
+    [b.id, b.title, storyText(b, label), b.choice, b.intent, b.stakes].some(match) ||
+    b.threads.some((id) => (id === '正文' ? match('正文') || match('明线') : linked('thread:' + id))) ||
+    (!!b.place && linked(b.place)) ||
+    sceneParticipants(b).some((c) => linked(c.ref) || match(c.role)) ||
+    stepsOf(b).some((s) => s.links?.some((c) => match(c.role)))
+  )
 }
 export const pickKey = (p: NonNullable<Unit['picks']>[number]) => JSON.stringify([p.beat, p.step, p.facet])
 export const stepSource = (b: Beat, s: HistoryStep) =>
@@ -49,6 +88,13 @@ export function checkHistory(p: Project, requireRef: (ref: string) => void) {
     for (const s of steps) {
       const label = b.id + ' / ' + s.id
       if (s.actor) person(s.actor, s.id)
+      if (s.links) {
+        unique(
+          s.links.map((l) => l.ref),
+          label + ' 关联实体'
+        )
+        for (const link of s.links) requireRef(link.ref)
+      }
       if (s.source && !b.sources.includes(s.source)) throw Error(label + ' · 步骤来源须属于本节点 sources')
       unique(
         (s.facets ?? []).map((f) => f.id),

@@ -139,6 +139,8 @@ export function workspaceFixture(file, n) {
         assert.ok(full.some((r) => r.op === 'read'))
         assert.ok(full.every((r) => r.wireChars < r.chars / 2))
         console.log(JSON.stringify({ full }))
+        const { checkLongReader } = await import('./check-reading.mjs')
+        await checkLongReader(side, n)
       }
     }
     assert.deepEqual(errors, [])

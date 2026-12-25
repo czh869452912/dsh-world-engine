@@ -26,7 +26,10 @@ function fixture(task, full) {
   const plan = full ? novelPlan : { ...novelPlan, picks: undefined, show: visible }
   const write = full ? novelWrite : { ...novelWrite, uses: undefined }
   const ops = structuredClone(historyOps)
-  if (!full) for (const op of ops) delete op.history
+  if (!full)
+    for (const op of ops) {
+      if (op.history) op.history = { format: 1, kind: 'note', text: op.choice }
+    }
   const build = (list) => applyBatch(book, list, 'start').project
   if (task === '起稿') return { book, setup: [...ops, plan], write }
   if (task === '补建') {

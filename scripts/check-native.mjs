@@ -56,6 +56,11 @@ try {
     const size = process.argv[process.argv.indexOf('--workspace') + 1]
     measure = workspaceFixture(env.DSH_WORLD_DB, Number(!size || size.startsWith('--') ? 5000 : size))
   }
+  if (process.argv.includes('--reading')) {
+    assert.ok(!live && !workspace)
+    const { seedReading } = await import('./check-reading.mjs')
+    seedReading(env.DSH_WORLD_DB)
+  }
   if (!live) {
     model.listen(0, '127.0.0.1')
     await once(model, 'listening')
@@ -152,6 +157,11 @@ try {
   if (workspace) {
     await measure.check(page)
     assert.deepEqual(errors, [])
+  } else if (process.argv.includes('--reading')) {
+    const { checkReading } = await import('./check-reading.mjs')
+    await checkReading(page)
+    assert.deepEqual(errors, [])
+    console.log('Official DSH Web passed: continuous script, thread, links, themes and return')
   } else if (historyTest) {
     const { checkHistory } = await import('./check-history.mjs')
     await checkHistory(page, env.DSH_WORLD_DB)
@@ -335,9 +345,9 @@ try {
       await ledger.getByText('阅读本线剧本 ↗').click()
       const script=panel.locator('.dwProduction')
       assert.equal(await script.getByLabel('筛选剧本故事线').inputValue(),'ledger')
-      await script.getByText('未寄出的信',{exact:true}).first().waitFor()
+      await script.locator('.dwBeat h3').getByText('未寄出的信',{exact:true}).first().waitFor()
       await script.getByText(/尚未发生/).first().waitFor()
-      await script.getByText('‹ 上一节点').click()
+      assert.equal(await script.getByText('‹ 上一节点').count(),0)
       await script.locator('.dwBeat').getByText(/发现值班簿也比今天快了/).waitFor()
       await page.setViewportSize({width:390,height:844})
       assert.ok(await script.evaluate((el) => el.scrollWidth <= el.clientWidth+1))

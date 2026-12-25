@@ -223,7 +223,7 @@ export function authorBrief(db: Library, head: NonNullable<ReturnType<Library['h
         count: p.beats?.length ?? 0,
         unboundScenes: coverage.unbound,
         coverage,
-        next: '用 world_read({script:true}) 查剧本，beat.put 写剧情。仅按作者要求用 work.plan、work.write 演绎作品。'
+        next: '用 world_read({script:true}) 查剧本。新场用 beat.put 的 history.kind=scene 连写动作、原话和回应。仅按作者要求用 work.plan、work.write 演绎作品。'
       }
     }),
     currentChapter: lastChapter(p.passages),

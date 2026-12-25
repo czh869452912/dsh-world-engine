@@ -4,7 +4,8 @@ import type { View } from '../knowledge/graph.js'
 import { eventEvidence, sourceId } from './evidence.js'
 import { assessDelivery } from './delivery.js'
 import { checkManuscriptOrder } from './publication.js'
-import { checkHistory, historyState, selectedFacets, storyText } from './history.js'
+import { sceneOrder } from './sceneOrder.js'
+import { checkHistory, historyState, matchesScene, selectedFacets, storyText } from './history.js'
 import { coverageCounts, unboundScenes } from './coverage.js'
 export { unboundScenes } from './coverage.js'
 
@@ -170,36 +171,10 @@ export type ScriptIndex = ReturnType<typeof scriptIndex>
 // World chronology is independent of publication order and manuscript coverage.
 // A multi-source beat belongs at its last source, with stable ties.
 export function scriptTimeline(index: ScriptIndex) {
-  const rows = [...index.beats.values()]
-    .map((beat) => {
-      const at = Math.max(
-        ...beat.sources.map((ref) => {
-          const id = sourceId(ref)
-          return index.events.get(id)?.at ?? index.actions.get(id)?.at ?? -1
-        })
-      )
-      return { beat, at }
-    })
-    .sort((a, b) => a.at - b.at)
-  // Reorder only slots explicitly numbered within the same act and tick.
-  // A separate act, a legacy beat and the simulation keep their order.
-  const groups = new Map<string, number[]>()
-  for (const [i, { beat, at }] of rows.entries()) {
-    const h = beat.history
-    if (!h?.act || h.order === undefined) continue
-    const key = JSON.stringify([at, h.act])
-    const list = groups.get(key) ?? []
-    list.push(i)
-    groups.set(key, list)
-  }
-  for (const slots of groups.values()) {
-    if (slots.length < 2) continue
-    const ordered = slots.map((i) => rows[i]).sort((a, b) => a.beat.history!.order! - b.beat.history!.order!)
-    slots.forEach((slot, i) => {
-      rows[slot] = ordered[i]
-    })
-  }
-  return rows
+  return sceneOrder(index.beats.values(), (ref) => {
+    const id = sourceId(ref)
+    return index.events.get(id)?.at ?? index.actions.get(id)?.at ?? -1
+  })
 }
 
 // Author only. Never feed story, intent or stakes to a work adapter.
@@ -218,20 +193,17 @@ export function scriptPage(
   if (!Number.isSafeInteger(offset) || offset < 0) throw Error('offset 须为非负整数')
   const index = scriptIndex(v)
   const key = query.trim().toLowerCase()
+  const labels = new Map(v.project.entities?.map((e) => [e.kind + ':' + e.id, e.name]))
+  const label = (ref: string) => labels.get(ref)
   const rows = scriptTimeline(index).filter(
-    ({ beat: b }) =>
-      (thread === undefined || b.threads.includes(thread)) &&
-      (!key ||
-        [b.id, b.title, storyText(b), b.intent, b.choice, b.stakes, ...b.threads].some((s) =>
-          s?.toLowerCase().includes(key)
-        ))
+    ({ beat: b }) => (thread === undefined || b.threads.includes(thread)) && matchesScene(b, key, label)
   )
   const beats = []
   let budget = 8000
   for (const { beat: b, at } of rows.slice(offset, offset + 12)) {
     const { state, evidence, works } = index.inspect(b)
     const history = historyState(b, index)
-    const story = storyText(b)
+    const story = storyText(b, label)
     const row = {
       ref: 'beat:' + b.id,
       at: at < 0 ? undefined : at,

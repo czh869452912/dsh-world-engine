@@ -13,7 +13,7 @@ export function Backfill({ event, ask, close, thread }) {
           '补叙',
           ['T' + event.at, thread?.name, event.title ?? event.id].filter(Boolean).join(' · '),
           { event: event.id, at: event.at, thread: thread?.id },
-          '先核对原事件与行动。补叙或修正历史时独立建稿，保持当前时刻。同期新行动用 event.put，再用 beat.put 的 sources 关联。核对后续影响和原正文，一次送审。'
+          '先核对原事件与行动。补叙或修正历史时独立建稿，保持当前时刻。同期新行动用 event.put，再用 beat.put 的 sources 关联。参照 historyExample 在一场内写足动作、原话与反应。核对后续影响和原正文，一次送审。'
         )
       )
       close?.()

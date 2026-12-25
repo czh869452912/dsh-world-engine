@@ -27,6 +27,16 @@ export function productionFixture(read, base, messages) {
       op: 'beat.put',
       id: 'take',
       title: '暗中取印',
+      history: {
+        format: 1, kind: 'scene', act: 'permit', heading: '内景 · 签放室 · 傍晚',
+        present: ['lu'], start: '匣盖虚掩。', silent: true,
+        steps: [
+          {id:'open', kind:'action', actor:'lu', text:'陆七用袖子托住匣盖。'},
+          {id:'lift', kind:'action', actor:'lu', text:'他抓起关印，塞进口袋。', links:[{ref:'object:seal',role:'取走'}],
+            changes:[{key:'持有/seal',from:'lan',to:'lu'}]}
+        ],
+        end: '匣子空了，关印在陆七口袋里。'
+      },
       threads: ['permit'],
       intent: '赶在妹妹作证前拦下她。',
       choice: '趁师父离开，陆七从匣中取走关印。',

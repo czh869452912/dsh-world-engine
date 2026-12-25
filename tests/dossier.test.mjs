@@ -199,6 +199,7 @@ test('draft, step replay and approval project different baselines and honor visi
       {
         op: 'beat.put',
         id: 'patrol',
+        history: { format: 1, kind: 'note', text: '查询海况。' },
         threads: ['nightwatch'],
         title: '查询',
         intent: '安排夜巡',

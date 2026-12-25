@@ -1,6 +1,5 @@
 import { authorBrief, deliverySummary } from '../application/brief.js'
 import {
-  beatExample,
   checkScriptInput,
   draftObjective,
   normalizeRecord,
@@ -138,7 +137,9 @@ function receipt(r: ReturnType<typeof review>, phase: 'read' | 'edit' | 'submit'
       clock.lastPlanned +
       '，尚未发生。'
   const coverage =
-    r.evolution?.events.length && r.evolution.threads && clock.to > clock.from
+    r.production?.totalBeats && clock.to > clock.from && !r.evolution?.events.length
+      ? '本轮尚无已记录的场外进展。核对已登记故事线与场外人物所知、目标和行动机会；无依据可保留单线，无需凑暗线。'
+      : r.evolution?.events.length && r.evolution.threads && clock.to > clock.from
       ? '本轮有成功记录的故事线 ' +
         r.evolution.successfulThreads +
         '/' +
@@ -850,10 +851,7 @@ export function registerCompact(
       description:
         '原子保存。首次省略 draft，修订只传最新 draft 和 changes。' +
         scriptGuide +
-        '例 ' +
-        beatExample +
-        ' 和 {op:"advance",to:1}。story 写剧本正文。暗线用登记线 ID。已有行动用 sources:["event:pass"] 替换 attempt。' +
-        '小说场次可在 beat.put 加 scene:{show:["可披露动作"],goal:"表达目标",stop:"停笔处"}，下一步 work.write(unit,paragraphs)。passage.write 只改原段。影视先查 capabilities:["script"]。' +
+        '新行动给 attempt，已有事件用 sources:["event:pass"]，步骤 links:[{ref,role}] 标明对象和道具。小说用 work.write(unit,paragraphs)。passage.write 只改原段。' +
         '新档 {op:"entity.put",kind:"character",id:"lin",name:"林岚",profile:{性别:"女",身份:"水手"}}。局部 {op:"entity.patch",ref:"character:lin",profile:{身份:"船长"}}。关系 {op:"relation.put",id,from,to,label}。其他格式见 world_read({capabilities:[]})。',
       parameters: {
         base: num,

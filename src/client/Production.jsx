@@ -4,7 +4,8 @@ import { blockChanges } from '../project/productionChanges.ts'
 import { describeChange } from '../project/evidence.ts'
 import { scriptIndex, scriptTimeline, readableBlocks, unitSources, matchesPages } from '../project/script.ts'
 import { scriptCoverage } from '../project/coverage.ts'
-import { storyText } from '../project/history.ts'
+import { ReadingDetails, ReadingStream } from './ReadingStream.jsx'
+import { matchesScene, sceneParticipants } from '../project/history.ts'
 import { usageEvidence } from '../project/historyReview.ts'
 import { HistoryScene, HistoryLens, Coverage, stepReference, readingDirectory } from './History.jsx'
 import { WritingPreview } from './WritingPreview.jsx'
@@ -29,8 +30,38 @@ const status = {
   missing: '缺少来源'
 }
 const title = (b) => b.title ?? b.id
+function continues(b, previous) {
+  return (
+    !!previous &&
+    !b.history &&
+    !previous.history &&
+    b.place === previous.place &&
+    b.sources.length === 1 &&
+    previous.sources.length === 1 &&
+    b.sources[0] === previous.sources[0] &&
+    JSON.stringify(b.threads) === JSON.stringify(previous.threads) &&
+    JSON.stringify(b.cast) === JSON.stringify(previous.cast)
+  )
+}
+const caption = (b) => b.title || (b.story && b.choice.length <= 42 ? b.choice : b.history?.heading || b.id)
 
-function Evidence({ beat, directory, index, showEvent, open, onStep, follow, memory, current }) {
+function Evidence({
+  beat,
+  directory,
+  index,
+  showEvent,
+  open,
+  onStep,
+  follow,
+  memory,
+  current,
+  at,
+  ordinal,
+  cite,
+  visitWork,
+  go,
+  continuation
+}) {
   const { name, track, bySource, label } = directory
   const fact = (key, before, after) => {
     const holder = key.startsWith('持有/')
@@ -42,115 +73,186 @@ function Evidence({ beat, directory, index, showEvent, open, onStep, follow, mem
   }
   const source = (id) => bySource.get(id)?.map(title).join('、') ?? id
   return (
-    <article className="dwBeat" data-current={current}>
-      <small>
-        {current && '当前节点 · '}
-        {beat.threads.map(track).join(' / ')}　 · 　{beat.state}
-      </small>
-      <h3>{title(beat)}</h3>
-      {beat.history ? (
-        <HistoryScene {...{ beat, directory, index, showEvent, onStep, follow, memory }} />
-      ) : (
-        beat.story && <div className="dwWorkText">{beat.story}</div>
-      )}
-      <details open={!beat.history}>
-        <summary>人物、选择与事件依据</summary>
-        <div className="dwProdLinks">
-          {[...(beat.place ? [{ ref: beat.place, role: '地点' }] : []), ...(beat.cast ?? [])].map(
-            ({ ref, role }, i) =>
-              open ? (
-                <button key={i} onClick={() => open(ref)}>
-                  {role} · {label(ref)} ↗
-                </button>
-              ) : (
-                <small key={i}>
-                  {role} · {label(ref)}
-                </small>
-              )
-          )}
+    <article className="dwBeat" data-current={current} data-continuation={continuation}>
+      <div className="dwBeatTitle">
+        {ordinal != null && <span className="dwSceneNumber">{String(ordinal).padStart(2, '0')}</span>}
+        <div>
+          <div className="dwSceneMeta">
+            {at != null && at >= 0 && <span>T{at}</span>}
+            <span>{beat.threads.map(track).join(' / ')}</span>
+            {!beat.history && beat.state !== '待决' && <span>旧稿</span>}
+            {beat.state === '待决' && (
+              <em>{beat.evidence.some((e) => e.status === 'planned') ? '尚未发生' : '待决'}</em>
+            )}
+            {beat.evidence.some((e) => e.status === 'failed' || e.status === 'expired') && <em>受阻</em>}
+          </div>
+          <h3>{caption(beat)}</h3>
         </div>
-        {beat.trigger && (
-          <p>
-            <b>起因</b>
-            {beat.trigger}
-          </p>
-        )}
-        <p>
-          <b>意图</b>
-          {beat.intent}
-        </p>
-        <p>
-          <b>选择</b>
-          {beat.choice}
-        </p>
-        <div className="dwProof">
-          {beat.evidence.map((e) => (
-            <div key={e.id}>
-              <div className="dwProdLinks">
-                <strong>
-                  {e.at != null && 'T' + e.at + '　'}
-                  {name(e.actor) ?? '外力'} · {status[e.status]}
-                </strong>
-                {showEvent && ['success', 'failed', 'expired'].includes(e.status) ? (
-                  <button title={e.id} onClick={() => showEvent(e.id)}>
-                    事件依据 ↗
+      </div>
+      {beat.history ? (
+        <HistoryScene {...{ beat, directory, index, showEvent, onStep, follow, memory, open }} />
+      ) : (
+        <>
+          {(beat.place || beat.cast?.length > 0) && (
+            <div className="dwLegacyPlace">
+              {[beat.place && label(beat.place), ...(beat.cast ?? []).map((p) => label(p.ref))]
+                .filter(Boolean)
+                .join('　/　')}
+            </div>
+          )}
+          <div className="dwWorkText">{beat.story || beat.choice}</div>
+        </>
+      )}
+      <ReadingDetails
+        className="dwSceneRecord"
+        memory={memory}
+        id={JSON.stringify(['scene', beat.id, beat.version])}
+        expanded={current === undefined && !beat.history}
+        title={
+          <span>
+            场记与关联{' '}
+            <small>
+              {beat.state}
+              {beat.works.length > 0 && ' · ' + beat.works.length + ' 场改编'}
+            </small>
+          </span>
+        }
+      >
+        <div className="dwRecordBody">
+          {(cite || visitWork || go) && (
+            <div className="dwProdLinks dwSceneActions">
+              {cite && <button onClick={() => cite(false, beat)}>引用到对话</button>}
+              {visitWork &&
+                beat.works.map(({ work, unit }) => (
+                  <button
+                    key={JSON.stringify([work, unit])}
+                    data-return-key={JSON.stringify([beat.id, work, unit])}
+                    onClick={() => visitWork(work, unit, beat.id)}
+                  >
+                    {label('work:' + work)} · {unit} ↗
+                  </button>
+                ))}
+              {go &&
+                beat.threads.map((id) => (
+                  <button
+                    key={id}
+                    onClick={() =>
+                      go('threads', undefined, {
+                        locked: true,
+                        threads: {
+                          scope: 'all',
+                          query: '',
+                          offset: 0,
+                          row: id === '正文' ? 'main' : 'thread:' + id,
+                          cursor: 'beat:' + beat.id,
+                          event: beat.evidence.find((e) => e.at === at)?.id
+                        },
+                        targetBeat: beat.id
+                      })
+                    }
+                  >
+                    {track(id)} ↗
+                  </button>
+                ))}
+            </div>
+          )}
+          <div className="dwProdLinks">
+            {[...(beat.place ? [{ ref: beat.place, role: '地点' }] : []), ...sceneParticipants(beat)].map(
+              ({ ref, role }, i) =>
+                open ? (
+                  <button key={i} data-return-key={JSON.stringify([beat.id, ref])} onClick={() => open(ref)}>
+                    {role} · {label(ref)} ↗
                   </button>
                 ) : (
-                  <small>{e.id}</small>
-                )}
-              </div>
-              {e.issues.map((i, n) => {
-                const v = fact(i.key, i.expected, i.actual)
-                return (
-                  <small key={n} title={i.key}>
-                    {v?.item ?? i.key}
-                    {i.expected != null && ' · 需要 ' + (v?.before ?? i.expected)}
-                    {i.actual != null && ' · 实际 ' + (v?.after ?? i.actual)}
+                  <small key={i}>
+                    {role} · {label(ref)}
                   </small>
                 )
-              })}
-              {e.causes.map((id) => (
-                <div key={id}>前因　{source(id)}</div>
-              ))}
-              {e.informedBy.map((id) => (
-                <div key={id}>知情依据　{source(id)}</div>
-              ))}
-              {e.changes.map((d, i) => {
-                const v = d.kind === 'fact' && fact(d.key, d.before, d.after)
-                return (
-                  <div key={i} title={d.key}>
-                    T{d.at}　{v ? v.item + '　' + v.before + ' → ' + v.after : describeChange(d)}
-                  </div>
-                )
-              })}
-              {e.delivered.map((m) => (
-                <div key={m.index}>
-                  T{m.at}　{name(m.to)}收到消息 · {m.via}
-                </div>
-              ))}
-              {e.uses.map((u) => (
-                <div key={u.id + u.via}>
-                  ↳ T{u.at}　{u.via === 'cause' ? '条件影响' : '知情后行动'} · {name(u.actor)} {source(u.id)}{' '}
-                  · {status[u.status]}
-                </div>
-              ))}
-            </div>
-          ))}
-          {beat.state === '仅记录' && <small>尚无可验证的变化。谁接下来多了或失去了什么选择？</small>}
-        </div>
-        {beat.turn && (
+            )}
+          </div>
+          {beat.trigger && (
+            <p>
+              <b>起因</b>
+              {beat.trigger}
+            </p>
+          )}
           <p>
-            <b>作者判断</b>
-            {beat.turn.before} → {beat.turn.after}
-            <br />
-            {beat.turn.evidence}
+            <b>意图</b>
+            {beat.intent}
           </p>
-        )}
-        <p>
-          <b>未决</b>
-          {beat.stakes}
-        </p>
-      </details>
+          <p>
+            <b>选择</b>
+            {beat.choice}
+          </p>
+          <div className="dwProof">
+            {beat.evidence.map((e) => (
+              <div key={e.id}>
+                <div className="dwProdLinks">
+                  <strong>
+                    {e.at != null && 'T' + e.at + '　'}
+                    {name(e.actor) ?? '外力'} · {status[e.status]}
+                  </strong>
+                  {showEvent && ['success', 'failed', 'expired'].includes(e.status) ? (
+                    <button title={e.id} onClick={() => showEvent(e.id)}>
+                      事件依据 ↗
+                    </button>
+                  ) : (
+                    <small>{e.id}</small>
+                  )}
+                </div>
+                {e.issues.map((i, n) => {
+                  const v = fact(i.key, i.expected, i.actual)
+                  return (
+                    <small key={n} title={i.key}>
+                      {v?.item ?? i.key}
+                      {i.expected != null && ' · 需要 ' + (v?.before ?? i.expected)}
+                      {i.actual != null && ' · 实际 ' + (v?.after ?? i.actual)}
+                    </small>
+                  )
+                })}
+                {e.causes.map((id) => (
+                  <div key={id}>前因　{source(id)}</div>
+                ))}
+                {e.informedBy.map((id) => (
+                  <div key={id}>知情依据　{source(id)}</div>
+                ))}
+                {e.changes.map((d, i) => {
+                  const v = d.kind === 'fact' && fact(d.key, d.before, d.after)
+                  return (
+                    <div key={i} title={d.key}>
+                      T{d.at}　{v ? v.item + '　' + v.before + ' → ' + v.after : describeChange(d)}
+                    </div>
+                  )
+                })}
+                {e.delivered.map((m) => (
+                  <div key={m.index}>
+                    T{m.at}　{name(m.to)}收到消息 · {m.via}
+                  </div>
+                ))}
+                {e.uses.map((u) => (
+                  <div key={u.id + u.via}>
+                    ↳ T{u.at}　{u.via === 'cause' ? '条件影响' : '知情后行动'} · {name(u.actor)}{' '}
+                    {source(u.id)} · {status[u.status]}
+                  </div>
+                ))}
+              </div>
+            ))}
+            {beat.state === '仅记录' && <small>尚无可验证的变化。谁接下来多了或失去了什么选择？</small>}
+          </div>
+          {beat.turn && (
+            <p>
+              <b>作者判断</b>
+              {beat.turn.before} → {beat.turn.after}
+              <br />
+              {beat.turn.evidence}
+            </p>
+          )}
+          <p>
+            <b>未决</b>
+            {beat.stakes}
+          </p>
+        </div>
+      </ReadingDetails>
     </article>
   )
 }
@@ -435,6 +537,41 @@ const sceneName = (u, index) =>
   (u.beats.length === 1 ? index.beats.get(u.beats[0])?.title : undefined) ??
   u.id
 
+function SceneIndex({ list, times, beat, selectBeat }) {
+  const selected = list.indexOf(beat)
+  const first = Math.max(0, Math.min(selected - 3, list.length - 10))
+  const options = useMemo(
+    () =>
+      list.map((b, n) => (
+        <option key={b.id} value={b.id}>
+          {String(n + 1).padStart(2, '0')}　T{times.get(b.id)}　{caption(b)}
+        </option>
+      )),
+    [list, times]
+  )
+  return (
+    <div className="dwJump" data-short={list.length <= 10}>
+      <select aria-label="选择剧情节点" value={beat.id} onChange={(e) => selectBeat(e.target.value)}>
+        {options}
+      </select>
+      <div className="dwSceneList">
+        {list.slice(first, first + 10).map((b, i) => (
+          <button
+            key={b.id}
+            aria-current={b === beat ? 'location' : undefined}
+            title={caption(b)}
+            onClick={() => selectBeat(b.id)}
+          >
+            <span>{String(first + i + 1).padStart(2, '0')}</span>
+            <span>{caption(b)}</span>
+            <span>T{times.get(b.id)}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 export function Production({
   data,
   initial,
@@ -459,11 +596,11 @@ export function Production({
   const coverage = useMemo(() => scriptCoverage(head), [head])
   const container = React.useRef(null)
   const [lens, setLens] = usePageState(memory, 'lens', '')
-  const [fullAct, readAct] = usePageState(memory, 'fullAct', true)
+  const [jump, setJump] = useState(null)
   const [requirement, setRequirement] = useState()
   const required = requirement?.request === head.request ? requirement.enabled : !!data.requireScene
-  const beats = timeline.map((r) => r.beat)
-  const times = new Map(timeline.map(({ beat, at }) => [beat.id, at]))
+  const beats = useMemo(() => timeline.map((r) => r.beat), [timeline])
+  const times = useMemo(() => new Map(timeline.map(({ beat, at }) => [beat.id, at])), [timeline])
   const [selection, choose] = usePageState(memory, 'selection', { beat: initial, nodes: true })
   const [filter, search] = usePageState(memory, 'filter', '')
   const [thread, setThread] = usePageState(memory, 'thread', '')
@@ -484,23 +621,15 @@ export function Production({
     work?.units.find((u) => u.beats.includes(selection.beat)) ??
     work?.units[0]
   const track = directory.track
-  const lines = [...new Set(beats.flatMap((b) => b.threads))]
-  const list = beats.filter(
-    (b) =>
-      (!thread || b.threads.includes(thread)) &&
-      (!filter.trim() ||
-        [b.title, b.id, storyText(b), b.choice, b.intent, b.stakes, ...b.threads.map(track)].some((v) =>
-          v?.includes(filter.trim())
-        ))
-  )
-  const beat = list.find((b) => b.id === selection.beat) ?? list.at(-1)
-  const act = beat?.history?.act ? list.filter((b) => b.history?.act === beat.history.act) : []
-  // The selected node is the cursor. A jump, a restored screen and a filter
-  // change always bring its page into view without another piece of state.
-  const pageSize = 20
-  const start = fullAct && act.length ? Math.floor(act.indexOf(beat) / pageSize) * pageSize : 0
-  const reading = fullAct && act.length ? act.slice(start, start + pageSize) : [beat]
-  const position = list.indexOf(beat)
+  const lines = useMemo(() => [...new Set(beats.flatMap((b) => b.threads))], [beats])
+  const list = useMemo(() => {
+    const query = filter.trim().toLowerCase()
+    return beats.filter(
+      (b) => (!thread || b.threads.includes(thread)) && matchesScene(b, query, directory.label)
+    )
+  }, [beats, filter, thread, directory])
+  const beat = list.find((b) => b.id === selection.beat) ?? list[0]
+  const scope = JSON.stringify([head.request, thread, filter])
   const available = work && workModules.some((m) => m.id === work.module && m.version === work.moduleVersion)
   const report = useMemo(() => work && assessDelivery(work), [work])
   const shots = unit?.result?.blocks?.flatMap((b) => (b.shot ? [b.shot.id] : [])) ?? []
@@ -525,16 +654,25 @@ export function Production({
       ? unit.result.pages.indexOf(selection.page) + 1
       : selection.row
   const page = !missingTarget && unit?.result?.pages?.[(row ?? 1) - 1]
-  const visit = (selection) => go('production', selection.beat, { selection, fullAct })
+  const visit = (selection) => go('production', selection.beat, { selection })
   const visitWork = (w, from) => {
     const linked = w.units.find((u) => u.beats.includes(from))
     visit({ work: w.id, unit: linked?.id, beat: linked && from })
   }
-  const locate = () =>
-    requestAnimationFrame(() => reveal(container.current?.querySelector('[data-current=true]'), 'start'))
+  const changeFilter = (change, value) => {
+    setJump(null)
+    change(value)
+    choose({ nodes: true })
+    // When searching from the sticky directory, keep the field and the
+    // first hit together. Leave the page still when the rail is not stuck.
+    const layout = container.current?.querySelector('.dwReadingLayout')
+    const rail = layout?.querySelector('.dwScriptRail')
+    if (rail && rail.getBoundingClientRect().top > layout.getBoundingClientRect().top + 2)
+      reveal(layout, 'start')
+  }
   const selectBeat = (id) => {
     choose({ nodes: true, beat: id })
-    if (fullAct) locate()
+    setJump({ id })
   }
   React.useLayoutEffect(() => {
     memory.title = lens ? '视角核对' : (work?.title ?? '世界剧本')
@@ -559,7 +697,7 @@ export function Production({
     const changes = Array.isArray(change) ? change : [change]
     if (await run({ op: 'production', book, base, request, label, changes })) inspect(request)
   }
-  const cite = async (backfill = false) => {
+  const cite = async (backfill = false, selected = beat) => {
     lock(true)
     fail('')
     try {
@@ -575,11 +713,11 @@ export function Production({
                 coverage.summaries.length +
                 ' 项。保留现有文字与事件。',
               { script: true },
-              '用 world_read({line,base,script:true,coverage:"missing"}) 核对缺失事件，另查 unbound 和 summaries，按 event 精读原文。仅补缺失节点，beat.put 的 sources 引用原事件，交汇列齐相关线。场外事件不写作品。按原顺序 work.plan、work.bind(unit,event) 关联原段落。无依据的经过先用 script.defer 说明，保留时刻和原文，不重演事件。沿用最新 draft 合并送审。'
+              '用 world_read({line,base,script:true,coverage:"missing"}) 核对缺失事件，另查 unbound 和 summaries，按 event 精读原文。用 beat.put 和 history.kind=scene 补建缺场，或按原 ID 展开旧稿。保留 sources 的原事件和时序，交汇列齐相关线。同场动作、原话、反应放在 steps，依据不足的内容留待确认。原段落按原顺序用 work.plan、work.bind(unit,event) 关联，已有改编核对 picks 和 uses。场外事件不写作品。无依据的经过先用 script.defer 说明，保留时刻和原文，不重演事件。沿用最新 draft 合并送审。'
             )
           : work && !unit
             ? reference('作品', work.title, { refs: ['work:' + work.id] })
-            : productionReference(work, unit, beat, shot, unit?.pov && cast(p)(unit.pov), linked)
+            : productionReference(work, unit, selected, shot, unit?.pov && cast(p)(unit.pov), linked)
       )
     } catch (e) {
       fail(String(e))
@@ -623,6 +761,9 @@ export function Production({
   return (
     <section ref={container} className="dwProduction" aria-label="剧本与作品">
       <header>
+        <span className="dwReadCode" aria-hidden="true">
+          {work ? 'WORK' : 'SCRIPT'}
+        </span>
         {works.length + Number(hasNodes) > 1 ? (
           <select
             aria-label="选择作品"
@@ -644,7 +785,7 @@ export function Production({
         ) : (
           <strong>{work?.title ?? (hasNodes ? '世界剧本' : '剧本与作品')}</strong>
         )}
-        {!!base && !lens && !missingTarget && !!(work || beat) && (
+        {!!base && !lens && !missingTarget && !!work && (
           <button className="primary" disabled={busy} onClick={() => cite()}>
             引用到对话
           </button>
@@ -760,20 +901,23 @@ export function Production({
                   />
                 )}
                 {!!base && <UnitRemoval w={work} u={unit} samples={data.samples} {...{ p, index, save }} />}
-                <details>
-                  <summary>剧情依据 · {unit.beats.length} 个节点</summary>
-                  {unit.beats.map((id) => (
-                    <React.Fragment key={id}>
-                      <button data-return-key={'beat:' + id} onClick={() => visit({ nodes: true, beat: id })}>
-                        在世界剧本中读 ↗
+                <ReadingDetails
+                  memory={memory}
+                  id={JSON.stringify(['basis', head.request, work.id, unit.id])}
+                  title={'剧情依据 · ' + unit.beats.length + ' 个节点'}
+                >
+                  <div className="dwProdLinks">
+                    {unit.beats.map((id) => (
+                      <button
+                        key={id}
+                        data-return-key={'beat:' + id}
+                        onClick={() => visit({ nodes: true, beat: id })}
+                      >
+                        T{times.get(id)} · {caption(index.beats.get(id))} ↗
                       </button>
-                      <Evidence
-                        beat={index.inspect(index.beats.get(id))}
-                        {...{ directory, index, open, showEvent, onStep }}
-                      />
-                    </React.Fragment>
-                  ))}
-                </details>
+                    ))}
+                  </div>
+                </ReadingDetails>
               </React.Fragment>
             )}
             <StyleNotes work={work} p={p} />
@@ -787,14 +931,22 @@ export function Production({
           </div>
         </div>
       ) : (
-        <div className="dwProdSplit dwNodeReader">
+        <div className="dwProdSplit dwNodeReader dwReaderBody">
           <div>
-            {!!base && (hasNodes || !!lens) && (
-              <HistoryLens key={head.request} value={lens} onChange={setLens} {...{ head, action, memory }} />
-            )}
-            {!lens && (
-              <>
-                <label className="dwProdCheck">
+            <div className="dwReaderSetup">
+              {!!base && (hasNodes || !!lens) && (
+                <HistoryLens
+                  key={head.request}
+                  value={lens}
+                  onChange={(v) => {
+                    setJump(null)
+                    setLens(v)
+                  }}
+                  {...{ head, action, memory }}
+                />
+              )}
+              {!lens && (
+                <label className="dwProdCheck" title="新任务逐场核对完整现场。只约束此对话，采纳后自动关闭。">
                   <input
                     type="checkbox"
                     disabled={busy}
@@ -803,19 +955,29 @@ export function Production({
                   />
                   本版本新任务要求完整现场
                 </label>
+              )}
+            </div>
+            {!lens && (
+              <>
                 {requirement?.saving ? (
                   <small role="status">正在保存要求…</small>
                 ) : (
                   required && <small>作用于此对话新建的任务。已开始的任务沿用原要求，采纳后自动关闭。</small>
                 )}
                 {hasNodes ? (
-                  <>
-                    <div className="dwProdLinks dwSceneNav">
+                  <div className="dwReadingLayout">
+                    <aside className="dwScriptRail" aria-label="场次目录">
+                      <div className="dwIndexLabel">
+                        场次目录{' '}
+                        <span>
+                          {list.length} / {beats.length}
+                        </span>
+                      </div>
                       {(lines.length > 1 || thread) && (
                         <select
                           aria-label="筛选剧本故事线"
                           value={thread}
-                          onChange={(e) => setThread(e.target.value)}
+                          onChange={(e) => changeFilter(setThread, e.target.value)}
                         >
                           <option value="">全部故事线</option>
                           {lines.map((id) => (
@@ -825,108 +987,54 @@ export function Production({
                           ))}
                         </select>
                       )}
-                      {beats.length > 8 && (
-                        <input
-                          type="search"
-                          aria-label="查找剧情节点"
-                          placeholder="查找剧情节点"
-                          value={filter}
-                          onChange={(e) => search(e.target.value)}
-                        />
-                      )}
-                      {beats.length > 1 && (
-                        <select
-                          aria-label="选择剧情节点"
-                          value={beat?.id ?? ''}
-                          onChange={(e) => selectBeat(e.target.value)}
-                        >
-                          {list.map((b) => (
-                            <option key={b.id} value={b.id}>
-                              T{times.get(b.id)}　{title(b)}
-                            </option>
-                          ))}
-                        </select>
-                      )}
-                    </div>
+                      <input
+                        type="search"
+                        aria-label="查找剧情节点"
+                        placeholder="查场次、人物、地点…"
+                        value={filter}
+                        onChange={(e) => changeFilter(search, e.target.value)}
+                      />
+                      {list.length > 0 && <SceneIndex {...{ list, times, beat, selectBeat }} />}
+                    </aside>
                     {beat ? (
-                      <>
-                        <div className="dwProdLinks">
-                          <button disabled={position <= 0} onClick={() => selectBeat(list[position - 1].id)}>
-                            ‹ 上一节点
-                          </button>
-                          <small>
-                            T{times.get(beat.id)} · {position + 1} / {list.length}
-                          </small>
-                          <button
-                            disabled={position + 1 === list.length}
-                            onClick={() => selectBeat(list[position + 1].id)}
-                          >
-                            下一节点 ›
-                          </button>
-                        </div>
-                        {act.length > 1 && (
-                          <label className="dwProdCheck">
-                            <input
-                              type="checkbox"
-                              checked={fullAct}
-                              onChange={(e) => readAct(e.target.checked)}
-                            />
-                            通读本幕 · {act.length} 个节点
-                          </label>
-                        )}
-                        {fullAct && act.length > pageSize && (
-                          <div className="dwProdLinks">
-                            <button disabled={!start} onClick={() => selectBeat(act[start - pageSize].id)}>
-                              ‹ 本幕上一页
-                            </button>
-                            <small>
-                              本幕第 {start + 1}–{start + reading.length} 个节点
-                            </small>
-                          </div>
-                        )}
-                        {reading.map((b) => (
+                      <ReadingStream
+                        key={scope}
+                        items={list}
+                        memory={memory}
+                        scope={scope}
+                        current={beat.id}
+                        jump={jump}
+                        onRead={missingTarget ? undefined : (id) => choose({ nodes: true, beat: id })}
+                      >
+                        {(b, n) => (
                           <Evidence
-                            key={b.id}
                             beat={index.inspect(b)}
-                            current={b.id === beat.id}
-                            {...{ directory, index, open, showEvent, onStep, follow, memory }}
+                            current={b === beat}
+                            continuation={continues(b, list[n - 1])}
+                            ordinal={n + 1}
+                            at={times.get(b.id)}
+                            cite={!!base && !missingTarget && !busy ? cite : undefined}
+                            visitWork={(work, unit, beat) => visit({ work, unit, beat })}
+                            {...{ directory, index, open, showEvent, onStep, follow, memory, go }}
                           />
-                        ))}
-                        <div className="dwProdLinks">
-                          {fullAct && start + pageSize < act.length && (
-                            <button onClick={() => selectBeat(act[start + pageSize].id)}>本幕下一页 ›</button>
-                          )}
-                          {works.map(
-                            (w) =>
-                              w.units.some((u) => u.beats.includes(beat.id)) && (
-                                <button
-                                  key={w.id}
-                                  data-return-key={'work:' + w.id}
-                                  onClick={() => visitWork(w, beat.id)}
-                                >
-                                  {w.title} ↗
-                                </button>
-                              )
-                          )}
-                        </div>
-                      </>
+                        )}
+                      </ReadingStream>
                     ) : (
-                      <p>没有匹配的剧情节点。</p>
+                      <p role="status">没有匹配的场次。请更换关键词或故事线。</p>
                     )}
-                  </>
+                  </div>
                 ) : (
-                  <>
+                  <div className="dwScriptStart">
                     <h3>从世界剧本开始</h3>
                     <p>
-                      在对话中说“设计渡船离岸前的冲突，写明线和暗线的剧本，先不写小说”。采纳后可按时间和故事线阅读，再选节点改编为作品。
+                      在对话中说“写一场渡口交锋，按顺序写动作、对白和反应，暂不写小说”。采纳后可连续阅读，展开场记查人物和事件。
                     </p>
-                  </>
+                  </div>
                 )}
                 <Coverage
                   items={coverage}
                   {...{ p, index, base, memory, cite, showEvent, busy, save, openPassage, visit }}
                 />
-                <button onClick={() => go('threads')}>查看并行故事线 ↗</button>
               </>
             )}
           </div>

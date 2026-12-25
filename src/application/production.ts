@@ -167,6 +167,7 @@ export function productionSummary(
   const labels = new Map(
     after.project.entities?.filter((e) => e.kind === 'thread').map((e) => [e.id, e.name])
   )
+  const names = new Map(after.project.entities?.map((e) => [e.kind + ':' + e.id, e.name]))
   const nodes = fit(
     beats.slice(0, card ? 50 : 6).map(({ id, after: b }) => {
       if (!b) return { id, state: '已移除' }
@@ -175,7 +176,7 @@ export function productionSummary(
         id,
         title: b.title,
         threads: card ? b.threads.map((id) => (id === '正文' ? '明线' : (labels.get(id) ?? id))) : b.threads,
-        story: storyText(b).slice(0, card ? 4000 : 150),
+        story: storyText(b, (ref) => names.get(ref)).slice(0, card ? 4000 : 150),
         ...(b.history && { history: historyState(b, index) }),
         ...(card && { intent: b.intent, choice: b.choice }),
         state,

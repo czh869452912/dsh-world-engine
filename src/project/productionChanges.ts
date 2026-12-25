@@ -140,6 +140,7 @@ function beatText(b: Beat | undefined, other?: Beat) {
       text =
         changedField(step, prior, {
           actor: '行动者',
+          links: '步骤关联',
           source: '事件来源',
           outcome: '结果',
           changes: '实际变化',

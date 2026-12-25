@@ -290,6 +290,7 @@ const perception = z
     (f) => (f.viewer ? !!f.via && !f.scope : !!f.scope && !f.via),
     '片段请给 viewer 和感官 via，或单独指定 scope'
   )
+const sceneLink = z.object({ ref: party, role: id }).strict()
 export const historyStep = z
   .object({
     id,
@@ -297,6 +298,7 @@ export const historyStep = z
     actor: id.optional(),
     text: note,
     source: eventRef.optional(),
+    links: z.array(sceneLink).min(1).max(12).optional(),
     outcome: z.enum(['success', 'failed', 'expired']).optional(),
     changes: z
       .array(z.object({ key: id, from: value.optional(), to: value }).strict())
@@ -353,7 +355,7 @@ export const beat = z
       .max(209)
       .optional(),
     cast: z
-      .array(z.object({ ref: party, role: id }).strict())
+      .array(sceneLink)
       .max(20)
       .optional(),
     turn: z

@@ -58,7 +58,7 @@ export function productionReference(work, unit, beat, shot, view, linked) {
       '剧情节点',
       beat.title ?? beat.id,
       { refs: ['beat:' + beat.id] },
-      '用 world_read({line,base,refs}) 读取世界剧本。按要求修订剧情，或用 work.plan 引用节点改编为作品，复用已有行动。'
+      '用 world_read({line,base,refs}) 读取世界剧本。要求展开旧稿时，保留原节点 ID、sources 和时序，按 historyExample 将场头、动作、原话和接续反应写入同一场。已有改编需核对取材与引文，勿重复推演。'
     )
   if (linked?.reference) {
     const { row, quote } = linked.link

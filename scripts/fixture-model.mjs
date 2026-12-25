@@ -226,7 +226,11 @@ export const model = createServer(async (req, res) => {
     ['world_edit',{base,objective:'编排明暗线剧本',changes:[
       {op:'entity.put',kind:'thread',id:'ledger',name:'值班簿',profile:{阶段:'发端'}},
       {op:'beat.put',id:'compare',title:'核对日期',threads:['正文','ledger'],
-        story:'周宁把车票压在值班簿上，发现值班簿也比今天快了一天。',intent:'找出错印的车票',
+        history:{format:1,kind:'scene',act:'station',heading:'内景 · 车站值班室 · 夜',present:['zhou'],
+          start:'车票摊在值班簿旁。', silent:true,steps:[
+            {id:'press',kind:'action',actor:'zhou',text:'周宁把车票压在值班簿上。'},
+            {id:'date',kind:'action',actor:'zhou',text:'他对齐两行日期，发现值班簿也比今天快了一天。'}
+          ],end:'车票盖住了值班员的签名。'},intent:'找出错印的车票',
         choice:'核对值班簿',stakes:'错过交车时间',attempt:{id:'check',at:2,actor:'zhou'}},
       {op:'beat.put',id:'erase',title:'未寄出的信',threads:['ledger'],
         story:'值班员取走了夹在封底的信。',intent:'保守秘密',choice:'取信',stakes:'留下痕迹',
@@ -259,7 +263,7 @@ export const model = createServer(async (req, res) => {
       ...scriptedScene({ id: 'lantern', at: 10, actor: '沈澄', chapter: '北岸微光',
         detail: '陆七交还密信，沈澄决定带他一同出港。', relation: ['沈澄', '陆七', '同行'],
         paragraphs: ['灯还亮着。沈澄把缆绳递给陆七，指了指北岸。'] }).slice(0,2),
-      { op: 'beat.put', id:'intercept', title:'截获密电', threads:['密电'], intent:'查清信号',choice:'岑遥尝试译电',stakes:'暴露行动',
+      { op: 'beat.put', id:'intercept', title:'截获密电', history:{format:1,kind:'note',text:'出现第三组不明呼号。'}, threads:['密电'], intent:'查清信号',choice:'岑遥尝试译电',stakes:'暴露行动',
         attempt:{id: 'code', actor:'岑遥', at:10, fragment:{title:'截获密电', detail:'出现第三组不明呼号。',
         offstage:true, origin:'scene-lantern',track:'密电',relation:['岑遥','沈澄','通报']}} },
       { op: 'relation.put', item: { id: 'a3', from: 'character:罗岚', to: 'character:沈澄', label: '委托', ended: true, event: 'scene-lantern' } },

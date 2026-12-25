@@ -26,22 +26,28 @@ export function sessionContext(db: Library, session: string) {
 }
 
 export const scriptGuide =
-  '剧情设计、编排、写剧情或剧本，默认只写世界剧本，用 beat.put 记录明暗线与多线交汇，advance 核对结果。' +
-  '明确要完整现场时用 history，查 capabilities:["script"]。有 history 不必重写 story。' +
-  '作者明确要小说、续写正文或改编时，才按剧本编排 scene 或 work.plan，再用 work.write 写作品。'
+  '剧情默认只写世界剧本。先查 world_read({capabilities:["script"]}) 的 historyExample。' +
+  'beat.put 用 history.kind=scene 交付一场：场头、在场者、初态、连续动作、原话与反应、收场。同场多步，勿逐句拆节点或写散文。' +
+  'advance 核对后果。按人物所知、动机和机会推进场外线，交汇列齐 threads，无依据可只写明线。' +
+  '只要大纲用 history.kind=note。明确要作品才用 work.plan 按视角选 picks，再用 work.write。'
 
-// Explicitly requested full-scene path. Keep this out of recurring reminders.
+// Keep the runnable example in the opt-in capability response. It demonstrates
+// several actions and turns of speech attached to one resolved event.
 export const historyExample = {
   setup:
-    '先登记 character:lan、character:zhou、location:gate。以下只示范无对白的一步。实际交付须逐步写清经过。',
+    '先登记 character:lan、character:zhou、location:gate。同一时空内连续的动作与回应写在 steps。切到别处或跳时再分场，同幕沿用 act。场外线用已登记 thread 的 ID，交汇时只写一次。无对白填 silent:true。',
   beat: {
     op: 'beat.put',
     id: 'window',
+    title: '关窗之前',
     threads: ['正文'],
     place: 'location:gate',
-    cast: [{ ref: 'character:lan', role: '取件人' }],
+    cast: [
+      { ref: 'character:lan', role: '取件人' },
+      { ref: 'character:zhou', role: '值守人' }
+    ],
     intent: '藏好原信',
-    choice: '周叔合上抽屉',
+    choice: '周叔趁林岚低头时合上抽屉',
     stakes: '声响引起注意',
     attempt: { id: 'close', actor: 'zhou', at: 8 },
     history: {
@@ -49,11 +55,19 @@ export const historyExample = {
       kind: 'scene',
       act: 'letter',
       order: 2,
-      heading: '夜 · 取件窗',
+      heading: '内景 · 渡口寄存处取件窗 · 夜',
       present: ['lan', 'zhou'],
-      start: '玻璃隔着两人，抽屉半开。',
-      silent: true,
+      start: '磨砂玻璃隔开两人。柜台下抽屉半开，信角露在外面。',
+      silent: false,
       steps: [
+        { id: 'slip', kind: 'action', actor: 'lan', text: '林岚低头，把取件条推过窗缝。' },
+        {
+          id: 'ask',
+          kind: 'dialogue',
+          actor: 'lan',
+          text: '末班船的信到了吗？',
+          links: [{ ref: 'character:zhou', role: '问话对象' }]
+        },
         {
           id: 'drawer',
           kind: 'action',
@@ -63,9 +77,11 @@ export const historyExample = {
             { id: 'knock', viewer: 'lan', via: 'hearing', text: '窗里咚的一声。' },
             { id: 'knee', scope: 'narrator', text: '周叔用膝盖合上抽屉。' }
           ]
-        }
+        },
+        { id: 'wait', kind: 'action', actor: 'lan', text: '林岚按住取件条的一角，抬头望向玻璃。' },
+        { id: 'answer', kind: 'dialogue', actor: 'zhou', text: '明早再来。' }
       ],
-      end: '抽屉关紧，两人仍在窗前。'
+      end: '抽屉关紧，原信留在柜内。两人各捏着取件条的一端。'
     }
   },
   advance: { op: 'advance', to: 8 },
@@ -87,9 +103,6 @@ export const historyExample = {
     uses: [{ pick: 0, row: 1, quote: '咚的一声' }]
   }
 }
-
-export const beatExample =
-  '{op:"beat.put",id:"gate",threads:["正文"],story:"船将离岸，林岚以通行证换取登船机会。",intent:"赶上末班船",choice:"林岚交出通行证",stakes:"返程将无法过关",attempt:{id:"pass",actor:"lin",at:1}}'
 
 type Change = Record<string, unknown>
 const examples: Record<string, Change> = {
@@ -175,6 +188,28 @@ export function checkScriptInput(changes: Change[], project: Project) {
   const pages = new Set(project.passages.map((p) => p.id))
   const actions = new Set(project.actions.map((a) => a.id))
   const { resolve } = threadNames(project)
+  const existing = new Set(project.beats?.map((b) => b.id))
+  // Combined work drafts may also include choice-only supporting actions
+  // that are never adapted, including offstage attempts on another thread.
+  const adapting = changes.some((c) => c.op === 'work.plan' || (c.op === 'beat.put' && c.scene))
+  const horizon = changes.reduce(
+    (at, c) => (c.op === 'advance' && typeof c.to === 'number' ? Math.max(at, c.to) : at),
+    project.horizon
+  )
+  // A resolved attempt can also be reused by sibling scenes in this batch.
+  const created = new Set<string>()
+  for (const change of changes) {
+    const item =
+      change.op === 'event.put' ? change.item : change.op === 'beat.put' ? change.attempt : undefined
+    if (
+      record(item) &&
+      typeof item.id === 'string' &&
+      !actions.has(item.id) &&
+      typeof item.at === 'number' &&
+      item.at <= horizon
+    )
+      created.add('event:' + item.id)
+  }
   const sources = new Set(
     changes.flatMap((op) => (op.op === 'beat.put' && Array.isArray(op.sources) ? op.sources : []))
   )
@@ -193,10 +228,30 @@ export function checkScriptInput(changes: Change[], project: Project) {
           index +
           '] 不能跳过剧本新增正文。' +
           scriptGuide +
-          '示例 ' +
-          beatExample +
-          ' 和 {op:"advance",to:1}。已有剧本用 work.plan 复用节点。passage.write 只改已有段。'
+          '已有剧本用 work.plan 复用节点。passage.write 只改已有段。'
       )
+    // New standalone script scenes must declare their form. Keep the old
+    // inline adaptation shorthand, planned actions and backfill of pre-script
+    // books readable without reclassifying or rewriting accepted material.
+    if (
+      change.op === 'beat.put' &&
+      typeof change.id === 'string' &&
+      !existing.has(change.id) &&
+      !change.history &&
+      !change.scene &&
+      (!adapting || change.story !== undefined || !change.attempt) &&
+      ((record(change.attempt) && typeof change.attempt.at === 'number' && change.attempt.at <= horizon) ||
+        (Array.isArray(change.sources) && change.sources.some((s) => created.has(s))))
+    ) {
+      throw Error(
+        'changes[' +
+          index +
+          '] · ' +
+          change.id +
+          ' 新剧本请用 history 写现场。查 world_read({capabilities:["script"]}) 的 historyExample。' +
+          '同一时空的动作、对白与反应按顺序写在 steps，勿拆成多个 story。仅写大纲或背景请明确用 history:{format:1,kind:"note",text:"经过"}。'
+      )
+    }
     if (change.op === 'thread.step' && !actions.has(String(change.id)))
       throw Error(
         'changes[' +

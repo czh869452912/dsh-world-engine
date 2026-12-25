@@ -9,6 +9,9 @@ import { applyBatch, validate } from '../dist/application/operations.js'
 import { editTask, submit, review } from '../dist/application/tasks.js'
 import { scriptIndex, scriptPage, scriptTimeline } from '../dist/project/script.js'
 import { writingBrief } from '../dist/project/works.js'
+import { graph } from '../dist/knowledge/graph.js'
+import { historyLens } from '../dist/project/history.js'
+import { threadPreview, threadScript } from '../dist/project/threads.js'
 import { scopedRead } from '../dist/knowledge/scope.js'
 import { Library } from '../dist/project/store.js'
 import { defaults } from '../dist/plugins/index.js'
@@ -1124,4 +1127,61 @@ test('H/J · a storyboard quote follows the exact frame ID and sound line throug
   const repaired = replace('远处汽笛声。', [])
   assert.deepEqual(productionIssues(repaired), [])
   assert.equal(scriptReading(repaired, { beat: 'hand', step: 'drawer' }).uses.total, 0)
+})
+
+test('scene step roles are validated author links, independent from facts, perceptions and work picks', () => {
+  const changed = clone(link())
+  const step = changed.history.steps.find((s) => s.id === 'thread')
+  const item = { ref: 'object:letter', role: '经手道具' }
+  step.links = [item]
+  const before = build(planning)
+  const v = build([changed, ...planning])
+  assert.deepEqual(v.events, before.events)
+  assert.deepEqual(historyLens(scriptIndex(v), 'lan', 8), historyLens(scriptIndex(before), 'lan', 8))
+  assert.deepEqual(brief(v), brief(before))
+  assert.deepEqual(scriptReading(v, { beat: 'hand', step: 'thread' }).step.links, [item])
+  assert.ok(
+    graph(v)
+      .links.get(item.ref)
+      .some((edge) => edge.from === 'beat:hand' && edge.kind === item.role)
+  )
+  assert.equal(scriptPage(v, { query: item.ref }).total, 1)
+  assert.equal(scriptPage(v, { query: item.role }).total, 1)
+  assert.equal(scriptPage(v, { query: '渡口寄存处' }).total, 2)
+  assert.match(scriptPage(v, {}).beats.at(-1).story, /林岚.*十七号/)
+  step.links = [item, item]
+  assert.throws(() => build([changed]), /关联实体.*重复/)
+  step.links = [{ ...item, ref: 'object:absent' }]
+  assert.throws(() => build([changed]), /object:absent/)
+})
+test('the thread reading stream keeps every scene for a shared event, excludes future plans and follows act order', () => {
+  const added = {
+    ...link(),
+    id: 'before',
+    history: { kind: 'note', format: 1, act: 'letter', order: 0, text: '取件前的铃声。' }
+  }
+  const future = {
+    ...handover,
+    history: undefined,
+    id: 'future',
+    title: '未发生的事',
+    attempt: { id: 'later', actor: 'lan', at: 10 }
+  }
+  const v = build([added, future])
+  const rows = threadScript(v)
+  assert.deepEqual(
+    rows.map((s) => s.id),
+    ['prepare', 'before', 'hand']
+  )
+  assert.deepEqual(
+    rows.slice(1).map((s) => s.event),
+    ['handover', 'handover']
+  )
+  assert.deepEqual(rows.at(-1).threads, ['正文', 'list'])
+  assert.equal(rows.at(-1).steps[1].actor, 'lan')
+  assert.deepEqual(threadPreview(v, new Set()).script, rows)
+  assert.deepEqual(
+    scriptTimeline(scriptIndex(v)).map((s) => s.beat.id),
+    [...rows.map((s) => s.id), 'future']
+  )
 })

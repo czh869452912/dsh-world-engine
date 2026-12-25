@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react'
+import { ReadingDetails, ReadingStream } from './ReadingStream.jsx'
 import { historyState, stepsOf, stepSource } from '../project/history.ts'
 import { usageEvidence } from '../project/historyReview.ts'
 import { publicationCounts, publishedUnits } from '../project/publication.ts'
@@ -31,6 +32,7 @@ export function readingDirectory(p, index) {
     }
   }
   const labels = new Map(p.entities?.map((e) => [e.kind + ':' + e.id, e.name]))
+  for (const work of p.works ?? []) labels.set('work:' + work.id, work.title)
   return {
     usage,
     name: cast(p),
@@ -40,7 +42,7 @@ export function readingDirectory(p, index) {
   }
 }
 
-export function HistoryScene({ beat, index, directory, onStep, follow, showEvent, memory }) {
+export function HistoryScene({ beat, index, directory, onStep, follow, showEvent, memory, open }) {
   const { name } = directory
   const usage = directory.usage.get(beat.id)
   const h = beat.history
@@ -58,8 +60,9 @@ export function HistoryScene({ beat, index, directory, onStep, follow, showEvent
       <div className="dwHistoryHeading">
         <strong>{h.heading ?? '待补场头'}</strong>
         <small>
-          {info.state}
-          {h.silent ? ' · 无对白' : ''}　{h.present?.map(name).join('、')}
+          {info.state !== '结构齐备' && info.state + ' · '}
+          {h.present?.length ? h.present.map(name).join('、') : '空景'}
+          {h.silent ? ' · 无对白' : ''}
         </small>
       </div>
       {h.stage && <div className="dwMissing">阶段稿仅供构思，不能作为已确认现场取材。</div>}
@@ -78,74 +81,98 @@ export function HistoryScene({ beat, index, directory, onStep, follow, showEvent
         const stepKey = JSON.stringify([beat.id, beat.version, step.id])
         return (
           <div className="dwHistoryRow" key={step.id} data-kind={step.kind}>
-            <span className="dwHistoryNo">{String(i + 1).padStart(2, '0')}</span>
-            <div>
-              {speech && <strong>{name(step.actor)}</strong>}
-              <p>{speech ? '“' + step.text + '”' : step.text}</p>
-              <details
-                open={memory?.steps?.[stepKey]}
-                onToggle={(e) => {
-                  if (memory) (memory.steps ??= {})[stepKey] = e.currentTarget.open
-                }}
-              >
-                <summary>
-                  {event ? 'T' + event.at + ' · ' : ''}
-                  {role[step.kind]}
-                  {step.facets?.length ? ' · ' + step.facets.length + ' 个可选片段' : ''}
-                  {lines.length ? ' · ' + lines.length + ' 处引用' : ''}
-                </summary>
-                <div className="dwProof">
-                  {step.facets?.map((f) => (
-                    <p key={f.id}>
-                      <b>
-                        {f.viewer
-                          ? name(f.viewer) + ' · ' + channel[f.via]
-                          : f.scope === 'narrator'
-                            ? '叙述者'
-                            : '外部观察'}
-                      </b>
-                      {f.text}
-                      {f.verbatim && '（逐字）'}
-                    </p>
-                  ))}
-                  {step.changes?.map((c, j) => (
-                    <small key={j}>
-                      {c.key}　{c.from !== undefined ? name(String(c.from)) + ' → ' : ''}
-                      {name(String(c.to))}
-                    </small>
-                  ))}
-                  {step.facts?.map((f, j) => (
-                    <small key={j}>
-                      {f.key}　{name(String(f.equals))}
-                    </small>
-                  ))}
-                  {lines.map(({ w, u, e }, j) => (
-                    <div key={j}>
-                      <small>
-                        {w.title} ·{' '}
-                        {e.shot ??
-                          '第 ' + e.link.row + (w.module === 'comic' ? ' 格' : w.prose ? ' 段' : ' 行')}
-                        {e.active ? '' : ' · 待复核'}
-                      </small>
-                      {follow ? (
+            <ReadingDetails
+              memory={memory}
+              id={stepKey}
+              title={
+                <>
+                  <span className="dwHistoryNo">{String(i + 1).padStart(2, '0')}</span>
+                  <span className="dwStepRole">
+                    <span>{role[step.kind]}</span>
+                    {step.actor && <strong>{name(step.actor)}</strong>}
+                  </span>
+                  <span className="dwStepCopy">
+                    {speech ? '“' + step.text + '”' : step.text}
+                    {!!lines.length && <small>{lines.length} 处引用</small>}
+                  </span>
+                </>
+              }
+            >
+              <div className="dwProof">
+                <small>
+                  {event && 'T' + event.at + ' · '}
+                  {source || '待关联事件'}
+                  {!!step.facets?.length && ' · ' + step.facets.length + ' 个可选片段'}
+                </small>
+                {!!step.links?.length && (
+                  <div className="dwProdLinks">
+                    {step.links.map(({ ref, role }) =>
+                      open ? (
                         <button
-                          data-return-key={JSON.stringify([stepKey, w.id, u.id, j])}
-                          onClick={() => follow(w, u, e)}
+                          key={ref}
+                          data-return-key={JSON.stringify([stepKey, ref])}
+                          onClick={() => open(ref)}
                         >
-                          “{e.link.quote}” ↗
+                          {role} · {directory.label(ref)} ↗
                         </button>
                       ) : (
-                        <span>{e.link.quote}</span>
-                      )}
-                    </div>
-                  ))}
-                  <div className="dwProdLinks">
-                    {event && showEvent && <button onClick={() => showEvent(event.id)}>事件依据 ↗</button>}
-                    {onStep && <button onClick={() => onStep(beat, step)}>引用这一步</button>}
+                        <small key={ref}>
+                          {role} · {directory.label(ref)}
+                        </small>
+                      )
+                    )}
                   </div>
+                )}
+                {step.facets?.map((f) => (
+                  <p key={f.id}>
+                    <b>
+                      {f.viewer
+                        ? name(f.viewer) + ' · ' + channel[f.via]
+                        : f.scope === 'narrator'
+                          ? '叙述者'
+                          : '外部观察'}
+                    </b>
+                    {f.text}
+                    {f.verbatim && '（逐字）'}
+                  </p>
+                ))}
+                {step.changes?.map((c, j) => (
+                  <small key={j}>
+                    {c.key}　{c.from !== undefined ? name(String(c.from)) + ' → ' : ''}
+                    {name(String(c.to))}
+                  </small>
+                ))}
+                {step.facts?.map((f, j) => (
+                  <small key={j}>
+                    {f.key}　{name(String(f.equals))}
+                  </small>
+                ))}
+                {lines.map(({ w, u, e }, j) => (
+                  <div key={j}>
+                    <small>
+                      {w.title} ·{' '}
+                      {e.shot ??
+                        '第 ' + e.link.row + (w.module === 'comic' ? ' 格' : w.prose ? ' 段' : ' 行')}
+                      {e.active ? '' : ' · 待复核'}
+                    </small>
+                    {follow ? (
+                      <button
+                        data-return-key={JSON.stringify([stepKey, w.id, u.id, j])}
+                        onClick={() => follow(w, u, e)}
+                      >
+                        “{e.link.quote}” ↗
+                      </button>
+                    ) : (
+                      <span>{e.link.quote}</span>
+                    )}
+                  </div>
+                ))}
+                <div className="dwProdLinks">
+                  {event && showEvent && <button onClick={() => showEvent(event.id)}>事件依据 ↗</button>}
+                  {onStep && <button onClick={() => onStep(beat, step)}>引用这一步</button>}
                 </div>
-              </details>
-            </div>
+              </div>
+            </ReadingDetails>
           </div>
         )
       })}
@@ -172,7 +199,6 @@ export function HistoryLens({ value, onChange, head, action, memory }) {
   const [cuts, setCuts] = usePageState(memory, 'cuts', {})
   const time = Math.min(at ?? through, through)
   const cut = cuts[value] ?? 1
-  const [answer, setAnswer] = useState(null)
   const people = useMemo(() => p.entities?.filter((e) => e.kind === 'character') ?? [], [p])
   const name = useMemo(() => cast(p), [p])
   const selected = p.works?.find((w) => value === 'work:' + w.id)
@@ -184,46 +210,17 @@ export function HistoryLens({ value, onChange, head, action, memory }) {
         ? publishedUnits(selected).length
         : 0
   const upto = Math.min(cut, maximum)
-  const [cursor, turn] = usePageState(memory, 'lensPage', null)
   const scope = JSON.stringify([request, value, time, upto])
-  const offset = cursor?.scope === scope ? cursor.offset : 0
-  const key = JSON.stringify([scope, offset])
-  useEffect(() => {
-    if (!value || missing) return
-    let active = true
-    const query = selected
-      ? { op: 'lineRead', scope: { request, mode: 'reader', work: selected.id, cut: upto, at: time } }
-      : { op: 'historyLens', request, actor: value.slice(6), at: time }
-    action({ ...query, offset }).then(
-      (result) => {
-        if (active) setAnswer({ key, result })
-      },
-      () => {
-        if (active) setAnswer({ key })
-      }
+  const read = (offset) =>
+    action(
+      selected
+        ? {
+            op: 'lineRead',
+            scope: { request, mode: 'reader', work: selected.id, cut: upto, at: time },
+            offset
+          }
+        : { op: 'historyLens', request, actor: value.slice(6), at: time, offset }
     )
-    return () => {
-      active = false
-    }
-  }, [key])
-  const data = answer?.key === key ? answer.result : null
-  const page = data?.page
-  const rows =
-    data?.rows ??
-    data?.passages ??
-    data?.units?.flatMap((u) =>
-      u.blocks.map((b) => ({
-        text: [
-          b.part?.speaker,
-          b.text,
-          b.caption,
-          ...(b.shot?.dialogue?.map((d) => d.speaker + '　' + d.line) ?? [])
-        ]
-          .filter(Boolean)
-          .join('　')
-      }))
-    ) ??
-    []
   return (
     <section className="dwLens">
       <div className="dwProdLinks dwSceneNav">
@@ -288,47 +285,119 @@ export function HistoryLens({ value, onChange, head, action, memory }) {
               <button onClick={() => setTime(through)}>按作品顺序连读</button>
             </div>
           )}
-          {page && page.total > page.size && (
-            <div className="dwProdLinks" aria-label="回看翻页">
-              <button
-                disabled={page.previous === undefined}
-                onClick={() => turn({ scope, offset: page.previous })}
-              >
-                ‹ 回看上一页
-              </button>
-              <small>
-                已筛选 · {page.offset + 1}–{page.offset + page.size} / {page.total}{' '}
-                {selected ? (selected.id === 'main' ? '段' : '场') : '条'}
-              </small>
-              <button disabled={page.next === undefined} onClick={() => turn({ scope, offset: page.next })}>
-                回看下一页 ›
-              </button>
-            </div>
-          )}
           <div className="dwWorkText" aria-label="视角内容">
-            {missing
-              ? '当前版本没有这个视角，请重新选择。'
-              : !data
-                ? answer?.key === key
-                  ? '暂时无法读取'
-                  : '正在核对…'
-                : !rows.length
-                  ? '此处尚无可见内容。'
-                  : rows.map((r, i) => (
-                      <div key={i}>
-                        {r.via && (
-                          <b>
-                            T{r.at} · {channel[r.via] ?? r.via}
-                          </b>
-                        )}
-                        {r.text}
-                      </div>
-                    ))}
+            {missing ? (
+              '当前版本没有这个视角，请重新选择。'
+            ) : (
+              <LensStream
+                key={scope}
+                {...{ memory, scope, read }}
+                unit={selected ? (selected.id === 'main' ? '段' : '场') : '条'}
+              />
+            )}
           </div>
         </>
       )}
     </section>
   )
+}
+
+// The service filters by point of view and reading cut before returning
+// the first count. Only layout measurements survive leaving this screen.
+function useLensPage(read, offset) {
+  const [data, set] = useState()
+  const [attempt, retry] = useState(0)
+  useEffect(() => {
+    let active = true
+    read(offset).then(
+      (result) => {
+        if (active) set(result ?? null)
+      },
+      () => {
+        if (active) set(null)
+      }
+    )
+    return () => {
+      active = false
+    }
+  }, [offset, attempt])
+  return [
+    data,
+    data === null ? (
+      <button
+        onClick={() => {
+          set(undefined)
+          retry((n) => n + 1)
+        }}
+      >
+        暂时无法读取，重试
+      </button>
+    ) : (
+      <small role="status">正在核对…</small>
+    )
+  ]
+}
+
+function LensStream({ memory, scope, read, unit }) {
+  const [layout] = useState(() => memory.lensLayout ?? {})
+  React.useLayoutEffect(() => {
+    memory.lensLayout = layout
+  }, [memory, layout])
+  const [first, status] = useLensPage(read, 0)
+  if (!first) return status
+  const { total, size } = first.page
+  if (!size) return '此处尚无可见内容。'
+  if (total === size) return <LensRows data={first} />
+  const pages = Array.from({ length: Math.ceil(total / size) }, (_, i) => ({
+    id: String(i),
+    offset: i * size
+  }))
+  return (
+    <>
+      <small>
+        已筛选 · {total} {unit}
+      </small>
+      <ReadingStream items={pages} memory={layout} scope={scope} size={1} estimatedHeight={size * 62}>
+        {({ offset }, _, height) =>
+          offset === 0 ? <LensRows data={first} /> : <LensContinuation {...{ read, offset, height }} />
+        }
+      </ReadingStream>
+    </>
+  )
+}
+
+function LensContinuation({ read, offset, height }) {
+  const [data, status] = useLensPage(read, offset)
+  return data ? <LensRows data={data} /> : <div style={{ minHeight: height }}>{status}</div>
+}
+
+function LensRows({ data }) {
+  const rows =
+    data?.rows ??
+    data?.passages ??
+    data?.units?.flatMap((u) =>
+      u.blocks.map((b) => ({
+        text: [
+          b.part?.speaker,
+          b.text,
+          b.caption,
+          ...(b.shot?.dialogue?.map((d) => d.speaker + '　' + d.line) ?? [])
+        ]
+          .filter(Boolean)
+          .join('　')
+      }))
+    ) ??
+    []
+  return rows.map((r, i) => (
+    <div className="dwLensRow" key={i}>
+      {r.via && (
+        <b>
+          T{r.at} · {channel[r.via] ?? r.via}
+        </b>
+      )}
+      {r.text}
+    </div>
+  ))
 }
 
 function Binding({ row, p, base, busy, save, visit, openPassage }) {

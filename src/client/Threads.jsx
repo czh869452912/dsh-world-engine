@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react'
-import { evolution, threadLedger, storyTracks } from '../project/threads.ts'
+import { ReadingDetails, ReadingStream } from './ReadingStream.jsx'
+import { evolution, threadLedger, storyTracks, threadScript } from '../project/threads.ts'
 import { AttachStory, Backfill } from './StoryForms.jsx'
 import { useProjection } from './useProjection.js'
 import { ThreadBatch } from './ThreadBatch.jsx'
@@ -106,144 +107,202 @@ export function ThreadReview({ proposal, diff }) {
   )
 }
 
-function ThreadDetail({
-  draft,
-  head,
-  book,
-  send,
-  ask,
-  inspect,
-  open,
-  go,
-  showEvent,
-  desk,
-  row,
-  log,
-  event,
-  choose
-}) {
-  const [anchor, pick] = useState('')
-  const name = cast(head.project)
-  const scenes = log.scenes
-  const origin = event && scenes.find((e) => e.id === event.fragment?.origin)
-  const current = scenes.find((e) => e.id === anchor) || scenes.at(-1)
-  const request = head.request
-  const previous = row.events.indexOf(event)
-  const editable = event && log.editable.has(event.id)
+function ThreadScene({ item, current, row, actions, context }) {
+  const { event: e, scene: s } = item
+  const { name, draft, log, head, scenes, origins, memory } = context
+  const { go, showEvent, desk, book, send, inspect } = actions
+  const origin = origins.get(e.fragment?.origin)
+  const editable = log.editable.has(e.id)
+  const titleText = s?.title ?? title(e)
   return (
-    <aside className="dwThreadDetail">
-      <div className="dwFlex">
-        <strong>{row.name}</strong>
-        {draft ? (
-          <small>{event?.changed ? '本稿变更' : '草稿预览'}</small>
-        ) : row.id ? (
-          <button onClick={() => open('thread:' + row.id)}>查看设定 ↗</button>
+    <article className="dwThreadEntry" data-current={current} data-changed={e.changed}>
+      <div className="dwSceneMeta">
+        <span>T{e.at}</span>
+        {e.status !== 'success' && <em>{state[e.status]}</em>}
+        {e.changed && <em>本稿变更</em>}
+        {s?.stage && <em>阶段稿</em>}
+        {s?.threads.length > 1 && <span>交汇 · {s.threads.map(context.track).join(' / ')}</span>}
+        {!s && e.actor && <span>{name(e.actor)}</span>}
+      </div>
+      <h3>
+        {!draft && s ? (
+          <button
+            data-return-key={item.id}
+            onClick={() => go('production', s.id, { thread: row.id ?? '正文' })}
+          >
+            {titleText} ↗
+          </button>
         ) : (
-          <small>{row.main ? '世界剧本 · 明线' : '场外记录 · 未登记'}</small>
+          titleText
+        )}
+      </h3>
+      {s?.steps ? (
+        <>
+          <small>{s.heading}</small>
+          <p className="dwCutBoundary">{s.start}</p>
+          {s.steps.map(({ kind, actor, text }, i) => (
+            <div key={i} className="dwThreadLine" data-kind={kind}>
+              <b>{actor ? name(actor) : kind === 'sound' ? '声音' : '环境'}</b>
+              <span>{kind === 'dialogue' ? '“' + text + '”' : text}</span>
+            </div>
+          ))}
+          <p className="dwCutBoundary">{s.end}</p>
+        </>
+      ) : (
+        <p>
+          {s?.text ??
+            (item.related?.length
+              ? '关联场次 · ' + item.related.map((b) => b.title).join('、')
+              : e.fragment?.detail)}
+        </p>
+      )}
+      {!s && (origin || editable) && <small>{origin ? '对应场景 ' + time(origin) : '尚未关联场景'}</small>}
+      {!draft && (
+        <ReadingDetails
+          memory={memory}
+          id={JSON.stringify([head.request, row.key, item.id])}
+          className="dwThreadSources"
+          title="事件与关联"
+        >
+          <div className="dwThreadActions">
+            <button data-return-key={'event:' + item.id} onClick={() => showEvent(e.id)}>
+              事件详情 ↗
+            </button>
+            <button onClick={() => desk({ event: e.id, at: e.at })}>世界线节点 ↗</button>
+            {origin && <button onClick={() => showEvent(origin.id)}>回看场景 ↗</button>}
+            {item.related?.map((b) => (
+              <button key={b.id} onClick={() => go('production', b.id, { thread: row.id ?? '正文' })}>
+                剧本 · {b.title} ↗
+              </button>
+            ))}
+          </div>
+        </ReadingDetails>
+      )}
+      {!draft && editable && scenes.some((a) => a.at <= e.at) && (
+        <AttachStory
+          {...{ book, send, inspect }}
+          request={head.request}
+          declarations={log.declared}
+          event={{ ...e, track: row.id || e.fragment.track, origin: origin?.id }}
+          events={scenes.map((a) => ({
+            id: a.id,
+            title: title(a),
+            at: a.at,
+            status: a.status,
+            editable: true
+          }))}
+          close={() => {}}
+        />
+      )}
+    </article>
+  )
+}
+
+function ThreadDetail({ draft, head, row, log, event, script, memory, jump, choose, filter, actions }) {
+  const [anchor, pick] = useState('')
+  const scenes = log.scenes
+  const current = scenes.find((e) => e.id === anchor) || scenes.at(-1)
+  const { go, open, ask } = actions
+  const context = useMemo(
+    () => ({
+      name: cast(head.project),
+      track: draft
+        ? (id) => log.rows.find((r) => (id === '正文' ? r.main : r.id === id))?.name ?? id
+        : trackNames(head.project),
+      draft,
+      log,
+      head,
+      scenes,
+      memory,
+      origins: new Map(scenes.map((s) => [s.id, s]))
+    }),
+    [head, log, draft, memory]
+  )
+  const items = useMemo(() => {
+    const events = new Map(row.events.map((e) => [e.id, e]))
+    const attached = new Map()
+    for (const b of row.beats)
+      for (const src of b.sources) {
+        const id = src.slice(6)
+        if (!attached.has(id)) attached.set(id, [])
+        attached.get(id).push(b)
+      }
+    const read = new Set()
+    const list = []
+    for (const scene of script) {
+      if (!scene.threads.includes(row.id ?? '正文') || (!row.id && !row.main)) continue
+      const e = events.get(scene.event)
+      if (!e) continue
+      read.add(e.id)
+      list.push({ id: 'beat:' + scene.id, event: e, scene })
+    }
+    for (const e of row.events)
+      if (!read.has(e.id)) list.push({ id: 'event:' + e.id, event: e, related: attached.get(e.id) })
+    return list.sort((a, b) => a.event.at - b.event.at)
+  }, [row, script])
+  const target =
+    items.find((item) => item.event === event && filter.cursor === item.id) ??
+    items.find((item) => item.event === event) ??
+    items[0]
+  const scope = JSON.stringify([head.request, draft?.step, row.key])
+  const to = jump?.row === row.key && !jump.beat ? items.find((i) => i.event.id === jump.event) : null
+  const locate = useMemo(
+    () =>
+      jump?.row !== row.key ? null : jump.beat ? { id: 'beat:' + jump.beat } : to ? { id: to.id } : null,
+    [jump, to]
+  )
+  const name = context.name
+  return (
+    <aside className="dwThreadDetail" aria-label="本线连读">
+      <div className="dwThreadCaption">
+        <strong>{row.name}</strong>
+        <small>
+          {row.events.length} 次行动{row.beats.length > 0 && ' · ' + row.beats.length + ' 个节点'}
+        </small>
+        {!!row.beats.length && !draft && (
+          <button onClick={() => go('production', target?.scene?.id, { thread: row.id ?? '正文' })}>
+            阅读本线剧本 ↗
+          </button>
         )}
       </div>
-      {row.summary && <p>{row.summary}</p>}
-      {!!row.beats.length && (
-        <div className="dwFlex">
-          <b>剧本 · {row.beats.length} 个节点</b>
-          {!draft && (
-            <button onClick={() => go('production', undefined, { thread: row.id ?? '正文' })}>
-              阅读本线剧本 ↗
-            </button>
+      {!!(row.summary || row.question || row.id || row.change || row.signal || row.stakes) && (
+        <ReadingDetails
+          memory={memory}
+          id={'progress:' + scope}
+          title={row.question && row.question !== '待定' ? row.question : '线索与进展'}
+        >
+          {row.summary && <p>{row.summary}</p>}
+          {row.stage && <p>{row.stage}</p>}
+          {row.change ? (
+            <p>
+              最近变化 · T{row.change.at}　{row.change.effect}
+              {row.change.usedBy && '　→ ' + row.change.usedBy}
+            </p>
+          ) : (
+            !!row.events.length && <p>仅有活动记录，尚未核实局面变化。</p>
           )}
-        </div>
-      )}
-      {row.question && (
-        <p>
-          <b>{row.question}</b>
-          {row.stage && '　· ' + row.stage}
-        </p>
-      )}
-      {row.change ? (
-        <p>
-          最近变化 · T{row.change.at}　{row.change.effect}
-          {row.change.usedBy && '　→ ' + row.change.usedBy}
-        </p>
-      ) : (
-        !!row.events.length && <p>仅有活动记录，尚未核实局面变化。</p>
-      )}
-      {row.stakes && <p>未决　{row.stakes}</p>}
-      {row.signal && (
-        <p>
-          T{row.signal.at}　{name(row.signal.actor)}收到消息 · {row.signal.via}
-        </p>
-      )}
-      {event ? (
-        <>
-          <div className="dwThreadStep">
-            <button
-              aria-label="上一条行动"
-              disabled={previous <= 0}
-              onClick={() => choose(row.events[previous - 1])}
-            >
-              ‹
-            </button>
-            <select
-              aria-label="查看故事线行动"
-              value={event.id}
-              onChange={(e) => choose(row.events.find((r) => r.id === e.target.value))}
-            >
-              {row.events.map((e) => (
-                <option key={e.id} value={e.id}>
-                  {time(e)} · {state[e.status]}
-                </option>
-              ))}
-            </select>
-            <button
-              aria-label="下一条行动"
-              disabled={previous >= row.events.length - 1}
-              onClick={() => choose(row.events[previous + 1])}
-            >
-              ›
-            </button>
-          </div>
-          <small>
-            {event.actor && name(event.actor) + ' · '}
-            {origin
-              ? '对应场景 ' + time(origin)
-              : editable
-                ? '尚未关联场景'
-                : row.beats.some((b) => b.sources.includes('event:' + event.id))
-                  ? '剧本事件'
-                  : '独立事件'}{' '}
-          </small>
-          {event.fragment?.detail && <p>{event.fragment.detail}</p>}
-          {!draft && (
-            <div className="dwFlex">
-              {row.beats
-                .filter((b) => b.sources.includes('event:' + event.id))
-                .map((b) => (
-                  <button key={b.id} onClick={() => go('production', b.id)}>
-                    剧本 · {b.title ?? b.id} ↗
-                  </button>
-                ))}
-              <button onClick={() => desk({ event: event.id, at: event.at })}>世界线节点 ↗</button>
-              <button onClick={() => showEvent(event.id)}>事件详情 ↗</button>
-              {origin && <button onClick={() => showEvent(origin.id)}>回看场景 ↗</button>}
-            </div>
+          {row.stakes && <p>未决　{row.stakes}</p>}
+          {row.signal && (
+            <p>
+              T{row.signal.at}　{name(row.signal.actor)}收到消息 · {row.signal.via}
+            </p>
           )}
-          {!draft && editable && scenes.some((s) => s.at <= event.at) && (
-            <AttachStory
-              key={event.id}
-              {...{ book, request, send, inspect }}
-              declarations={log.declared}
-              event={{ ...event, track: row.id || event.fragment.track, origin: origin?.id }}
-              events={scenes.map((e) => ({
-                id: e.id,
-                title: title(e),
-                at: e.at,
-                status: e.status,
-                editable: true
-              }))}
-              close={() => {}}
-            />
-          )}
-        </>
+          {!draft && row.id && <button onClick={() => open('thread:' + row.id)}>查看设定 ↗</button>}
+        </ReadingDetails>
+      )}
+      {items.length ? (
+        <ReadingStream
+          key={scope}
+          {...{ memory, scope, items }}
+          current={target?.id}
+          jump={locate}
+          onRead={(id) => {
+            const item = items.find((i) => i.id === id)
+            if (item) choose(item.event, id)
+          }}
+        >
+          {(item) => <ThreadScene {...{ item, row, actions, context }} current={item === target} />}
+        </ReadingStream>
       ) : (
         <small>
           本线尚无已发生的行动。
@@ -279,24 +338,33 @@ function ThreadDetail({
   )
 }
 
-export function ThreadDesk({ data, head: canon, go, memory, ...actions }) {
+export function ThreadDesk({ data, head: canon, go, memory, returning, ...actions }) {
   const { value, error } = useProjection('threads', data, actions.send)
   const [locked, lock] = useState(memory.locked ?? false)
   const draft = !locked && value?.draft
-  const head = draft
-    ? { project: { entities: draft.names }, through: draft.through, request: draft.task }
-    : canon
+  const head = useMemo(
+    () =>
+      draft ? { project: { entities: draft.names }, through: draft.through, request: draft.task } : canon,
+    [draft, canon]
+  )
   const log = useMemo(
     () => (draft ? { ...draft.log, editable: new Set(draft.log.editable) } : threadLedger(canon)),
     [canon, draft]
   )
   const [filters, set] = useState(() => memory.threads ?? { query: '', scope: 'all', offset: 0 })
+  const script = useMemo(() => (draft ? draft.script : threadScript(canon)), [canon, draft])
+  const [jump, setJump] = useState(() =>
+    !returning && memory.targetBeat ? { row: filters.row, beat: memory.targetBeat } : null
+  )
   const update = (patch) => {
     memory.threads = { ...filters, ...patch }
     set(memory.threads)
   }
   const { times } = log
-  const { query, scope } = filters
+  const [matrix, toggle] = useState(memory.matrix ?? false)
+  const single = log.rows.length === 1 && log.rows[0].main
+  const query = single ? '' : filters.query
+  const scope = single ? 'all' : filters.scope
   const offset = Math.min(filters.offset, Math.max(times.length - 1, 0))
   const end = times.length - offset
   const ticks = times.slice(Math.max(0, end - 5), end)
@@ -319,8 +387,11 @@ export function ThreadDesk({ data, head: canon, go, memory, ...actions }) {
     row?.events.find((e) => e.id === filters.event) ??
     (scope === 'loose'
       ? row?.events.find((e) => log.editable.has(e.id) && !e.fragment?.origin)
-      : row?.events.at(-1))
-  const select = (r, e) => update({ row: r.key, event: e?.id })
+      : row?.events[0])
+  const select = (r, e) => {
+    setJump({ row: r.key, event: (e ?? r.events[0])?.id })
+    update({ row: r.key, event: e?.id, cursor: null })
+  }
   const header = (
     <header>
       <strong>故事线进度</strong>
@@ -360,117 +431,157 @@ export function ThreadDesk({ data, head: canon, go, memory, ...actions }) {
     <section className="dwThreads" aria-label="故事线进度">
       {header}
       {draft && <div className="dwThreadHint">高亮标出本稿变更 · 关闭跟随后可在正史补叙或关联场景</div>}
-      <div className="dwThreadTools">
-        <input
-          type="search"
-          aria-label="搜索故事线"
-          placeholder="搜索剧本、线索、事件或行动者"
-          value={query}
-          onChange={(e) => update({ query: e.target.value })}
-        />
-        <div>
-          {[
-            ['all', '全部', log.rows.length],
-            ['idle', '未行动', log.declared.length - log.started],
-            ['loose', '未关联场景', log.loose],
-            ['planned', '未来安排', log.planned]
-          ].map(([id, text, n]) => (
-            <button key={id} aria-pressed={scope === id} onClick={() => update({ scope: id, event: null })}>
-              {text} {n}
-            </button>
-          ))}
+      {!single && (
+        <div className="dwThreadTools">
+          <input
+            type="search"
+            aria-label="搜索故事线"
+            placeholder="查故事线、场次、人物…"
+            value={query}
+            onChange={(e) => {
+              setJump(null)
+              update({ query: e.target.value })
+            }}
+          />
+          <select
+            aria-label="筛选故事线状态"
+            value={scope}
+            onChange={(e) => {
+              setJump(null)
+              update({ scope: e.target.value, event: null, cursor: null })
+            }}
+          >
+            {[
+              ['all', '全部', log.rows.length],
+              ['idle', '未行动', log.declared.length - log.started],
+              ['loose', '未关联场景', log.loose],
+              ['planned', '未来安排', log.planned]
+            ].map(([id, text, n]) => (
+              <option key={id} value={id}>
+                {text} {n}
+              </option>
+            ))}
+          </select>
         </div>
-      </div>
+      )}
       {!draft && log.loose > 1 && <ThreadBatch key={head.request} {...{ ...actions, head, log }} />}
       {!rows.length ? (
         <div className="dwThreadDetail">
           暂无匹配的记录。 <button onClick={() => update({ query: '', scope: 'all' })}>清除筛选</button>
         </div>
       ) : (
-        <div className="dwThreadSplit">
-          <div>
-            {ticks.length > 0 ? (
-              <div className="dwThreadStep">
-                <button
-                  aria-label="更早五个时刻"
-                  disabled={end <= 5}
-                  onClick={() => update({ offset: offset + 5 })}
+        <div className="dwThreadSplit dwReadingLayout" data-single={!!single}>
+          {!single && (
+            <div>
+              <div className="dwCompactLines">
+                <select
+                  aria-label="切换故事线"
+                  value={row.key}
+                  onChange={(e) => select(rows.find((r) => r.key === e.target.value))}
                 >
-                  ‹
-                </button>
-                <small>数字为行动数 · × 全部受阻或过期</small>
+                  {rows.map((r) => (
+                    <option value={r.key} key={r.key}>
+                      {r.name} · {r.events.length} 次行动
+                    </option>
+                  ))}
+                </select>
                 <button
-                  aria-label="更晚五个时刻"
-                  disabled={offset === 0}
-                  onClick={() => update({ offset: Math.max(0, offset - 5) })}
+                  aria-expanded={matrix}
+                  onClick={() => {
+                    memory.matrix = !matrix
+                    toggle(!matrix)
+                  }}
                 >
-                  ›
+                  {matrix ? '收起对照' : '并行对照'}
                 </button>
               </div>
-            ) : (
-              <p>设定阶段 · 暂无事件</p>
-            )}
-            <div className="dwThreadGrid">
-              <table>
-                <thead>
-                  <tr>
-                    <th>线索　/　最近进度</th>
-                    {ticks.map((t) => (
-                      <th key={t}>T{t}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((r) => (
-                    <tr
-                      key={r.key}
-                      data-selected={r === row}
-                      data-changed={draft && r.events.some((e) => e.changed)}
+              <div className="dwThreadMatrix" data-expanded={matrix}>
+                {times.length > 5 ? (
+                  <div className="dwThreadStep">
+                    <button
+                      aria-label="更早五个时刻"
+                      disabled={end <= 5}
+                      onClick={() => update({ offset: offset + 5 })}
                     >
-                      <th scope="row">
-                        <button onClick={() => select(r)} aria-pressed={row === r} title={r.id || r.name}>
-                          <b>{r.name}</b>
-                          <small>
-                            {!r.id && !r.main && '场外 · '}
-                            {r.last === undefined ? '未行动' : '上次 T' + r.last}
-                            {!!r.loose && ' · ' + r.loose + ' 未关联'}
-                            {r.next != null && ' · 预定 T' + r.next}
-                          </small>
-                        </button>
-                      </th>
-                      {ticks.map((t) => {
-                        const events = r.events.filter((e) => e.at === t)
-                        const chosen = events.indexOf(event)
-                        const next = events[(chosen + 1) % events.length]
-                        const failed = !events.some((e) => e.status === 'success')
-                        return (
-                          <td key={t} data-changed={draft && events.some((e) => e.changed)}>
-                            {next ? (
-                              <button
-                                aria-pressed={chosen >= 0}
-                                className={failed ? 'isBlocked' : ''}
-                                title={events.map(time).join('\n')}
-                                aria-label={r.name + ' ' + time(next)}
-                                onClick={() => select(r, next)}
-                              >
-                                {failed ? '×' : events.length}
-                              </button>
-                            ) : (
-                              <span aria-hidden="true">·</span>
-                            )}
-                          </td>
-                        )
-                      })}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+                      ‹
+                    </button>
+                    <small>数字为行动数 · × 全部受阻或过期</small>
+                    <button
+                      aria-label="更晚五个时刻"
+                      disabled={offset === 0}
+                      onClick={() => update({ offset: Math.max(0, offset - 5) })}
+                    >
+                      ›
+                    </button>
+                  </div>
+                ) : (
+                  !ticks.length && <p>设定阶段 · 暂无事件</p>
+                )}
+                <div className="dwThreadGrid">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>线索　/　最近进度</th>
+                        {ticks.map((t) => (
+                          <th key={t}>T{t}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {rows.map((r) => (
+                        <tr
+                          key={r.key}
+                          data-selected={r === row}
+                          data-changed={draft && r.events.some((e) => e.changed)}
+                        >
+                          <th scope="row">
+                            <button onClick={() => select(r)} aria-pressed={row === r} title={r.id || r.name}>
+                              <b>{r.name}</b>
+                              <small>
+                                {!r.id && !r.main && '场外 · '}
+                                {r.last === undefined ? '未行动' : '上次 T' + r.last}
+                                {!!r.loose && ' · ' + r.loose + ' 未关联'}
+                                {r.next != null && ' · 预定 T' + r.next}
+                              </small>
+                            </button>
+                          </th>
+                          {ticks.map((t) => {
+                            const events = r.events.filter((e) => e.at === t)
+                            const chosen = events.indexOf(event)
+                            const next = events[(chosen + 1) % events.length]
+                            const failed = !events.some((e) => e.status === 'success')
+                            return (
+                              <td key={t} data-changed={draft && events.some((e) => e.changed)}>
+                                {next ? (
+                                  <button
+                                    aria-pressed={chosen >= 0}
+                                    className={failed ? 'isBlocked' : ''}
+                                    title={events.map(time).join('\n')}
+                                    aria-label={r.name + ' ' + time(next)}
+                                    onClick={() => select(r, next)}
+                                  >
+                                    {failed ? '×' : events.length}
+                                  </button>
+                                ) : (
+                                  <span aria-hidden="true">·</span>
+                                )}
+                              </td>
+                            )
+                          })}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
             </div>
-          </div>
+          )}
           <ThreadDetail
-            {...{ ...actions, draft, head, row, log, event, go }}
-            choose={(e) => select(row, e)}
-            key={head.request + row.key}
+            {...{ draft, head, row, log, event, script, memory, jump }}
+            actions={{ ...actions, go }}
+            filter={filters}
+            choose={(e, cursor) => update({ row: row.key, event: e.id, cursor })}
+            key={JSON.stringify([head.request, row.key])}
           />
         </div>
       )}

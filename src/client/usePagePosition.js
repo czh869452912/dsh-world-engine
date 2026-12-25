@@ -13,7 +13,7 @@ export function usePageState(memory, key, initial) {
 // DSH scrolls its conversation view, whereas the right pane scrolls inside
 // the plugin. Neither the host's generated class names nor its DOM depth
 // are part of the extension contract.
-function scrollPort(body) {
+export function scrollPort(body) {
   for (let node = body?.parentElement; node; node = node.parentElement) {
     if (/^(auto|scroll)$/.test(getComputedStyle(node).overflowY)) return node
   }

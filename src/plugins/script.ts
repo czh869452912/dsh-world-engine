@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { beat, historyStep, id, schema, sources, scriptDecision } from '../project/model.js'
-import { historyGaps, storyText } from '../project/history.js'
+import { historyGaps, sceneParticipants, stepsOf, storyText } from '../project/history.js'
 import { condition, operation, type Domain } from '../services/registry.js'
 import { arrange, scene, workCommands } from './works.js'
 import { byId, put, removeById } from './shared.js'
@@ -25,7 +25,7 @@ export const script: Domain = {
   commands: {
     'beat.put': operation(
       putBeat,
-      'beat.put(id,threads:[登记线ID或“正文”],intent,choice,stakes,story?,history?,attempt?|sources?,title?,place?,cast?:[{ref,role}],trigger?,turn?:{before,evidence,after},scene?) 整体替换。新行动 attempt={id,at,actor,needs?,sets?,messages?,onFailure?}，已有用 sources:["event:事件ID"]。同批 advance。简略经过用 story，完整现场按 historyExample，只写一份。步骤 kind 为 action、dialogue、sound 或 environment，动作和对白给 actor，台词给原话。有多来源时每步给 source。依赖结果时核对 outcome 和 changes:[{key,from,to}]、facts:[{key,equals}]。可选 facets 用 viewer 和 via:sight/hearing/touch/smell/taste，或 scope:narrator/external。逐字对白标 verbatim:true。简记用 history:{format:1,kind:"note",text}，阶段稿另标 stage:"draft"。编排另加 scene，同 work.plan。',
+      'beat.put(id,threads:[登记线ID或“正文”],intent,choice,stakes,story?,history?,attempt?|sources?,title?,place?,cast?:[{ref,role}],trigger?,turn?:{before,evidence,after},scene?) 整体替换。新行动 attempt={id,at,actor,needs?,sets?,messages?,onFailure?}，已有用 sources:["event:事件ID"]。同批 advance。新剧情用 historyExample 的 history，一场内按动作和回应分步，勿按句拆节点。已登记道具或对象用步骤 links:[{ref,role}] 关联，场地用 place，在场人物 ID 填 present，整场角色分工用 cast。步骤 kind 为 action、dialogue、sound 或 environment，动作和对白给 actor，台词给原话。有多来源时每步给 source。依赖结果时核对 outcome 和 changes:[{key,from,to}]、facts:[{key,equals}]。可选 facets 用 viewer 和 via:sight/hearing/touch/smell/taste，或 scope:narrator/external。逐字对白标 verbatim:true。简记用 history:{format:1,kind:"note",text}，阶段稿另标 stage:"draft"。编排另加 scene，同 work.plan。',
       (p, { op, attempt, sources, scene: plan, ...item }, version, ctx) => {
         if ([item.intent, item.choice, item.stakes, ...(item.story ? [item.story] : [])].some(placeholder))
           throw Error('请写出剧情人物的目标、选择和代价，不能只写占位文字')
@@ -200,6 +200,12 @@ export const script: Domain = {
         const i = c.ref.indexOf(':')
         link(c.ref.slice(0, i), c.ref.slice(i + 1), ref, 'cast · ' + c.role)
       }
+      for (const step of stepsOf(b)) {
+        for (const { ref: target, role } of step.links ?? []) {
+          const i = target.indexOf(':')
+          link(target.slice(0, i), target.slice(i + 1), ref, 'steps.' + step.id + ' · ' + role)
+        }
+      }
       if (b.history?.kind === 'scene')
         for (const who of b.history.present ?? []) link('character', who, ref, 'history.present')
     }
@@ -224,7 +230,7 @@ export const script: Domain = {
         detail.state
       )
       if (b.place) edge(ref, b.place, 'place')
-      for (const c of b.cast ?? []) edge(ref, c.ref, c.role)
+      for (const c of sceneParticipants(b)) edge(ref, c.ref, c.role)
       for (const t of b.threads) if (t !== '正文') edge(ref, 'thread:' + t, 'storyline')
       for (const source of b.sources) {
         const id = sourceId(source),

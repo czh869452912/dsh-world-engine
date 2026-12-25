@@ -4,7 +4,7 @@ import { Library } from '../dist/project/store.js'
 import { binding } from '../dist/dsh/binding.js'
 import { dispatch } from '../dist/dsh/remote.js'
 import { registerCompact } from '../dist/dsh/compact.js'
-import { sessionContext } from '../dist/dsh/authoring.js'
+import { sessionContext, historyExample } from '../dist/dsh/authoring.js'
 import { applyBatch } from '../dist/application/operations.js'
 import { blank } from '../dist/project/schema.js'
 import { storyTracks, threadLedger } from '../dist/project/threads.js'
@@ -185,6 +185,7 @@ test('explicit story events, prose and adaptations cannot bypass their script in
 
 test('script history precedes works, including simultaneous threads, planned actions and isolated character views', async (t) => {
   const { db, book, edit, read, submit, accept, run } = fixture(t)
+  const { story, ...node } = beat
   const first = await edit(
     [
       person,
@@ -197,10 +198,34 @@ test('script history precedes works, including simultaneous threads, planned act
         title: '查验',
         attempt: { id: 'inspect', at: 3, actor: 'lin' }
       },
-      { ...beat, threads: ['正文', 'ink', 'watch'] },
       {
-        ...beat,
+        ...node,
+        threads: ['正文', 'ink', 'watch'],
+        history: {
+          format: 1,
+          kind: 'scene',
+          act: 'ferry',
+          heading: '内景 · 候船厅 · 夜',
+          present: ['lin'],
+          silent: true,
+          start: '欠条上空着一行。',
+          steps: [
+            {
+              id: 'write',
+              kind: 'action',
+              actor: 'lin',
+              text: '林岚在欠条上签名。',
+              facets: [{ id: 'pen', viewer: 'lin', via: 'sight', text: '她在窗口签名' }]
+            },
+            { id: 'tear', kind: 'sound', text: '纸张撕开。' }
+          ],
+          end: '她手里只剩票根。'
+        }
+      },
+      {
+        ...node,
         id: 'signal',
+        history: { format: 1, kind: 'note', text: '巡逻队敲门。' },
         title: '暗号',
         threads: ['watch'],
         attempt: { id: 'knock', at: 2, actor: 'lin' }
@@ -236,7 +261,7 @@ test('script history precedes works, including simultaneous threads, planned act
   assert.deepEqual(lanes.lanes(history.events[0]), ['正文', 'ink', 'watch'])
   assert.equal(lanes.hidden(history.events[0]), false)
   assert.equal(lanes.hidden(history.events[1]), true)
-  const scene = await edit([plan])
+  const scene = await edit([{ ...plan, pov: 'lin', picks: [{ beat: 'gate', step: 'write', facet: 'pen' }] }])
   assert.doesNotMatch(
     JSON.stringify(await read({ scene: { unit: 'ferry' }, draft: scene.draft })),
     /无法兑现|失去回程/
@@ -388,4 +413,47 @@ test('the full-scene guide runs from an unbound session through separate history
   const written = await submit(result.draft, 'second-pending')
   accept(written.request, 'second-pending')
   assert.equal(db.head(book()).project.passages[0].text, write.paragraphs[0])
+})
+
+test('new DSH story beats require an explicit form, including siblings of a resolved attempt', async (t) => {
+  const { edit, book } = fixture(t)
+  const advance = { op: 'advance', to: 1 }
+  const { attempt, story, ...shared } = beat
+  const plain = { ...shared, id: 'other', sources: ['event:pass'] }
+  const other = { ...plain, story }
+  const first = { ...shared, attempt, history: { format: 1, kind: 'note', text: story } }
+  for (const changes of [
+    [person, beat, advance],
+    [person, first, other, advance],
+    [person, { op: 'event.put', item: attempt }, other, advance],
+    [person, first, plain, plan, advance]
+  ]) {
+    await assert.rejects(edit(changes), /historyExample/)
+    assert.equal(book(), undefined)
+  }
+  const future = await edit([person, { op: 'event.put', item: attempt }, other])
+  assert.equal(future.status, 'validated')
+})
+
+test('the published scene example can be adopted with only one thread, with an optional offstage check', async (t) => {
+  const { edit, read, book, db, submit, accept } = fixture(t)
+  const { beat, advance } = historyExample
+  const draft = await edit([
+    { op: 'entity.put', kind: 'character', id: 'lan', name: '林岚' },
+    { op: 'entity.put', kind: 'character', id: 'zhou', name: '周叔' },
+    { op: 'entity.put', kind: 'location', id: 'gate', name: '渡口寄存处' },
+    beat,
+    advance
+  ])
+  assert.equal(draft.status, 'validated')
+  assert.match(draft.next, /无依据可保留单线/)
+  const page = await read({ draft: draft.draft, script: true, thread: '正文' })
+  assert.equal(page.total, 1)
+  assert.match(page.beats[0].story, /末班船/)
+  const pending = await submit(draft.draft, 'single')
+  assert.equal(accept(pending.request, 'single').status, 'accepted')
+  const head = db.head(book())
+  assert.equal(head.project.beats.length, 1)
+  assert.equal(head.project.beats[0].history.steps.length, 5)
+  assert.deepEqual(head.project.beats[0].threads, ['正文'])
 })

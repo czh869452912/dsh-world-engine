@@ -3,6 +3,7 @@
 [回到项目首页](../../README.md)
 
 - [世界工作台导览、关系沙盘与功能索引](workbench.md)
+- [世界剧本的场次写法、关联与连读](script-reading.md)
 - [长篇目录、跨版本引文复核与取信试点对照](../progress/workspace-loading.md)
 - [六类实体档案、素材导入、草稿回放与图形审阅](dossiers.md)
 - [设定期关系图、跟随 Agent、暗线补叙与历史修正](relationships.md)
