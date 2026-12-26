@@ -78,7 +78,7 @@ export function findAction(view, label, fields = {}) {
   return { action: id, value: target.submit ? { ...args, values } : args }
 }
 
-export function fixture(t, features = [], overrides = {}) {
+export function fixture(t, features = [], overrides = {}, folder) {
   const db = new Library(':memory:')
   const allowed = new Set(['a', 'b', 'c'])
   const handlers = new Map()
@@ -95,7 +95,9 @@ export function fixture(t, features = [], overrides = {}) {
       ...overrides
     },
     db,
-    (scope) => (allowed.has(scope.sessionId) ? scope.sessionId : undefined)
+    (scope) => (allowed.has(scope.sessionId) ? scope.sessionId : undefined),
+    undefined,
+    folder
   )
   t.after(() => {
     dispose()

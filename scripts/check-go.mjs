@@ -17,7 +17,7 @@ if (!go) throw Error('请用 DSH_GO_ROOT 指定 DSH Go 源码目录（含 runtim
 const bridge = file(resolve(go, 'runtime/bridge/dsh-go-bridge/lib/index.js'))
 const { checkView } = await import(file(resolve(go, 'sdk/plugin-kit/lib/view-check.js')))
 const caps =
-  'v=1&app=2.3.3&locale=zh-CN&surfaces=composer.strip,panels,composer.tools,message.fences,composer.docks,canvases&features=canvas,open-params&components=stack,row,text,metric,callout,list,actions,form,textField'
+  'v=1&app=2.3.3&locale=zh-CN&surfaces=composer.strip,panels,composer.tools,message.fences,composer.docks,canvases&features=canvas,open-params,files&components=stack,row,text,metric,callout,list,actions,form,textField'
 const home = mkdtempSync(join(tmpdir(), 'world-go-'))
 const env = { ...process.env, PATH: path, DSH_HOME: home, DSH_WORLD_DB: join(home, 'fixture.db') }
 delete env.DSH_WORLD_VIEWER
@@ -58,8 +58,10 @@ try {
       '  setTimeout(async () => {',
       '    const sessions = []',
       '    try {',
-      "      for (const agentPreset of ['world', 'world', undefined])",
-      '        sessions.push(await ctx.sessionController.create({ agentPreset, sessionId: randomUUID() }))',
+      "      for (const agentPreset of ['world', 'world', undefined, 'world'])",
+      '        sessions.push(await ctx.sessionController.create({ cwd: ' +
+        JSON.stringify(home) +
+        ', agentPreset, sessionId: randomUUID() }))',
       '    } catch (e) { sessions.push({error: String(e)}) }',
       '    writeFileSync(' + JSON.stringify(ids) + ', JSON.stringify(sessions))',
       '  }, 1500)',
@@ -135,8 +137,8 @@ try {
   await waitFor(() => existsSync(ids))
   const sessions = JSON.parse(readFileSync(ids, 'utf8'))
   assert.equal(sessions.find((x) => x.error)?.error, undefined)
-  const [a, b, ordinary] = sessions.map((x) => x.sessionId)
-  assert.equal(new Set([a, b, ordinary]).size, 3)
+  const [a, b, ordinary, unbound] = sessions.map((x) => x.sessionId)
+  assert.equal(new Set([a, b, ordinary, unbound]).size, 4)
   const check = (view, data, budget = 'panel') => {
     const parsed = checkView(view, { budget, data })
     // The SDK reports the host's automatic dark-mode contrast adjustment
@@ -180,8 +182,28 @@ try {
   socket.addEventListener('message', (e) => received.push(JSON.parse(e.data)))
   await waitFor(() => socket.readyState === 1)
   const send = (message) => socket.send(JSON.stringify(message))
-  send({ t: 'hello', v: [1], locale: 'zh-CN', features: ['open-params', 'canvas'] })
+  send({ t: 'hello', v: [1], locale: 'zh-CN', features: ['open-params', 'canvas', 'files'] })
   const welcome = await waitFor(() => received.find((m) => m.t === 'welcome'))
+  const pick = async (id, label, name, mediaType, body, kind = 'pickFile') => {
+    const [choice] = await invoke(id, { ...findAction(await view(id), label), stream: welcome.conn })
+    assert.equal(choice?.type, kind)
+    assert.ok(choice.request)
+    assert.equal(choice.maxBytes, 8388608)
+    const base = 'files/' + choice.request + '/'
+    const query = '?stream=' + welcome.conn
+    const res = await fetch(
+      url.origin + '/dsh-go/v1/' + base + 'upload' + query + '&' + new URLSearchParams({ name, mediaType }),
+      {
+        method: 'POST',
+        headers: { cookie, 'content-type': 'application/octet-stream' },
+        body,
+        signal: AbortSignal.timeout(25000)
+      }
+    )
+    assert.equal(res.ok, true, 'Go picker upload HTTP ' + res.status)
+    await delay(275)
+    await api(base + 'complete' + query, { status: 'selected' })
+  }
   const starter = await api('views/' + pkg + '/world-dock?' + caps)
   const start = findAction(check(starter.view, starter.data), '新建世界创作会话')
   const launch = () => invoke(undefined, { ...start, stream: welcome.conn }, 'world-dock', 'composer.docks')
@@ -277,6 +299,24 @@ try {
   assert.equal(openNode[0].page, 'panel:world')
   findAction(await view(a), '打开档案')
   console.log('PASS offline atlas resources, subscribed map and native node drill-down')
+  await tap(a, '创作台')
+  await tap(a, '导出与迁移')
+  await tap(a, '导出完整工程')
+  await tap(a, '确认保存到会话目录')
+  const saved = await view(a)
+  const filename = JSON.stringify(saved).match(/world-v1-[a-f0-9-]+\.dshworld/)?.[0]
+  assert.ok(filename, 'No workspace file was created')
+  const archive = readFileSync(join(home, 'world-exports', filename))
+  const [folder] = await invoke(a, { ...findAction(saved, '打开导出目录'), stream: welcome.conn })
+  assert.equal(folder.page, 'files')
+  assert.equal(folder.params.path, 'world-exports')
+  await tap(unbound, '导入工程')
+  await pick(unbound, '从设备选择', filename, 'application/octet-stream', archive)
+  assert.equal(db.bound(unbound), undefined)
+  await tap(unbound, '确认导入副本', { title: '渡船副本' })
+  assert.notEqual(db.bound(unbound), db.bound(a))
+  assert.equal(db.lines(db.bound(unbound)).length, 2)
+  console.log('PASS confirmed workspace export, native file picker and independent import')
   const long = opened.params.sessionId
   db.createBound(long, project(1000).project)
   const snapshot = db.head(db.bound(long))

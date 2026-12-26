@@ -88,7 +88,7 @@
   },
   "dshGo": {
     "v": 1,
-    "capabilities": ["canvas"],
+    "capabilities": ["canvas", "files"],
     "title": { "zh": "世界创作", "en": "World Engine" },
     "icon": "book",
     "contributes": {

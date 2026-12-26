@@ -33,6 +33,7 @@ type Surface = {
 }
 type SessionController = { create(input: { agentPreset: 'world' }): Promise<{ sessionId: string }> }
 type Bridge = {
+  readPickedFile?(handle: string): Uint8Array
   canvas?(id: string, spec: Omit<Surface, 'view'>): void
   panel(id: string, spec: Surface): void
   dock?(id: string, spec: Surface): void
@@ -103,7 +104,8 @@ export function installGo(ctx: Context) {
       host.dshGo,
       c.worldProject.db,
       (scope) => authorSession(c, scope),
-      () => host.sessionController.create({ agentPreset: 'world' })
+      () => host.sessionController.create({ agentPreset: 'world' }),
+      (id) => c.sessions.get(id as SessionId)?.header.cwd
     )
     c.on('session/disposed', (session) => dispose(session.id))
     c.effect(() => () => dispose(), 'world native subscriptions')
@@ -114,7 +116,8 @@ export function registerGo(
   go: Bridge,
   db: Library,
   authorize: (scope: Scope) => string | undefined,
-  create?: () => Promise<{ sessionId: string }>
+  create?: () => Promise<{ sessionId: string }>,
+  folder?: (id: string) => string | undefined
 ) {
   const states = new Map<string, Navigation>()
   const starters = new Set<string>()
@@ -122,17 +125,21 @@ export function registerGo(
   const navigation = (id: string) => {
     const nav = states.get(id) ?? new Navigation()
     states.delete(id)
-    if (states.size >= 64) states.delete(states.keys().next().value!)
+    if (states.size >= 64) forget(states.keys().next().value!)
     states.set(id, nav)
     return nav
+  }
+  const forget = (id: string) => {
+    states.get(id)?.open()
+    states.delete(id)
   }
   const resolve = (scope: Scope) => {
     const id = authorize(scope)
     if (!id) {
-      if (scope.sessionId) states.delete(scope.sessionId)
+      if (scope.sessionId) forget(scope.sessionId)
       return
     }
-    return desk(db, id)
+    return { ...desk(db, id), folder: folder?.(id) }
   }
   const on =
     (fn: (s: Desk, value: Record<string, unknown>) => Effect): Action =>
@@ -171,7 +178,7 @@ export function registerGo(
           if (previous === token) return
           if (active !== session) {
             unwatch?.()
-            if (active) states.delete(active)
+            if (active) forget(active)
             active = session
             unwatch = session ? watchSession(db, session) : undefined
           }
@@ -274,7 +281,14 @@ export function registerGo(
   go.panel(panel, {
     view: view((s, features) => navigation(s.session).render(s, features)),
     data: feed(panel),
-    actions: { run: on((s, value) => navigation(s.session).invoke(s, value)), reset, start }
+    actions: {
+      run: on((s, value) => navigation(s.session).invoke(s, value)),
+      reset,
+      start,
+      selected: on((s, value) =>
+        navigation(s.session).selected(s, value, (handle) => go.readPickedFile!(handle))
+      )
+    }
   })
   go.dock?.(dock, {
     view: view(dockView),
@@ -344,9 +358,9 @@ export function registerGo(
     )
   }
   return (session?: string) => {
-    if (session) states.delete(session)
+    if (session) forget(session)
     else {
-      states.clear()
+      for (const id of states.keys()) forget(id)
       starters.clear()
     }
     for (const [stop, id] of subscriptions) if (!session || session === id) stop()

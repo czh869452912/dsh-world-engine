@@ -6,6 +6,7 @@ import { clip, home, type Command, type Desk, type Page, type Screen, type Flow,
 import { lineAction } from './lines.js'
 import { sketchAction } from './sketch.js'
 import { atlasAction } from './atlas.js'
+import { FileSelection } from './files.js'
 import { revisionText, workbench } from './workbench.js'
 
 export type { Effect } from './ui.js'
@@ -16,6 +17,7 @@ const inserted = (insert: string): Effect => ({ insert, toast: '已填入输入�
 // A conversation can be opened on several screens. Keep the same tickets on
 // identical renders and retire the entire page on navigation or a write.
 export class Navigation {
+  private selection = new FileSelection()
   private page: Page = home
   private history: Page[] = []
   private tickets = new Map<string, Command>()
@@ -24,6 +26,7 @@ export class Navigation {
   private path = (name: string) => 'data.form.' + this.form + '_' + name
 
   private reset() {
+    this.selection.clear()
     this.tickets.clear()
     this.form = 'f' + randomUUID().slice(0, 8)
   }
@@ -103,6 +106,10 @@ export class Navigation {
     return view
   }
 
+  selected(s: Desk, value: Record<string, unknown>, read: (handle: string) => Uint8Array) {
+    this.sync(s)
+    return this.selection.receive(s, value, read, (page) => this.open(page))
+  }
   invoke(s: Desk, value: Record<string, unknown>): Effect {
     this.sync(s)
     const cmd = typeof value.ticket === 'string' ? this.tickets.get(value.ticket) : undefined
@@ -127,6 +134,8 @@ export class Navigation {
     }
     const flow: Flow = { ...s, read, run, go, finish }
     switch (cmd.op) {
+      case 'file':
+        return this.selection.invoke(flow, cmd)
       case 'atlas':
         return atlasAction(flow, cmd)
       case 'line':

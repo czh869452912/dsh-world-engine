@@ -3,6 +3,7 @@ import type { WritingMode } from '../../project/preferences.js'
 import type { LinePage, LineCommand } from './lines.js'
 import type { SketchPage, SketchCommand } from './sketch.js'
 import type { AtlasPage, AtlasCommand } from './atlas.js'
+import type { FilePage, FileCommand } from './files.js'
 
 // The client sees opaque, per-page actions. It never supplies a session,
 // book, base, approval flag, proposal, entity or tool payload to dispatch.
@@ -13,6 +14,7 @@ export type Page = (
   | LinePage
   | SketchPage
   | AtlasPage
+  | FilePage
   | { kind: 'home' | 'shelf' | 'modes' | 'queue' | 'lines' | 'compose' }
   | { kind: 'create'; sample: Sample }
   | { kind: 'bind' | 'switch'; target: string; revision: number }
@@ -28,6 +30,7 @@ export type Command =
   | LineCommand
   | SketchCommand
   | AtlasCommand
+  | FileCommand
   | { op: 'page'; page: Page }
   | { op: 'back' }
   | { op: 'create'; sample: Sample }
@@ -43,6 +46,7 @@ export type Link = { id: string; args: Record<string, string> }
 export type Node = { type: string; [key: string]: unknown }
 export type Block = Node | undefined | false
 export type Desk = {
+  folder?: string
   db: Library
   session: string
   book: string
@@ -61,9 +65,16 @@ export type Screen = Desk & {
 }
 
 export type Effect = {
+  type?: 'pickFile' | 'pickImage'
+  action?: string
+  maxFiles?: number
+  copy?: string
   toast?: string
   insert?: string
-  open?: string | { page: 'session'; params: { sessionId: string } }
+  open?:
+    | string
+    | { page: 'session'; params: { sessionId: string } }
+    | { page: 'files'; params: { sessionId: string; path: string } }
   refresh?: boolean | string
 }
 

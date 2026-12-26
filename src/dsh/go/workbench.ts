@@ -5,6 +5,7 @@ import { review } from './review.js'
 import { lineView } from './lines.js'
 import { sketchView } from './sketch.js'
 import { atlasView } from './atlas.js'
+import { fileView } from './files.js'
 import {
   button,
   buttons,
@@ -47,6 +48,8 @@ function welcome(s: Screen) {
       button('选择已有作品', s.goto({ kind: 'shelf' })),
       button('新建世界', s.goto({ kind: 'create', sample: false }))
     ),
+    (s.features.includes('files') || !!s.folder) &&
+      buttons(button('导入工程', s.goto({ kind: 'files', step: 'import' }))),
     heading('从示例试写'),
     list(
       samples
@@ -196,6 +199,7 @@ function compose(s: Screen) {
 }
 
 export function workbench(s: Screen, page: Page) {
+  if (page.kind === 'files') return fileView(s, page)
   if (!s.book) return library(s, page)
   switch (page.kind) {
     case 'atlas':
@@ -305,7 +309,8 @@ export function workbench(s: Screen, page: Page) {
       row('档案与关系', '查找人物、地点和势力，沿关系浏览', s.goto({ kind: 'people' }), 'team'),
       row('世界图谱', '查看关系、势力、事件与全部资料', s.goto({ kind: 'atlas' }), 'fork'),
       row('故事线与事件', '追踪明暗线与场外进展', s.goto({ kind: 'events' }), 'history'),
-      row('世界线与版本', undefined, s.goto({ kind: 'lines' }), 'fork', clip(s.branch, 12))
+      row('世界线与版本', undefined, s.goto({ kind: 'lines' }), 'fork', clip(s.branch, 12)),
+      row('导出与迁移', '手稿、作品与整个世界工程', s.goto({ kind: 'files', step: 'exports' }), 'book')
     ])
   )
 }
