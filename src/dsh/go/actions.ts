@@ -9,6 +9,7 @@ import { atlasAction } from './atlas.js'
 import { FileSelection } from './files.js'
 import { manuscriptAction } from './manuscript.js'
 import { continueAction } from './continue.js'
+import { SettingsEditor } from './settings.js'
 import { proposeProject } from './proposals.js'
 import { revisionText, workbench } from './workbench.js'
 
@@ -20,6 +21,7 @@ const inserted = (insert: string): Effect => ({ insert, toast: '已填入输入�
 // A conversation can be opened on several screens. Keep the same tickets on
 // identical renders and retire the entire page on navigation or a write.
 export class Navigation {
+  private editor?: SettingsEditor
   private selection = new FileSelection()
   private page: Page = home
   private history: Page[] = []
@@ -29,12 +31,14 @@ export class Navigation {
   private path = (name: string) => 'data.form.' + this.form + '_' + name
 
   private reset() {
+    if (this.page.kind !== 'settings') this.editor = undefined
     this.selection.clear()
     this.tickets.clear()
     this.form = 'f' + randomUUID().slice(0, 8)
   }
 
   open(page: Page = home) {
+    this.editor = undefined
     this.version = ''
     this.page = page
     this.history = []
@@ -101,10 +105,17 @@ export class Navigation {
       current.set(ticket, command)
       return { id: 'run', args: { ticket } }
     }
-    const view = workbench(
-      { ...s, features, action, goto: (page) => action({ op: 'page', page }), path: this.path },
-      this.page
-    )
+    const screen: Screen = {
+      ...s,
+      features,
+      action,
+      goto: (page) => action({ op: 'page', page }),
+      path: this.path
+    }
+    const view =
+      this.page.kind === 'settings' && s.book
+        ? (this.editor ??= new SettingsEditor(s)).view(screen, this.page)
+        : workbench(screen, this.page)
     this.tickets = current
     return view
   }
@@ -137,6 +148,8 @@ export class Navigation {
     }
     const flow: Flow = { ...s, read, run, go, finish }
     switch (cmd.op) {
+      case 'settings':
+        return this.editor?.invoke(flow, cmd) ?? stale
       case 'continue':
         return continueAction(flow, cmd)
       case 'manuscript':

@@ -190,7 +190,10 @@ function compose(s: Screen) {
     s,
     '继续创作',
     caption('点选后会填入对话输入框，可补充要求再发送。'),
-    !!s.base && buttons(button('续写范围', s.goto({ kind: 'continue' }))),
+    buttons(
+      !!s.base && button('续写范围', s.goto({ kind: 'continue' })),
+      button('创作设置', s.goto({ kind: 'settings', step: 'overview' }))
+    ),
     !!draft &&
       (!draft.proposal || draft.status === 'rejected') &&
       buttons(button('继续修订草稿', s.action({ op: 'resume', task: draft.task, step: draft.step }))),
@@ -315,6 +318,12 @@ export function workbench(s: Screen, page: Page) {
     buttons(button('继续创作', s.goto({ kind: 'compose' })), button('阅读作品', s.goto({ kind: 'reader' }))),
     list([
       row('创作倾向', undefined, s.goto({ kind: 'modes' }), 'settings', writingModes[s.mode].title),
+      row(
+        '创作设置',
+        '调整主稿、各卷视角与跟随范围',
+        s.goto({ kind: 'settings', step: 'overview' }),
+        'settings'
+      ),
       row('审阅稿件', undefined, s.goto({ kind: 'queue' }), 'diff', s.pending.length + ' 份'),
       row('档案与关系', '查找人物、地点和势力，沿关系浏览', s.goto({ kind: 'people' }), 'team'),
       row('世界图谱', '查看关系、势力、事件与全部资料', s.goto({ kind: 'atlas' }), 'fork'),
