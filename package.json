@@ -107,6 +107,15 @@
       "composer.tools": [
         { "id": "world-open", "label": { "zh": "世界创作", "en": "World" }, "icon": "book" }
       ],
+      "composer.commands": [
+        { "id": "world-command", "name": "world", "label": { "zh": "创作台", "en": "World desk" }, "description": { "zh": "打开世界创作台或选择作品", "en": "Open the desk or choose a book" }, "icon": "book" },
+        { "id": "world-command-read", "name": "world-read", "label": { "zh": "阅读作品", "en": "Read" }, "description": { "zh": "阅读世界剧本、手稿和改编作品", "en": "Read scripts, manuscripts and adaptations" }, "icon": "document" },
+        { "id": "world-command-write", "name": "world-write", "label": { "zh": "继续创作", "en": "Write" }, "description": { "zh": "设置续写范围或准备本轮要求", "en": "Set writing scope or prepare a prompt" }, "icon": "edit" },
+        { "id": "world-command-review", "name": "world-review", "label": { "zh": "审阅稿件", "en": "Review" }, "description": { "zh": "查看本会话待审稿件与变更", "en": "Review proposals in this session" }, "icon": "diff" }
+      ],
+      "composer.mentions": [
+        { "id": "world-mention", "prefix": "world", "label": { "zh": "世界资料", "en": "World" }, "icon": "book" }
+      ],
       "composer.strip": [
         { "id": "world-status", "icon": "book" }
       ],

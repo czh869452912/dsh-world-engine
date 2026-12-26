@@ -17,7 +17,7 @@ if (!go) throw Error('请用 DSH_GO_ROOT 指定 DSH Go 源码目录（含 runtim
 const bridge = file(resolve(go, 'runtime/bridge/dsh-go-bridge/lib/index.js'))
 const { checkView } = await import(file(resolve(go, 'sdk/plugin-kit/lib/view-check.js')))
 const caps =
-  'v=1&app=2.3.3&locale=zh-CN&surfaces=composer.strip,panels,composer.tools,message.fences,composer.docks,canvases&features=canvas,open-params,files&components=stack,row,text,metric,callout,list,actions,form,textField'
+  'v=1&app=2.3.3&locale=zh-CN&surfaces=composer.strip,panels,composer.tools,composer.commands,composer.mentions,message.fences,composer.docks,canvases&features=canvas,open-params,files&components=stack,row,text,metric,callout,list,actions,form,textField'
 const home = mkdtempSync(join(tmpdir(), 'world-go-'))
 const env = { ...process.env, PATH: path, DSH_HOME: home, DSH_WORLD_DB: join(home, 'fixture.db') }
 delete env.DSH_WORLD_VIEWER
@@ -128,6 +128,8 @@ try {
   for (const surface of [
     'composer.strip',
     'composer.tools',
+    'composer.commands',
+    'composer.mentions',
     'panels',
     'composer.docks',
     'message.fences',
@@ -356,7 +358,23 @@ try {
   db.createBound(long, project(1000).project)
   const snapshot = db.head(db.bound(long))
   const size = db.snapshotBytes(snapshot.request)
-  await tap(long, '阅读作品')
+  const suggest = async (sessionId, query) => {
+    const response = await api('mentions/query', {
+      v: 1,
+      query,
+      prefix: 'world',
+      scope: { sessionId, backend: 'dsh' },
+      locale: 'zh-CN'
+    })
+    assert.ok(!response.timedOut)
+    return response.items.filter((x) => x.pkg === pkg)
+  }
+  assert.deepEqual(await suggest(ordinary, '林'), [])
+  const [match] = await suggest(long, '第1000盏灯')
+  assert.equal(match.label, '第1000盏灯')
+  assert.ok(match.insertText.includes('"beat:b1000"'))
+  assert.equal((await invoke(long, {}, 'world-command-read', 'composer.commands'))[0].page, 'panel:world')
+  console.log('PASS native slash command and versioned mentions on a 1k scene book')
   await tap(long, '世界剧本')
   const directory = await view(long)
   const directoryBytes = Buffer.byteLength(JSON.stringify(directory))

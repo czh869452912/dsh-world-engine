@@ -20,6 +20,7 @@ import {
 } from './ui.js'
 import { desk } from './desk.js'
 import { AtlasFeed } from './atlas.js'
+import { mentions, type Mention } from './mentions.js'
 
 // The optional bridge is provided by the Go host, never bundled into the
 // plugin. Only declare the protocol subset this adapter actually consumes.
@@ -39,6 +40,7 @@ type Bridge = {
   dock?(id: string, spec: Surface): void
   strip(id: string, feed: Feed): void
   on(id: string, action: Action): void
+  mention?(id: string, handler: (query: string, scope: Scope) => Mention[]): void
   fence?(id: string, render: (block: { content: string }, scope: Scope) => Node): void
   refresh(id: string, scope: Scope): void
 }
@@ -272,7 +274,29 @@ export function registerGo(
     return { refresh: true }
   })
   const openWorld = on((s) => open(s))
-  go.on('world-open', (scope, event) => (canStart(scope) ? openPanel : openWorld(scope, event)))
+  const launch: Action = (scope, event) => (canStart(scope) ? openPanel : openWorld(scope, event))
+  go.on('world-open', launch)
+  go.on('world-command', launch)
+  go.on(
+    'world-command-read',
+    on((s) => open(s, { kind: 'reader' }))
+  )
+  go.on(
+    'world-command-write',
+    on((s) => open(s, { kind: 'compose' }))
+  )
+  go.on(
+    'world-command-review',
+    on((s) => open(s, s.pending.length === 1 ? initial(s) : { kind: 'queue' }))
+  )
+  go.mention?.('world-mention', (query, scope) => {
+    try {
+      const id = authorize(scope)
+      return id ? mentions(db, id, query) : []
+    } catch {
+      return []
+    }
+  })
   go.strip(strip, feed(strip))
   go.on(
     strip,

@@ -95,6 +95,7 @@ export function fixture(t, features = [], overrides = {}, folder) {
       panel: save,
       canvas: save,
       dock: save,
+      mention: save,
       on: save,
       strip: (id, f) => save(id + '-feed', f),
       fence: (id, f) => save(id + '-view', f),
