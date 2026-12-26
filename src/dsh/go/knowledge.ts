@@ -114,6 +114,7 @@ export function people(s: Screen, page: Extract<Page, { kind: 'people' }>) {
     !current.registered && implicit(s, current.ref, current.name),
     !!current.registered &&
       buttons(
+        button('管理关系', s.goto({ kind: 'relations', step: 'index', from: current.ref })),
         button('档案字段', s.goto({ kind: 'dossier', step: 'profile', ref: current.ref })),
         button('档案素材', s.goto({ kind: 'media', step: 'list', ref: current.ref, request: head.request }))
       ),

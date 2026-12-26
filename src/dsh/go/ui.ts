@@ -1,4 +1,5 @@
 import type { Library } from '../../project/store.js'
+import type { RelationsPage, RelationsCommand } from './relations.js'
 import type { DossierPage, DossierCommand } from './dossier.js'
 import type { WritingMode } from '../../project/preferences.js'
 import type { LinePage, LineCommand } from './lines.js'
@@ -9,6 +10,7 @@ import type { MediaPage } from './media.js'
 import type { ManuscriptPage, ManuscriptCommand } from './manuscript.js'
 import type { ContinuePage, ContinueCommand } from './continue.js'
 import type { SettingsPage, SettingsCommand } from './settings.js'
+import type { ImpactPage, ImpactCommand } from './proposals.js'
 
 // The client sees opaque, per-page actions. It never supplies a session,
 // book, base, approval flag, proposal, entity or tool payload to dispatch.
@@ -16,6 +18,8 @@ export type Sample = boolean | 'tide' | 'campus' | 'pact'
 export type Verdict = 'approve' | 'reject' | 'revise'
 export type Source = { request: string } | { task: string; step: number }
 export type Page = (
+  | ImpactPage
+  | RelationsPage
   | DossierPage
   | LinePage
   | SketchPage
@@ -37,6 +41,8 @@ export type Page = (
 ) & { offset?: number; part?: number }
 
 export type Command =
+  | ImpactCommand
+  | RelationsCommand
   | DossierCommand
   | LineCommand
   | SketchCommand

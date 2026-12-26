@@ -5,6 +5,59 @@ import { blank } from '../dist/project/schema.js'
 import { kinds, templates } from '../dist/project/dossier.js'
 import { project } from '../scripts/fixture-scale.mjs'
 
+test('Go traces directed memberships through later evidence without replacing their history', (t) => {
+  const p = project(2).project
+  p.entities.push({ kind: 'faction', id: 'harbor', name: '港务局' })
+  const { person, tap, head, approve, text } = setup(t, p)
+  const manage = () => {
+    person('林岚')
+    tap('管理关系')
+  }
+  manage()
+  tap('登记关系')
+  tap('查找对象', { query: '势力' })
+  tap('港务局')
+  tap('作为初始关系')
+  tap('设为隶属关系')
+  assert.match(tap('提交关系待审', { label: '领航员' }).toast, /待审/)
+  assert.equal(head().relations?.length ?? 0, 0)
+  approve()
+  const [original] = head().relations
+  assert.equal(original.membership, true)
+  assert.equal(original.from, 'character:lan')
+  assert.equal(original.to, 'faction:harbor')
+  manage()
+  tap('港务局')
+  tap('隶属 · 领航员')
+  tap('登记解除')
+  tap('第2盏灯')
+  const before = head().passages
+  tap('提交解除待审')
+  assert.match(text(), /核对关联原稿/)
+  assert.match(text(), /第2盏灯亮了/)
+  assert.equal(head().relations.length, 1)
+  assert.match(tap('保留原稿并提交待审').toast, /待审/)
+  approve()
+  assert.deepEqual(head().passages, before)
+  assert.deepEqual(head().relations[0], original)
+  assert.equal(head().relations[1].ended, true)
+  assert.equal(head().relations[1].event, 'e2')
+  manage()
+  tap('港务局')
+  assert.match(text(), /目前无生效关系/)
+  tap('隶属 · 领航员 · 已解除')
+  tap('查看依据事件')
+  assert.match(text(), /T2/)
+  tap('创作台')
+  manage()
+  tap('按时刻查看', { time: '1' })
+  tap('港务局')
+  assert.doesNotMatch(text(), /已解除/)
+  tap('隶属 · 领航员')
+  assert.match(text(), /有效/)
+  assert.doesNotMatch(text(), /提交移除误录待审/)
+})
+
 function setup(t, p = blank('港口')) {
   const f = fixture(t)
   f.db.createBound('a', p)

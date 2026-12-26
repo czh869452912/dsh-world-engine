@@ -75,6 +75,7 @@ export function verifyProductionVersions(before: Project | undefined, after: Pro
   }
 }
 
+export const changedBasis = '剧本、编排或实际后果已变化。核对原稿后用 work.write 确认或改写。'
 export function productionIssues(v: View) {
   const issues: { beat?: string; work?: string; unit?: string; reason: string }[] = []
   if (!v.project.beats?.length && !v.project.works?.length && !v.project.scriptDecisions?.length)
@@ -129,8 +130,7 @@ export function productionIssues(v: View) {
             JSON.stringify(basis.beats.map((b) => ({ beat: b.id, version: b.version })))
         )
           throw Error('剧本来源版本已变化，请核对原稿或改写。')
-        if (u.result.basis !== digest(basis))
-          throw Error('剧本、编排或实际后果已变化。核对原稿后用 work.write 确认或改写。')
+        if (u.result.basis !== digest(basis)) throw Error(changedBasis)
         if (u.result.disclosed?.some((i) => !u.reports?.[i]))
           throw Error('披露序号须对应简报 reports 中的消息')
         for (const id of u.result.pages ?? []) {

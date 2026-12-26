@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { relationsAction } from './relations.js'
 import { dossierAction } from './dossier.js'
 import { changedLocks } from '../../project/anchors.js'
 import { dispatch } from '../remote.js'
@@ -11,7 +12,7 @@ import { FileSelection } from './files.js'
 import { manuscriptAction } from './manuscript.js'
 import { continueAction } from './continue.js'
 import { SettingsEditor } from './settings.js'
-import { proposeProject } from './proposals.js'
+import { proposeProject, impactAction } from './proposals.js'
 import { revisionText, workbench } from './workbench.js'
 
 export type { Effect } from './ui.js'
@@ -149,6 +150,10 @@ export class Navigation {
     }
     const flow: Flow = { ...s, read, run, go, finish }
     switch (cmd.op) {
+      case 'impact':
+        return impactAction(flow, cmd)
+      case 'relations':
+        return relationsAction(flow, cmd)
       case 'dossier':
         return dossierAction(flow, cmd)
       case 'settings':
