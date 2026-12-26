@@ -347,9 +347,14 @@ export function atlasAction(f: Flow, cmd: AtlasCommand): Effect {
     at: integer(f.read('at', 7), 0, cmd.through!, cmd.through!)
   })
 }
-type Source = 'canon' | 'pending' | 'draft' | 'picked'
+type Source = 'canon' | 'pending' | 'draft' | 'picked' | 'follow'
 type Options = Filter & { source?: Source; origin?: Origin }
 function selectedOrigin(s: Desk, { source, origin }: Options): Origin | undefined {
+  if (source === 'follow') {
+    // Invalid edits and rejected steps are not live snapshots.
+    if (s.draft?.passed && !s.draft.proposal) return { source: { task: s.draft.task, step: s.draft.step } }
+    source = 'pending'
+  }
   if (source === 'pending') {
     const p = s.pending.find((p) => p.base === s.base)
     if (p) return { source: { request: p.request } }
@@ -361,13 +366,14 @@ const limit = 22
 export function atlasData(s: Desk, filter: Options = {}) {
   const source = filter.source ?? 'canon'
   const origin = selectedOrigin(s, filter)
-  const current = origin || source === 'canon' ? atlasSnapshot(s, origin) : undefined
+  const current = origin || source === 'canon' || source === 'follow' ? atlasSnapshot(s, origin) : undefined
   const ticket = randomUUID()
   const sources: Source[] = []
   if (s.base) sources.push('canon')
   if (s.pending.some((p) => p.base === s.base)) sources.push('pending')
   if (s.draft && !s.draft.proposal) sources.push('draft')
   if (filter.origin) sources.push('picked')
+  if (s.book) sources.push('follow')
   if (!current)
     return {
       data: { ticket, sources, source, empty: '当前版本不可用，请选择其他稿件。' },
@@ -425,6 +431,7 @@ export function atlasData(s: Desk, filter: Options = {}) {
     branch: clip(view.project.branch, 18),
     base: current.base,
     sourceTitle: clip(current.title, 50),
+    readOnly: !!origin,
     source,
     sources,
     layer,
@@ -452,6 +459,7 @@ export function atlasData(s: Desk, filter: Options = {}) {
 // request ID, draft or book from the offline document.
 export class AtlasFeed {
   private id?: string
+  private book?: string
   private stamp = ''
   private tick = ''
   private ticket = ''
@@ -461,6 +469,7 @@ export class AtlasFeed {
   constructor(private emit: (data: object | null) => void) {}
   clear() {
     this.id = undefined
+    this.book = undefined
     this.stamp = this.tick = this.ticket = ''
     this.refs = []
     this.options = {}
@@ -482,6 +491,7 @@ export class AtlasFeed {
   }
   enter(s: Desk, page: AtlasPage) {
     if (this.id !== s.session) return
+    this.book = s.book
     this.stamp = this.version(s)
     this.options = this.start(page)
     this.render(s)
@@ -498,11 +508,16 @@ export class AtlasFeed {
     const stamp = this.version(s)
     if (id !== this.id || stamp !== this.stamp) {
       const page = this.id !== id ? start?.(s) : undefined
+      const continuing = id === this.id && this.book === s.book
+      const keep =
+        continuing &&
+        (this.options.source === 'follow' ||
+          this.options.source === 'canon' ||
+          this.options.source === 'picked')
       this.id = id
+      this.book = s.book
       this.stamp = stamp
-      this.options = page
-        ? this.start(page)
-        : { source: s.base ? 'canon' : s.pending.length ? 'pending' : 'draft' }
+      if (!keep) this.options = page ? this.start(page) : { source: s.base ? 'canon' : 'follow' }
       this.render(s)
     }
     this.tick = tick
@@ -536,6 +551,7 @@ export class AtlasFeed {
     } else if (
       op === 'source' &&
       (source === 'canon' ||
+        source === 'follow' ||
         source === 'pending' ||
         source === 'draft' ||
         (source === 'picked' && !!this.options.origin))
@@ -558,7 +574,8 @@ export class AtlasFeed {
       const ref = this.refs[index]
       if (op === 'open') {
         const origin = selectedOrigin(s, this.options)
-        if (!origin && this.options.source !== 'canon') return { toast: '稿件已更新，请重新打开' }
+        if (!origin && this.options.source !== 'canon' && this.options.source !== 'follow')
+          return { toast: '稿件已更新，请重新打开' }
         return { kind: 'atlas', layer: this.options.layer, ref, at: this.options.at, origin }
       }
       reset()

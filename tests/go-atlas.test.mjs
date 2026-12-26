@@ -5,7 +5,7 @@ import { pact } from '../dist/sample/pact.js'
 import { project } from '../scripts/fixture-scale.mjs'
 import { desk } from '../dist/dsh/go/desk.js'
 import { atlasData, AtlasFeed } from '../dist/dsh/go/atlas.js'
-import { fixture } from './go-fixture.mjs'
+import { fixture, compactCalls, manuscript } from './go-fixture.mjs'
 
 test('Go relation views use effective ties, delayed trust and ended links at the selected tick', (t) => {
   const { db } = fixture(t)
@@ -168,4 +168,53 @@ test('Go can browse a historical canon atlas without retargeting current dossier
   tap('林岚')
   assert.match(text(), /v1/)
   assert.doesNotMatch(text(), /新姓名|引用到对话|打开档案/)
+})
+
+test('Go follows only this author’s saved steps, keeps a canon view pinned and falls back after rejection', async (t) => {
+  const { db } = fixture(t)
+  const first = await manuscript(db, 'a', '潮声')
+  db.decide(first.request, true)
+  const book = db.bound('a')
+  db.bind('b', book)
+  function open() {
+    let data
+    const feed = new AtlasFeed((d) => (data = d))
+    const read = () => {
+      feed.update('a', db)
+      return data
+    }
+    read()
+    const run = (op, extra = {}) => feed.handle(desk(db, 'a'), { ticket: data.ticket, op, ...extra })
+    return { read, run }
+  }
+  const live = open(),
+    canon = open()
+  live.run('source', { source: 'follow' })
+  live.run('layer', { layer: 'all' })
+  live.run('search', { query: '林岚' })
+  const edit = (session, word, draft) =>
+    compactCalls(db, session, 'more').call('world_edit', {
+      objective: '更改介绍',
+      ...(draft && { draft }),
+      changes: [{ op: 'entity.patch', ref: 'character:lin', summary: word }]
+    })
+  await edit('b', '其他会话')
+  assert.doesNotMatch(JSON.stringify(live.read()), /其他会话/)
+  const created = await edit('a', '第一步')
+  assert.equal(created.status, 'validated')
+  assert.match(JSON.stringify(live.read()), /第一步/)
+  assert.equal(live.read().readOnly, true)
+  assert.equal(live.read().layer, 'all')
+  assert.equal(live.read().query, '林岚')
+  const updated = await edit('a', '第二步', created.draft)
+  assert.match(JSON.stringify(live.read()), /第二步/)
+  assert.doesNotMatch(JSON.stringify(canon.read()), /第一步|第二步/)
+  const submitted = await compactCalls(db, 'a', 'send').call('world_submit', { draft: updated.draft })
+  assert.equal(submitted.status, 'pending')
+  assert.match(live.read().sourceTitle, /待审稿/)
+  db.decide(submitted.request, false)
+  assert.match(live.read().sourceTitle, /正史/)
+  assert.doesNotMatch(JSON.stringify(live.read()), /第一步|第二步|其他会话/)
+  assert.equal(live.read().readOnly, false)
+  assert.equal(live.run('open', { index: 0 }).origin, undefined)
 })

@@ -76,6 +76,11 @@ try {
   }
   const node = page.locator('#chart g[role="button"]').first()
   await node.waitFor()
+  await page.locator('#source').selectOption('follow')
+  await page.waitForFunction(() => document.getElementById('source').value === 'follow')
+  assert.equal(data.source, 'follow')
+  await page.locator('#source').selectOption('canon')
+  assert.equal(data.source, 'canon')
   await shot('atlas-light')
   await node.tap()
   await page.locator('#detail').waitFor()

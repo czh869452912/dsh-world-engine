@@ -14,7 +14,13 @@
     正文: 'teal',
     剧本: 'gold'
   }
-  const sources = { canon: '正史', draft: '在写草稿', pending: '最新待审稿', picked: '所选稿件' }
+  const sources = {
+    canon: '正史',
+    draft: '在写草稿',
+    pending: '最新待审稿',
+    picked: '所选稿件',
+    follow: '跟随创作'
+  }
   const color = (type) => 'var(--' + (Object.hasOwn(palette, type) ? palette[type] : 'muted') + ')'
   const svg = (type, props, content) => {
     const n = document.createElementNS('http://www.w3.org/2000/svg', type)
@@ -334,7 +340,7 @@
         contacts.append(el)
       })
       contacts.hidden = contacts.childElementCount === 0
-      $('open').textContent = data.source === 'canon' ? '查看详情' : '只读详情'
+      $('open').textContent = data.readOnly ? '只读详情' : '查看详情'
     }
     layout()
     draw()
