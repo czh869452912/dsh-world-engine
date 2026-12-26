@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { sessionStep } from './journal.js'
 import { relationsAction } from './relations.js'
 import { dossierAction } from './dossier.js'
 import { changedLocks } from '../../project/anchors.js'
@@ -199,11 +200,11 @@ export class Navigation {
         run({ op: 'writingMode', mode: cmd.mode })
         return finish('已更新本会话的创作倾向')
       case 'resume': {
-        const draft = s.draft
+        const draft = sessionStep(s, cmd)
         if (
           !draft ||
-          draft.task !== cmd.task ||
-          draft.step !== cmd.step ||
+          draft.latest !== cmd.step ||
+          draft.base !== base ||
           (draft.proposal && draft.status !== 'rejected')
         )
           return stale

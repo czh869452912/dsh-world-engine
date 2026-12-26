@@ -11,8 +11,16 @@ export function reference(s: Screen, context: object, instruction: string) {
 
 type Reading = Extract<Page, { kind: 'reader' }>
 
-function snapshot(s: Screen, source: Reading['source']) {
+function snapshot(s: Screen, source: Reading['source'], archive?: boolean) {
   if (!source) return s.db.head(s.book)
+  if (archive) {
+    if ('request' in source) {
+      if (s.db.sessionEntries(s.book, s.session, false, source.request).length)
+        return s.db.read(source.request)
+    } else if (s.db.sessionTasks(s.book, s.session, source.task, source.step).length)
+      return candidate(s.db, s.book, source.task, source.step)
+    return
+  }
   if ('request' in source) {
     if (!s.pending.some((p) => p.request === source.request)) return
     const view = s.db.read(source.request)
@@ -26,12 +34,20 @@ type Entry = { title: string; detail: string; read: () => string; context: objec
 
 export function reader(s: Screen, page: Reading) {
   const { source, section, item } = page
-  const view = snapshot(s, source)
+  const view = snapshot(s, source, page.archive)
   if (!view) return frame(s, '阅读', note(source ? '草稿已更新，请重新打开。' : '采纳首稿后可在这里阅读。'))
   const p = view.project
   const index = scriptIndex(view)
   const works = (p.works ?? []).filter((w) => w.id !== 'main')
-  const origin = source ? ('request' in source ? '待审稿' : '在写草稿') : '正史 v' + s.base
+  const origin = source
+    ? page.archive
+      ? 'request' in source
+        ? '历史送审稿'
+        : '历史草稿 · 第 ' + source.step + ' 步'
+      : 'request' in source
+        ? '待审稿'
+        : '在写草稿'
+    : '正史 v' + s.base
   const sections = [
     { id: 'script', title: '世界剧本', detail: index.beats.size + ' 个节点', icon: 'document' },
     { id: 'main', title: '手稿正文', detail: p.passages.length + ' 段', icon: 'book' },
@@ -52,7 +68,13 @@ export function reader(s: Screen, page: Reading) {
         s,
         page,
         sections,
-        (x) => row(x.title, x.detail, s.goto({ kind: 'reader', source, section: x.id }), x.icon),
+        (x) =>
+          row(
+            x.title,
+            x.detail,
+            s.goto({ kind: 'reader', source, archive: page.archive, section: x.id }),
+            x.icon
+          ),
         '暂无作品'
       )
     )

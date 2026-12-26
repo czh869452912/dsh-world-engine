@@ -1,3 +1,4 @@
+import { journalView } from './journal.js'
 import { modeIds, writingModes } from '../../project/preferences.js'
 import { impactView } from './proposals.js'
 import { relationsView } from './relations.js'
@@ -212,6 +213,8 @@ export function workbench(s: Screen, page: Page) {
   if (page.kind === 'files') return fileView(s, page)
   if (!s.book) return library(s, page)
   switch (page.kind) {
+    case 'journal':
+      return journalView(s, page)
     case 'impact':
       return impactView(s, page)
     case 'relations':
@@ -334,6 +337,7 @@ export function workbench(s: Screen, page: Page) {
         'settings'
       ),
       row('审阅稿件', undefined, s.goto({ kind: 'queue' }), 'diff', s.pending.length + ' 份'),
+      row('创作记录', '本会话的草稿步骤、送审与反馈', s.goto({ kind: 'journal', step: 'tasks' }), 'history'),
       row('档案与关系', '查找人物、地点和势力，沿关系浏览', s.goto({ kind: 'people' }), 'team'),
       row('世界图谱', '查看关系、势力、事件与全部资料', s.goto({ kind: 'atlas' }), 'fork'),
       row('故事线与事件', '追踪明暗线与场外进展', s.goto({ kind: 'events' }), 'history'),

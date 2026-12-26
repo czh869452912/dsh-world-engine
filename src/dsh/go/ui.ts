@@ -1,3 +1,4 @@
+import type { JournalPage } from './journal.js'
 import type { Library } from '../../project/store.js'
 import type { RelationsPage, RelationsCommand } from './relations.js'
 import type { DossierPage, DossierCommand } from './dossier.js'
@@ -18,6 +19,7 @@ export type Sample = boolean | 'tide' | 'campus' | 'pact'
 export type Verdict = 'approve' | 'reject' | 'revise'
 export type Source = { request: string } | { task: string; step: number }
 export type Page = (
+  | JournalPage
   | ImpactPage
   | RelationsPage
   | DossierPage
@@ -35,7 +37,7 @@ export type Page = (
   | { kind: 'versions'; target: string }
   | { kind: 'review'; request: string; detail?: number }
   | { kind: 'confirm'; request: string; verdict: Verdict }
-  | { kind: 'reader'; source?: Source; section?: string; item?: number }
+  | { kind: 'reader'; source?: Source; section?: string; item?: number; archive?: boolean }
   | { kind: 'people'; search?: string; ref?: string; edit?: boolean }
   | { kind: 'events'; lane?: string; event?: string }
 ) & { offset?: number; part?: number }
