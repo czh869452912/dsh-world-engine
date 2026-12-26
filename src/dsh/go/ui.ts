@@ -1,5 +1,6 @@
 import type { JournalPage } from './journal.js'
 import type { Library } from '../../project/store.js'
+import type { ProfilePage, ProfileCommand } from './profile.js'
 import type { SamplesPage, SamplesCommand } from './samples.js'
 import type { StudioPage, StudioCommand } from './studio.js'
 import type { LensPage, LensCommand } from './lens.js'
@@ -26,6 +27,7 @@ export type Sample = boolean | 'tide' | 'campus' | 'pact'
 export type Verdict = 'approve' | 'reject' | 'revise'
 export type Source = { request: string } | { task: string; step: number }
 export type Page = (
+  | ProfilePage
   | SamplesPage
   | StudioPage
   | LensPage
@@ -57,6 +59,7 @@ export type Page = (
 ) & { offset?: number; part?: number }
 
 export type Command =
+  | ProfileCommand
   | SamplesCommand
   | StudioCommand
   | LensCommand
@@ -256,4 +259,35 @@ export function prose(s: Screen, page: Page, text: string): Block[] {
         part + 1 < count && button('下一页', s.goto({ ...page, part: part + 1 }))
       )
   ]
+}
+
+const width = 600
+export function textSlice(text: string, chunk = 0) {
+  const pieces = Array.from(text)
+  const offset = chunk * width
+  if (offset > 0 && offset >= pieces.length) throw Error('选段已变化，请重新选择')
+  return {
+    total: Math.max(1, Math.ceil(pieces.length / width)),
+    part: pieces.slice(offset, offset + width).join(''),
+    start: pieces.slice(0, offset).join('').length
+  }
+}
+export function replaceSlice(text: string, chunk: number | undefined, value: string, limit: number) {
+  const { start, part } = textSlice(text, chunk)
+  const next = (text.slice(0, start) + value + text.slice(start + part.length)).trim()
+  if (!next || next.length > limit) throw Error('内容须在 1 至 ' + limit + ' 个字符内')
+  return next
+}
+export function chunks(s: Screen, p: Page & { chunk?: number }, total: number): Block[] {
+  const index = p.chunk ?? 0
+  const move = (chunk: number) => s.goto({ ...p, chunk } as Page)
+  return total <= 1
+    ? []
+    : [
+        caption('仅替换第 ' + (index + 1) + ' / ' + total + ' 部分，其他文字保留。'),
+        buttons(
+          index > 0 && button('上一部分', move(index - 1)),
+          index + 1 < total && button('下一部分', move(index + 1))
+        )
+      ]
 }

@@ -36,13 +36,13 @@ export type StudioPage = { kind: 'studio'; draft?: Target } & (
 )
 export type StudioCommand = { op: 'studio'; target: Writing; token: string; allow: boolean }
 
-const media: Record<string, string> = {
+export const mediaNames: Record<string, string> = {
   novel: '小说',
   screenplay: '影视剧本',
   storyboard: '文字分镜',
   comic: '漫画'
 }
-export const medium = (w: Work) => (Object.hasOwn(media, w.module) ? media[w.module] : w.module)
+export const medium = (w: Work) => (Object.hasOwn(mediaNames, w.module) ? mediaNames[w.module] : w.module)
 const labels = {
   scene: '取材范围',
   instructions: '写法要求',
@@ -109,7 +109,11 @@ export function studioView(s: Screen, p: Extract<Page, { kind: 'studio' }>) {
       version + ' · 作品制作',
       caption((project.beats?.length ?? 0) + ' 个剧本节点 · ' + works.length + ' 部作品'),
       buttons(button('读世界剧本', s.goto({ kind: 'reader', source: draft, section: 'script' }))),
-      !draft && buttons(button('本地试样', s.goto({ kind: 'samples', step: 'library' }))),
+      !draft &&
+        buttons(
+          button('新建作品', s.goto({ kind: 'profile', step: 'medium' })),
+          button('本地试样', s.goto({ kind: 'samples', step: 'library' }))
+        ),
       ...pages(
         s,
         p,
@@ -156,6 +160,7 @@ export function studioView(s: Screen, p: Extract<Page, { kind: 'studio' }>) {
       report.complete
         ? note('结构齐备，请继续核对剧情与表达。')
         : note('阶段稿 · ' + report.issues[0].reason, 'warn'),
+      !draft && buttons(button('作品与文风', s.goto({ kind: 'profile', step: 'overview', work: w.id }))),
       !!remaining.length &&
         buttons(
           button(

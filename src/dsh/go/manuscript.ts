@@ -17,6 +17,7 @@ import {
   prose,
   row,
   type Flow,
+  textSlice,
   type Page,
   type Screen
 } from './ui.js'
@@ -38,17 +39,6 @@ export type ManuscriptCommand = { op: 'manuscript' } & (
   | ({ step: 'pin' | 'clear' } & Passage)
 )
 
-const width = 600
-function slice(text: string, chunk = 0) {
-  const pieces = Array.from(text)
-  const offset = chunk * width
-  if (offset > 0 && offset >= pieces.length) throw Error('选段已变化，请重新选择')
-  return {
-    total: Math.max(1, Math.ceil(pieces.length / width)),
-    part: pieces.slice(offset, offset + width).join(''),
-    start: pieces.slice(0, offset).join('').length
-  }
-}
 function headingFor(value: string) {
   return value.length <= 100 ? value : undefined
 }
@@ -198,7 +188,7 @@ export function manuscriptView(s: Screen, p: Extract<Page, { kind: 'manuscript' 
     )
   }
   const unit = units.find((u) => u.id === p.unit)
-  const { total, part } = slice(v?.text ?? '', p.chunk)
+  const { total, part } = textSlice(v?.text ?? '', p.chunk)
   const index = p.chunk ?? 0
   const chapter = v ? v.chapter || '正文' : continuationTitle(passages)
   const chunk = (i: number) => s.goto({ ...p, chunk: i })
@@ -278,7 +268,7 @@ export function manuscriptAction(f: Flow, c: ManuscriptCommand) {
   const chapter = f.read('chapter', 100) || (v ? v.chapter || '正文' : continuationTitle(items))
   const text = f.read('text', 760, true, true)
   if (v) {
-    const { start, part } = slice(v.text, c.chunk)
+    const { start, part } = textSlice(v.text, c.chunk)
     const result = v.text.slice(0, start) + text + v.text.slice(start + part.length)
     if (result === v.text && chapter === (v.chapter || '正文')) throw Error('正文和章名没有变化')
     if (result !== v.text) {
