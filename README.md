@@ -38,6 +38,8 @@
 
 ## 快速开始
 
+**Alpha 8 源码预览**　[在 DSH Go 里创作](docs/overview/dsh-go.md)。新聊天从停靠栏进入「世界创作」，可选书、阅读、查档案、切换世界线，在消息里打开审阅并把修订要求填回输入框。Go 与 Web 共用同一个插件包和宿主书库。下方 Alpha 7 的公开下载仍是上一版。
+
 想先体验故事分岔，可以[下载离线图谱「潮汐来信」](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.7/dsh-world-engine-atlas-0.1.0-alpha.7.html)，用浏览器打开。使用源码时也可以在完成 `npm ci` 后运行 `npm run studio`，访问[本地工作台](http://127.0.0.1:4317)。
 
 **v0.1.0-alpha.7** 面向单人在本机试用。已在官方 TypeScript 版 DSH Web **0.3.0-rc.1、rc.2、rc.3** 上验证。首次体验建议从样例开始，升级前请停止写入并备份书库。已有书稿可按需补齐档案。

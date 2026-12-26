@@ -1,0 +1,69 @@
+import assert from 'node:assert/strict'
+import { binding } from '../dist/dsh/binding.js'
+import { registerCompact } from '../dist/dsh/compact.js'
+import { checked } from './preflight-fixture.mjs'
+
+// Run the shipped tools against a disposable library, without a model.
+export function compactCalls(db, session, callId = 'go-submit') {
+  const tools = new Map()
+  registerCompact(
+    { tools: { register: (t) => tools.set(t.name, t) } },
+    db,
+    (e) => binding(db, e.agent.session.id),
+    true
+  )
+  const call = async (name, args = {}) => {
+    const tool = tools.get(name)
+    const output = await tool.execute(args, {
+      name,
+      agent: { session: { id: session } },
+      callId: name === 'world_submit' ? callId : name
+    })
+    return JSON.parse(output)
+  }
+  return { call, tools }
+}
+
+export async function manuscript(db, session, title, callId) {
+  const { call, tools } = compactCalls(db, session, callId)
+  const draft = await call('world_edit', {
+    ...(title && { title }),
+    objective: '记录领航员的身份',
+    changes: [{ op: 'entity.put', kind: 'character', id: 'lin', name: '林岚', profile: { 身份: '领航员' } }]
+  })
+  assert.equal(draft.status, 'validated')
+  const preview = await call('world_read', { draft: draft.draft })
+  const result = await call(
+    'world_submit',
+    preview.preflight ? await checked(call, draft.draft) : { draft: draft.draft }
+  )
+  assert.equal(result.status, 'pending')
+  return { ...result, call, tools }
+}
+
+export function controls(view) {
+  return [view, ...(view.children ?? []).flatMap(controls), ...(view.items ?? [])]
+}
+
+export function findAction(view, label, fields = {}) {
+  const all = controls(view)
+  const target = all.find(
+    (n) => ((n.label === label || n.title === label) && n.action) || n.submitLabel === label
+  )
+  assert.ok(
+    target,
+    'Missing ' +
+      label +
+      ' in ' +
+      all
+        .map((n) => n.label || n.title || n.submitLabel || n.text)
+        .filter(Boolean)
+        .join(' | ')
+        .slice(0, 360)
+  )
+  const { id, args } = target.action ?? target.submit
+  const values = Object.fromEntries(
+    (target.children ?? []).filter((x) => x.bind).map((x) => [x.bind, fields[x.bind.split('_').at(-1)] ?? ''])
+  )
+  return { action: id, value: target.submit ? { ...args, values } : args }
+}

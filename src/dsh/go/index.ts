@@ -1,0 +1,308 @@
+import type { Context } from '@deepseek-ai/cordis'
+import type { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { randomUUID } from 'node:crypto'
+import { writingModes } from '../../project/preferences.js'
+import type { Library } from '../../project/store.js'
+import { Navigation, stale, type Effect } from './actions.js'
+import { watchSession } from './cards.js'
+import {
+  button,
+  buttons,
+  caption,
+  clip,
+  heading,
+  home,
+  note,
+  stack,
+  type Desk,
+  type Node,
+  type Page
+} from './ui.js'
+import { desk } from './workbench.js'
+
+// The optional bridge is provided by the Go host, never bundled into the
+// plugin. Only declare the protocol subset this adapter actually consumes.
+type Scope = { sessionId?: string; backend?: string }
+type Action = (scope: Scope, event: { value?: Record<string, unknown> }) => Effect | Promise<Effect>
+type Feed = (scope: Scope, emit: (data: object | null) => void) => () => void
+type Surface = {
+  view: (scope: Scope, caps?: { features?: string[] }) => Node
+  data: Feed
+  actions: Record<string, Action>
+}
+type SessionController = { create(input: { agentPreset: 'world' }): Promise<{ sessionId: string }> }
+type Bridge = {
+  panel(id: string, spec: Surface): void
+  dock?(id: string, spec: Surface): void
+  strip(id: string, feed: Feed): void
+  on(id: string, action: Action): void
+  fence?(id: string, render: (block: { content: string }, scope: Scope) => Node): void
+  refresh(id: string, scope: Scope): void
+}
+
+const panel = 'world'
+const dock = 'world-dock'
+const strip = 'world-status'
+const receipt = 'world-receipt'
+const presetHint = '请在「世界创作」主会话中打开'
+const inactive = () => stack('世界创作', note(presetHint + '。如果刚切换会话，请等会话加载完成。'))
+const openPanel = { open: 'panel:' + panel }
+
+function status(s: Desk) {
+  if (!s.book) return '世界创作 · 选择作品'
+  const suffix = s.pending.length
+    ? '待审 ' + s.pending.length
+    : s.draft?.status === 'rejected'
+      ? '待修订'
+      : s.draft && !s.draft.proposal
+        ? '草稿 ' + s.draft.step
+        : writingModes[s.mode].title
+  return clip(clip(s.title, 10) + (s.base ? ' v' + s.base : ' 首稿') + ' · ' + suffix, 24)
+}
+
+function dockView(s: Desk) {
+  return stack(
+    '世界创作',
+    heading(status(s)),
+    buttons(
+      button('创作台', { id: 'open', args: {} }),
+      !!s.book &&
+        (s.pending.length
+          ? button('查看待审', { id: 'review', args: {} })
+          : button('阅读作品', { id: 'read', args: {} }))
+    )
+  )
+}
+
+const initial = (s: Desk): Page =>
+  s.pending.length === 1
+    ? { kind: 'review', request: s.pending[0].request }
+    : s.pending.length
+      ? { kind: 'queue' }
+      : home
+
+export function authorSession(ctx: Context, scope: Scope) {
+  const id = scope.sessionId
+  if (!id || id.length > 200 || (scope.backend && scope.backend !== 'dsh') || process.env.DSH_WORLD_VIEWER)
+    return
+  const session = ctx.sessions.get(id as SessionId)
+  if (!session || session.id !== id || session.header.delegationDepth) return
+  const presets = (ctx as Context & { agentPresets: { presetForSession(s: Session): string | null } })
+    .agentPresets
+  if (presets.presetForSession(session) === 'world') return id
+}
+
+export function installGo(ctx: Context) {
+  // A deferred injection keeps ordinary DSH and the offline atlas independent
+  // of Go. Cordis owns all registrations and unmounts them with the bridge.
+  ctx.inject(['dshGo', 'sessions', 'agentPresets', 'sessionController', 'worldProject'], (c) => {
+    const host = c as Context & { dshGo: Bridge; sessionController: SessionController }
+    const dispose = registerGo(
+      host.dshGo,
+      c.worldProject.db,
+      (scope) => authorSession(c, scope),
+      () => host.sessionController.create({ agentPreset: 'world' })
+    )
+    c.on('session/disposed', (session) => dispose(session.id))
+    c.effect(() => () => dispose(), 'world native subscriptions')
+  })
+}
+
+export function registerGo(
+  go: Bridge,
+  db: Library,
+  authorize: (scope: Scope) => string | undefined,
+  create?: () => Promise<{ sessionId: string }>
+) {
+  const states = new Map<string, Navigation>()
+  const starters = new Set<string>()
+  const subscriptions = new Map<() => void, string | undefined>()
+  const navigation = (id: string) => {
+    const nav = states.get(id) ?? new Navigation()
+    states.delete(id)
+    if (states.size >= 64) states.delete(states.keys().next().value!)
+    states.set(id, nav)
+    return nav
+  }
+  const resolve = (scope: Scope) => {
+    const id = authorize(scope)
+    if (!id) {
+      if (scope.sessionId) states.delete(scope.sessionId)
+      return
+    }
+    return desk(db, id)
+  }
+  const on =
+    (fn: (s: Desk, value: Record<string, unknown>) => Effect): Action =>
+    (scope, event) => {
+      try {
+        const s = resolve(scope)
+        if (!s) return { toast: presetHint, refresh: panel }
+        return fn(s, event.value ?? {})
+      } catch (error) {
+        // Never return a database diagnostic, a full validation dump or paths.
+        const message =
+          error instanceof Error && /^[\u4e00-\u9fff]/.test(error.message)
+            ? clip(error.message, 40)
+            : '暂时无法操作，请刷新后重试'
+        return { toast: message }
+      }
+    }
+  const open = (s: Desk, page: Page = home) => {
+    navigation(s.session).open(page)
+    return openPanel
+  }
+
+  // Only live subscribers poll the cheap SQLite change token. It also sees
+  // commits by another connection. A document is never pushed as feed data.
+  const feed =
+    (id: string): Feed =>
+    (scope, emit) => {
+      let previous: string | undefined
+      let displayed: string | undefined
+      let active: string | undefined
+      let unwatch: (() => void) | undefined
+      const send = () => {
+        try {
+          const session = authorize(scope)
+          const token = session ? session + ':' + db.changeToken() : ''
+          if (previous === token) return
+          if (active !== session) {
+            unwatch?.()
+            if (active) states.delete(active)
+            active = session
+            unwatch = session ? watchSession(db, session) : undefined
+          }
+          const s = session ? desk(db, session) : undefined
+          if (id === strip) {
+            emit(s ? { text: status(s), icon: 'book' } : null)
+          } else {
+            // A tool read or another book's write must not interrupt the
+            // author's keyboard, selection or scroll position on this page.
+            const stamp =
+              s && s.book
+                ? JSON.stringify([s.book, s.base, s.title, s.branch, s.mode, s.pending, s.draft])
+                : token
+            if (previous === undefined) emit({})
+            else if (stamp !== displayed) go.refresh(id, { sessionId: scope.sessionId })
+            displayed = stamp
+          }
+          previous = token
+        } catch {
+          previous = undefined
+          emit(null)
+        }
+      }
+      send()
+      const timer = setInterval(send, 900)
+      timer.unref()
+      const stop = () => {
+        if (!subscriptions.delete(stop)) return
+        clearInterval(timer)
+        unwatch?.()
+      }
+      subscriptions.set(stop, scope.sessionId)
+      return stop
+    }
+  // On the empty chat screen Go has no Session yet, even after selecting
+  // a preset. Only an explicit tap creates a fresh, empty author Session.
+  // No existing book or session data is accessible through this path.
+  const canStart = (scope: Scope) =>
+    scope.sessionId === undefined &&
+    (!scope.backend || scope.backend === 'dsh') &&
+    !process.env.DSH_WORLD_VIEWER
+  const start: Action = async (scope, event) => {
+    const ticket = event.value?.ticket
+    if (!create || !canStart(scope) || typeof ticket !== 'string' || !starters.delete(ticket)) return stale
+    try {
+      const { sessionId } = await create()
+      if (authorize({ sessionId, backend: 'dsh' }) === sessionId)
+        return { open: { page: 'session', params: { sessionId } } }
+    } catch {
+      // The author preset may have been unloaded since we rendered.
+    }
+    return { toast: '请先选择「世界创作」预设并发送第一条消息' }
+  }
+  const view =
+    (fn: (s: Desk) => Node): Surface['view'] =>
+    (scope, caps) => {
+      try {
+        if (canStart(scope)) {
+          if (!create || !caps?.features?.includes('open-params'))
+            return note('选择「世界创作」预设并发送第一条消息后，即可打开书架。')
+          const ticket = randomUUID()
+          if (starters.size >= 64) starters.delete(starters.keys().next().value!)
+          starters.add(ticket)
+          return stack(
+            '世界创作',
+            caption('使用宿主默认目录和模型，先选书，无需发送消息。'),
+            buttons(button('新建世界创作会话', { id: 'start', args: { ticket } }))
+          )
+        }
+        const s = resolve(scope)
+        return s ? fn(s) : inactive()
+      } catch {
+        return stack(
+          '世界创作',
+          note('当前内容已变化，请从创作台重新打开。', 'warn'),
+          buttons(button('回到创作台', { id: 'reset', args: {} }))
+        )
+      }
+    }
+  const reset = on((s) => {
+    navigation(s.session).open()
+    return { refresh: true }
+  })
+  const openWorld = on((s) => open(s))
+  go.on('world-open', (scope, event) => (canStart(scope) ? openPanel : openWorld(scope, event)))
+  go.strip(strip, feed(strip))
+  go.on(
+    strip,
+    on((s) => open(s, initial(s)))
+  )
+  go.panel(panel, {
+    view: view((s) => navigation(s.session).render(s)),
+    data: feed(panel),
+    actions: { run: on((s, value) => navigation(s.session).invoke(s, value)), reset, start }
+  })
+  go.dock?.(dock, {
+    view: view(dockView),
+    data: feed(dock),
+    actions: {
+      open: on((s) => open(s)),
+      read: on((s) => open(s, { kind: 'reader' })),
+      review: on((s) => open(s, initial(s))),
+      reset,
+      start
+    }
+  })
+  if (go.fence) {
+    go.fence(receipt, ({ content }, scope) => {
+      const request = content.trim()
+      const s = resolve(scope)
+      const item = s?.pending.find((x) => x.request === request && x.call)
+      if (!s || !item) return caption('稿件已处理或不在当前会话。')
+      return stack(
+        '送审记录',
+        heading(item.label),
+        caption((item.base ? '基于 v' + item.base : '首稿') + ' · 送审记录'),
+        buttons(button('查看审阅', { id: 'review', args: { request } }))
+      )
+    })
+    go.on(
+      receipt,
+      on((s, value) => {
+        const item = s.pending.find((x) => x.request === value.request && x.call)
+        return item ? open(s, { kind: 'review', request: item.request }) : { toast: stale.toast }
+      })
+    )
+  }
+  return (session?: string) => {
+    if (session) states.delete(session)
+    else {
+      states.clear()
+      starters.clear()
+    }
+    for (const [stop, id] of subscriptions) if (!session || session === id) stop()
+  }
+}

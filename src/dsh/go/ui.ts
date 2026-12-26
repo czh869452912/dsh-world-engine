@@ -1,0 +1,161 @@
+import type { Library } from '../../project/store.js'
+import type { WritingMode } from '../../project/preferences.js'
+
+// The client sees opaque, per-page actions. It never supplies a session,
+// book, base, approval flag, proposal, entity or tool payload to dispatch.
+export type Sample = boolean | 'tide' | 'campus' | 'pact'
+export type Verdict = 'approve' | 'reject' | 'revise'
+export type Source = { request: string } | { task: string; step: number }
+export type Page = (
+  | { kind: 'home' | 'shelf' | 'modes' | 'queue' | 'lines' | 'compose' }
+  | { kind: 'create'; sample: Sample }
+  | { kind: 'bind' | 'switch'; target: string; revision: number }
+  | { kind: 'versions'; target: string }
+  | { kind: 'review'; request: string; detail?: number }
+  | { kind: 'confirm'; request: string; verdict: Verdict }
+  | { kind: 'reader'; source?: Source; section?: string; item?: number }
+  | { kind: 'people'; search?: string; ref?: string; edit?: boolean }
+  | { kind: 'events'; lane?: string; event?: string }
+) & { offset?: number; part?: number }
+
+export type Command =
+  | { op: 'page'; page: Page }
+  | { op: 'back' }
+  | { op: 'create'; sample: Sample }
+  | { op: 'bind' | 'switch'; target: string; revision: number }
+  | { op: 'mode'; mode: WritingMode }
+  | { op: 'search' }
+  | { op: 'edit'; ref: string }
+  | { op: 'insert'; text: string }
+  | { op: 'resume'; task: string; step: number }
+  | { op: 'decide'; request: string; verdict: Verdict; revision?: { task: string; step: number } }
+
+export type Link = { id: string; args: Record<string, string> }
+export type Node = { type: string; [key: string]: unknown }
+export type Block = Node | undefined | false
+export type Desk = {
+  db: Library
+  session: string
+  book: string
+  base: number
+  title: string
+  branch: string
+  mode: WritingMode
+  pending: ReturnType<Library['submissions']>
+  draft?: ReturnType<Library['liveDraft']>
+}
+export type Screen = Desk & {
+  action: (command: Command) => Link
+  goto: (page: Page) => Link
+  path: (name: string) => string
+}
+
+// Leave room for bridge envelopes and controls, even with escaped text.
+// Text pages use Unicode scalars, never split a surrogate pair or drop prose.
+export function clip(text: string, limit = 80) {
+  const chars = Array.from(text.slice(0, limit * 2 + 1))
+  return chars.length <= limit ? text : chars.slice(0, limit - 1).join('') + '…'
+}
+export const paragraph = (text: string): Node => ({ type: 'text', text })
+export const caption = (text: string): Node => ({
+  type: 'text',
+  text: clip(text, 240),
+  tone: 'muted',
+  style: { size: 'caption' }
+})
+export const heading = (text: string): Node => ({
+  type: 'text',
+  text: clip(text, 120),
+  style: { size: 'subtitle', weight: 'semibold' }
+})
+export const note = (text: string, tone = 'info'): Node => ({ type: 'callout', text: clip(text, 500), tone })
+export const stack = (title: string, ...children: Block[]): Node => ({
+  v: 2,
+  type: 'stack',
+  accent: 'app',
+  title: clip(title),
+  children: children.filter(Boolean)
+})
+export const list = (items: object[]): Node => ({ type: 'list', items })
+export const row = (title: string, subtitle?: string, action?: Link, icon?: string, trailing?: string) => ({
+  title: clip(title.trim() || '未命名', 72),
+  ...(subtitle && { subtitle: clip(subtitle, 96) }),
+  ...(trailing && { trailing: clip(trailing, 22) }),
+  ...(icon && { icon }),
+  ...(action && { action })
+})
+export const button = (label: string, action: Link) => ({ label, action })
+export const buttons = (...items: (ReturnType<typeof button> | false | undefined)[]): Node => ({
+  type: 'actions',
+  items: items.filter(Boolean)
+})
+export const field = (
+  bind: string,
+  label: string,
+  maxLength: number,
+  required = false,
+  placeholder?: string
+) => ({
+  type: 'textField',
+  label,
+  bind,
+  maxLength,
+  required,
+  ...(maxLength > 100 && { multiline: true, maxLines: 5 }),
+  ...(placeholder && { placeholder: clip(placeholder, 80) })
+})
+export const form = (submit: Link, submitLabel: string, ...children: Node[]): Node => ({
+  type: 'form',
+  submit,
+  submitLabel,
+  children
+})
+export const home: Page = { kind: 'home' }
+
+export function frame(s: Screen, title: string, ...children: Block[]) {
+  return stack(
+    title,
+    buttons(button('返回', s.action({ op: 'back' })), button('创作台', s.goto(home))),
+    heading(title),
+    ...children
+  )
+}
+
+export function pages<T>(
+  s: Screen,
+  page: Page,
+  rows: T[],
+  render: (item: T, i: number) => object,
+  empty: string,
+  size = 8
+): Block[] {
+  if (!rows.length) return [note(empty)]
+  const start = Math.min(page.offset ?? 0, Math.floor((rows.length - 1) / size) * size)
+  const end = Math.min(rows.length, start + size)
+  return [
+    rows.length > size && caption(start + 1 + ' – ' + end + '　共 ' + rows.length + ' 项'),
+    list(rows.slice(start, end).map((item, i) => render(item, start + i))),
+    rows.length > size &&
+      buttons(
+        start > 0 && button('上一页', s.goto({ ...page, offset: start - size })),
+        end < rows.length && button('下一页', s.goto({ ...page, offset: end }))
+      )
+  ]
+}
+
+export function prose(s: Screen, page: Page, text: string): Block[] {
+  if (!text.trim()) return [caption('暂无内容')]
+  const chars = Array.from(text)
+  const size = 1600
+  const count = Math.ceil(chars.length / size)
+  const part = Math.min(page.part ?? 0, count - 1)
+  return [
+    count > 1 && caption('第 ' + (part + 1) + ' / ' + count + ' 页'),
+    paragraph(chars.slice(part * size, (part + 1) * size).join('')),
+    count > 1 &&
+      buttons(
+        part > 0 && button('上一页', s.goto({ ...page, part: part - 1 })),
+        part + 1 < count && button('下一页', s.goto({ ...page, part: part + 1 }))
+      )
+  ]
+}

@@ -820,6 +820,19 @@ export class Library {
   trace(book: string) {
     return this.db.prepare('SELECT * FROM world_trace WHERE book=? ORDER BY id DESC LIMIT 60').all(book)
   }
+  // Filter at the storage boundary. A shared world can have several authors'
+  // conversations, and their submissions can outlive the recent trace window.
+  submissions(book: string, session: string) {
+    return this.db
+      .prepare(
+        `SELECT e.request,e.label,e.base,t.call,MAX(t.id) AS trace
+         FROM world_trace t JOIN entries e ON e.request=t.request AND e.book=t.book
+         WHERE t.book=? AND t.session=? AND e.status='pending'
+          AND t.source IN ('world_submit','面板送审','草稿送审','剧本与作品送审','素材送审')
+         GROUP BY e.request ORDER BY trace DESC`
+      )
+      .all(book, session) as { request: string; label: string; base: number; call: string | null }[]
+  }
   submitted(book: string, session: string, call: string) {
     return this.db
       .prepare(
@@ -851,7 +864,7 @@ export class Library {
          FROM entries e LEFT JOIN entry_catalog c ON c.request=e.request
          WHERE e.book=? AND e.status='accepted' ORDER BY e.base DESC LIMIT 1`
       )
-      .get(book)
+      .get(book) as { version: number; world: string; branch: string } | undefined
     const count = this.db
       .prepare("SELECT COUNT(*) AS n FROM entries WHERE book=? AND status='pending'")
       .get(book)

@@ -6,6 +6,7 @@ import { registerWriter, type WriterBinding } from './writer.js'
 import { authorContext } from '../services/context.js'
 import { registerAgent } from './agent.js'
 import { WorldRemote } from './remote.js'
+import { installGo } from './go/index.js'
 import { binding, database } from './binding.js'
 import type { Context } from '@deepseek-ai/cordis'
 import { defineTool } from '@deepseek-ai/dsh-tools'
@@ -56,6 +57,7 @@ export async function apply(
   if (config.host) {
     await mountWorld(ctx, config.database ?? database(), selectDomains(config.disabledDomains))
     await ctx.plugin(WorldRemote)
+    if (!config.viewer && !process.env.DSH_WORLD_VIEWER) installGo(ctx)
     return
   }
   const file = config.database ?? (config.sessions ? database() : process.env.DSH_WORLD_DB)

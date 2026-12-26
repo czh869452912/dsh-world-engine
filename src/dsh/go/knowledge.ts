@@ -1,0 +1,207 @@
+import { network } from '../../knowledge/network.js'
+import { isEntityKind, templates } from '../../project/dossier.js'
+import { storyTracks } from '../../project/threads.js'
+import { reference } from './reader.js'
+import {
+  button,
+  buttons,
+  caption,
+  field,
+  form,
+  frame,
+  heading,
+  note,
+  pages,
+  prose,
+  row,
+  type Page,
+  type Screen
+} from './ui.js'
+
+const category = (ref: string) => {
+  const kind = ref.split(':')[0]
+  return isEntityKind(kind) ? templates[kind].title : '关联对象'
+}
+
+export function people(s: Screen, page: Extract<Page, { kind: 'people' }>) {
+  const head = s.db.head(s.book)
+  if (!head) return frame(s, '档案与关系', note('采纳首稿后即可查看档案。'))
+  const { nodes, records } = network(head, false)
+  const current = nodes.find((n) => n.ref === page.ref)
+  if (!current) {
+    const key = page.search?.toLowerCase()
+    const filtered = key
+      ? nodes.filter((n) =>
+          [n.name, category(n.ref), n.ref, n.summary, ...(n.aliases ?? [])].some((v) =>
+            v?.toLowerCase().includes(key)
+          )
+        )
+      : nodes
+    return frame(
+      s,
+      '档案与关系',
+      form(
+        s.action({ op: 'search' }),
+        '搜索档案',
+        field(s.path('search'), '名字、别名或类别', 60, false, '例如 人物、势力、地点')
+      ),
+      !!key && buttons(button('清除筛选', s.goto({ kind: 'people' }))),
+      caption((key ? '“' + key + '”　' : '') + filtered.length + ' 个对象 · v' + s.base),
+      ...pages(
+        s,
+        page,
+        filtered,
+        (n) =>
+          row(
+            n.name,
+            n.summary || n.aliases?.join('、'),
+            s.goto({ kind: 'people', ref: n.ref }),
+            n.ref.startsWith('character:') ? 'user' : 'bookmark',
+            category(n.ref)
+          ),
+        key ? '没有匹配的档案。' : '尚无档案。可以先在对话里设定人物或地点。'
+      )
+    )
+  }
+  if (page.edit && current.registered) {
+    return frame(
+      s,
+      '修改档案 · ' + current.name,
+      caption('只更新填写的字段，其他资料原样保留。提交后可先对照，再决定是否采纳。'),
+      current.summary && current.summary.length > 0 ? note('原简介　' + current.summary) : undefined,
+      form(
+        s.action({ op: 'edit', ref: current.ref }),
+        '提交待审稿',
+        field(s.path('name'), '新名称', 80, false, current.name),
+        field(s.path('summary'), '新简介', 700, false, '留空保留原简介')
+      )
+    )
+  }
+  const names = new Map(nodes.map((n) => [n.ref, n.name]))
+  const edges = records.filter((e) => e.from === current.ref || e.to === current.ref).reverse()
+  const profile = [
+    current.aliases?.length && '又名　' + current.aliases.join('、'),
+    current.summary,
+    ...Object.entries(current.profile ?? {}).map(([key, value]) => key + '　' + value)
+  ]
+    .filter(Boolean)
+    .join('\n')
+  return frame(
+    s,
+    current.name,
+    caption(category(current.ref) + (current.registered ? ' · 已建档' : ' · 剧情中出现') + '　v' + s.base),
+    ...(profile ? prose(s, page, profile) : []),
+    buttons(
+      button('引用到对话', reference(s, { refs: [current.ref] }, '请用 world_read 核对以下档案和有效关系。')),
+      !!current.registered && button('修改档案', s.goto({ kind: 'people', ref: current.ref, edit: true }))
+    ),
+    heading('关系记录 · ' + edges.length),
+    caption('按时间倒序，包含历史关系。点按可查看对方档案。'),
+    ...pages(
+      s,
+      page,
+      edges,
+      (e) => {
+        const outgoing = e.from === current.ref
+        const other = outgoing ? e.to : e.from
+        return row(
+          (outgoing ? '→ ' : '← ') + (names.get(other) || other),
+          [e.layer, e.label, e.ended && '已结束', e.conflict && '存在冲突'].filter(Boolean).join(' · '),
+          s.goto({ kind: 'people', ref: other }),
+          undefined,
+          'T' + e.at
+        )
+      },
+      '尚无关联记录。',
+      6
+    )
+  )
+}
+
+export function events(s: Screen, page: Extract<Page, { kind: 'events' }>) {
+  const head = s.db.head(s.book)
+  if (!head) return frame(s, '故事线', note('采纳首稿后即可浏览事件。'))
+  const tracks = storyTracks(head)
+  const names = new Map(tracks.declarations.map((e) => [e.id, e.name]))
+  const laneTitle = (id: string) => names.get(id) || id
+  const timeline = [...head.events].reverse()
+  const event = page.event && timeline.find((e) => e.id === page.event)
+  if (event) {
+    const who = head.project.entities?.find((e) => e.kind === 'character' && e.id === event.actor)
+    const detail = [
+      event.fragment?.detail,
+      event.choice,
+      event.goal && '目标　' + event.goal,
+      event.causes.length && '起因　' + event.causes.join('、')
+    ]
+      .filter(Boolean)
+      .join('\n')
+    return frame(
+      s,
+      event.fragment?.title || event.id,
+      caption(
+        [
+          'T' + event.at,
+          tracks.lanes(event).map(laneTitle).join('、'),
+          tracks.hidden(event) && '场外',
+          { success: '成功', failed: '受阻', expired: '过期' }[event.status]
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      ),
+      ...prose(s, page, detail),
+      buttons(
+        button('引用到对话', reference(s, { refs: ['event:' + event.id] }, '请用 world_read 复核这条事件。')),
+        !!who && button('查看人物', s.goto({ kind: 'people', ref: 'character:' + who.id }))
+      )
+    )
+  }
+  if (page.lane === undefined) {
+    const counts = new Map(tracks.declarations.map((e) => [e.id, 0]))
+    for (const e of timeline) for (const id of tracks.lanes(e)) counts.set(id, (counts.get(id) ?? 0) + 1)
+    return frame(
+      s,
+      '故事线与事件',
+      caption(
+        '截至 T' +
+          head.through +
+          '　共 ' +
+          timeline.length +
+          ' 条事件，含场外 ' +
+          timeline.filter(tracks.hidden).length +
+          ' 条'
+      ),
+      buttons(button('全部事件', s.goto({ kind: 'events', lane: '' }))),
+      ...pages(
+        s,
+        page,
+        [...counts],
+        ([lane, n]) =>
+          row(laneTitle(lane), undefined, s.goto({ kind: 'events', lane }), 'history', n + ' 条'),
+        '尚未记录故事线。'
+      )
+    )
+  }
+  const filtered = page.lane ? timeline.filter((e) => tracks.lanes(e).includes(page.lane!)) : timeline
+  return frame(
+    s,
+    laneTitle(page.lane) || '全部事件',
+    caption('按故事时间倒序'),
+    ...pages(
+      s,
+      page,
+      filtered,
+      (e) =>
+        row(
+          e.fragment?.title || e.id,
+          [tracks.hidden(e) && '场外', e.fragment?.detail, e.status !== 'success' && '未成功']
+            .filter(Boolean)
+            .join(' · '),
+          s.goto({ kind: 'events', lane: page.lane, event: e.id }),
+          undefined,
+          'T' + e.at
+        ),
+      '该线暂无事件。'
+    )
+  )
+}

@@ -1,0 +1,128 @@
+import { candidate } from '../../application/tasks.js'
+import { unitTitle } from '../../project/chronology.js'
+import { storyText } from '../../project/history.js'
+import { readableBlocks, scriptIndex, scriptTimeline } from '../../project/script.js'
+import { button, buttons, caption, frame, note, pages, prose, row, type Page, type Screen } from './ui.js'
+
+export function reference(s: Screen, context: object, instruction: string) {
+  const text = instruction + '\n' + JSON.stringify({ line: s.book, base: s.base, ...context }) + '\n'
+  return s.action({ op: 'insert', text })
+}
+
+type Reading = Extract<Page, { kind: 'reader' }>
+
+function snapshot(s: Screen, source: Reading['source']) {
+  if (!source) return s.db.head(s.book)
+  if ('request' in source) {
+    if (!s.pending.some((p) => p.request === source.request)) return
+    const view = s.db.read(source.request)
+    if (view.book === s.book && view.status === 'pending') return view
+  } else if (s.draft?.task === source.task && s.draft.step === source.step && !s.draft.proposal) {
+    return candidate(s.db, s.book, source.task, source.step)
+  }
+}
+
+type Entry = { title: string; detail: string; read: () => string; context: object }
+
+export function reader(s: Screen, page: Reading) {
+  const { source, section, item } = page
+  const view = snapshot(s, source)
+  if (!view) return frame(s, '阅读', note(source ? '草稿已更新，请重新打开。' : '采纳首稿后可在这里阅读。'))
+  const p = view.project
+  const index = scriptIndex(view)
+  const works = (p.works ?? []).filter((w) => w.id !== 'main')
+  const origin = source ? ('request' in source ? '待审稿' : '在写草稿') : '正史 v' + s.base
+  const sections = [
+    { id: 'script', title: '世界剧本', detail: index.beats.size + ' 个节点', icon: 'document' },
+    { id: 'main', title: '手稿正文', detail: p.passages.length + ' 段', icon: 'book' },
+    ...works.map((w) => ({
+      id: 'work/' + w.id,
+      title: w.title,
+      detail: w.units.length + ' 场',
+      icon: 'read'
+    }))
+  ]
+  const selected = sections.find((x) => x.id === section)
+  if (!selected)
+    return frame(
+      s,
+      origin + ' · 阅读',
+      caption(s.title + '　' + s.branch + '　T' + view.through),
+      ...pages(
+        s,
+        page,
+        sections,
+        (x) => row(x.title, x.detail, s.goto({ kind: 'reader', source, section: x.id }), x.icon),
+        '暂无作品'
+      )
+    )
+  let entries: Entry[]
+  if (section === 'script') {
+    const names = new Map(p.entities?.map((e) => [e.kind + ':' + e.id, e.name]))
+    entries = scriptTimeline(index).map(({ beat, at }) => ({
+      title: beat.title || beat.id,
+      detail: 'T' + at + '　' + beat.threads.map((id) => names.get('thread:' + id) ?? id).join('、'),
+      read: () => storyText(beat, (ref) => names.get(ref)) || beat.choice,
+      context: beat.history ? { script: true, beat: beat.id } : { refs: ['beat:' + beat.id] }
+    }))
+  } else if (section === 'main') {
+    entries = p.passages.map((passage, i) => ({
+      title: i + 1 + '　' + passage.chapter,
+      detail: passage.text,
+      read: () => passage.text,
+      context: { passage: passage.id }
+    }))
+  } else {
+    const work = works.find((w) => 'work/' + w.id === section)!
+    entries = work.units.map((u, i) => ({
+      title: i + 1 + '　' + unitTitle(u, index.beats),
+      detail: u.result ? u.result.blocks?.[0]?.text || '已有成稿' : '尚未成稿',
+      read: () =>
+        readableBlocks(p, work, u)
+          .map((b) => [b.text, b.caption].filter(Boolean).join('\n'))
+          .join('\n\n'),
+      context: { scene: { work: work.id, unit: u.id }, manuscript: true }
+    }))
+  }
+  const open = (i: number) => s.goto({ ...page, item: i, part: 0 })
+  if (item === undefined || !entries[item]) {
+    return frame(
+      s,
+      selected.title,
+      caption(origin + '　' + s.title),
+      entries.length > 0 &&
+        buttons(button('从头阅读', open(0)), button('读最新一节', open(entries.length - 1))),
+      ...pages(
+        s,
+        page,
+        entries,
+        (e, i) => row(e.title, e.detail, open(i)),
+        '暂时没有内容。可回到会话继续创作。'
+      )
+    )
+  }
+  const current = entries[item]
+  return frame(
+    s,
+    current.title,
+    caption(
+      [origin, selected.title, item + 1 + ' / ' + entries.length, section === 'script' && current.detail]
+        .filter(Boolean)
+        .join('　')
+    ),
+    ...prose(s, page, current.read()),
+    entries.length > 1 &&
+      buttons(
+        item > 0 && button('上一节', open(item - 1)),
+        item + 1 < entries.length && button('下一节', open(item + 1))
+      ),
+    buttons(
+      button('回到目录', s.goto({ ...page, item: undefined, part: 0, offset: Math.floor(item / 8) * 8 })),
+      !source &&
+        button(
+          '引用到对话',
+          reference(s, current.context, '请先用 world_read 按以下参数读取原稿，再按我的要求处理。')
+        )
+    )
+  )
+}

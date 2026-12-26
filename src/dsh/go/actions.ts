@@ -1,0 +1,205 @@
+import { randomUUID } from 'node:crypto'
+import { changedLocks } from '../../project/anchors.js'
+import { dispatch } from '../remote.js'
+import { submission } from './review.js'
+import { clip, home, type Command, type Desk, type Page, type Screen } from './ui.js'
+import { revisionText, workbench } from './workbench.js'
+
+export type Effect = {
+  toast?: string
+  insert?: string
+  open?: string | { page: 'session'; params: { sessionId: string } }
+  refresh?: boolean | string
+}
+
+export const stale: Effect = { toast: '页面已更新，请核对后重新操作', refresh: true }
+const inserted = (insert: string): Effect => ({ insert, toast: '已填入输入框，请核对后发送' })
+
+// A conversation can be opened on several screens. Keep the same tickets on
+// identical renders and retire the entire page on navigation or a write.
+export class Navigation {
+  private page: Page = home
+  private history: Page[] = []
+  private tickets = new Map<string, Command>()
+  private form = ''
+  private version = ''
+  private path = (name: string) => 'data.form.' + this.form + '_' + name
+
+  private reset() {
+    this.tickets.clear()
+    this.form = 'f' + randomUUID().slice(0, 8)
+  }
+
+  open(page: Page = home) {
+    this.version = ''
+    this.page = page
+    this.history = []
+    this.reset()
+  }
+
+  private move(page: Page) {
+    if (page.kind === 'home') return this.open()
+    const prior = this.page
+    const replace =
+      page.kind === prior.kind &&
+      ((prior.kind === 'reader' &&
+        page.kind === 'reader' &&
+        prior.section === page.section &&
+        (prior.item === undefined) === (page.item === undefined)) ||
+        (prior.kind === 'review' && page.kind === 'review' && prior.detail === page.detail) ||
+        (prior.kind === 'people' &&
+          page.kind === 'people' &&
+          prior.ref === page.ref &&
+          prior.edit === page.edit) ||
+        (prior.kind === 'events' &&
+          page.kind === 'events' &&
+          prior.lane === page.lane &&
+          prior.event === page.event) ||
+        ['queue', 'shelf', 'lines', 'versions', 'confirm'].includes(page.kind))
+    if (!replace) this.history = [...this.history.slice(-19), prior]
+    this.page = page
+    this.reset()
+  }
+
+  private sync(s: Desk) {
+    const version = JSON.stringify([s.book, s.base])
+    if (this.version && this.version !== version) this.open()
+    this.version = version
+    if (!this.form) this.reset()
+  }
+
+  render(s: Desk) {
+    this.sync(s)
+    const current = new Map<string, Command>()
+    const existing = new Map(Array.from(this.tickets, ([id, cmd]) => [JSON.stringify(cmd), id]))
+    const action: Screen['action'] = (command) => {
+      const ticket = existing.get(JSON.stringify(command)) ?? randomUUID()
+      current.set(ticket, command)
+      return { id: 'run', args: { ticket } }
+    }
+    const view = workbench(
+      { ...s, action, goto: (page) => action({ op: 'page', page }), path: this.path },
+      this.page
+    )
+    this.tickets = current
+    return view
+  }
+
+  invoke(s: Desk, value: Record<string, unknown>): Effect {
+    this.sync(s)
+    const cmd = typeof value.ticket === 'string' ? this.tickets.get(value.ticket) : undefined
+    if (!cmd) return stale
+    const { session, book, db, base } = s
+    const read = (name: string, max: number) => {
+      const values = value.values as Record<string, unknown> | undefined
+      const input = values?.[this.path(name)] ?? ''
+      if (typeof input !== 'string' || Array.from(input).length > max || input.includes('\0'))
+        throw Error('请检查输入长度和格式')
+      return input.trim()
+    }
+    const run = (action: object) => dispatch(db, { session, action }, false)
+    const finish = (toast: string, page: Page = home): Effect => {
+      this.open(page)
+      return { toast, refresh: true }
+    }
+    switch (cmd.op) {
+      case 'back':
+        this.page = this.history.pop() ?? home
+        this.reset()
+        return { refresh: true }
+      case 'page':
+        this.move(cmd.page)
+        return { refresh: true }
+      case 'search':
+        this.move({ kind: 'people', search: read('search', 60) })
+        return { refresh: true }
+      case 'create': {
+        const name = read('title', 80)
+        if (!name) return { toast: '请填写书名' }
+        if (book) return stale
+        run({ op: 'create', name, sample: cmd.sample })
+        return finish('世界已创建')
+      }
+      case 'bind':
+      case 'switch':
+        if (db.currentRevision(cmd.target) !== cmd.revision || (cmd.op === 'bind') !== !book) return stale
+        run(
+          cmd.op === 'bind'
+            ? { op: 'bind', book: cmd.target }
+            : { op: 'lineSwitch', book, target: cmd.target }
+        )
+        return finish(cmd.op === 'bind' ? '已绑定作品' : '已切换世界线')
+      case 'mode':
+        run({ op: 'writingMode', mode: cmd.mode })
+        return finish('已更新本会话的创作倾向')
+      case 'resume': {
+        const draft = s.draft
+        if (
+          !draft ||
+          draft.task !== cmd.task ||
+          draft.step !== cmd.step ||
+          (draft.proposal && draft.status !== 'rejected')
+        )
+          return stale
+        return inserted(revisionText(s, draft))
+      }
+      case 'insert':
+        if (cmd.text.length > 2000) return { toast: '引用过长，请在完整工作台操作' }
+        return inserted(cmd.text)
+      case 'edit': {
+        const head = db.head(book)
+        const entity = head?.project.entities?.find((e) => e.kind + ':' + e.id === cmd.ref)
+        if (!head || !entity || head.base + 1 !== base) return stale
+        const name = read('name', 80)
+        const summary = read('summary', 700)
+        if ((!name || name === entity.name) && (!summary || summary === entity.summary))
+          return { toast: '请填写要修改的名称或简介' }
+        if (name) entity.name = name
+        if (summary) entity.summary = summary
+        const request = randomUUID()
+        run({
+          op: 'propose',
+          book,
+          base,
+          project: head.project,
+          label: '修改档案 · ' + clip(entity.name, 72),
+          request
+        })
+        return finish('已提交待审稿', { kind: 'review', request })
+      }
+      case 'decide': {
+        const proposal = submission(s, cmd.request)
+        if (!proposal) return stale
+        const { item, call, revision } = proposal
+        const approve = cmd.verdict === 'approve'
+        const revise = cmd.verdict === 'revise'
+        if ((approve || revise) && item.base !== base) return stale
+        if (
+          revise &&
+          (!revision || revision.task !== cmd.revision?.task || revision.step !== cmd.revision.step)
+        )
+          return stale
+        const confirmLocks = approve && changedLocks(db.baseline(item).project, item.project).length > 0
+        if (confirmLocks && read('locks', 12) !== '确认变更锚点') return { toast: '请先确认锁定锚点的变更' }
+        const note = read('note', 800)
+        if (note.length > 1000) return { toast: '意见过长，请精简后再试' }
+        const prompt = revise && revision ? revisionText(s, revision) : undefined
+        if (prompt && prompt.length > 2000) return { toast: '修订引用过长，请使用完整工作台' }
+        run({
+          op: 'decide',
+          book,
+          call,
+          request: cmd.request,
+          approve,
+          note,
+          confirmLocks,
+          revise: revise ? cmd.revision : undefined
+        })
+        this.open()
+        return prompt
+          ? { insert: prompt, toast: '已退回，核对修订要求后发送', refresh: true }
+          : { toast: approve ? '已采纳为正史' : '已退回，正史未变', refresh: true }
+      }
+    }
+  }
+}

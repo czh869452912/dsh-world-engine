@@ -1,6 +1,6 @@
 {
   "name": "@czh869452912/dsh-world-engine",
-  "version": "0.1.0-alpha.7",
+  "version": "0.1.0-alpha.8",
   "description": "Local world simulation and interactive storytelling for DeepSeek Harness",
   "license": "MIT",
   "repository": {
@@ -85,6 +85,28 @@
       "patch": "cordis.patch.yml"
     }
   },
+  "dshGo": {
+    "v": 1,
+    "title": { "zh": "世界创作", "en": "World Engine" },
+    "icon": "book",
+    "contributes": {
+      "composer.tools": [
+        { "id": "world-open", "label": { "zh": "世界创作", "en": "World" }, "icon": "book" }
+      ],
+      "composer.strip": [
+        { "id": "world-status", "icon": "book" }
+      ],
+      "composer.docks": [
+        { "id": "world-dock", "title": { "zh": "世界创作", "en": "World Engine" }, "icon": "book", "collapsible": true, "defaultCollapsed": true }
+      ],
+      "panels": [
+        { "id": "world", "title": { "zh": "世界动态", "en": "World desk" }, "icon": "book", "placement": ["session.tab", "chat.panel"], "presentation": "sheet" }
+      ],
+      "message.fences": [
+        { "id": "world-receipt", "languages": ["world-review"], "label": { "zh": "送审记录", "en": "Review" }, "icon": "document" }
+      ]
+    }
+  },
   "scripts": {
     "prepack": "npm run build",
     "release:pack": "node scripts/release.mjs",
@@ -94,6 +116,7 @@
     "test": "node --test tests/*.test.mjs",
     "test:scale": "npm run build && node scripts/check-script-scale.mjs",
     "test:workspace": "npm run build && node scripts/check-native.mjs --workspace",
+    "test:go": "npm run build && node scripts/check-go.mjs",
     "test:pilot": "npm run build && node scripts/check-script-pilot.mjs",
     "verify": "npm run build && npm test",
     "studio": "npm run build && node dist/project/start.js",
@@ -128,6 +151,7 @@
   "devDependencies": {
     "@deepseek-ai/dsh-llm": "0.3.0-rc.1",
     "@deepseek-ai/dsh-plugin-market-index": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-session": "0.3.0-rc.1",
     "@deepseek-ai/dsh-session-data": "0.3.0-rc.1",
     "@deepseek-ai/dsh-session-projection": "0.3.0-rc.1",
     "@deepseek-ai/dsh-subagent": "0.3.0-rc.1",

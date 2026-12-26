@@ -1,0 +1,265 @@
+import assert from 'node:assert/strict'
+import { spawn, execFileSync } from 'node:child_process'
+import { once } from 'node:events'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
+import { pathToFileURL } from 'node:url'
+import { bundle as pkg, cli, node, path } from './dsh.mjs'
+import { project } from './fixture-scale.mjs'
+import { Library } from '../dist/project/store.js'
+import { findAction, manuscript } from '../tests/go-fixture.mjs'
+
+const file = (p) => pathToFileURL(p).href
+const go = process.env.DSH_GO_ROOT
+if (!go) throw Error('请用 DSH_GO_ROOT 指定 DSH Go 源码目录（含 runtime/bridge 和 sdk/plugin-kit）')
+const bridge = file(resolve(go, 'runtime/bridge/dsh-go-bridge/lib/index.js'))
+const { checkView } = await import(file(resolve(go, 'sdk/plugin-kit/lib/view-check.js')))
+const caps =
+  'v=1&app=2.3.3&locale=zh-CN&surfaces=composer.strip,panels,composer.tools,message.fences,composer.docks&components=stack,row,text,metric,callout,list,actions,form,textField'
+const home = mkdtempSync(join(tmpdir(), 'world-go-'))
+const env = { ...process.env, PATH: path, DSH_HOME: home, DSH_WORLD_DB: join(home, 'fixture.db') }
+delete env.DSH_WORLD_VIEWER
+const ids = join(home, 'sessions.json')
+const bootstrap = join(home, 'sessions.mjs')
+const waitFor = async (fn) => {
+  for (let i = 0; i < 180; i++) {
+    const value = fn()
+    if (value) return value
+    await delay(75)
+  }
+  throw Error('DSH Go fixture timed out')
+}
+
+let host, socket, db
+try {
+  execFileSync(
+    node,
+    [
+      cli,
+      'plugin',
+      '--profile',
+      'web',
+      'add',
+      process.env.DSH_TEST_PLUGIN || 'link:' + process.cwd().replaceAll('\\', '/')
+    ],
+    { env, stdio: 'pipe', windowsHide: true, timeout: 120000 }
+  )
+  // Only the test host mounts this fixture. The actual plugin has no
+  // test bypass and receives real session IDs assigned by DSH.
+  writeFileSync(
+    bootstrap,
+    [
+      "import { writeFileSync } from 'node:fs'",
+      "import { randomUUID } from 'node:crypto'",
+      "export const inject = ['sessionController', 'worldProject']",
+      'export function apply(ctx) {',
+      '  setTimeout(async () => {',
+      '    const sessions = []',
+      '    try {',
+      "      for (const agentPreset of ['world', 'world', undefined])",
+      '        sessions.push(await ctx.sessionController.create({ agentPreset, sessionId: randomUUID() }))',
+      '    } catch (e) { sessions.push({error: String(e)}) }',
+      '    writeFileSync(' + JSON.stringify(ids) + ', JSON.stringify(sessions))',
+      '  }, 1500)',
+      '}'
+    ].join('\n')
+  )
+  writeFileSync(
+    join(home, 'profiles/web/cordis.patch.yml'),
+    [
+      '- insert:',
+      '    - id: dsh-go-bridge',
+      '      name: ' + JSON.stringify(bridge),
+      '    - id: world-go-fixture',
+      '      name: ' + JSON.stringify(file(bootstrap)),
+      ''
+    ].join('\n')
+  )
+  host = spawn(node, [cli, 'web', '--no-open', '--host', '127.0.0.1', '--port', '0'], {
+    env,
+    windowsHide: true,
+    stdio: ['ignore', 'pipe', 'pipe']
+  })
+  const url = await new Promise((ok, fail) => {
+    const timer = setTimeout(() => fail(Error('DSH startup timeout')), 60000)
+    let output = ''
+    const chunk = (data) => {
+      output = (output + data).slice(-8192)
+      const url = output.match(/http:\/\/127\.0\.0\.1:\d+\/\?token=[^\s]+(?=\s)/)?.[0]
+      if (url) {
+        clearTimeout(timer)
+        ok(new URL(url))
+      }
+    }
+    host.stdout.on('data', chunk)
+    host.stderr.on('data', chunk)
+    host.once('exit', (code) => {
+      clearTimeout(timer)
+      fail(Error('DSH exit ' + code))
+    })
+  })
+  const login = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(30000) }).catch(() => {
+    throw Error('DSH host login failed')
+  })
+  const cookie = login.headers
+    .getSetCookie()
+    .find((v) => v.startsWith('dsh-auth-'))
+    ?.split(';')[0]
+  assert.ok(cookie, 'Missing DSH login cookie')
+  const api = async (route, body) => {
+    const res = await fetch(url.origin + '/dsh-go/v1/' + route, {
+      method: body ? 'POST' : 'GET',
+      headers: { cookie, 'content-type': 'application/json' },
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(25000)
+    }).catch(() => {
+      throw Error('DSH Go request failed for ' + route.split('?')[0])
+    })
+    assert.ok(res.ok, route.split('?')[0] + ' HTTP ' + res.status)
+    return res.json()
+  }
+  const plugin = (await api('contributions?' + caps)).plugins.find((x) => x.pkg === pkg)
+  assert.equal(plugin?.state, 'ok')
+  assert.deepEqual(plugin.issues, [])
+  for (const surface of ['composer.strip', 'composer.tools', 'panels', 'composer.docks', 'message.fences'])
+    assert.equal(plugin.contributes[surface]?.[0]?.ready, true, surface + ' not ready')
+  await waitFor(() => existsSync(ids))
+  const sessions = JSON.parse(readFileSync(ids, 'utf8'))
+  assert.equal(sessions.find((x) => x.error)?.error, undefined)
+  const [a, b, ordinary] = sessions.map((x) => x.sessionId)
+  assert.equal(new Set([a, b, ordinary]).size, 3)
+  const check = (view, data, budget = 'panel') => {
+    const parsed = checkView(view, { budget, data })
+    // The SDK reports the host's automatic dark-mode contrast adjustment
+    // for its own semantic colours as a note on every styled surface.
+    assert.deepEqual(
+      parsed.issues.filter((x) => x.kind !== 'note' || !x.message.includes('对比度')),
+      []
+    )
+    return view
+  }
+  const view = async (sessionId, id = 'world') => {
+    const x = await api('views/' + pkg + '/' + id + '?' + caps + '&sessionId=' + sessionId)
+    if (id === 'world-dock') assert.ok(Buffer.byteLength(JSON.stringify(x.view)) < 12288)
+    return check(x.view, x.data)
+  }
+  const invoke = async (sessionId, event, id = 'world', surface = 'panel') => {
+    await delay(275) // Honour Go's per-plugin limit of four taps per second.
+    return (
+      await api('invoke', {
+        v: 1,
+        pkg,
+        id,
+        surface,
+        ...event,
+        userGesture: true,
+        locale: 'zh-CN',
+        scope: { sessionId, backend: 'dsh' }
+      })
+    ).effects
+  }
+  const tap = async (session, label, values) =>
+    invoke(session, findAction(await view(session), label, values))
+  assert.match(JSON.stringify(await view(ordinary)), /主会话/)
+  assert.match(JSON.stringify(await view(a)), /新建世界/)
+  assert.match(JSON.stringify(await view(b)), /新建世界/)
+  console.log('PASS official DSH sessions, preset guard, 5 native surfaces')
+  socket = new WebSocket(url.origin.replace('http:', 'ws:') + '/dsh-go/v1/stream', { headers: { cookie } })
+  const received = []
+  socket.addEventListener('message', (e) => received.push(JSON.parse(e.data)))
+  await waitFor(() => socket.readyState === 1)
+  const send = (message) => socket.send(JSON.stringify(message))
+  send({ t: 'hello', v: [1], locale: 'zh-CN', features: ['open-params'] })
+  const welcome = await waitFor(() => received.find((m) => m.t === 'welcome'))
+  const starter = await api('views/' + pkg + '/world-dock?' + caps + '&features=open-params')
+  const start = findAction(check(starter.view, starter.data), '新建世界创作会话')
+  const launch = () => invoke(undefined, { ...start, stream: welcome.conn }, 'world-dock', 'composer.docks')
+  const opened = (await launch())[0]
+  assert.equal(opened.page, 'session')
+  assert.ok(opened.params.sessionId)
+  findAction(await view(opened.params.sessionId), '选择已有作品')
+  assert.equal((await launch())[0].type, 'toast')
+  console.log('PASS empty chat → new world session → book selection without a model')
+  send({ t: 'sub', sub: 'status', pkg, id: 'world-status', scope: { sessionId: a } })
+  await waitFor(() => received.some((m) => m.sub === 'status' && m.data?.text?.includes('选择作品')))
+  db = new Library(env.DSH_WORLD_DB)
+  const one = await manuscript(db, a, '渡船')
+  const two = await manuscript(db, b, '站台')
+  await waitFor(() => received.some((m) => m.sub === 'status' && JSON.stringify(m).includes('待审 1')))
+  assert.equal(db.head(db.bound(a)), null)
+  const dock = await view(a, 'world-dock')
+  assert.equal(
+    (await invoke(a, findAction(dock, '查看待审'), 'world-dock', 'composer.docks'))[0].page,
+    'panel:world'
+  )
+  const fence = async (content) => {
+    const result = await api('fence/render', {
+      v: 1,
+      pkg,
+      id: 'world-receipt',
+      scope: { sessionId: a, messageId: 'message-1', backend: 'dsh' },
+      language: 'world-review',
+      content,
+      locale: 'zh-CN'
+    })
+    assert.deepEqual(result.issues, [])
+    return check(result.view)
+  }
+  assert.doesNotMatch(JSON.stringify(await fence(two.request)), /查看审阅/)
+  const link = findAction(await fence(one.request), '查看审阅')
+  const jump = () => invoke(a, link, 'world-receipt', 'message.fences')
+  assert.equal((await jump())[0].page, 'panel:world')
+  findAction(await view(a), '林岚')
+  console.log('PASS live strip, dock, native review, message fence and receipt isolation')
+  await tap(a, '采纳本稿')
+  const approve = findAction(await view(a), '确认采纳')
+  assert.match((await invoke(b, approve))[0].text, /更新/)
+  assert.match((await invoke(a, approve))[0].text, /已采纳/)
+  assert.match((await invoke(a, approve))[0].text, /更新/)
+  assert.equal((await jump())[0].type, 'toast')
+  assert.equal(db.head(db.bound(a)).base, 0)
+  await waitFor(() => received.some((m) => m.sub === 'status' && JSON.stringify(m).includes('v1')))
+  await tap(b, '记录领航员的身份')
+  await tap(b, '退回并修订')
+  const effects = await tap(b, '退回并修订', { note: '请核对身份' })
+  assert.equal(effects[0].type, 'insert')
+  assert.ok(effects[0].text.includes(two.draft))
+  assert.equal(db.head(db.bound(b)), null)
+  assert.equal(db.feedback(two.request), '请核对身份')
+  console.log('PASS accept, replay guard, reject, persisted feedback and unsent revision')
+  await tap(a, '档案与关系')
+  await tap(a, '林岚')
+  await tap(a, '修改档案')
+  await tap(a, '提交待审稿', { summary: '熟悉进港航线。' })
+  assert.equal(db.head(db.bound(a)).project.entities[0].summary, undefined)
+  assert.match(JSON.stringify(await view(a)), /采纳本稿/)
+  assert.equal(db.submissions(db.bound(a), a).length, 1)
+  assert.equal(db.bound(ordinary), undefined)
+  console.log('PASS native dossier form → pending proposal without a canon write')
+  const long = opened.params.sessionId
+  db.createBound(long, project(1000).project)
+  const snapshot = db.head(db.bound(long))
+  const size = db.snapshotBytes(snapshot.request)
+  await tap(long, '阅读作品')
+  await tap(long, '世界剧本')
+  const directory = await view(long)
+  const directoryBytes = Buffer.byteLength(JSON.stringify(directory))
+  assert.doesNotMatch(JSON.stringify(directory), /第1000盏灯|第999盏灯/)
+  await invoke(long, findAction(directory, '读最新一节'))
+  const last = await view(long)
+  const textBytes = Buffer.byteLength(JSON.stringify(last))
+  assert.match(JSON.stringify(last), /第1000盏灯/)
+  assert.ok(size > 1000000 && directoryBytes < 12000 && textBytes < 12000)
+  console.log('PASS 1000 scenes, bytes', { snapshot: size, directory: directoryBytes, latest: textBytes })
+} finally {
+  db?.close()
+  socket?.close()
+  if (host && host.exitCode === null) {
+    const end = once(host, 'exit')
+    host.kill()
+    await end
+  }
+  rmSync(home, { recursive: true, force: true, maxRetries: 3, retryDelay: 250 })
+}

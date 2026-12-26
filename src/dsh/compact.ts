@@ -1,4 +1,5 @@
 import { relationGuide, stockGuide } from '../project/dossier.js'
+import { linkedReceipt, toolCard } from './go/cards.js'
 import { viewpointWriter, ViewpointStop } from './viewpoint.js'
 import { scriptChanges } from './editInput.js'
 import { trackJourney } from './persistence.js'
@@ -504,7 +505,7 @@ export function registerCompact(
         since: num,
         capabilities: strings
       },
-      output,
+      output: { ...output, presentationMeta: toolCard('读取世界') },
       async execute({ line, ...args }, exec) {
         const { actor, passage, selected, base, refs, fields, offset, at, draft, since, capabilities } = args
         const fresh = unbound(exec.agent?.session.id)
@@ -890,7 +891,7 @@ export function registerCompact(
         base: num,
         draft: str
       },
-      output,
+      output: { ...output, presentationMeta: toolCard('查找资料') },
       async execute({ base, draft, ...args }, exec) {
         if (!draft && unbound(exec.agent?.session.id)) return JSON.stringify({ results: [], hint: newStory })
         return search(
@@ -925,7 +926,7 @@ export function registerCompact(
         paths: objects,
         shared: strings
       },
-      output,
+      output: { ...output, presentationMeta: toolCard('试演世界') },
       async execute({ base, draft, until, assumptions, paths, shared, related, ...options }, exec) {
         const book = resolve(exec),
           s = source(book, draft, base),
@@ -1134,7 +1135,7 @@ export function registerCompact(
             '每项先写 op。完整一场用一个 beat.put，下一项单独 {op:"advance",to:时刻}。check 不是操作，checks 仅在首次调用顶层填写。大量设定建议每次 4–8 项，不并发写同一草稿，沿用回执 draft，最后合并送审。'
         }
       },
-      output,
+      output: { ...output, presentationMeta: toolCard('修改草稿') },
       async execute(
         {
           title,
@@ -1322,7 +1323,7 @@ export function registerCompact(
         effects: { ...str, description: '事实与消息未改变的依据' },
         pause: { ...str, description: '仅当回执 evolution.check 为真且决定暂缓场外进展时，简述理由。' }
       },
-      output,
+      output: { ...output, presentationMeta: toolCard('提交审阅') },
       async execute({ draft, pause, ...input }, exec) {
         const book = resolve(exec),
           { task, step } = decode(draft)
@@ -1348,7 +1349,7 @@ export function registerCompact(
           )
         const reason = stopReason(exec.agent, book, draft)
         track?.(exec.agent, book, reason ? undefined : r)
-        return receipt(r, 'submit', reason)
+        return linkedReceipt(db, exec.agent?.session.id, receipt(r, 'submit', reason))
       }
     })
   )

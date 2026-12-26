@@ -293,7 +293,7 @@ const request = z.object({
 })
 // Cache only a bounded set of session stamps. Never cache author payloads.
 const observed = new WeakMap<Library, Map<string, { token: string; stamp: string }>>()
-export function dispatch(db: Library, input: unknown) {
+export function dispatch(db: Library, input: unknown, returnWorkspace = true) {
   const { session, action: a, knownHead, workspace } = request.parse(input)
   if (a.op === 'projectFile') return transferProject(db, session, a.transfer)
   if (a.op === 'writingMode') {
@@ -718,6 +718,8 @@ export function dispatch(db: Library, input: unknown) {
       db.record(book, session, '面板送审', undefined, saved.request, a.base)
     }
   }
+  // Native surfaces reload a small projection and never need the Web workspace.
+  if (!returnWorkspace) return
   const token = db.changeToken()
   const recent = observed.get(db) ?? new Map<string, { token: string; stamp: string }>()
   const prior = recent.get(session)
