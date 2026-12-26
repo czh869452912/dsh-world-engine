@@ -1,5 +1,6 @@
 import type { JournalPage } from './journal.js'
 import type { Library } from '../../project/store.js'
+import type { SamplesPage, SamplesCommand } from './samples.js'
 import type { StudioPage, StudioCommand } from './studio.js'
 import type { LensPage, LensCommand } from './lens.js'
 import type { AnchorsPage, AnchorsCommand } from './anchors.js'
@@ -25,6 +26,7 @@ export type Sample = boolean | 'tide' | 'campus' | 'pact'
 export type Verdict = 'approve' | 'reject' | 'revise'
 export type Source = { request: string } | { task: string; step: number }
 export type Page = (
+  | SamplesPage
   | StudioPage
   | LensPage
   | AnchorsPage
@@ -55,6 +57,7 @@ export type Page = (
 ) & { offset?: number; part?: number }
 
 export type Command =
+  | SamplesCommand
   | StudioCommand
   | LensCommand
   | AnchorsCommand

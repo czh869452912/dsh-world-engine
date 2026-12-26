@@ -109,6 +109,7 @@ export function studioView(s: Screen, p: Extract<Page, { kind: 'studio' }>) {
       version + ' · 作品制作',
       caption((project.beats?.length ?? 0) + ' 个剧本节点 · ' + works.length + ' 部作品'),
       buttons(button('读世界剧本', s.goto({ kind: 'reader', source: draft, section: 'script' }))),
+      !draft && buttons(button('本地试样', s.goto({ kind: 'samples', step: 'library' }))),
       ...pages(
         s,
         p,
@@ -290,6 +291,12 @@ export function studioView(s: Screen, p: Extract<Page, { kind: 'studio' }>) {
           '阅读本场',
           s.goto({ kind: 'reader', section: w.id === 'main' ? 'main' : 'work/' + w.id, source: draft, item })
         )
+      ),
+    !draft &&
+      !!u.result &&
+      buttons(
+        !u.result.draft && button('制作试样', s.goto({ kind: 'samples', step: 'select', ...scene })),
+        button('试样记录', s.goto({ kind: 'samples', step: 'history', scene }))
       ),
     buttons(
       button(

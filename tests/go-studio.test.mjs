@@ -103,3 +103,60 @@ test('Go displays screenplay elements, camera directions, shot timing and poses 
   assert.match(text(), /无对白/)
   assert.match(text(), /收尾/)
 })
+
+test('Go keeps samples separate from writing grants and preserves input and revision after changes', (t) => {
+  const { db, tap, text, view, invoke } = fixture(t)
+  const asset = (revision) => ({
+    op: 'asset.put',
+    item: {
+      name: '带标记底片',
+      mediaId: 'negative',
+      revision,
+      kind: 'image',
+      target: '岸边',
+      uri: 'local-only/' + revision,
+      credit: '内部'
+    }
+  })
+  const p = applyBatch(project(1).project, [asset(1)], 'ref1').project
+  db.createBound('a', p)
+  const book = db.bound('a')
+  tap('剧本与作品')
+  openScene(tap)
+  tap('制作试样')
+  tap('第 1 处')
+  tap('选择参考素材')
+  tap('带标记底片')
+  assert.match(text(), /带标记底片 v1/)
+  assert.match(text(), /螃蟹/)
+  assert.doesNotMatch(text(), /local-only|沙子被照得雪白。/)
+  const save = findAction(view(), '保留本地试样', { simulation: '试样补光' })
+  assert.match(invoke(save).toast, /已保存/)
+  assert.match(invoke(save).toast, /更新/)
+  const target = { work: 'main', unit: 'u1', request: db.head(book).request }
+  assert.equal(previewWriting(db, book, target).allowed, false)
+  assert.equal(db.sampleCounts(book)[0].count, 1)
+  const updated = applyBatch(
+    p,
+    [asset(2), { op: 'work.write', unit: 'u1', paragraphs: ['海水漫上石板。'] }],
+    'next'
+  )
+  db.decide(db.propose(book, 1, '改稿', updated.project).request, true)
+  tap('剧本与作品')
+  tap('本地试样')
+  tap('主手稿 · u1')
+  tap('v1 · 第 1 处')
+  for (const word of ['成稿版本', '参考素材', '螃蟹', '试样补光']) assert.ok(text().includes(word), word)
+  assert.doesNotMatch(text(), /海水漫上/)
+  tap('查看取材记录')
+  assert.match(text(), /修订　1/)
+  tap('创作台')
+  tap('剧本与作品')
+  openScene(tap)
+  tap('制作试样')
+  tap('第 1 处')
+  assert.doesNotMatch(text(), /保留本地试样/)
+  assert.match(text(), /没有已核对/)
+  assert.match(tap('保留缺项记录').toast, /已保存/)
+  assert.equal(db.sampleCounts(book)[0].count, 2)
+})

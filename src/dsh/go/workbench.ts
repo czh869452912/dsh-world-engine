@@ -1,5 +1,6 @@
 import { journalView } from './journal.js'
 import { modeIds, writingModes } from '../../project/preferences.js'
+import { samplesView } from './samples.js'
 import { studioView } from './studio.js'
 import { lensView } from './lens.js'
 import { anchorsView } from './anchors.js'
@@ -231,6 +232,8 @@ export function workbench(s: Screen, page: Page) {
   if (page.kind === 'files') return fileView(s, page)
   if (!s.book) return library(s, page)
   switch (page.kind) {
+    case 'samples':
+      return samplesView(s, page)
     case 'studio':
       return studioView(s, page)
     case 'lens':
