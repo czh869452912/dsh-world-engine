@@ -3,6 +3,7 @@ import type { Library } from '../../project/store.js'
 import { events, people } from './knowledge.js'
 import { reader, reference } from './reader.js'
 import { review } from './review.js'
+import { lineView } from './lines.js'
 import {
   button,
   buttons,
@@ -159,7 +160,7 @@ function lines(s: Screen, page: Page) {
           row(
             'v' + v.revision + '　' + v.label,
             v.events + ' 条事件 · ' + v.cut + ' 段手稿 · ' + v.entities + ' 份档案',
-            undefined,
+            s.goto({ kind: 'version', source: v.request }),
             'history',
             'T' + v.time
           ),
@@ -184,7 +185,7 @@ function lines(s: Screen, page: Page) {
         ),
       '采纳首稿后可以查看版本。'
     ),
-    caption('创建分支、对比世界线和浏览三维图谱，可在同一宿主的网页版「世界」中操作。')
+    caption('选择世界线和版本，即可回看、对照或从当前线的任一版分岔。浏览不会切换创作线。')
   )
 }
 
@@ -214,6 +215,13 @@ function compose(s: Screen) {
 export function workbench(s: Screen, page: Page) {
   if (!s.book) return library(s, page)
   switch (page.kind) {
+    case 'version':
+    case 'observe':
+    case 'compare':
+    case 'plan':
+    case 'previewLine':
+    case 'trial':
+      return lineView(s, page)
     case 'modes':
       return frame(
         s,

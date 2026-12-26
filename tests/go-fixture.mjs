@@ -1,3 +1,5 @@
+import { Library } from '../dist/project/store.js'
+import { registerGo } from '../dist/dsh/go/index.js'
 import assert from 'node:assert/strict'
 import { binding } from '../dist/dsh/binding.js'
 import { registerCompact } from '../dist/dsh/compact.js'
@@ -66,4 +68,43 @@ export function findAction(view, label, fields = {}) {
     (target.children ?? []).filter((x) => x.bind).map((x) => [x.bind, fields[x.bind.split('_').at(-1)] ?? ''])
   )
   return { action: id, value: target.submit ? { ...args, values } : args }
+}
+
+export function fixture(t) {
+  const db = new Library(':memory:')
+  const allowed = new Set(['a', 'b', 'c'])
+  const handlers = new Map()
+  const save = (id, fn) => handlers.set(id, fn)
+  const dispose = registerGo(
+    {
+      panel: save,
+      dock: save,
+      on: save,
+      strip: (id, f) => save(id + '-feed', f),
+      fence: (id, f) => save(id + '-view', f),
+      refresh() {}
+    },
+    db,
+    (scope) => (allowed.has(scope.sessionId) ? scope.sessionId : undefined)
+  )
+  t.after(() => {
+    dispose()
+    db.close()
+  })
+  const session = (sessionId = 'a') => {
+    const scope = { sessionId }
+    const view = (id = 'world') => {
+      const tree = handlers.get(id).view(scope)
+      const raw = JSON.stringify(tree)
+      assert.ok(Buffer.byteLength(raw) < (id === 'world' ? 32768 : 12288))
+      assert.doesNotMatch(raw, /当前内容已变化/)
+      return tree
+    }
+    const invoke = (event) => handlers.get('world').actions[event.action](scope, event)
+    const tap = (label, values) => invoke(findAction(view(), label, values))
+    const fence = (content) => handlers.get('world-receipt-view')({ content }, scope)
+    const text = () => JSON.stringify(view())
+    return { scope, view, tap, invoke, fence, text }
+  }
+  return { db, allowed, session, handlers, dispose, ...session() }
 }

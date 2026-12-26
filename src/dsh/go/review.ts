@@ -80,7 +80,7 @@ const outcome = (e?: Outcome) =>
     .filter(Boolean)
     .join(' · ')
 
-function differences(before: View, after: View) {
+export function differences(before: View, after: View) {
   const diff = compare(before, after)
   const rows: { kind: string; title: string; text: string }[] = []
   const add = (kind: string, title: string, old?: string, next?: string) => {

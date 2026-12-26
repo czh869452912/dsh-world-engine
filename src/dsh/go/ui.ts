@@ -1,5 +1,6 @@
 import type { Library } from '../../project/store.js'
 import type { WritingMode } from '../../project/preferences.js'
+import type { LinePage, LineCommand } from './lines.js'
 
 // The client sees opaque, per-page actions. It never supplies a session,
 // book, base, approval flag, proposal, entity or tool payload to dispatch.
@@ -7,6 +8,7 @@ export type Sample = boolean | 'tide' | 'campus' | 'pact'
 export type Verdict = 'approve' | 'reject' | 'revise'
 export type Source = { request: string } | { task: string; step: number }
 export type Page = (
+  | LinePage
   | { kind: 'home' | 'shelf' | 'modes' | 'queue' | 'lines' | 'compose' }
   | { kind: 'create'; sample: Sample }
   | { kind: 'bind' | 'switch'; target: string; revision: number }
@@ -19,6 +21,7 @@ export type Page = (
 ) & { offset?: number; part?: number }
 
 export type Command =
+  | LineCommand
   | { op: 'page'; page: Page }
   | { op: 'back' }
   | { op: 'create'; sample: Sample }
@@ -49,6 +52,35 @@ export type Screen = Desk & {
   goto: (page: Page) => Link
   path: (name: string) => string
 }
+
+export type Effect = {
+  toast?: string
+  insert?: string
+  open?: string | { page: 'session'; params: { sessionId: string } }
+  refresh?: boolean | string
+}
+
+export type Flow = Desk & {
+  read: (name: string, max: number, required?: boolean) => string
+  run: (action: object) => unknown
+  go: (page: Page) => Effect
+  finish: (toast: string, page?: Page) => Effect
+}
+
+export function integer(raw: string, min: number, max: number, fallback: number) {
+  const value = raw === '' ? fallback : Number(raw)
+  if ((raw && !/^\d+$/.test(raw)) || !Number.isSafeInteger(value) || value < min || value > max)
+    throw Error('请填写 ' + min + ' 至 ' + max + ' 的整数')
+  return value
+}
+
+export const toggleItem = <T>(items: T[], item: T) =>
+  items.includes(item) ? items.filter((x) => x !== item) : [...items, item]
+
+export const pairs = (values: object) =>
+  Object.entries(values)
+    .map(([key, value]) => key + '　' + String(value))
+    .join('\n')
 
 // Leave room for bridge envelopes and controls, even with escaped text.
 // Text pages use Unicode scalars, never split a surrogate pair or drop prose.

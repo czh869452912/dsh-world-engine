@@ -2,15 +2,11 @@ import { randomUUID } from 'node:crypto'
 import { changedLocks } from '../../project/anchors.js'
 import { dispatch } from '../remote.js'
 import { submission } from './review.js'
-import { clip, home, type Command, type Desk, type Page, type Screen } from './ui.js'
+import { clip, home, type Command, type Desk, type Page, type Screen, type Flow, type Effect } from './ui.js'
+import { lineAction } from './lines.js'
 import { revisionText, workbench } from './workbench.js'
 
-export type Effect = {
-  toast?: string
-  insert?: string
-  open?: string | { page: 'session'; params: { sessionId: string } }
-  refresh?: boolean | string
-}
+export type { Effect } from './ui.js'
 
 export const stale: Effect = { toast: '页面已更新，请核对后重新操作', refresh: true }
 const inserted = (insert: string): Effect => ({ insert, toast: '已填入输入框，请核对后发送' })
@@ -55,7 +51,9 @@ export class Navigation {
           page.kind === 'events' &&
           prior.lane === page.lane &&
           prior.event === page.event) ||
-        ['queue', 'shelf', 'lines', 'versions', 'confirm'].includes(page.kind))
+        ['queue', 'shelf', 'lines', 'versions', 'confirm'].includes(page.kind) ||
+        JSON.stringify({ ...prior, part: undefined, offset: undefined }) ===
+          JSON.stringify({ ...page, part: undefined, offset: undefined }))
     if (!replace) this.history = [...this.history.slice(-19), prior]
     this.page = page
     this.reset()
@@ -90,11 +88,12 @@ export class Navigation {
     const cmd = typeof value.ticket === 'string' ? this.tickets.get(value.ticket) : undefined
     if (!cmd) return stale
     const { session, book, db, base } = s
-    const read = (name: string, max: number) => {
+    const read = (name: string, max: number, required = false) => {
       const values = value.values as Record<string, unknown> | undefined
       const input = values?.[this.path(name)] ?? ''
       if (typeof input !== 'string' || Array.from(input).length > max || input.includes('\0'))
         throw Error('请检查输入长度和格式')
+      if (required && !input.trim()) throw Error('请填写必填项')
       return input.trim()
     }
     const run = (action: object) => dispatch(db, { session, action }, false)
@@ -102,14 +101,20 @@ export class Navigation {
       this.open(page)
       return { toast, refresh: true }
     }
+    const go = (page: Page) => {
+      this.move(page)
+      return { refresh: true }
+    }
+    const flow: Flow = { ...s, read, run, go, finish }
     switch (cmd.op) {
+      case 'line':
+        return lineAction(flow, cmd)
       case 'back':
         this.page = this.history.pop() ?? home
         this.reset()
         return { refresh: true }
       case 'page':
-        this.move(cmd.page)
-        return { refresh: true }
+        return go(cmd.page)
       case 'search':
         this.move({ kind: 'people', search: read('search', 60) })
         return { refresh: true }

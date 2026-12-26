@@ -5,46 +5,7 @@ import { blank } from '../dist/project/schema.js'
 import { authorSession, registerGo } from '../dist/dsh/go/index.js'
 import { toolCard } from '../dist/dsh/go/cards.js'
 import { project } from '../scripts/fixture-scale.mjs'
-import { compactCalls, controls, findAction, manuscript } from './go-fixture.mjs'
-
-function fixture(t) {
-  const db = new Library(':memory:')
-  const allowed = new Set(['a', 'b', 'c'])
-  const handlers = new Map()
-  const save = (id, fn) => handlers.set(id, fn)
-  const dispose = registerGo(
-    {
-      panel: save,
-      dock: save,
-      on: save,
-      strip: (id, f) => save(id + '-feed', f),
-      fence: (id, f) => save(id + '-view', f),
-      refresh() {}
-    },
-    db,
-    (scope) => (allowed.has(scope.sessionId) ? scope.sessionId : undefined)
-  )
-  t.after(() => {
-    dispose()
-    db.close()
-  })
-  const session = (sessionId = 'a') => {
-    const scope = { sessionId }
-    const view = (id = 'world') => {
-      const tree = handlers.get(id).view(scope)
-      const raw = JSON.stringify(tree)
-      assert.ok(Buffer.byteLength(raw) < (id === 'world' ? 32768 : 12288))
-      assert.doesNotMatch(raw, /当前内容已变化/)
-      return tree
-    }
-    const invoke = (event) => handlers.get('world').actions[event.action](scope, event)
-    const tap = (label, values) => invoke(findAction(view(), label, values))
-    const fence = (content) => handlers.get('world-receipt-view')({ content }, scope)
-    const text = () => JSON.stringify(view())
-    return { scope, view, tap, invoke, fence, text }
-  }
-  return { db, allowed, session, handlers, dispose, ...session() }
-}
+import { fixture, compactCalls, controls, findAction, manuscript } from './go-fixture.mjs'
 
 test('Go checks the live top-level world preset on reads, feeds and every tap', (t) => {
   const ctx = {
