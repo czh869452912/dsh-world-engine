@@ -530,7 +530,8 @@ export function dispatch(db: Library, input: unknown, returnWorkspace = true) {
           operations: changes,
           checks: items.map((i) => ({ kind: 'event', id: i.event, status: 'success' }))
         },
-        true
+        true,
+        session
       )
       if (!report.validation.ok) throw Error('重算未通过，修订稿已保留。请在审阅的任务中核对事件和正文依据。')
       const result = submit(db, book, report.task, report.step)

@@ -1,5 +1,6 @@
 import { journalView } from './journal.js'
 import { modeIds, writingModes } from '../../project/preferences.js'
+import { storyView } from './story.js'
 import { proofView } from './proof.js'
 import { impactView } from './proposals.js'
 import { relationsView } from './relations.js'
@@ -214,6 +215,8 @@ export function workbench(s: Screen, page: Page) {
   if (page.kind === 'files') return fileView(s, page)
   if (!s.book) return library(s, page)
   switch (page.kind) {
+    case 'story':
+      return storyView(s, page)
     case 'proof':
       return proofView(s, page)
     case 'journal':

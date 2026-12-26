@@ -1,6 +1,7 @@
 import { network } from '../../knowledge/network.js'
 import { isEntityKind, templates } from '../../project/dossier.js'
 import { storyTracks } from '../../project/threads.js'
+import { storyText } from '../../project/history.js'
 import { reference } from './reader.js'
 import { implicit } from './dossier.js'
 import {
@@ -151,7 +152,10 @@ export function events(s: Screen, page: Extract<Page, { kind: 'events' }>) {
   const event = page.event && timeline.find((e) => e.id === page.event)
   if (event) {
     const who = head.project.entities?.find((e) => e.kind === 'character' && e.id === event.actor)
+    const lookup = new Map(head.project.entities?.map((e) => [e.kind + ':' + e.id, e.name]))
+    const beats = tracks.beats.get(event.id) ?? []
     const detail = [
+      ...beats.map((b) => storyText(b, (ref) => lookup.get(ref))),
       event.fragment?.detail,
       event.choice,
       event.goal && '目标　' + event.goal,
@@ -161,7 +165,7 @@ export function events(s: Screen, page: Extract<Page, { kind: 'events' }>) {
       .join('\n')
     return frame(
       s,
-      event.fragment?.title || event.id,
+      beats[0]?.title || event.fragment?.title || event.id,
       caption(
         [
           'T' + event.at,
@@ -173,6 +177,18 @@ export function events(s: Screen, page: Extract<Page, { kind: 'events' }>) {
           .join(' · ')
       ),
       ...prose(s, page, detail),
+      buttons(
+        button('前因与后果', s.goto({ kind: 'story', step: 'trace', event: event.id })),
+        !!event.fragment?.origin &&
+          button('关联主场景', s.goto({ kind: 'events', event: event.fragment.origin, lane: '' })),
+        !!event.fragment &&
+          event.status === 'success' &&
+          tracks.hidden(event) &&
+          !tracks.prose.has(event.id) &&
+          !tracks.beats.has(event.id) &&
+          head.project.actions.some((x) => x.id === event.id) &&
+          button('调整关联', s.goto({ kind: 'story', step: 'origin', event: event.id, items: [] }))
+      ),
       buttons(
         button('引用到对话', reference(s, { refs: ['event:' + event.id] }, '请用 world_read 复核这条事件。')),
         !!who && button('查看人物', s.goto({ kind: 'people', ref: 'character:' + who.id }))
@@ -194,7 +210,11 @@ export function events(s: Screen, page: Extract<Page, { kind: 'events' }>) {
           timeline.filter(tracks.hidden).length +
           ' 条'
       ),
-      buttons(button('全部事件', s.goto({ kind: 'events', lane: '' }))),
+      buttons(
+        button('全部事件', s.goto({ kind: 'events', lane: '' })),
+        button('查找事件', s.goto({ kind: 'story', step: 'lookup' })),
+        button('故事线进展', s.goto({ kind: 'story', step: 'ledger' }))
+      ),
       ...pages(
         s,
         page,
@@ -216,7 +236,7 @@ export function events(s: Screen, page: Extract<Page, { kind: 'events' }>) {
       filtered,
       (e) =>
         row(
-          e.fragment?.title || e.id,
+          tracks.beats.get(e.id)?.[0]?.title || e.fragment?.title || e.id,
           [tracks.hidden(e) && '场外', e.fragment?.detail, e.status !== 'success' && '未成功']
             .filter(Boolean)
             .join(' · '),

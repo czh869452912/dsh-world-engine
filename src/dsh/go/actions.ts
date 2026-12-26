@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { storyAction } from './story.js'
 import { proofAction } from './proof.js'
 import { sessionStep } from './journal.js'
 import { relationsAction } from './relations.js'
@@ -152,6 +153,8 @@ export class Navigation {
     }
     const flow: Flow = { ...s, read, run, go, finish }
     switch (cmd.op) {
+      case 'story':
+        return storyAction(flow, cmd)
       case 'proof':
         return proofAction(flow, cmd)
       case 'impact':

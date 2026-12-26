@@ -205,7 +205,7 @@ test('Go references resolve with world_read and cannot silently follow another l
   tap('创作台')
   tap('故事线与事件')
   tap('全部事件')
-  tap('e2')
+  tap('第2盏灯')
   assert.equal((await call('world_read', reference())).results[0].data.id, 'e2')
   tap('查看人物')
   assert.equal((await call('world_read', reference())).results[0].data.name, '林岚')
