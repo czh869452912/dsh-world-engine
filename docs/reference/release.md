@@ -13,7 +13,7 @@
 
 ## 生成附件
 
-1. 更新 `package.json`、锁文件、`locale/`、README 中的版本和下载地址。以实际验证过的宿主版本更新 `engines.dsh` 和 DSH peer 范围。美术资源的重建步骤见[工程说明](../../artwork/README.md)。
+1. 更新 `package.json`、锁文件、`locale/`、README 中的版本和下载地址。若改了插件标题或简介，先同步 `market/index.json` 中的双语文案，保留原版本列表。新版本的安装地址在运行包验证后生成。以实际验证过的宿主版本更新 `engines.dsh` 和 DSH peer 范围。美术资源的重建步骤见[工程说明](../../artwork/README.md)。
 2. 检查本次变更，先提交源码。执行下方命令。打包脚本从当前 `HEAD` 导出干净目录，运行 `npm ci` 和 `npm run verify`。本地书库、未提交的改动和已有的 `dist/` 不会进入导出目录。
 3. 在脚本打印的 `Assets` 目录核对四项附件。插件 `.tgz` 应包含清单、补丁、语言文件、图标、许可证和编译入口。美术 `.zip` 应含两份可直接打开的 Blender 场景。用断网浏览器打开 `.html` 并选择一个分支。用 `SHA256SUMS` 核对前三项的摘要。
 4. 脚本同时生成一个尚无标签的本地 Git 提交，输出为 `Runtime`。它只包含安装包里的文件，移除了开发依赖和构建命令。脚本不会创建标签或推送。可用 `git ls-tree -r --name-only <Runtime>` 检查，亦可用 `git show <Runtime>:package.json` 检查清单。
