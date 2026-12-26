@@ -114,6 +114,9 @@ export function studioView(s: Screen, p: Extract<Page, { kind: 'studio' }>) {
           button('新建作品', s.goto({ kind: 'profile', step: 'medium' })),
           button('本地试样', s.goto({ kind: 'samples', step: 'library' }))
         ),
+      !draft &&
+        !!project.passages.length &&
+        buttons(button('旧稿关联', s.goto({ kind: 'order', step: 'legacy' }))),
       ...pages(
         s,
         p,
@@ -285,6 +288,7 @@ export function studioView(s: Screen, p: Extract<Page, { kind: 'studio' }>) {
       button('编排详情', s.goto({ ...p, step: 'plan' })),
       button('来源节点', s.goto({ ...p, step: 'sources' }))
     ),
+    !draft && buttons(button('场次管理', s.goto({ kind: 'order', step: 'manage', ...scene }))),
     buttons(
       button('写稿材料与授权', s.goto({ ...p, step: 'brief' })),
       button('取材引文 ' + evidence.length, s.goto({ ...p, step: 'uses' }))
