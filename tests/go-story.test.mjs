@@ -3,6 +3,49 @@ import assert from 'node:assert/strict'
 import { fixture, findAction } from './go-fixture.mjs'
 import { blank } from '../dist/project/schema.js'
 
+test('Go creates typed result anchors without scheduling actions and preserves locked edits until confirmation', (t) => {
+  const { db, book, tap, text } = scenario(t)
+  const head = () => db.head(book).project
+  const original = head().actions
+  tap('故事锚点')
+  tap('添加锚点')
+  tap('时刻事实')
+  tap('潮水')
+  tap('低')
+  tap('强度 · 引导')
+  tap('锁定')
+  tap('关联故事线')
+  tap('账本')
+  tap('完成选择')
+  tap('填写锚点')
+  assert.match(tap('提交锚点待审', { title: '潮水回落', at: '1' }).toast, /待审/)
+  assert.equal(head().storyAnchors, undefined)
+  tap('采纳本稿')
+  tap('确认采纳')
+  const [a] = head().storyAnchors
+  assert.deepEqual(a.condition, { kind: 'fact', key: '潮水', equals: '低', at: 1 })
+  assert.deepEqual(a.tracks, ['secret'])
+  assert.equal(a.strength, 'locked')
+  tap('故事线与事件')
+  tap('故事锚点')
+  assert.match(text(), /已达成/)
+  tap('潮水回落')
+  tap('调整锚点')
+  tap('重选条件')
+  tap('事件发生')
+  tap('靠岸')
+  tap('填写锚点')
+  assert.match(tap('提交锚点待审', { from: '3', end: '1' }).toast, /整数/)
+  assert.match(tap('提交锚点待审', { from: '0', end: '1' }).toast, /待审/)
+  tap('采纳本稿')
+  assert.match(tap('确认采纳').toast, /锚点/)
+  assert.equal(head().storyAnchors[0].condition.kind, 'fact')
+  tap('确认采纳', { locks: '确认变更锚点' })
+  assert.equal(head().storyAnchors[0].condition.event, 'c')
+  assert.equal(head().storyAnchors[0].condition.before, 2)
+  assert.deepEqual(head().actions, original)
+})
+
 function scenario(t) {
   const f = fixture(t)
   const p = blank('码头')

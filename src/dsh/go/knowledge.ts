@@ -210,6 +210,7 @@ export function events(s: Screen, page: Extract<Page, { kind: 'events' }>) {
           timeline.filter(tracks.hidden).length +
           ' 条'
       ),
+      buttons(button('故事锚点', s.goto({ kind: 'anchors', step: 'list' }))),
       buttons(
         button('全部事件', s.goto({ kind: 'events', lane: '' })),
         button('查找事件', s.goto({ kind: 'story', step: 'lookup' })),
