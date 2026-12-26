@@ -1,3 +1,15 @@
+import { addRow, order } from './rows.js'
+import { filmMarkdown } from '../../project/film.js'
+import {
+  filmView,
+  filmAction,
+  filmOutput,
+  filmTitle,
+  filmTools,
+  filmControl,
+  type FilmPage,
+  type FilmCommand
+} from './film.js'
 import { sceneGaps } from '../../project/delivery.js'
 import { quoteText, usageEvidence } from '../../project/historyReview.js'
 import { scriptIndex, readableBlocks, matchesPages, unitById, unitSources } from '../../project/script.js'
@@ -38,12 +50,14 @@ export type WritePage = { kind: 'write' } & (
   | { step: 'main' | 'materials' | 'chapter' | 'preview' | 'check' }
   | { step: 'reports'; index?: number }
   | { step: 'item' | 'delete'; index: number }
+  | FilmPage
   | TextEdit
 )
 export type WriteCommand = { op: 'write' } & (
   | ({ step: 'open' } & Source)
   | { step: 'up' | 'down' | 'delete' | 'report'; index: number }
   | { step: 'chapter' }
+  | FilmCommand
   | { step: 'save'; draft: boolean }
   | TextEdit
 )
@@ -72,19 +86,6 @@ function open(f: Flow, c: Source) {
   }
   return f.go(writing)
 }
-function order(edit: WriteEdit, from: number, to?: number) {
-  const [block] = edit.rows.splice(from, 1)
-  const [key] = edit.origins.splice(from, 1)
-  if (to !== undefined) {
-    edit.rows.splice(to, 0, block)
-    edit.origins.splice(to, 0, key)
-  }
-}
-export function addRow(edit: WriteEdit, block: Blocks[number], position = edit.rows.length) {
-  if (edit.rows.length >= 100) throw Error('每场最多 100 项，请另开一场。')
-  edit.rows.splice(position, 0, block)
-  edit.origins.splice(position, 0, 0)
-}
 function citations(data: ReturnType<typeof source>, edit: WriteEdit) {
   const { view, index, work, unit, valid } = data
   const prior = usageEvidence(view.project, work, unit, index.pages)
@@ -105,20 +106,23 @@ function citations(data: ReturnType<typeof source>, edit: WriteEdit) {
 function output(work: Work, rows: Blocks) {
   if (work.module === 'novel') return { paragraphs: rows.map((r) => r.text) }
   if (work.module === 'comic') return { output: rows.map((r) => ({ image: r.text, dialogue: r.caption })) }
-  throw Error('请核对作品媒介')
+  return { output: filmOutput(work, rows) }
 }
 function review(work: Work, unit: Unit, edit: WriteEdit) {
   if (!edit.rows.length) return ['请先添加内容。']
   const result = { version: 'preview', basis: 'preview', blocks: edit.rows }
   return sceneGaps(work, { ...unit, result })
 }
-const itemName = (w: Work, i: number) => '第 ' + (i + 1) + (w.module === 'comic' ? ' 格' : ' 段')
+const itemName = (w: Work, i: number, b?: Blocks[number]) =>
+  (b && filmTitle(b, i)) || '第 ' + (i + 1) + (w.module === 'comic' ? ' 格' : ' 段')
 const fullText = (work: Work, unit: Unit, rows: Blocks) =>
-  rows
-    .map((b, i) =>
-      [work.module === 'comic' && itemName(work, i), b.text, b.caption].filter(Boolean).join('\n')
-    )
-    .join('\n\n')
+  ['screenplay', 'storyboard'].includes(work.module)
+    ? filmMarkdown(rows, unit.spec?.fps, true)
+    : rows
+        .map((b, i) =>
+          [work.module === 'comic' && itemName(work, i), b.text, b.caption].filter(Boolean).join('\n')
+        )
+        .join('\n\n')
 
 export function writeView(s: Screen, p: Extract<Page, { kind: 'write' }>) {
   const edit = s.edits.write
@@ -131,7 +135,9 @@ export function writeView(s: Screen, p: Extract<Page, { kind: 'write' }>) {
   }
   const { view, work, unit, index, approved } = data
   const rows = edit.rows
-  const comic = work.module === 'comic'
+  const comic = work.module === 'comic',
+    film = ['screenplay', 'storyboard'].includes(work.module)
+  if (p.step === 'film') return filmView(s, p, edit, work, unit)
   const reports = unitSources(unit, index).reports
   const textLink = (i: number, key: 'text' | 'caption' = 'text', append?: boolean) =>
     s.goto({ kind: 'write', step: 'text', index: i, key, append })
@@ -155,15 +161,17 @@ export function writeView(s: Screen, p: Extract<Page, { kind: 'write' }>) {
           button('读者消息 ' + edit.disclosed.length, s.goto({ kind: 'write', step: 'reports' })),
         work.id === 'main' && button('章名', s.goto({ kind: 'write', step: 'chapter' }))
       ),
-      buttons(
-        rows.length < 100 && button(comic ? '添加画格' : '添加段落', textLink(rows.length)),
-        !!rows.length && button('整场预览', s.goto({ kind: 'write', step: 'preview' }))
-      ),
+      film
+        ? filmControl(s, work, edit)
+        : buttons(
+            rows.length < 100 && button(comic ? '添加画格' : '添加段落', textLink(rows.length)),
+            !!rows.length && button('整场预览', s.goto({ kind: 'write', step: 'preview' }))
+          ),
       ...pages(
         s,
         p,
         rows,
-        (b, i) => row(itemName(work, i), b.text, s.goto(writingItem(i)), 'edit'),
+        (b, i) => row(itemName(work, i, b), b.text, s.goto(writingItem(i)), 'edit'),
         '请先核对本场材料和停笔位置。'
       )
     )
@@ -261,11 +269,19 @@ export function writeView(s: Screen, p: Extract<Page, { kind: 'write' }>) {
   if (!('index' in p)) throw Error('请重新选择稿件')
   const i = p.index,
     block = rows[i]
-  const label = itemName(work, i)
+  const label = itemName(work, i, block)
   if (p.step === 'text') {
     const text = block?.[p.key] ?? ''
     const { part, total } = textSlice(p.append ? '' : text, p.chunk)
-    const title = p.key === 'caption' ? '画格对白' : comic ? '画面' : '段落正文'
+    const title = film
+      ? p.key === 'caption'
+        ? '声音'
+        : '内容'
+      : p.key === 'caption'
+        ? '画格对白'
+        : comic
+          ? '画面'
+          : '段落正文'
     const required = p.key === 'text' || !!p.append
     return frame(
       s,
@@ -288,6 +304,7 @@ export function writeView(s: Screen, p: Extract<Page, { kind: 'write' }>) {
       ...prose(s, p, quoteText(block)),
       buttons(button('确认移除', s.action({ op: 'write', step: 'delete', index: i })))
     )
+  if (film) return filmTools(s, p, edit, work, unit, i, label)
   return frame(
     s,
     label,
@@ -311,10 +328,12 @@ export function writeAction(f: Flow, c: WriteCommand) {
   if (!edit) throw Error('请重新打开稿件')
   const data = source(f, edit)
   const { unit, work } = data
+  if (c.step === 'film') return filmAction(f, c, edit, work, unit)
   if (c.step === 'save') {
     const issues = review(work, unit, edit)
     if (!c.draft && issues.length) throw Error(issues[0])
     const { uses } = citations(data, edit)
+    if (work.module === 'screenplay' && edit.rows.length < 3) throw Error('请至少添加一条可表演内容')
     const ops = [
       {
         op: 'work.write',

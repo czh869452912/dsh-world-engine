@@ -298,7 +298,7 @@ export function studioView(s: Screen, p: Extract<Page, { kind: 'studio' }>) {
     heading('表达目标'),
     note(u.goal),
     caption('停笔　' + u.stop),
-    (w.module === 'novel' || w.module === 'comic') &&
+    ['novel', 'comic', 'screenplay'].includes(w.module) &&
       buttons(
         button(u.result ? '修订本场' : '开始写稿', s.action({ op: 'write', step: 'open', ...scene, draft }))
       ),
