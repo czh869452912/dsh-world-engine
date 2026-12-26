@@ -1,4 +1,5 @@
 import type { Library } from '../../project/store.js'
+import type { DossierPage, DossierCommand } from './dossier.js'
 import type { WritingMode } from '../../project/preferences.js'
 import type { LinePage, LineCommand } from './lines.js'
 import type { SketchPage, SketchCommand } from './sketch.js'
@@ -15,6 +16,7 @@ export type Sample = boolean | 'tide' | 'campus' | 'pact'
 export type Verdict = 'approve' | 'reject' | 'revise'
 export type Source = { request: string } | { task: string; step: number }
 export type Page = (
+  | DossierPage
   | LinePage
   | SketchPage
   | AtlasPage
@@ -35,6 +37,7 @@ export type Page = (
 ) & { offset?: number; part?: number }
 
 export type Command =
+  | DossierCommand
   | LineCommand
   | SketchCommand
   | AtlasCommand

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { dossierAction } from './dossier.js'
 import { changedLocks } from '../../project/anchors.js'
 import { dispatch } from '../remote.js'
 import { submission } from './review.js'
@@ -148,6 +149,8 @@ export class Navigation {
     }
     const flow: Flow = { ...s, read, run, go, finish }
     switch (cmd.op) {
+      case 'dossier':
+        return dossierAction(flow, cmd)
       case 'settings':
         return this.editor?.invoke(flow, cmd) ?? stale
       case 'continue':

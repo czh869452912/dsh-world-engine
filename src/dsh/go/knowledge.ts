@@ -2,6 +2,7 @@ import { network } from '../../knowledge/network.js'
 import { isEntityKind, templates } from '../../project/dossier.js'
 import { storyTracks } from '../../project/threads.js'
 import { reference } from './reader.js'
+import { implicit } from './dossier.js'
 import {
   button,
   buttons,
@@ -40,6 +41,7 @@ export function people(s: Screen, page: Extract<Page, { kind: 'people' }>) {
     return frame(
       s,
       '档案与关系',
+      buttons(button('新建档案', s.goto({ kind: 'dossier', step: 'types' }))),
       form(
         s.action({ op: 'search' }),
         '搜索档案',
@@ -59,7 +61,7 @@ export function people(s: Screen, page: Extract<Page, { kind: 'people' }>) {
             n.ref.startsWith('character:') ? 'user' : 'bookmark',
             category(n.ref)
           ),
-        key ? '没有匹配的档案。' : '尚无档案。可以先在对话里设定人物或地点。'
+        key ? '没有匹配的档案。' : '尚无档案。点「新建档案」登记人物、地点或其他设定。'
       )
     )
   }
@@ -72,8 +74,22 @@ export function people(s: Screen, page: Extract<Page, { kind: 'people' }>) {
       form(
         s.action({ op: 'edit', ref: current.ref }),
         '提交待审稿',
-        field(s.path('name'), '新名称', 80, false, current.name),
-        field(s.path('summary'), '新简介', 700, false, '留空保留原简介')
+        field(
+          s.path('name'),
+          '新名称',
+          80,
+          false,
+          current.name,
+          current.name.length <= 80 ? current.name : undefined
+        ),
+        field(
+          s.path('summary'),
+          '新简介',
+          700,
+          false,
+          '留空保留原简介',
+          current.summary && current.summary.length <= 700 ? current.summary : undefined
+        )
       )
     )
   }
@@ -95,8 +111,10 @@ export function people(s: Screen, page: Extract<Page, { kind: 'people' }>) {
       button('引用到对话', reference(s, { refs: [current.ref] }, '请用 world_read 核对以下档案和有效关系。')),
       !!current.registered && button('修改档案', s.goto({ kind: 'people', ref: current.ref, edit: true }))
     ),
+    !current.registered && implicit(s, current.ref, current.name),
     !!current.registered &&
       buttons(
+        button('档案字段', s.goto({ kind: 'dossier', step: 'profile', ref: current.ref })),
         button('档案素材', s.goto({ kind: 'media', step: 'list', ref: current.ref, request: head.request }))
       ),
     heading('关系记录 · ' + edges.length),

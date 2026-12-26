@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { applyBatch } from '../../application/operations.js'
 import type { Project } from '../../project/model.js'
 import { clip, type Desk, type Flow } from './ui.js'
 
@@ -23,3 +24,10 @@ export const proposeProject = (f: Flow, label: string, project: Project) =>
   propose(f, label, { op: 'propose', project })
 export const proposeProduction = (f: Flow, label: string, changes: object[]) =>
   propose(f, label, { op: 'production', changes })
+
+export function proposeEdits(f: Flow, label: string, changes: object[]) {
+  const { registry } = f.db
+  const ops = changes.map((change) => registry.parser('op').parse(change))
+  const updated = applyBatch(current(f).project, ops, randomUUID(), registry)
+  return proposeProject(f, label, updated.project)
+}

@@ -1,4 +1,5 @@
 import { modeIds, writingModes } from '../../project/preferences.js'
+import { dossierView } from './dossier.js'
 import { events, people } from './knowledge.js'
 import { reader, reference } from './reader.js'
 import { review } from './review.js'
@@ -209,6 +210,8 @@ export function workbench(s: Screen, page: Page) {
   if (page.kind === 'files') return fileView(s, page)
   if (!s.book) return library(s, page)
   switch (page.kind) {
+    case 'dossier':
+      return dossierView(s, page)
     case 'media':
       return mediaView(s, page)
     case 'manuscript':
