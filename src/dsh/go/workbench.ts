@@ -1,5 +1,6 @@
 import { journalView } from './journal.js'
 import { modeIds, writingModes } from '../../project/preferences.js'
+import { overviewView } from './overview.js'
 import { writeView } from './write.js'
 import { quotesView } from './quotes.js'
 import { arrangeView } from './arrange.js'
@@ -239,6 +240,8 @@ export function workbench(s: Screen, page: Page) {
   if (page.kind === 'files') return fileView(s, page)
   if (!s.book) return library(s, page)
   switch (page.kind) {
+    case 'overview':
+      return overviewView(s, page)
     case 'write':
       return writeView(s, page)
     case 'quotes':
@@ -392,6 +395,9 @@ export function workbench(s: Screen, page: Page) {
       ),
       row('审阅稿件', undefined, s.goto({ kind: 'queue' }), 'diff', s.pending.length + ' 份'),
       row('创作记录', '本会话的草稿步骤、送审与反馈', s.goto({ kind: 'journal', step: 'tasks' }), 'history'),
+      ...(s.base
+        ? [row('世界概览', '当前进展、将来安排和专题', s.goto({ kind: 'overview', step: 'main' }), 'history')]
+        : []),
       ...(s.base
         ? [
             row(

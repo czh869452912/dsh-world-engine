@@ -33,6 +33,7 @@ export type Sample = boolean | 'tide' | 'campus' | 'pact'
 export type Verdict = 'approve' | 'reject' | 'revise'
 export type Source = { request: string } | { task: string; step: number }
 export type Page = (
+  | import('./overview.js').OverviewPage
   | WritePage
   | QuotesPage
   | ArrangePage

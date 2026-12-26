@@ -43,7 +43,11 @@ export function journalView(s: Screen, p: Extract<Page, { kind: 'journal' }>) {
       s,
       history ? '草稿步骤' : '创作记录',
       caption(s.branch + ' · 仅本会话 · ' + tasks.length + (history ? ' 个步骤' : ' 项任务')),
-      !history && buttons(button('送审记录', s.goto({ kind: 'journal', step: 'entries' }))),
+      !history &&
+        buttons(
+          button('送审记录', s.goto({ kind: 'journal', step: 'entries' })),
+          button('操作记录', s.goto({ kind: 'overview', step: 'trace' }))
+        ),
       ...pages(
         s,
         p,

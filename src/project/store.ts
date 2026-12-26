@@ -855,6 +855,20 @@ export class Library {
   trace(book: string) {
     return this.db.prepare('SELECT * FROM world_trace WHERE book=? ORDER BY id DESC LIMIT 60').all(book)
   }
+  sessionTrace(book: string, session: string, offset: number, withRequest = false) {
+    return this.db
+      .prepare(
+        `SELECT id,source,base,request FROM world_trace
+       WHERE book=? AND session=? AND (?=0 OR request IS NOT NULL)
+       ORDER BY id DESC LIMIT 11 OFFSET ?`
+      )
+      .all(book, session, Number(withRequest), offset) as {
+      id: number
+      source: string
+      base: number | null
+      request: string | null
+    }[]
+  }
   // Filter at the storage boundary. A shared world can have several authors'
   // conversations, and their submissions can outlive the recent trace window.
   submissions(book: string, session: string) {
