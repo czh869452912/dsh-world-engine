@@ -160,18 +160,22 @@ try {
   }
   const invoke = async (sessionId, event, id = 'world', surface = 'panel') => {
     await delay(275) // Honour Go's per-plugin limit of four taps per second.
-    return (
-      await api('invoke', {
-        v: 1,
-        pkg,
-        id,
-        surface,
-        ...event,
-        userGesture: true,
-        locale: 'zh-CN',
-        scope: { sessionId, backend: 'dsh' }
-      })
-    ).effects
+    const result = await api('invoke', {
+      v: 1,
+      pkg,
+      id,
+      surface,
+      ...event,
+      userGesture: true,
+      locale: 'zh-CN',
+      scope: { sessionId, backend: 'dsh' }
+    })
+    assert.deepEqual(
+      result.issues,
+      [],
+      surface + '/' + id + ' returned bridge issues: ' + JSON.stringify(result.issues)
+    )
+    return result.effects
   }
   const tap = async (session, label, values) =>
     invoke(session, findAction(await view(session), label, values))
@@ -328,16 +332,32 @@ try {
   const mapButton = findAction(await view(a), '打开交互图谱')
   const showAtlas = await invoke(a, { ...mapButton, stream: welcome.conn })
   assert.equal(showAtlas[0].page, 'canvas:world-atlas')
+  send({ t: 'sub', sub: 'behind', pkg, id: 'world', scope: { sessionId: a, backend: 'dsh' } })
+  await waitFor(() => streams.has('behind'))
   send({ t: 'sub', sub: 'map', pkg, id: 'world-atlas', scope: { sessionId: a } })
   const model = await waitFor(() => received.find((m) => m.sub === 'map' && m.data?.nodes?.length)?.data)
   assert.equal(model.nodes[0].name, '林岚')
+  const effectsBefore = await invoke(
+    a,
+    { action: 'explore', value: { op: 'layer', layer: 'all', ticket: model.ticket }, stream: welcome.conn },
+    'world-atlas',
+    'canvas'
+  )
+  assert.deepEqual(effectsBefore, [])
+  const all = await waitFor(() => received.find((m) => m.sub === 'map' && m.data?.layer === 'all')?.data)
+  const beforeOpen = received.length
   const openNode = await invoke(
     a,
-    { action: 'explore', value: { op: 'open', ticket: model.ticket, index: 0 }, stream: welcome.conn },
+    {
+      action: 'explore',
+      value: { op: 'open', ticket: all.ticket, index: all.nodes.findIndex((n) => n.name === '林岚') },
+      stream: welcome.conn
+    },
     'world-atlas',
     'canvas'
   )
   assert.equal(openNode[0].page, 'panel:world')
+  await waitFor(() => received.slice(beforeOpen).some((m) => m.t === 'stale' && m.sub === 'behind'))
   findAction(await view(a), '打开档案')
   await tap(a, '创作台')
   await tap(a, '审阅稿件')

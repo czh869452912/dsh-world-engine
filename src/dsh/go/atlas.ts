@@ -522,7 +522,7 @@ export class AtlasFeed {
     }
     this.tick = tick
   }
-  handle(s: Desk, value: Record<string, unknown>): Page | Effect | undefined {
+  handle(s: Desk, value: Record<string, unknown>): Page | Effect | [] | undefined {
     if (
       !this.ticket ||
       value.ticket !== this.ticket ||
@@ -582,6 +582,8 @@ export class AtlasFeed {
       this.options.ref = ref
     } else return { toast: '请重新选择图中对象' }
     this.render(s)
-    return {}
+    // The data stream carries the new frame. An empty object would be
+    // interpreted as a malformed effect by the Go bridge.
+    return []
   }
 }

@@ -36,7 +36,10 @@ test('Go relation views use effective ties, delayed trust and ended links at the
 })
 
 test('Go offline canvas routes only current opaque node indices to the same author panel', (t) => {
-  const { db, tap, text, scope, handlers, session } = fixture(t, ['canvas'])
+  const refreshes = []
+  const { db, tap, text, scope, handlers, session } = fixture(t, ['canvas'], {
+    refresh: (panel, target) => refreshes.push([panel, target])
+  })
   db.createBound('a', pact('雾港同盟'))
   db.bind('b', db.bound('a'))
   tap('世界图谱')
@@ -46,10 +49,13 @@ test('Go offline canvas routes only current opaque node indices to the same auth
   const stop = canvas.data(scope, (data) => (message = data))
   const value = { ticket: message.ticket, op: 'open', index: 0, ref: 'character:伪造' }
   assert.equal(canvas.actions.explore(session('b').scope, { value }).open, undefined)
+  assert.deepEqual(refreshes, [])
   assert.equal(canvas.actions.explore(scope, { value }).open, 'panel:world')
+  assert.deepEqual(refreshes, [['world', scope]])
   assert.match(text(), /沈澄/)
   assert.doesNotMatch(text(), /伪造/)
-  canvas.actions.explore(scope, { value: { ...value, op: 'layer', layer: 'events' } })
+  assert.deepEqual(canvas.actions.explore(scope, { value: { ...value, op: 'layer', layer: 'events' } }), [])
+  assert.equal(refreshes.length, 1)
   assert.equal(message.layer, 'events')
   assert.equal(canvas.actions.explore(scope, { value }).open, undefined)
   assert.doesNotMatch(JSON.stringify(message), /diplomacy:stock/)

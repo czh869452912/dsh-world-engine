@@ -26,7 +26,7 @@ import { mentions, type Mention } from './mentions.js'
 // The optional bridge is provided by the Go host, never bundled into the
 // plugin. Only declare the protocol subset this adapter actually consumes.
 type Scope = { sessionId?: string; backend?: string }
-type Action = (scope: Scope, event: { value?: Record<string, unknown> }) => Effect | Promise<Effect>
+type Action = (scope: Scope, event: { value?: Record<string, unknown> }) => Effect | [] | Promise<Effect>
 type Feed = (scope: Scope, emit: (data: object | null) => void) => () => void
 type Surface = {
   view: (scope: Scope, caps?: { features?: string[] }) => Node
@@ -147,7 +147,7 @@ export function registerGo(
     return { ...desk(db, id), folder: folder?.(id) }
   }
   const on =
-    (fn: (s: Desk, value: Record<string, unknown>) => Effect): Action =>
+    (fn: (s: Desk, value: Record<string, unknown>) => Effect | []): Action =>
     (scope, event) => {
       try {
         const s = resolve(scope)
@@ -162,9 +162,16 @@ export function registerGo(
         return { toast: message }
       }
     }
+  const reveal = (s: Desk) => {
+    // A sheet underneath the canvas or a mounted session tab can share
+    // Go's view controller with the newly opened sheet. Its data revision
+    // won't change for navigation alone. Invalidate that session's view.
+    go.refresh(panel, { sessionId: s.session })
+    return openPanel
+  }
   const open = (s: Desk, page: Page = home) => {
     navigation(s.session).open(page)
-    return openPanel
+    return reveal(s)
   }
 
   // Only live subscribers poll the cheap SQLite change token. It also sees
@@ -365,7 +372,7 @@ export function registerGo(
             const result = feed.handle(s, value)
             if (result && 'kind' in result) {
               navigation(s.session).follow(s, result)
-              return openPanel
+              return reveal(s)
             }
             if (result) return result
           }
