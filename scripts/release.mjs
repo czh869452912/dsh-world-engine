@@ -47,6 +47,9 @@ for (const path of [
   pkg.exports['./client'],
   pkg.dsh.bundle.patch,
   pkg.icon,
+  'go-atlas/index.html',
+  'go-atlas/atlas.css',
+  'go-atlas/atlas.js',
   'LICENSE',
   'locale/en.json',
   'locale/zh.json'

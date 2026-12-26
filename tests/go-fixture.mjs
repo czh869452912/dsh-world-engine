@@ -78,7 +78,7 @@ export function findAction(view, label, fields = {}) {
   return { action: id, value: target.submit ? { ...args, values } : args }
 }
 
-export function fixture(t) {
+export function fixture(t, features = [], overrides = {}) {
   const db = new Library(':memory:')
   const allowed = new Set(['a', 'b', 'c'])
   const handlers = new Map()
@@ -86,11 +86,13 @@ export function fixture(t) {
   const dispose = registerGo(
     {
       panel: save,
+      canvas: save,
       dock: save,
       on: save,
       strip: (id, f) => save(id + '-feed', f),
       fence: (id, f) => save(id + '-view', f),
-      refresh() {}
+      refresh() {},
+      ...overrides
     },
     db,
     (scope) => (allowed.has(scope.sessionId) ? scope.sessionId : undefined)
@@ -102,7 +104,7 @@ export function fixture(t) {
   const session = (sessionId = 'a') => {
     const scope = { sessionId }
     const view = (id = 'world') => {
-      const tree = handlers.get(id).view(scope)
+      const tree = handlers.get(id).view(scope, { features })
       const raw = JSON.stringify(tree)
       if (sdk) {
         const { issues } = sdk.checkView(tree, { budget: 'panel', data: {} })

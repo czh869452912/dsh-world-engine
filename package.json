@@ -42,6 +42,7 @@
     "dist/plugins",
     "dist/sample",
     "dist/atlas.html",
+    "go-atlas",
     "src/engine/media.ts",
     "cordis.patch.yml",
     "locale",
@@ -87,9 +88,22 @@
   },
   "dshGo": {
     "v": 1,
+    "capabilities": ["canvas"],
     "title": { "zh": "世界创作", "en": "World Engine" },
     "icon": "book",
     "contributes": {
+      "canvases": [
+        {
+          "id": "world-atlas",
+          "title": { "zh": "世界图谱", "en": "World atlas" },
+          "icon": "fork",
+          "root": "go-atlas",
+          "entry": "index.html",
+          "placement": ["session.tab", "chat.panel"],
+          "presentation": "page",
+          "fallbackPanel": "world"
+        }
+      ],
       "composer.tools": [
         { "id": "world-open", "label": { "zh": "世界创作", "en": "World" }, "icon": "book" }
       ],
@@ -117,6 +131,7 @@
     "test:scale": "npm run build && node scripts/check-script-scale.mjs",
     "test:workspace": "npm run build && node scripts/check-native.mjs --workspace",
     "test:go": "npm run build && node scripts/check-go.mjs",
+    "test:go:atlas": "npm run build && node scripts/check-go-atlas.mjs",
     "test:pilot": "npm run build && node scripts/check-script-pilot.mjs",
     "verify": "npm run build && npm test",
     "studio": "npm run build && node dist/project/start.js",

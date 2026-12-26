@@ -2,6 +2,7 @@ import type { Library } from '../../project/store.js'
 import type { WritingMode } from '../../project/preferences.js'
 import type { LinePage, LineCommand } from './lines.js'
 import type { SketchPage, SketchCommand } from './sketch.js'
+import type { AtlasPage, AtlasCommand } from './atlas.js'
 
 // The client sees opaque, per-page actions. It never supplies a session,
 // book, base, approval flag, proposal, entity or tool payload to dispatch.
@@ -11,6 +12,7 @@ export type Source = { request: string } | { task: string; step: number }
 export type Page = (
   | LinePage
   | SketchPage
+  | AtlasPage
   | { kind: 'home' | 'shelf' | 'modes' | 'queue' | 'lines' | 'compose' }
   | { kind: 'create'; sample: Sample }
   | { kind: 'bind' | 'switch'; target: string; revision: number }
@@ -25,6 +27,7 @@ export type Page = (
 export type Command =
   | LineCommand
   | SketchCommand
+  | AtlasCommand
   | { op: 'page'; page: Page }
   | { op: 'back' }
   | { op: 'create'; sample: Sample }
@@ -51,6 +54,7 @@ export type Desk = {
   draft?: ReturnType<Library['liveDraft']>
 }
 export type Screen = Desk & {
+  features: readonly string[]
   action: (command: Command) => Link
   goto: (page: Page) => Link
   path: (name: string) => string

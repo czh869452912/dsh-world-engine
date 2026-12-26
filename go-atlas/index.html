@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <title>世界图谱</title>
+    <link rel="stylesheet" href="atlas.css" />
+    <script src="atlas.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div class="title"><strong id="book">世界图谱</strong><span id="version">等待宿主</span></div>
+        <select id="source" aria-label="查看稿件" hidden></select>
+        <button id="searchToggle" aria-label="搜索图谱">
+          <svg viewBox="0 0 24 24">
+            <circle cx="10" cy="10" r="6.6" />
+            <path d="m15 15 5 5" />
+          </svg>
+        </button>
+      </header>
+      <div id="searchbar" hidden>
+        <input
+          id="term"
+          type="search"
+          placeholder="查找名字、类别或关键词"
+          maxlength="60"
+          aria-label="关键词"
+        />
+        <button id="search">查找</button>
+      </div>
+      <nav aria-label="图层">
+        <button data-layer="relations">关系</button>
+        <button data-layer="groups">势力</button>
+        <button data-layer="events">事件</button>
+        <button data-layer="all">全部</button>
+      </nav>
+      <section id="stage" aria-label="交互图谱">
+        <div id="key"></div>
+        <svg id="chart" aria-label="选择节点查看联系" role="group"></svg>
+        <p id="empty" role="status">正在读取图谱…</p>
+        <div id="options">
+          <button id="mode" aria-label="切换立体和平面布局">3D</button>
+          <button id="fit" aria-label="复位视图">
+            <svg viewBox="0 0 24 24">
+              <path d="M4 9V4H9 M15 4H20V9 M4 15V20H9 M15 20H20V15" />
+              <circle cx="12" cy="12" r="3" />
+            </svg>
+          </button>
+        </div>
+        <div id="browse">
+          <button id="prev" aria-label="上一页">‹</button>
+          <span id="range"></span>
+          <button id="next" aria-label="下一页">›</button>
+          <button id="overview" hidden>全图</button>
+        </div>
+        <p id="error" role="alert" hidden></p>
+      </section>
+      <footer>
+        <div id="clock">
+          <output id="now" for="time">T0</output>
+          <button id="earlier" aria-label="上一刻">−</button>
+          <input type="range" id="time" aria-label="故事时刻" min="0" max="0" value="0" />
+          <button id="later" aria-label="下一刻">＋</button>
+        </div>
+        <section id="detail" hidden>
+          <div>
+            <span id="type"></span><strong id="name"></strong
+            ><button id="close" aria-label="收起详情">×</button>
+          </div>
+          <p id="summary"></p>
+          <div id="contacts"></div>
+          <div id="actions"><button id="focus">聚焦邻居</button><button id="open">查看详情</button></div>
+        </section>
+        <p id="guide">点选节点查看联系，拖动平移，双指缩放</p>
+      </footer>
+    </main>
+  </body>
+</html>

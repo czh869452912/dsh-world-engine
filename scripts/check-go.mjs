@@ -17,7 +17,7 @@ if (!go) throw Error('请用 DSH_GO_ROOT 指定 DSH Go 源码目录（含 runtim
 const bridge = file(resolve(go, 'runtime/bridge/dsh-go-bridge/lib/index.js'))
 const { checkView } = await import(file(resolve(go, 'sdk/plugin-kit/lib/view-check.js')))
 const caps =
-  'v=1&app=2.3.3&locale=zh-CN&surfaces=composer.strip,panels,composer.tools,message.fences,composer.docks&components=stack,row,text,metric,callout,list,actions,form,textField'
+  'v=1&app=2.3.3&locale=zh-CN&surfaces=composer.strip,panels,composer.tools,message.fences,composer.docks,canvases&features=canvas,open-params&components=stack,row,text,metric,callout,list,actions,form,textField'
 const home = mkdtempSync(join(tmpdir(), 'world-go-'))
 const env = { ...process.env, PATH: path, DSH_HOME: home, DSH_WORLD_DB: join(home, 'fixture.db') }
 delete env.DSH_WORLD_VIEWER
@@ -123,7 +123,14 @@ try {
   const plugin = (await api('contributions?' + caps)).plugins.find((x) => x.pkg === pkg)
   assert.equal(plugin?.state, 'ok')
   assert.deepEqual(plugin.issues, [])
-  for (const surface of ['composer.strip', 'composer.tools', 'panels', 'composer.docks', 'message.fences'])
+  for (const surface of [
+    'composer.strip',
+    'composer.tools',
+    'panels',
+    'composer.docks',
+    'message.fences',
+    'canvases'
+  ])
     assert.equal(plugin.contributes[surface]?.[0]?.ready, true, surface + ' not ready')
   await waitFor(() => existsSync(ids))
   const sessions = JSON.parse(readFileSync(ids, 'utf8'))
@@ -165,15 +172,17 @@ try {
   assert.match(JSON.stringify(await view(ordinary)), /主会话/)
   assert.match(JSON.stringify(await view(a)), /新建世界/)
   assert.match(JSON.stringify(await view(b)), /新建世界/)
-  console.log('PASS official DSH sessions, preset guard, 5 native surfaces')
+  const files = await api('canvas/' + pkg + '/world-atlas/_manifest')
+  assert.deepEqual(files.files.map((f) => f.path).sort(), ['atlas.css', 'atlas.js', 'index.html'])
+  console.log('PASS official DSH sessions, preset guard and native surfaces')
   socket = new WebSocket(url.origin.replace('http:', 'ws:') + '/dsh-go/v1/stream', { headers: { cookie } })
   const received = []
   socket.addEventListener('message', (e) => received.push(JSON.parse(e.data)))
   await waitFor(() => socket.readyState === 1)
   const send = (message) => socket.send(JSON.stringify(message))
-  send({ t: 'hello', v: [1], locale: 'zh-CN', features: ['open-params'] })
+  send({ t: 'hello', v: [1], locale: 'zh-CN', features: ['open-params', 'canvas'] })
   const welcome = await waitFor(() => received.find((m) => m.t === 'welcome'))
-  const starter = await api('views/' + pkg + '/world-dock?' + caps + '&features=open-params')
+  const starter = await api('views/' + pkg + '/world-dock?' + caps)
   const start = findAction(check(starter.view, starter.data), '新建世界创作会话')
   const launch = () => invoke(undefined, { ...start, stream: welcome.conn }, 'world-dock', 'composer.docks')
   const opened = (await launch())[0]
@@ -251,6 +260,23 @@ try {
   assert.equal(db.lines(db.bound(a))[1].name, '港口')
   assert.equal(db.head(db.bound(a)).base, 0)
   console.log('PASS native trial and explicit branch confirmation')
+  await tap(a, '创作台')
+  await tap(a, '世界图谱')
+  const mapButton = findAction(await view(a), '打开交互图谱')
+  const showAtlas = await invoke(a, { ...mapButton, stream: welcome.conn })
+  assert.equal(showAtlas[0].page, 'canvas:world-atlas')
+  send({ t: 'sub', sub: 'map', pkg, id: 'world-atlas', scope: { sessionId: a } })
+  const model = await waitFor(() => received.find((m) => m.sub === 'map' && m.data?.nodes?.length)?.data)
+  assert.equal(model.nodes[0].name, '林岚')
+  const openNode = await invoke(
+    a,
+    { action: 'explore', value: { op: 'open', ticket: model.ticket, index: 0 }, stream: welcome.conn },
+    'world-atlas',
+    'canvas'
+  )
+  assert.equal(openNode[0].page, 'panel:world')
+  findAction(await view(a), '打开档案')
+  console.log('PASS offline atlas resources, subscribed map and native node drill-down')
   const long = opened.params.sessionId
   db.createBound(long, project(1000).project)
   const snapshot = db.head(db.bound(long))

@@ -5,6 +5,7 @@ import { submission } from './review.js'
 import { clip, home, type Command, type Desk, type Page, type Screen, type Flow, type Effect } from './ui.js'
 import { lineAction } from './lines.js'
 import { sketchAction } from './sketch.js'
+import { atlasAction } from './atlas.js'
 import { revisionText, workbench } from './workbench.js'
 
 export type { Effect } from './ui.js'
@@ -85,7 +86,7 @@ export class Navigation {
     return status?.report?.attempt ?? status?.cursor ?? 'waiting'
   }
 
-  render(s: Desk) {
+  render(s: Desk, features: readonly string[] = []) {
     this.sync(s)
     const current = new Map<string, Command>()
     const existing = new Map(Array.from(this.tickets, ([id, cmd]) => [JSON.stringify(cmd), id]))
@@ -95,7 +96,7 @@ export class Navigation {
       return { id: 'run', args: { ticket } }
     }
     const view = workbench(
-      { ...s, action, goto: (page) => action({ op: 'page', page }), path: this.path },
+      { ...s, features, action, goto: (page) => action({ op: 'page', page }), path: this.path },
       this.page
     )
     this.tickets = current
@@ -126,6 +127,8 @@ export class Navigation {
     }
     const flow: Flow = { ...s, read, run, go, finish }
     switch (cmd.op) {
+      case 'atlas':
+        return atlasAction(flow, cmd)
       case 'line':
         return lineAction(flow, cmd)
       case 'sketch':

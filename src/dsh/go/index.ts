@@ -18,7 +18,8 @@ import {
   type Node,
   type Page
 } from './ui.js'
-import { desk } from './workbench.js'
+import { desk } from './desk.js'
+import { AtlasFeed } from './atlas.js'
 
 // The optional bridge is provided by the Go host, never bundled into the
 // plugin. Only declare the protocol subset this adapter actually consumes.
@@ -32,6 +33,7 @@ type Surface = {
 }
 type SessionController = { create(input: { agentPreset: 'world' }): Promise<{ sessionId: string }> }
 type Bridge = {
+  canvas?(id: string, spec: Omit<Surface, 'view'>): void
   panel(id: string, spec: Surface): void
   dock?(id: string, spec: Surface): void
   strip(id: string, feed: Feed): void
@@ -233,7 +235,7 @@ export function registerGo(
     return { toast: '请先选择「世界创作」预设并发送第一条消息' }
   }
   const view =
-    (fn: (s: Desk) => Node): Surface['view'] =>
+    (fn: (s: Desk, features: readonly string[]) => Node): Surface['view'] =>
     (scope, caps) => {
       try {
         if (canStart(scope)) {
@@ -249,7 +251,7 @@ export function registerGo(
           )
         }
         const s = resolve(scope)
-        return s ? fn(s) : inactive()
+        return s ? fn(s, caps?.features ?? []) : inactive()
       } catch {
         return stack(
           '世界创作',
@@ -270,7 +272,7 @@ export function registerGo(
     on((s) => open(s, initial(s)))
   )
   go.panel(panel, {
-    view: view((s) => navigation(s.session).render(s)),
+    view: view((s, features) => navigation(s.session).render(s, features)),
     data: feed(panel),
     actions: { run: on((s, value) => navigation(s.session).invoke(s, value)), reset, start }
   })
@@ -285,6 +287,41 @@ export function registerGo(
       start
     }
   })
+  if (go.canvas) {
+    const maps = new Set<AtlasFeed>()
+    go.canvas('world-atlas', {
+      data(scope, emit) {
+        const feed = new AtlasFeed(emit)
+        maps.add(feed)
+        const update = () => {
+          try {
+            feed.update(authorize(scope), db)
+          } catch {
+            feed.clear()
+          }
+        }
+        update()
+        const timer = setInterval(update, 950)
+        timer.unref()
+        const stop = () => {
+          if (!subscriptions.delete(stop)) return
+          clearInterval(timer)
+          maps.delete(feed)
+        }
+        subscriptions.set(stop, scope.sessionId)
+        return stop
+      },
+      actions: {
+        explore: on((s, value) => {
+          for (const feed of maps) {
+            const result = feed.handle(s, value)
+            if (result) return 'kind' in result ? open(s, result) : result
+          }
+          return { toast: '图谱已更新，请重新选择' }
+        })
+      }
+    })
+  }
   if (go.fence) {
     go.fence(receipt, ({ content }, scope) => {
       const request = content.trim()

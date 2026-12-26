@@ -1,10 +1,10 @@
 import { modeIds, writingModes } from '../../project/preferences.js'
-import type { Library } from '../../project/store.js'
 import { events, people } from './knowledge.js'
 import { reader, reference } from './reader.js'
 import { review } from './review.js'
 import { lineView } from './lines.js'
 import { sketchView } from './sketch.js'
+import { atlasView } from './atlas.js'
 import {
   button,
   buttons,
@@ -24,25 +24,6 @@ import {
   type Sample,
   type Screen
 } from './ui.js'
-
-export function desk(db: Library, session: string): Desk {
-  const info = db.summary(session)
-  if (!('book' in info))
-    return { db, session, book: '', base: 0, title: '', branch: '', mode: info.writingMode, pending: [] }
-  const book = info.book
-  const base = Number(info.version)
-  return {
-    db,
-    session,
-    book,
-    base,
-    title: String(info.world ?? ''),
-    branch: String(info.branch ?? ''),
-    mode: info.writingMode,
-    pending: book ? db.submissions(book, session) : [],
-    draft: book ? db.liveDraft(book, session, base) : undefined
-  }
-}
 
 export const revisionText = (s: Desk, revision: { task: string; step: number }) =>
   '修订草稿\n' +
@@ -217,6 +198,8 @@ function compose(s: Screen) {
 export function workbench(s: Screen, page: Page) {
   if (!s.book) return library(s, page)
   switch (page.kind) {
+    case 'atlas':
+      return atlasView(s, page)
     case 'sketch':
     case 'report':
       return sketchView(s, page)
@@ -320,6 +303,7 @@ export function workbench(s: Screen, page: Page) {
       row('创作倾向', undefined, s.goto({ kind: 'modes' }), 'settings', writingModes[s.mode].title),
       row('审阅稿件', undefined, s.goto({ kind: 'queue' }), 'diff', s.pending.length + ' 份'),
       row('档案与关系', '查找人物、地点和势力，沿关系浏览', s.goto({ kind: 'people' }), 'team'),
+      row('世界图谱', '查看关系、势力、事件与全部资料', s.goto({ kind: 'atlas' }), 'fork'),
       row('故事线与事件', '追踪明暗线与场外进展', s.goto({ kind: 'events' }), 'history'),
       row('世界线与版本', undefined, s.goto({ kind: 'lines' }), 'fork', clip(s.branch, 12))
     ])
