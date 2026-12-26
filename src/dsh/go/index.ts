@@ -20,6 +20,7 @@ import {
 } from './ui.js'
 import { desk } from './desk.js'
 import { AtlasFeed } from './atlas.js'
+import { protectCanvasBytes } from './transport.js'
 import { mentions, type Mention } from './mentions.js'
 
 // The optional bridge is provided by the Go host, never bundled into the
@@ -102,6 +103,7 @@ export function installGo(ctx: Context) {
   // of Go. Cordis owns all registrations and unmounts them with the bridge.
   ctx.inject(['dshGo', 'sessions', 'agentPresets', 'sessionController', 'worldProject'], (c) => {
     const host = c as Context & { dshGo: Bridge; sessionController: SessionController }
+    if (host.dshGo.canvas) protectCanvasBytes(c)
     const dispose = registerGo(
       host.dshGo,
       c.worldProject.db,

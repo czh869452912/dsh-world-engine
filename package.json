@@ -182,11 +182,13 @@
     "@deepseek-ai/dsh-system-prompt": "0.3.0-rc.1",
     "@deepseek-ai/dsh-tool-registry-native": "0.3.0-rc.1",
     "@types/node": "22.18.0",
+    "@types/on-headers": "1.0.4",
     "esbuild": "0.25.12",
     "playwright-core": "^1.56.1",
     "typescript": "5.9.3"
   },
   "dependencies": {
+    "on-headers": "1.1.0",
     "three": "0.186.1",
     "zod": "3.25.76",
     "zod4": "npm:zod@^4.6.6"

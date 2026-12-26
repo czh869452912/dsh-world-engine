@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawn, execFileSync } from 'node:child_process'
 import { once } from 'node:events'
+import { get } from 'node:http'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -179,6 +180,33 @@ try {
   assert.match(JSON.stringify(await view(b)), /新建世界/)
   const files = await api('canvas/' + pkg + '/world-atlas/_manifest')
   assert.deepEqual(files.files.map((f) => f.path).sort(), ['atlas.css', 'atlas.js', 'index.html'])
+  // Unlike fetch(), Go's bounded binary download preserves Content-Encoding
+  // bytes. Its loopback cache replays only the MIME type to the WebView.
+  for (const item of files.files) {
+    const route =
+      '/dsh-go/v1/canvas/' + pkg.split('/').map(encodeURIComponent).join('/') + '/world-atlas/' + item.path
+    const raw = await new Promise((ok, fail) =>
+      get(
+        url.origin + route,
+        {
+          headers: { cookie, 'accept-encoding': 'gzip' },
+          signal: AbortSignal.timeout(15000)
+        },
+        ok
+      ).on('error', fail)
+    )
+    assert.equal(raw.statusCode, 200)
+    assert.equal(raw.headers['content-encoding'], undefined, item.path + ' must reach WebView as-is')
+    assert.match(raw.headers['cache-control'], /no-transform/)
+    const bytes = []
+    for await (const part of raw) bytes.push(part)
+    assert.equal(Buffer.concat(bytes).length, item.bytes)
+    assert.ok(
+      Buffer.concat(bytes).equals(readFileSync(join('go-atlas', item.path))),
+      item.path + ' differs from the installed bytes'
+    )
+  }
+  console.log('PASS Go binary cache receives byte-identical uncompressed canvas files')
   console.log('PASS official DSH sessions, preset guard and native surfaces')
   socket = new WebSocket(url.origin.replace('http:', 'ws:') + '/dsh-go/v1/stream', { headers: { cookie } })
   const received = []
