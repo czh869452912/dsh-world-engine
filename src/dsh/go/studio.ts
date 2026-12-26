@@ -43,7 +43,7 @@ export const mediaNames: Record<string, string> = {
   comic: '漫画'
 }
 export const medium = (w: Work) => (Object.hasOwn(mediaNames, w.module) ? mediaNames[w.module] : w.module)
-const labels = {
+export const materialLabels = {
   scene: '取材范围',
   instructions: '写法要求',
   format: '交稿格式',
@@ -166,7 +166,10 @@ export function studioView(s: Screen, p: Extract<Page, { kind: 'studio' }>) {
       report.complete
         ? note('结构齐备，请继续核对剧情与表达。')
         : note('阶段稿 · ' + report.issues[0].reason, 'warn'),
-      !draft && buttons(button('作品与文风', s.goto({ kind: 'profile', step: 'overview', work: w.id }))),
+      buttons(
+        button('新编场次', s.action({ op: 'arrange', step: 'open', work: w.id, draft })),
+        !draft && button('作品与文风', s.goto({ kind: 'profile', step: 'overview', work: w.id }))
+      ),
       !!remaining.length &&
         buttons(
           button(
@@ -205,7 +208,7 @@ export function studioView(s: Screen, p: Extract<Page, { kind: 'studio' }>) {
     }
     const { brief, token, allowed } = preview
     const raw = p.step === 'raw'
-    const body = raw ? JSON.stringify(brief, null, 2) : describe(brief, labels)
+    const body = raw ? JSON.stringify(brief, null, 2) : describe(brief, materialLabels)
     return frame(
       s,
       '写稿材料',
@@ -229,7 +232,7 @@ export function studioView(s: Screen, p: Extract<Page, { kind: 'studio' }>) {
   }
   if (p.step === 'plan') {
     const { result, selection, ...plan } = u
-    return frame(s, '编排详情', info, ...prose(s, p, describe(plan, labels)))
+    return frame(s, '编排详情', info, ...prose(s, p, describe(plan, materialLabels)))
   }
   if (p.step === 'sources') {
     const rows = scriptTimeline(index)
@@ -291,7 +294,10 @@ export function studioView(s: Screen, p: Extract<Page, { kind: 'studio' }>) {
       button('编排详情', s.goto({ ...p, step: 'plan' })),
       button('来源节点', s.goto({ ...p, step: 'sources' }))
     ),
-    !draft && buttons(button('场次管理', s.goto({ kind: 'order', step: 'manage', ...scene }))),
+    buttons(
+      button('调整编排', s.action({ op: 'arrange', step: 'open', ...scene, draft })),
+      !draft && button('场次管理', s.goto({ kind: 'order', step: 'manage', ...scene }))
+    ),
     buttons(
       button('写稿材料与授权', s.goto({ ...p, step: 'brief' })),
       button('取材引文 ' + evidence.length, s.goto({ ...p, step: 'uses' }))

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { arrangeAction } from './arrange.js'
 import { stageAction } from './stage.js'
 import { scriptAction } from './script.js'
 import { orderAction } from './order.js'
@@ -31,7 +32,7 @@ export type { Effect } from './ui.js'
 
 export const stale: Effect = { toast: '页面已更新，请核对后重新操作', refresh: true }
 const inserted = (insert: string): Effect => ({ insert, toast: '已填入输入框，请核对后发送' })
-const isEditor = (page: Page) => ['stage'].includes(page.kind)
+const isEditor = (page: Page) => ['stage', 'arrange'].includes(page.kind)
 
 // A conversation can be opened on several screens. Keep the same tickets on
 // identical renders and retire the entire page on navigation or a write.
@@ -79,10 +80,11 @@ export class Navigation {
     }
     const replace =
       page.kind === prior.kind &&
-      ((prior.kind === 'reader' &&
-        page.kind === 'reader' &&
-        prior.section === page.section &&
-        (prior.item === undefined) === (page.item === undefined)) ||
+      ((prior.kind === 'arrange' && prior.step === 'initial') ||
+        (prior.kind === 'reader' &&
+          page.kind === 'reader' &&
+          prior.section === page.section &&
+          (prior.item === undefined) === (page.item === undefined)) ||
         (prior.kind === 'review' && page.kind === 'review' && prior.detail === page.detail) ||
         (prior.kind === 'people' &&
           page.kind === 'people' &&
@@ -178,6 +180,8 @@ export class Navigation {
     }
     const flow: Flow = { ...s, edits: this.edits, read, run, go, finish }
     switch (cmd.op) {
+      case 'arrange':
+        return arrangeAction(flow, cmd)
       case 'stage':
         return stageAction(flow, cmd)
       case 'script':

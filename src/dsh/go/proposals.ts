@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { editTask } from '../../application/tasks.js'
+import { candidate, editTask } from '../../application/tasks.js'
 import { sessionStep, type Target } from './journal.js'
 import { applyBatch } from '../../application/operations.js'
 import { changedBasis, productionIssues } from '../../project/productionReview.js'
@@ -46,13 +46,17 @@ export const proposeProduction = (f: Flow, label: string, changes: object[]) =>
 
 // Multi-step repairs must keep the author's existing checks and never
 // auto-accept fresh provenance for an old result.
-export function productionStep(f: Flow, label: string, operations: object[], draft?: Target) {
-  current(f)
+export function productionSource(f: Desk, draft?: Target) {
   if (draft) {
     const row = sessionStep(f, draft)
     if (!row || row.latest !== draft.step || row.base !== f.base || row.proposal)
       throw Error('草稿已变，请重新选择最新一步')
+    return candidate(f.db, f.book, draft.task, draft.step)
   }
+  return current(f)
+}
+export function productionStep(f: Flow, label: string, operations: object[], draft?: Target) {
+  productionSource(f, draft)
   const { task, step } = editTask(
     f.db,
     f.book,
