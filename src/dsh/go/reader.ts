@@ -4,7 +4,19 @@ import { candidate } from '../../application/tasks.js'
 import { unitTitle } from '../../project/chronology.js'
 import { storyText } from '../../project/history.js'
 import { readableBlocks, scriptIndex, scriptTimeline } from '../../project/script.js'
-import { button, buttons, caption, frame, note, pages, prose, row, type Page, type Screen } from './ui.js'
+import {
+  button,
+  buttons,
+  caption,
+  frame,
+  note,
+  pages,
+  prose,
+  row,
+  type Desk,
+  type Page,
+  type Screen
+} from './ui.js'
 
 export function reference(s: Screen, context: object, instruction: string) {
   const text = instruction + '\n' + JSON.stringify({ line: s.book, base: s.base, ...context }) + '\n'
@@ -13,7 +25,7 @@ export function reference(s: Screen, context: object, instruction: string) {
 
 type Reading = Extract<Page, { kind: 'reader' }>
 
-function snapshot(s: Screen, source: Reading['source'], archive?: boolean) {
+export function readingSnapshot(s: Desk, source: Reading['source'], archive?: boolean) {
   if (!source) return s.db.head(s.book)
   if (archive) {
     if ('request' in source) {
@@ -38,7 +50,7 @@ type Entry = { title: string; detail: string; read: () => string; context: objec
 
 export function reader(s: Screen, page: Reading) {
   const { source, section, item } = page
-  const view = snapshot(s, source, page.archive)
+  const view = readingSnapshot(s, source, page.archive)
   if (!view) return frame(s, '阅读', note(source ? '草稿已更新，请重新打开。' : '采纳首稿后可在这里阅读。'))
   const p = view.project
   const index = scriptIndex(view)
@@ -68,6 +80,8 @@ export function reader(s: Screen, page: Reading) {
       s,
       origin + ' · 阅读',
       caption(s.title + '　' + s.branch + '　T' + view.through),
+      !!source &&
+        buttons(button('本稿图谱', s.goto({ kind: 'atlas', origin: { source, archive: page.archive } }))),
       ...pages(
         s,
         page,

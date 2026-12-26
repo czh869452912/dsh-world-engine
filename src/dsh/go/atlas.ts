@@ -3,9 +3,9 @@ import { graph } from '../../knowledge/graph.js'
 import { network } from '../../knowledge/network.js'
 import { frame as relationshipFrame } from '../../knowledge/frame.js'
 import { isEntityKind, templates } from '../../project/dossier.js'
-import { candidate } from '../../application/tasks.js'
 import type { Library } from '../../project/store.js'
-import { reference } from './reader.js'
+import { readingSnapshot, reference } from './reader.js'
+import { sessionStep } from './journal.js'
 import {
   button,
   buttons,
@@ -23,6 +23,7 @@ import {
   type Desk,
   type Screen,
   type Page,
+  type Source as Manuscript,
   type Flow,
   type Effect
 } from './ui.js'
@@ -31,8 +32,15 @@ import { desk } from './desk.js'
 const layers = { relations: '关系', groups: '势力', events: '事件', all: '全部' }
 type Layer = keyof typeof layers
 type Filter = { layer?: Layer; at?: number; query?: string; ref?: string; offset?: number }
-export type AtlasPage = { kind: 'atlas' } & Filter
-export type AtlasCommand = { op: 'atlas'; step: 'filter' | 'canvas'; layer?: Layer; through?: number }
+type Origin = { version: string } | { source: Manuscript; archive?: boolean }
+export type AtlasPage = { kind: 'atlas'; origin?: Origin } & Filter
+export type AtlasCommand = {
+  op: 'atlas'
+  step: 'filter' | 'canvas'
+  layer?: Layer
+  through?: number
+  origin?: Origin
+}
 type Person = { ref: string; title: string; type: string; detail: string; at?: number }
 type Link = { from: string; to: string; label: string; at?: number; detail?: string; event?: string }
 const kind = (type: string) =>
@@ -192,11 +200,44 @@ function project(s: Desk, view: Parameters<typeof graph>[0], filter: Filter) {
   return { at, layer, rows, index, edges, rank, contacts, selected }
 }
 
+function snapshot(s: Desk, origin?: Origin) {
+  if (!s.book) return
+  if (!origin) {
+    const view = s.db.head(s.book)
+    if (view) return { view, base: view.base + 1, title: '正史 v' + (view.base + 1) }
+    return
+  }
+  if ('version' in origin) {
+    const view = s.db.ancestor(s.book, origin.version)
+    return { view, base: view.base + 1, title: view.project.branch + ' v' + (view.base + 1) }
+  }
+  const { source, archive } = origin
+  const view = readingSnapshot(s, source, archive)
+  if (!view) return
+  const row =
+    'request' in source
+      ? s.db.sessionEntries(s.book, s.session, !archive, source.request)[0]
+      : sessionStep(s, source)
+  if (!row) return
+  const title =
+    'task' in row
+      ? (archive ? '历史草稿' : '在写草稿') + ' · 第 ' + row.step + ' 步'
+      : (archive ? '历史送审稿' : '待审稿') + ' · ' + clip(row.label, 22)
+  return { view, base: row.base, title: title + (row.base ? ' · 基于 v' + row.base : ' · 首稿') }
+}
+
 export function atlasView(s: Screen, page: Extract<Page, { kind: 'atlas' }>) {
-  const view = s.db.head(s.book)
-  if (!view) return frame(s, '世界图谱', note('采纳首稿后可查看正史图谱。'))
+  const current = snapshot(s, page.origin)
+  if (!current)
+    return frame(
+      s,
+      '世界图谱',
+      note(page.origin ? '稿件状态已变化，请返回重新选择。' : '采纳首稿后可查看正史图谱。')
+    )
+  const { view } = current
   const { at, layer, rows, contacts, index, rank, selected: n } = project(s, view, page)
-  const info = '正史 v' + s.base + '　T' + at + ' / ' + view.through + '　作者视角'
+  const info =
+    current.title + '　T' + at + ' / ' + view.through + '　作者视角' + (page.origin ? ' · 只读' : '')
   const canvas =
     s.features.includes('canvas') &&
     buttons(button('打开交互图谱', s.action({ op: 'atlas', step: 'canvas' })))
@@ -208,25 +249,27 @@ export function atlasView(s: Screen, page: Extract<Page, { kind: 'atlas' }>) {
       n.title,
       caption(kind(n.type) + ' · ' + info),
       ...prose(s, page, n.detail || '尚无简介'),
-      buttons(
-        button(
-          '引用到对话',
-          reference(s, { refs: [n.ref], at }, '请先用 world_read 按指定时刻核对这个对象。')
-        ),
-        n.type === 'event' &&
+      !page.origin &&
+        buttons(
           button(
-            '定位此事件',
-            s.goto({
-              kind: 'lens',
-              step: 'selection',
-              focus: { kind: 'event', key: n.ref.slice(6), viewer: '', time: at, base: s.base }
-            })
+            '引用到对话',
+            reference(s, { refs: [n.ref], at }, '请先用 world_read 按指定时刻核对这个对象。')
           ),
-        latest &&
-          (isEntityKind(n.type)
-            ? button('打开档案', s.goto({ kind: 'people', ref: n.ref }))
-            : n.type === 'event' && button('查看事件', s.goto({ kind: 'events', event: n.ref.slice(6) })))
-      ),
+          n.type === 'event' &&
+            button(
+              '定位此事件',
+              s.goto({
+                kind: 'lens',
+                step: 'selection',
+                focus: { kind: 'event', key: n.ref.slice(6), viewer: '', time: at, base: s.base }
+              })
+            ),
+          latest &&
+            (isEntityKind(n.type)
+              ? button('打开档案', s.goto({ kind: 'people', ref: n.ref }))
+              : n.type === 'event' && button('查看事件', s.goto({ kind: 'events', event: n.ref.slice(6) })))
+        ),
+      canvas,
       heading('联系 · ' + related.length),
       ...pages(
         s,
@@ -247,7 +290,7 @@ export function atlasView(s: Screen, page: Extract<Page, { kind: 'atlas' }>) {
       )
     )
   }
-  const change = (layer: Layer) => s.goto({ kind: 'atlas', at, layer })
+  const change = (layer: Layer) => s.goto({ kind: 'atlas', at, layer, origin: page.origin })
   return frame(
     s,
     '世界图谱',
@@ -256,10 +299,17 @@ export function atlasView(s: Screen, page: Extract<Page, { kind: 'atlas' }>) {
     buttons(button('人物关系', change('relations')), button('势力与任职', change('groups'))),
     buttons(button('事件与因果', change('events')), button('全部资料', change('all'))),
     form(
-      s.action({ op: 'atlas', step: 'filter', layer, through: view.through }),
+      s.action({ op: 'atlas', step: 'filter', layer, through: view.through, origin: page.origin }),
       '按时刻查找',
-      field(s.path('query'), '名称、类别或关键词', 60, false, '全部对象'),
-      field(s.path('at'), '截至时刻', 7, false, String(view.through))
+      field(s.path('query'), '名称、类别或关键词', 60, false, '全部对象', page.query),
+      field(
+        s.path('at'),
+        '截至时刻',
+        7,
+        false,
+        String(view.through),
+        page.at !== undefined ? String(at) : undefined
+      )
     ),
     heading(layers[layer] + ' · ' + rows.length + ' 项' + (page.query ? '　' + page.query : '')),
     ...pages(
@@ -282,37 +332,39 @@ export function atlasAction(f: Flow, cmd: AtlasCommand): Effect {
   if (cmd.step === 'canvas') return { open: 'canvas:world-atlas' }
   return f.go({
     kind: 'atlas',
+    origin: cmd.origin,
     layer: cmd.layer,
     query: f.read('query', 60),
     at: integer(f.read('at', 7), 0, cmd.through!, cmd.through!)
   })
 }
-type Source = 'canon' | 'pending' | 'draft'
-type Options = Filter & { source?: Source }
-function resolveSource(s: Desk, source: Source = 'canon') {
+type Source = 'canon' | 'pending' | 'draft' | 'picked'
+type Options = Filter & { source?: Source; origin?: Origin }
+function selectedOrigin(s: Desk, { source, origin }: Options): Origin | undefined {
   if (source === 'pending') {
     const p = s.pending.find((p) => p.base === s.base)
-    if (!p) return
-    const entry = s.db.read(p.request)
-    if (entry.book === s.book && entry.status === 'pending') return entry
+    if (p) return { source: { request: p.request } }
   } else if (source === 'draft') {
-    if (s.draft && !s.draft.proposal) return candidate(s.db, s.book, s.draft.task, s.draft.step)
-  } else return s.db.head(s.book)
+    if (s.draft && !s.draft.proposal) return { source: { task: s.draft.task, step: s.draft.step } }
+  } else if (source === 'picked') return origin
 }
 const limit = 22
 export function atlasData(s: Desk, filter: Options = {}) {
   const source = filter.source ?? 'canon'
-  const view = resolveSource(s, source)
+  const origin = selectedOrigin(s, filter)
+  const current = origin || source === 'canon' ? snapshot(s, origin) : undefined
   const ticket = randomUUID()
   const sources: Source[] = []
   if (s.base) sources.push('canon')
   if (s.pending.some((p) => p.base === s.base)) sources.push('pending')
   if (s.draft && !s.draft.proposal) sources.push('draft')
-  if (!view)
+  if (filter.origin) sources.push('picked')
+  if (!current)
     return {
       data: { ticket, sources, source, empty: '当前版本不可用，请选择其他稿件。' },
       refs: [] as string[]
     }
+  const { view } = current
   const { at, layer, rows, index, edges, rank, contacts, selected } = project(s, view, filter)
   const focus = selected || undefined
   const near = focus
@@ -361,8 +413,9 @@ export function atlasData(s: Desk, filter: Options = {}) {
   const data = {
     ticket,
     title: clip(s.title, 32),
-    branch: clip(s.branch, 18),
-    base: s.base,
+    branch: clip(view.project.branch, 18),
+    base: current.base,
+    sourceTitle: clip(current.title, 50),
     source,
     sources,
     layer,
@@ -405,7 +458,7 @@ export class AtlasFeed {
     this.emit({ empty: '请在「世界创作」主会话中打开图谱。' })
   }
   private version(s: Desk) {
-    return JSON.stringify([s.book, s.base, s.title, s.branch, s.pending[0]?.request, s.draft])
+    return JSON.stringify([s.book, s.base, s.title, s.branch, s.pending.map((x) => x.request), s.draft])
   }
   private render(s: Desk) {
     const { data, refs } = atlasData(s, this.options)
@@ -414,7 +467,17 @@ export class AtlasFeed {
     this.through = 'through' in data ? (data.through ?? 0) : 0
     this.emit(data)
   }
-  update(id: string | undefined, db: Library) {
+  private start(page: AtlasPage): Options {
+    const { origin, layer, at, query, ref } = page
+    return { source: origin ? 'picked' : 'canon', origin, layer, at, query, ref }
+  }
+  enter(s: Desk, page: AtlasPage) {
+    if (this.id !== s.session) return
+    this.stamp = this.version(s)
+    this.options = this.start(page)
+    this.render(s)
+  }
+  update(id: string | undefined, db: Library, start?: (s: Desk) => AtlasPage | undefined) {
     const tick = id ? id + ':' + db.changeToken() : 'inactive'
     if (this.tick === tick) return
     if (!id) {
@@ -425,9 +488,12 @@ export class AtlasFeed {
     const s = desk(db, id)
     const stamp = this.version(s)
     if (id !== this.id || stamp !== this.stamp) {
+      const page = this.id !== id ? start?.(s) : undefined
       this.id = id
       this.stamp = stamp
-      this.options = { source: s.base ? 'canon' : s.pending.length ? 'pending' : 'draft' }
+      this.options = page
+        ? this.start(page)
+        : { source: s.base ? 'canon' : s.pending.length ? 'pending' : 'draft' }
       this.render(s)
     }
     this.tick = tick
@@ -458,8 +524,14 @@ export class AtlasFeed {
     ) {
       reset()
       this.options.at = at
-    } else if (op === 'source' && (source === 'canon' || source === 'pending' || source === 'draft')) {
-      this.options = { source }
+    } else if (
+      op === 'source' &&
+      (source === 'canon' ||
+        source === 'pending' ||
+        source === 'draft' ||
+        (source === 'picked' && !!this.options.origin))
+    ) {
+      this.options = { source, origin: this.options.origin }
     } else if (op === 'search' && typeof query === 'string' && query.length <= 120) {
       reset()
       this.options.query = clip(query.trim(), 60)
@@ -476,8 +548,9 @@ export class AtlasFeed {
     ) {
       const ref = this.refs[index]
       if (op === 'open') {
-        if (this.options.source !== 'canon') return { toast: '草稿图谱仅供预览' }
-        return { kind: 'atlas', layer: this.options.layer, ref, at: this.options.at }
+        const origin = selectedOrigin(s, this.options)
+        if (!origin && this.options.source !== 'canon') return { toast: '稿件已更新，请重新打开' }
+        return { kind: 'atlas', layer: this.options.layer, ref, at: this.options.at, origin }
       }
       reset()
       this.options.ref = ref

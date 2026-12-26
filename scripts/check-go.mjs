@@ -16,6 +16,7 @@ const go = process.env.DSH_GO_ROOT
 if (!go) throw Error('请用 DSH_GO_ROOT 指定 DSH Go 源码目录（含 runtime/bridge 和 sdk/plugin-kit）')
 const bridge = file(resolve(go, 'runtime/bridge/dsh-go-bridge/lib/index.js'))
 const { checkView } = await import(file(resolve(go, 'sdk/plugin-kit/lib/view-check.js')))
+const { mergeApply } = await import(file(resolve(go, 'runtime/bridge/dsh-go-bridge/lib/native/util.js')))
 const caps =
   'v=1&app=2.3.3&locale=zh-CN&surfaces=composer.strip,panels,composer.tools,composer.commands,composer.mentions,message.fences,composer.docks,canvases&features=canvas,open-params,files&components=stack,row,text,metric,callout,list,actions,form,textField'
 const home = mkdtempSync(join(tmpdir(), 'world-go-'))
@@ -181,7 +182,17 @@ try {
   console.log('PASS official DSH sessions, preset guard and native surfaces')
   socket = new WebSocket(url.origin.replace('http:', 'ws:') + '/dsh-go/v1/stream', { headers: { cookie } })
   const received = []
-  socket.addEventListener('message', (e) => received.push(JSON.parse(e.data)))
+  const streams = new Map()
+  socket.addEventListener('message', (e) => {
+    const msg = JSON.parse(e.data)
+    if (msg.t === 'patch') {
+      const prior = streams.get(msg.sub)
+      assert.equal(prior?.rev, msg.base)
+      msg.data = mergeApply(prior.data, msg.merge)
+    }
+    if (msg.t === 'data' || msg.t === 'patch') streams.set(msg.sub, msg)
+    received.push(msg)
+  })
   await waitFor(() => socket.readyState === 1)
   const send = (message) => socket.send(JSON.stringify(message))
   send({ t: 'hello', v: [1], locale: 'zh-CN', features: ['open-params', 'canvas', 'files'] })
@@ -300,6 +311,24 @@ try {
   )
   assert.equal(openNode[0].page, 'panel:world')
   findAction(await view(a), '打开档案')
+  await tap(a, '创作台')
+  await tap(a, '审阅稿件')
+  await tap(a, db.submissions(db.bound(a), a)[0].label)
+  await tap(a, '待审稿图谱')
+  await invoke(a, { ...findAction(await view(a), '打开交互图谱'), stream: welcome.conn })
+  const proposalMap = await waitFor(
+    () => received.find((m) => m.sub === 'map' && m.data?.source === 'picked')?.data
+  )
+  assert.match(proposalMap.nodes[0].detail, /熟悉进港航线/)
+  await invoke(
+    a,
+    { action: 'explore', value: { op: 'open', ticket: proposalMap.ticket, index: 0 }, stream: welcome.conn },
+    'world-atlas',
+    'canvas'
+  )
+  const previewMap = JSON.stringify(await view(a))
+  assert.match(previewMap, /只读/)
+  assert.doesNotMatch(previewMap, /打开档案|引用到对话/)
   console.log('PASS offline atlas resources, subscribed map and native node drill-down')
   await tap(a, '创作台')
   await tap(a, '导出与迁移')

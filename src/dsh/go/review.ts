@@ -262,7 +262,10 @@ export function review(s: Screen, page: ReviewPage) {
       '没有可列出的摘要。可点「逐项对照」核对具体字段与顺序。',
       5
     ),
-    buttons(button('逐项对照', s.goto({ ...page, path: [], offset: 0, part: 0 }))),
+    buttons(
+      button('逐项对照', s.goto({ ...page, path: [], offset: 0, part: 0 })),
+      button('待审稿图谱', s.goto({ kind: 'atlas', origin: { source: { request } } }))
+    ),
     !!item.project.assets.length &&
       buttons(button('查看书稿素材', s.goto({ kind: 'media', step: 'list', request }))),
     (!!readable || canApprove) &&

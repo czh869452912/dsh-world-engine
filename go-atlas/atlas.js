@@ -14,7 +14,7 @@
     正文: 'teal',
     剧本: 'gold'
   }
-  const sources = { canon: '正史', draft: '在写草稿', pending: '最新待审稿' }
+  const sources = { canon: '正史', draft: '在写草稿', pending: '最新待审稿', picked: '所选稿件' }
   const color = (type) => 'var(--' + (Object.hasOwn(palette, type) ? palette[type] : 'muted') + ')'
   const svg = (type, props, content) => {
     const n = document.createElementNS('http://www.w3.org/2000/svg', type)
@@ -334,7 +334,7 @@
         contacts.append(el)
       })
       contacts.hidden = contacts.childElementCount === 0
-      $('open').hidden = data.source !== 'canon'
+      $('open').textContent = data.source === 'canon' ? '查看详情' : '只读详情'
     }
     layout()
     draw()
@@ -353,7 +353,7 @@
           : '当前范围没有对象。请切换图层、时刻或关键词。')
     $('book').textContent = data.title || '世界图谱'
     $('version').textContent = data.branch
-      ? [data.branch, data.base ? 'v' + data.base : '首稿', sources[data.source], '作者视角'].join(' · ')
+      ? [data.branch, data.sourceTitle || sources[data.source], '作者视角'].join(' · ')
       : '只读'
     const select = $('source')
     select.replaceChildren(

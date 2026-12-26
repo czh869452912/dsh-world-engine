@@ -48,9 +48,11 @@ export class Navigation {
   private tickets = new Map<string, Command>()
   private form = ''
   private version = ''
+  private atlasUntil = 0
   private path = (name: string) => 'data.form.' + this.form + '_' + name
 
   private reset() {
+    this.atlasUntil = 0
     if (!isEditor(this.page)) this.edits = {}
     if (this.page.kind !== 'settings') this.editor = undefined
     this.selection.clear()
@@ -132,6 +134,21 @@ export class Navigation {
       return
     const status = s.db.sketchProgress(s.session, s.book, p.source, p.task)
     return status?.report?.attempt ?? status?.cursor ?? 'waiting'
+  }
+
+  // Go opens a canvas by ID, without navigation parameters. Keep the
+  // originating page server-side only for the short subscription handshake.
+  atlasStart(s: Desk) {
+    if (
+      this.page.kind === 'atlas' &&
+      Date.now() < this.atlasUntil &&
+      this.version === JSON.stringify([s.book, s.base])
+    )
+      return this.page
+  }
+  follow(s: Desk, page: Page) {
+    this.sync(s)
+    this.move(page)
   }
 
   render(s: Desk, features: readonly string[] = []) {
@@ -232,6 +249,7 @@ export class Navigation {
       case 'file':
         return this.selection.invoke(flow, cmd)
       case 'atlas':
+        if (cmd.step === 'canvas') this.atlasUntil = Date.now() + 30000
         return atlasAction(flow, cmd)
       case 'line':
         return lineAction(flow, cmd)

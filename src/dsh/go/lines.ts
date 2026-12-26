@@ -124,7 +124,8 @@ function versionPage(s: Screen, page: Extract<Page, { kind: 'version' }>, v: Vie
     ),
     buttons(
       button('回看时刻', s.goto({ kind: 'observe', source })),
-      button('对照版本', s.goto({ kind: 'compare', source }))
+      button('对照版本', s.goto({ kind: 'compare', source })),
+      button('本版图谱', s.goto({ kind: 'atlas', origin: { version: source } }))
     ),
     list([
       row('故事锚点', undefined, s.goto({ ...page, anchors: true }), 'bookmark', anchors.length + ' 项')

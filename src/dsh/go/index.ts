@@ -122,6 +122,7 @@ export function registerGo(
   folder?: (id: string) => string | undefined
 ) {
   const states = new Map<string, Navigation>()
+  const maps = new Set<AtlasFeed>()
   const starters = new Set<string>()
   const subscriptions = new Map<() => void, string | undefined>()
   const navigation = (id: string) => {
@@ -306,7 +307,15 @@ export function registerGo(
     view: view((s, features) => navigation(s.session).render(s, features)),
     data: feed(panel),
     actions: {
-      run: on((s, value) => navigation(s.session).invoke(s, value)),
+      run: on((s, value) => {
+        const nav = navigation(s.session)
+        const result = nav.invoke(s, value)
+        if (result.open === 'canvas:world-atlas') {
+          const start = nav.atlasStart(s)
+          if (start) for (const feed of maps) feed.enter(s, start)
+        }
+        return result
+      }),
       reset,
       start,
       selected: on((s, value) =>
@@ -326,14 +335,13 @@ export function registerGo(
     }
   })
   if (go.canvas) {
-    const maps = new Set<AtlasFeed>()
     go.canvas('world-atlas', {
       data(scope, emit) {
         const feed = new AtlasFeed(emit)
         maps.add(feed)
         const update = () => {
           try {
-            feed.update(authorize(scope), db)
+            feed.update(authorize(scope), db, (s) => states.get(s.session)?.atlasStart(s))
           } catch {
             feed.clear()
           }
@@ -353,7 +361,11 @@ export function registerGo(
         explore: on((s, value) => {
           for (const feed of maps) {
             const result = feed.handle(s, value)
-            if (result) return 'kind' in result ? open(s, result) : result
+            if (result && 'kind' in result) {
+              navigation(s.session).follow(s, result)
+              return openPanel
+            }
+            if (result) return result
           }
           return { toast: '图谱已更新，请重新选择' }
         })

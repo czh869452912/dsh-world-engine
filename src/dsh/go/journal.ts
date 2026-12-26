@@ -128,7 +128,10 @@ export function journalView(s: Screen, p: Extract<Page, { kind: 'journal' }>) {
       (!request || task.status === 'rejected') &&
       buttons(button('引用草稿修订', s.action({ op: 'resume', task: task.task, step: task.step }))),
     heading((p.prior ? '与上一步对照' : '与原正史对照') + ' · ' + diff.rows.length + ' 项'),
-    buttons(button('逐项对照', s.goto({ ...p, path: [], offset: 0, part: 0 }))),
+    buttons(
+      button('逐项对照', s.goto({ ...p, path: [], offset: 0, part: 0 })),
+      button('本稿图谱', s.goto({ kind: 'atlas', origin: { source, archive: true } }))
+    ),
     !!previous &&
       buttons(button(p.prior ? '对照原正史' : '对照上一步', s.goto({ ...p, prior: !p.prior, offset: 0 }))),
     ...pages(
