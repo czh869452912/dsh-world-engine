@@ -78,7 +78,9 @@ export function findAction(view, label, fields = {}) {
   )
   const { id, args } = target.action ?? target.submit
   const values = Object.fromEntries(
-    (target.children ?? []).filter((x) => x.bind).map((x) => [x.bind, fields[x.bind.split('_').at(-1)] ?? ''])
+    (target.children ?? [])
+      .filter((x) => x.bind)
+      .map((x) => [x.bind, fields[x.bind.split('_').at(-1)] ?? x.value ?? ''])
   )
   return { action: id, value: target.submit ? { ...args, values } : args }
 }

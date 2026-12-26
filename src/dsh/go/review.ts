@@ -92,8 +92,12 @@ export function differences(before: View, after: View) {
     const next = after.project.storyAnchors?.find((x) => x.id === old.id)
     add('锁定锚点', old.title, anchorText(old), next ? anchorText(next) : '移除此锚点')
   }
-  for (const p of diff.passages)
-    add('正文', (p.after ?? p.before)!.chapter || '未分章', p.before?.text, p.after?.text)
+  for (const p of diff.passages) {
+    const moved = p.before && p.after && p.before.chapter !== p.after.chapter
+    const content = (v: typeof p.before) =>
+      v && (moved ? '章名　' + (v.chapter || '正文') + '\n' + v.text : v.text)
+    add('正文', (p.after ?? p.before)!.chapter || '未分章', content(p.before), content(p.after))
+  }
   for (const x of settingChanges(before.project, after.project)) {
     if (x.type === '锚点' && locks.some((a) => x.id === 'anchor:' + a.id)) continue
     const lines = (x.fields ?? []).map((f) => f.key + '　' + (f.before ?? '—') + ' → ' + (f.after ?? '—'))

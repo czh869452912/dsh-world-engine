@@ -67,7 +67,7 @@ export function reader(s: Screen, page: Reading) {
     }))
   } else if (section === 'main') {
     entries = p.passages.map((passage, i) => ({
-      title: i + 1 + '　' + passage.chapter,
+      title: i + 1 + '　' + (passage.chapter || '正文'),
       detail: passage.text,
       read: () => passage.text,
       context: { passage: passage.id }
@@ -90,6 +90,13 @@ export function reader(s: Screen, page: Reading) {
       s,
       selected.title,
       caption(origin + '　' + s.title),
+      section === 'main' &&
+        !source &&
+        buttons(
+          !!entries.length && button('按章阅读', s.goto({ kind: 'manuscript', step: 'chapters' })),
+          !!entries.length && button('查找正文', s.goto({ kind: 'manuscript', step: 'find' })),
+          button('追加正文', s.goto({ kind: 'manuscript', step: 'append' }))
+        ),
       entries.length > 0 &&
         buttons(button('从头阅读', open(0)), button('读最新一节', open(entries.length - 1))),
       ...pages(
@@ -111,6 +118,12 @@ export function reader(s: Screen, page: Reading) {
         .join('　')
     ),
     ...prose(s, page, current.read()),
+    section === 'main' &&
+      !source &&
+      buttons(
+        button('修改段落', s.goto({ kind: 'manuscript', step: 'write', passage: p.passages[item].id })),
+        button('指定选段', s.goto({ kind: 'manuscript', step: 'pin', passage: p.passages[item].id }))
+      ),
     entries.length > 1 &&
       buttons(
         item > 0 && button('上一节', open(item - 1)),

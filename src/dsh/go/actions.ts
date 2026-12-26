@@ -7,6 +7,8 @@ import { lineAction } from './lines.js'
 import { sketchAction } from './sketch.js'
 import { atlasAction } from './atlas.js'
 import { FileSelection } from './files.js'
+import { manuscriptAction } from './manuscript.js'
+import { proposeProject } from './proposals.js'
 import { revisionText, workbench } from './workbench.js'
 
 export type { Effect } from './ui.js'
@@ -115,13 +117,13 @@ export class Navigation {
     const cmd = typeof value.ticket === 'string' ? this.tickets.get(value.ticket) : undefined
     if (!cmd) return stale
     const { session, book, db, base } = s
-    const read = (name: string, max: number, required = false) => {
+    const read = (name: string, max: number, required = false, verbatim = false) => {
       const values = value.values as Record<string, unknown> | undefined
       const input = values?.[this.path(name)] ?? ''
       if (typeof input !== 'string' || Array.from(input).length > max || input.includes('\0'))
         throw Error('请检查输入长度和格式')
       if (required && !input.trim()) throw Error('请填写必填项')
-      return input.trim()
+      return verbatim ? input : input.trim()
     }
     const run = (action: object) => dispatch(db, { session, action }, false)
     const finish = (toast: string, page: Page = home): Effect => {
@@ -134,6 +136,8 @@ export class Navigation {
     }
     const flow: Flow = { ...s, read, run, go, finish }
     switch (cmd.op) {
+      case 'manuscript':
+        return manuscriptAction(flow, cmd)
       case 'file':
         return this.selection.invoke(flow, cmd)
       case 'atlas':
@@ -194,16 +198,7 @@ export class Navigation {
           return { toast: '请填写要修改的名称或简介' }
         if (name) entity.name = name
         if (summary) entity.summary = summary
-        const request = randomUUID()
-        run({
-          op: 'propose',
-          book,
-          base,
-          project: head.project,
-          label: '修改档案 · ' + clip(entity.name, 72),
-          request
-        })
-        return finish('已提交待审稿', { kind: 'review', request })
+        return proposeProject(flow, '修改档案 · ' + clip(entity.name, 72), head.project)
       }
       case 'decide': {
         const proposal = submission(s, cmd.request)

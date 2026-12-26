@@ -5,6 +5,7 @@ import type { SketchPage, SketchCommand } from './sketch.js'
 import type { AtlasPage, AtlasCommand } from './atlas.js'
 import type { FilePage, FileCommand } from './files.js'
 import type { MediaPage } from './media.js'
+import type { ManuscriptPage, ManuscriptCommand } from './manuscript.js'
 
 // The client sees opaque, per-page actions. It never supplies a session,
 // book, base, approval flag, proposal, entity or tool payload to dispatch.
@@ -17,6 +18,7 @@ export type Page = (
   | AtlasPage
   | FilePage
   | MediaPage
+  | ManuscriptPage
   | { kind: 'home' | 'shelf' | 'modes' | 'queue' | 'lines' | 'compose' }
   | { kind: 'create'; sample: Sample }
   | { kind: 'bind' | 'switch'; target: string; revision: number }
@@ -33,6 +35,7 @@ export type Command =
   | SketchCommand
   | AtlasCommand
   | FileCommand
+  | ManuscriptCommand
   | { op: 'page'; page: Page }
   | { op: 'back' }
   | { op: 'create'; sample: Sample }
@@ -81,7 +84,7 @@ export type Effect = {
 }
 
 export type Flow = Desk & {
-  read: (name: string, max: number, required?: boolean) => string
+  read: (name: string, max: number, required?: boolean, verbatim?: boolean) => string
   run: (action: object) => unknown
   go: (page: Page) => Effect
   finish: (toast: string, page?: Page) => Effect
@@ -146,13 +149,15 @@ export const field = (
   label: string,
   maxLength: number,
   required = false,
-  placeholder?: string
+  placeholder?: string,
+  value?: string
 ) => ({
   type: 'textField',
   label,
   bind,
   maxLength,
   required,
+  ...(value !== undefined && { value }),
   ...(maxLength > 100 && { multiline: true, maxLines: 5 }),
   ...(placeholder && { placeholder: clip(placeholder, 80) })
 })
