@@ -1,5 +1,6 @@
 import type { JournalPage } from './journal.js'
 import type { Library } from '../../project/store.js'
+import type { StagePage, StageCommand } from './stage.js'
 import type { ScriptPage, ScriptCommand } from './script.js'
 import type { OrderPage, OrderCommand } from './order.js'
 import type { ProfilePage, ProfileCommand } from './profile.js'
@@ -29,6 +30,7 @@ export type Sample = boolean | 'tide' | 'campus' | 'pact'
 export type Verdict = 'approve' | 'reject' | 'revise'
 export type Source = { request: string } | { task: string; step: number }
 export type Page = (
+  | StagePage
   | ScriptPage
   | OrderPage
   | ProfilePage
@@ -63,6 +65,7 @@ export type Page = (
 ) & { offset?: number; part?: number }
 
 export type Command =
+  | StageCommand
   | ScriptCommand
   | OrderCommand
   | ProfileCommand
@@ -97,6 +100,7 @@ export type Command =
 export type Link = { id: string; args: Record<string, string> }
 export type Node = { type: string; [key: string]: unknown }
 export type Block = Node | undefined | false
+export type SessionEdits = { stage?: import('./stage.js').StageEdit }
 export type Desk = {
   folder?: string
   db: Library
@@ -110,6 +114,7 @@ export type Desk = {
   draft?: ReturnType<Library['liveDraft']>
 }
 export type Screen = Desk & {
+  edits: SessionEdits
   features: readonly string[]
   action: (command: Command) => Link
   goto: (page: Page) => Link
@@ -131,6 +136,7 @@ export type Effect = {
 }
 
 export type Flow = Desk & {
+  edits: SessionEdits
   read: (name: string, max: number, required?: boolean, verbatim?: boolean) => string
   run: (action: object) => unknown
   go: (page: Page) => Effect

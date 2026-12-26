@@ -1,5 +1,6 @@
 import { journalView } from './journal.js'
 import { modeIds, writingModes } from '../../project/preferences.js'
+import { stageView } from './stage.js'
 import { scriptView } from './script.js'
 import { orderView } from './order.js'
 import { profileView } from './profile.js'
@@ -235,6 +236,8 @@ export function workbench(s: Screen, page: Page) {
   if (page.kind === 'files') return fileView(s, page)
   if (!s.book) return library(s, page)
   switch (page.kind) {
+    case 'stage':
+      return stageView(s, page)
     case 'script':
       return scriptView(s, page)
     case 'order':

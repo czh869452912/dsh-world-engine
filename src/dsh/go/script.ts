@@ -128,6 +128,12 @@ export function scriptView(s: Screen, p: Extract<Page, { kind: 'script' }>) {
         (state?.state ?? '旧格式') + ' · ' + b.threads.map((k) => names.get('thread:' + k) ?? k).join('、')
       ),
       !!state?.gaps.length && note(state.gaps.join(' · '), 'warn'),
+      buttons(
+        button(
+          b.history?.kind === 'scene' ? '编辑现场' : '补全现场',
+          s.action({ op: 'stage', step: 'open', beat: b.id })
+        )
+      ),
       ...prose(
         s,
         p,
@@ -227,6 +233,7 @@ export function scriptView(s: Screen, p: Extract<Page, { kind: 'script' }>) {
       ),
       buttons(
         button('查看事件', s.goto({ kind: 'events', event: id })),
+        button('编写现场', s.action({ op: 'stage', step: 'open', event: id })),
         button('补建简记', s.goto({ kind: 'script', step: 'threads', event: id }))
       ),
       ...(linked.length

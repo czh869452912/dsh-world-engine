@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { stageAction } from './stage.js'
 import { scriptAction } from './script.js'
 import { orderAction } from './order.js'
 import { profileAction } from './profile.js'
@@ -30,10 +31,12 @@ export type { Effect } from './ui.js'
 
 export const stale: Effect = { toast: '页面已更新，请核对后重新操作', refresh: true }
 const inserted = (insert: string): Effect => ({ insert, toast: '已填入输入框，请核对后发送' })
+const isEditor = (page: Page) => ['stage'].includes(page.kind)
 
 // A conversation can be opened on several screens. Keep the same tickets on
 // identical renders and retire the entire page on navigation or a write.
 export class Navigation {
+  private edits: Screen['edits'] = {}
   private editor?: SettingsEditor
   private selection = new FileSelection()
   private page: Page = home
@@ -44,6 +47,7 @@ export class Navigation {
   private path = (name: string) => 'data.form.' + this.form + '_' + name
 
   private reset() {
+    if (!isEditor(this.page)) this.edits = {}
     if (this.page.kind !== 'settings') this.editor = undefined
     this.selection.clear()
     this.tickets.clear()
@@ -51,6 +55,7 @@ export class Navigation {
   }
 
   open(page: Page = home) {
+    this.edits = {}
     this.editor = undefined
     this.version = ''
     this.page = page
@@ -61,6 +66,17 @@ export class Navigation {
   private move(page: Page) {
     if (page.kind === 'home') return this.open()
     const prior = this.page
+    // Returning from a subform keeps one copy of the current edit, so the
+    // back button never restores deleted rows or old form state.
+    if (isEditor(page) && page.kind === prior.kind) {
+      const at = this.history.map((v) => JSON.stringify(v)).lastIndexOf(JSON.stringify(page))
+      if (at >= 0) {
+        this.history = this.history.slice(0, at)
+        this.page = page
+        this.reset()
+        return
+      }
+    }
     const replace =
       page.kind === prior.kind &&
       ((prior.kind === 'reader' &&
@@ -120,6 +136,7 @@ export class Navigation {
     }
     const screen: Screen = {
       ...s,
+      edits: this.edits,
       features,
       action,
       goto: (page) => action({ op: 'page', page }),
@@ -159,8 +176,10 @@ export class Navigation {
       this.move(page)
       return { refresh: true }
     }
-    const flow: Flow = { ...s, read, run, go, finish }
+    const flow: Flow = { ...s, edits: this.edits, read, run, go, finish }
     switch (cmd.op) {
+      case 'stage':
+        return stageAction(flow, cmd)
       case 'script':
         return scriptAction(flow, cmd)
       case 'order':

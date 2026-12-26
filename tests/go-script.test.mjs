@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { fixture } from './go-fixture.mjs'
+import { fixture, findAction } from './go-fixture.mjs'
 import { project } from '../scripts/fixture-scale.mjs'
 
 function setup(t) {
@@ -59,4 +59,101 @@ test('Go marks an event, proposes a note from its original outcome and clears th
   tap('节点与改编')
   tap('主手稿 · 第 1 场')
   assert.match(text(), /写稿材料与授权/)
+})
+
+test('Go builds a scene with sensory input and verbatim dialogue and revises one versioned step', (t) => {
+  const { tap, text, open, head, p, accept, session } = setup(t)
+  open()
+  tap('从事件建节点')
+  tap('e2')
+  tap('编写现场')
+  tap('剧情取舍')
+  tap('暂存剧情', { title: '堤岸', intent: '照亮浅滩', choice: '开灯', stakes: '暴露位置' })
+  tap('幕与场头')
+  tap('暂存场景', {
+    act: '岸边',
+    order: '2',
+    heading: '堤岸 · 深夜',
+    start: '远处有一艘船。',
+    end: '白光落到水面。'
+  })
+  tap('现场步骤')
+  tap('添加步骤')
+  tap('动作')
+  tap('林岚')
+  tap('暂存步骤', { text: '林岚将开关推到最上方。' })
+  tap('核对事件结果')
+  tap('添加片段')
+  tap('林岚')
+  tap('触感')
+  tap('暂存片段', { text: '开关的边缘硌进我的手指。' })
+  tap('回到步骤列表')
+  tap('添加步骤')
+  tap('对白')
+  tap('林岚')
+  tap('暂存步骤', { text: '灯亮了。' })
+  tap('添加片段')
+  tap('林岚')
+  tap('所闻')
+  tap('使用整句原话')
+  tap('编辑步骤')
+  assert.match(tap('暂存步骤', { text: '亮了。' }).toast, /逐字/)
+  tap('返回')
+  tap('回到步骤列表')
+  tap('回到现场')
+  tap('预览并检查')
+  assert.match(text(), /硌进/)
+  assert.doesNotMatch(session('b').text(), /硌进/)
+  assert.match(tap('送审完整现场').toast, /待审/)
+  accept()
+  const b = head().beats[1]
+  assert.equal(b.history.silent, false)
+  assert.equal(b.history.steps[0].outcome, 'success')
+  assert.equal(b.history.steps[1].facets[0].verbatim, true)
+  assert.deepEqual(head().actions, p.actions)
+  open()
+  tap('剧本节点')
+  tap('堤岸')
+  tap('编辑现场')
+  tap('现场步骤')
+  tap('1 · 动作 · 林岚')
+  tap('编辑步骤')
+  tap('暂存步骤', { text: '林岚用左手将开关推到最上方。' })
+  tap('回到步骤列表')
+  tap('回到现场')
+  tap('预览并检查')
+  assert.match(tap('送审完整现场').toast, /待审/)
+  accept()
+  const changed = head().beats[1]
+  assert.notEqual(changed.version, b.version)
+  assert.match(changed.history.steps[0].text, /左手/)
+  assert.deepEqual(changed.history.steps[1], b.history.steps[1])
+})
+
+test('Go discards unfinished edits at home but permits an explicitly reviewed stage draft', (t) => {
+  const { open, tap, head, view, invoke, text, accept } = setup(t)
+  const start = () => {
+    open()
+    tap('未入剧本')
+    tap('e2')
+    tap('编写现场')
+    tap('剧情取舍')
+  }
+  start()
+  const stale = findAction(view(), '暂存剧情', {
+    title: '清空的草案',
+    intent: '试写',
+    choice: '开灯',
+    stakes: '暴露'
+  })
+  tap('创作台')
+  start()
+  assert.match(invoke(stale).toast, /更新/)
+  assert.doesNotMatch(text(), /清空的草案/)
+  tap('暂存剧情', { title: '夜灯', intent: '试写', choice: '开灯', stakes: '暴露' })
+  tap('预览并检查')
+  assert.doesNotMatch(text(), /送审完整现场/)
+  assert.match(tap('送审阶段稿').toast, /待审/)
+  accept()
+  assert.equal(head().beats[1].history.stage, 'draft')
 })
