@@ -1,3 +1,4 @@
+import { changeView, fieldNames } from './changes.js'
 import { inspectWork } from '../../engine/index.js'
 import type { Outcome } from '../../engine/index.js'
 import type { View } from '../../knowledge/graph.js'
@@ -51,26 +52,6 @@ const categories = {
   use: '引文',
   report: '取材'
 }
-const fields: Record<string, string> = {
-  world: '世界名',
-  branch: '分支',
-  actions: '行动',
-  horizon: '时刻',
-  entities: '档案',
-  relations: '关系',
-  passages: '正文',
-  script: '剧本',
-  works: '作品',
-  storyAnchors: '锚点',
-  goals: '目标',
-  promises: '伏笔',
-  domains: '规则域',
-  rules: '规则',
-  assets: '素材',
-  beats: '剧情节点',
-  scriptDecisions: '补建核对',
-  extensions: '扩展设定'
-}
 const anchorText = (a: StoryAnchor) =>
   [
     a.title,
@@ -119,7 +100,7 @@ export function differences(before: View, after: View) {
   const rows: { kind: string; title: string; text: string }[] = []
   const add = (kind: string, title: string, old?: string, next?: string) => {
     const text = [old && '原稿\n' + old, next && '提案\n' + next].filter(Boolean).join('\n\n')
-    rows.push({ kind, title, text: text || '此项的结构或顺序发生变化，请在完整工作台核对。' })
+    rows.push({ kind, title, text: text || '此项的结构或顺序发生变化，可在「逐项对照」查看字段。' })
   }
   const locks = changedLocks(before.project, after.project)
   for (const old of locks) {
@@ -168,7 +149,27 @@ export function differences(before: View, after: View) {
       title: x.actor,
       text: ['T' + x.at, x.source, x.note].filter(Boolean).join(' · ')
     })
-  return { rows, fields: diff.fields.map((key) => fields[key] ?? key) }
+  for (const { id, from, to } of diff.passageOrder) {
+    const passage = after.project.passages[to - 1]
+    add(
+      '正文调序',
+      passage?.chapter ?? id,
+      '第 ' + from + ' 段',
+      '第 ' + to + ' 段\n' + (passage?.text ?? '')
+    )
+  }
+  for (const x of diff.trust) {
+    const v = (x.after ?? x.before)!
+    add('信任变化', v.actor + ' → ' + v.person, x.before?.score.toString(), x.after?.score.toString())
+  }
+  for (const x of diff.waiting)
+    add(
+      '等待条件',
+      x.id,
+      x.before && JSON.stringify(x.before, null, 2),
+      x.after && JSON.stringify(x.after, null, 2)
+    )
+  return { raw: diff, rows, fields: diff.fields.map((key) => fieldNames[key] ?? key) }
 }
 
 type ReviewPage = Extract<Page, { kind: 'review' | 'confirm' }>
@@ -228,6 +229,7 @@ export function review(s: Screen, page: ReviewPage) {
     )
   }
   const diff = differences(baseline, item)
+  if (page.path) return changeView(s, page, baseline, item, diff.raw)
   if (page.detail !== undefined && diff.rows[page.detail]) {
     const detail = diff.rows[page.detail]
     return frame(s, detail.title, caption(detail.kind + '　' + info), ...prose(s, page, detail.text))
@@ -257,9 +259,10 @@ export function review(s: Screen, page: ReviewPage) {
       page,
       diff.rows,
       (x, detail) => row(x.title, x.kind, s.goto({ ...page, detail }), 'diff'),
-      '请在网页版「世界」核对本次变化。',
+      '没有可列出的摘要。可点「逐项对照」核对具体字段与顺序。',
       5
     ),
+    buttons(button('逐项对照', s.goto({ ...page, path: [], offset: 0, part: 0 }))),
     !!item.project.assets.length &&
       buttons(button('查看书稿素材', s.goto({ kind: 'media', step: 'list', request }))),
     (!!readable || canApprove) &&
@@ -267,8 +270,6 @@ export function review(s: Screen, page: ReviewPage) {
         !!readable && button('通读待审稿', s.goto({ kind: 'reader', source: { request } })),
         canApprove && button('采纳本稿', confirm('approve'))
       ),
-    buttons(button('退回', confirm('reject')), canRevise && button('退回并修订', confirm('revise'))),
-    (diff.rows.length > 5 || (!!diff.fields.length && !diff.rows.length)) &&
-      caption('完整规则、取材和引用核对请打开网页版「世界」。')
+    buttons(button('退回', confirm('reject')), canRevise && button('退回并修订', confirm('revise')))
   )
 }

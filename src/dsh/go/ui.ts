@@ -63,7 +63,7 @@ export type Page = (
   | { kind: 'create'; sample: Sample }
   | { kind: 'bind' | 'switch'; target: string; revision: number }
   | { kind: 'versions'; target: string }
-  | { kind: 'review'; request: string; detail?: number }
+  | { kind: 'review'; request: string; detail?: number; path?: number[]; raw?: boolean }
   | { kind: 'confirm'; request: string; verdict: Verdict }
   | { kind: 'reader'; source?: Source; section?: string; item?: number; archive?: boolean }
   | { kind: 'people'; search?: string; ref?: string; edit?: boolean }

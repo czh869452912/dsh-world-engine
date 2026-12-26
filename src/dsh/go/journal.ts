@@ -1,3 +1,4 @@
+import { changeView } from './changes.js'
 import { candidate } from '../../application/tasks.js'
 import { differences, reviewRecord } from './review.js'
 import {
@@ -19,7 +20,7 @@ import {
 export type JournalPage = { kind: 'journal' } & (
   | { step: 'tasks' | 'entries' }
   | { step: 'steps'; task: string }
-  | { step: 'item'; source: Source; detail?: number; prior?: boolean }
+  | { step: 'item'; source: Source; detail?: number; prior?: boolean; path?: number[]; raw?: boolean }
 )
 export type Target = { task: string; step: number }
 type Task = ReturnType<Desk['db']['sessionTasks']>[number]
@@ -88,6 +89,7 @@ export function journalView(s: Screen, p: Extract<Page, { kind: 'journal' }>) {
       ? candidate(db, book, previous.task, previous.step)
       : db.baseline({ book, base: meta.base })
   const diff = differences(before, after)
+  if (p.path) return changeView(s, p, before, after, diff.raw)
   const detail = p.detail !== undefined ? diff.rows[p.detail] : undefined
   const desc = task ? '第 ' + task.step + ' 步 · ' + status(s, task) : labels[entry!.status]
   if (detail) return frame(s, detail.title, caption(desc + ' · ' + detail.kind), ...prose(s, p, detail.text))
@@ -122,6 +124,7 @@ export function journalView(s: Screen, p: Extract<Page, { kind: 'journal' }>) {
       (!request || task.status === 'rejected') &&
       buttons(button('引用草稿修订', s.action({ op: 'resume', task: task.task, step: task.step }))),
     heading((p.prior ? '与上一步对照' : '与原正史对照') + ' · ' + diff.rows.length + ' 项'),
+    buttons(button('逐项对照', s.goto({ ...p, path: [], offset: 0, part: 0 }))),
     !!previous &&
       buttons(button(p.prior ? '对照原正史' : '对照上一步', s.goto({ ...p, prior: !p.prior, offset: 0 }))),
     ...pages(

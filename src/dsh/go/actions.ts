@@ -87,7 +87,11 @@ export class Navigation {
           page.kind === 'reader' &&
           prior.section === page.section &&
           (prior.item === undefined) === (page.item === undefined)) ||
-        (prior.kind === 'review' && page.kind === 'review' && prior.detail === page.detail) ||
+        (prior.kind === 'review' &&
+          page.kind === 'review' &&
+          !prior.path &&
+          !page.path &&
+          prior.detail === page.detail) ||
         (prior.kind === 'people' &&
           page.kind === 'people' &&
           prior.ref === page.ref &&
