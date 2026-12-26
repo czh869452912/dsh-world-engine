@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { lensAction } from './lens.js'
 import { anchorsAction } from './anchors.js'
 import { cluesAction } from './clues.js'
 import { storyAction } from './story.js'
@@ -155,6 +156,8 @@ export class Navigation {
     }
     const flow: Flow = { ...s, read, run, go, finish }
     switch (cmd.op) {
+      case 'lens':
+        return lensAction(flow, cmd)
       case 'anchors':
         return anchorsAction(flow, cmd)
       case 'clues':

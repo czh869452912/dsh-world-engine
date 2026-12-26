@@ -110,6 +110,9 @@ export function people(s: Screen, page: Extract<Page, { kind: 'people' }>) {
     ...(profile ? prose(s, page, profile) : []),
     buttons(
       button('引用到对话', reference(s, { refs: [current.ref] }, '请用 world_read 核对以下档案和有效关系。')),
+      !!current.registered &&
+        current.ref.startsWith('character:') &&
+        button('当时所知', s.goto({ kind: 'lens', step: 'actor', actor: current.ref.slice(10) })),
       !!current.registered && button('修改档案', s.goto({ kind: 'people', ref: current.ref, edit: true }))
     ),
     !current.registered && implicit(s, current.ref, current.name),
@@ -191,6 +194,14 @@ export function events(s: Screen, page: Extract<Page, { kind: 'events' }>) {
       ),
       buttons(
         button('引用到对话', reference(s, { refs: ['event:' + event.id] }, '请用 world_read 复核这条事件。')),
+        button(
+          '定位此事件',
+          s.goto({
+            kind: 'lens',
+            step: 'selection',
+            focus: { kind: 'event', key: event.id, viewer: '', time: head.through, base: s.base }
+          })
+        ),
         !!who && button('查看人物', s.goto({ kind: 'people', ref: 'character:' + who.id }))
       )
     )

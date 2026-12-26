@@ -1,5 +1,6 @@
 import { journalView } from './journal.js'
 import { modeIds, writingModes } from '../../project/preferences.js'
+import { lensView } from './lens.js'
 import { anchorsView } from './anchors.js'
 import { cluesView } from './clues.js'
 import { storyView } from './story.js'
@@ -187,6 +188,7 @@ function lines(s: Screen, page: Page) {
 }
 
 function compose(s: Screen) {
+  const node = s.db.nodeFocus(s.book, s.session)
   const prompts = [
     ['续写剧情', '沿着当前冲突继续写世界剧本，让人物的行动带来新的后果。'],
     ['完善设定', '先核对已有档案，再按我的补充完善设定，不推进故事时间。'],
@@ -198,6 +200,17 @@ function compose(s: Screen) {
     s,
     '继续创作',
     caption('点选后会填入对话输入框，可补充要求再发送。'),
+    !!node &&
+      node.base === s.base &&
+      list([
+        row(
+          node.title,
+          '本会话已指定 · T' + node.time,
+          s.goto({ kind: 'lens', step: 'selection', focus: node }),
+          'bookmark',
+          '查看'
+        )
+      ]),
     buttons(
       !!s.base && button('续写范围', s.goto({ kind: 'continue' })),
       button('创作设置', s.goto({ kind: 'settings', step: 'overview' }))
@@ -217,6 +230,8 @@ export function workbench(s: Screen, page: Page) {
   if (page.kind === 'files') return fileView(s, page)
   if (!s.book) return library(s, page)
   switch (page.kind) {
+    case 'lens':
+      return lensView(s, page)
     case 'anchors':
       return anchorsView(s, page)
     case 'clues':

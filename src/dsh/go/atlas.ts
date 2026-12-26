@@ -213,6 +213,15 @@ export function atlasView(s: Screen, page: Extract<Page, { kind: 'atlas' }>) {
           '引用到对话',
           reference(s, { refs: [n.ref], at }, '请先用 world_read 按指定时刻核对这个对象。')
         ),
+        n.type === 'event' &&
+          button(
+            '定位此事件',
+            s.goto({
+              kind: 'lens',
+              step: 'selection',
+              focus: { kind: 'event', key: n.ref.slice(6), viewer: '', time: at, base: s.base }
+            })
+          ),
         latest &&
           (isEntityKind(n.type)
             ? button('打开档案', s.goto({ kind: 'people', ref: n.ref }))
