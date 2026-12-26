@@ -9,8 +9,18 @@ export interface Camera {
   sky?: boolean
   lens?: Lens
 }
-const label = (t: Target) => (t.kind === 'event' ? t.entry.name : t.name)
-const type = (t: Target) => (t.kind === 'event' ? '事件' : t.kind === 'person' ? '人物' : '地点')
+const type = (t: Target) =>
+  t.kind === 'event'
+    ? '事件'
+    : t.kind === 'person'
+      ? '人物'
+      : t.kind === 'place'
+        ? '地点'
+        : t.name.startsWith('object:')
+          ? '物品'
+          : t.name.startsWith('faction:')
+            ? '势力'
+            : '档案'
 const button = (text: string, aria: string, run: () => void) => {
   const b = btn(text, run)
   b.setAttribute('aria-label', aria)
@@ -24,9 +34,11 @@ export function field(
   locate: (e: Entry) => void,
   profile?: (name: string) => void,
   pin?: (target: Target) => Promise<unknown>,
-  motion?: { time: number; changes: Change[] }
+  motion?: { time: number; changes: Change[] },
+  inspect?: (ref: string) => void
 ) {
   const graph = neighborhood(entries)
+  const label = graph.title
   const root = el('div', 'dwField')
   const stage = el('div', 'dwViewport')
   stage.tabIndex = 0
@@ -35,6 +47,8 @@ export function field(
   const ring = el('div', 'dwDial')
   const tools = row()
   const controls = bar(el('strong', '', '世界观测'), tools)
+  const readout = el('div', 'dwMapReading')
+  readout.setAttribute('aria-live', 'polite')
   const footer = bar()
   const subject = stack()
   const tray = el('div', 'dwOrbitDock')
@@ -42,7 +56,7 @@ export function field(
   center.tabIndex = -1
   plane.append(ring)
   stage.append(plane)
-  root.append(controls, stage, footer)
+  root.append(controls, readout, stage, footer)
   let current: Target | undefined
   let anchor: Entry | undefined
   let page = 0
@@ -51,16 +65,7 @@ export function field(
     y = 0
   let zoom = camera.zoom ?? 1
   const lens = (camera.lens ??= {})
-  const sky = starfield(
-    entries,
-    graph,
-    lens,
-    (t) => {
-      camera.sky = false
-      visit(t)
-    },
-    motion
-  )
+  const sky = starfield(entries, graph, lens, (t) => visit(t, true, true), motion)
   const mode = button('', '切换星图与局部关联', () => {
     camera.sky = !camera.sky
     if (current) draw(current, page)
@@ -152,7 +157,8 @@ export function field(
   }
   const options: Target[] = [
     ...Array.from(graph.people.keys(), (name) => ({ kind: 'person' as const, name })),
-    ...Array.from(graph.sites.keys(), (name) => ({ kind: 'place' as const, name }))
+    ...Array.from(graph.sites.keys(), (name) => ({ kind: 'place' as const, name })),
+    ...Array.from(graph.entities.keys(), (name) => ({ kind: 'entity' as const, name }))
   ]
   const picker = select(
     [['', '所选事件'], ...options.map((n, i) => [String(i), type(n) + ' · ' + label(n)])],
@@ -175,15 +181,17 @@ export function field(
     scale,
     button('+', '放大画布', () => change(0.15))
   )
-  function visit(t: Target, push = true) {
-    camera.sky = false
+  function visit(t: Target, push = true, sky = false) {
+    camera.sky = sky
     if (push && current) {
       history.push(current)
       if (history.length > 30) history.shift()
     }
     if (t.kind === 'event') locate(t.entry)
     else draw(t)
-    center.focus({ preventScroll: true })
+    if (sky)
+      root.querySelector<HTMLButtonElement>('.dwStar[aria-pressed=true]')?.focus({ preventScroll: true })
+    else center.focus({ preventScroll: true })
   }
   function draw(t: Target, next = 0) {
     current = t
@@ -196,13 +204,34 @@ export function field(
     camera.subject = t.kind === 'event' ? undefined : t
     page = next
     back.disabled = !history.length
-    picker.value = String(options.findIndex((o) => o.kind === t.kind && label(o) === label(t))).replace(
-      /^-1$/,
-      ''
-    )
+    picker.value = String(
+      options.findIndex((o) => t.kind !== 'event' && o.kind === t.kind && o.name === t.name)
+    ).replace(/^-1$/, '')
     x = y = 0
     transform()
     const links = graph.explore(t)
+    // Keep an explanation above the canvas on small surfaces where the
+    // full inspector would otherwise start below the fold.
+    const last = links.find((l) => l.target.kind === 'event')?.target
+    const context = t.kind === 'event' ? t.entry : last?.kind === 'event' ? last.entry : undefined
+    const line = t.kind === 'event' ? 'T' + t.entry.at + ' · ' + t.entry.name : type(t) + ' · ' + label(t)
+    const transition = context?.scene?.changes.find((c) => c.at === context.at)?.text
+    const excerpt =
+      t.kind === 'event'
+        ? context?.text
+        : context && 'T' + context.at + ' · ' + context.name + '　' + context.text
+    const heading = button('', '查看所选节点详情', () => {
+      const panel = t.kind === 'event' ? tray.nextElementSibling : tray
+      if (panel instanceof HTMLElement) {
+        panel.tabIndex = -1
+        panel.focus({ preventScroll: true })
+        panel.scrollIntoView({ block: 'start', inline: 'nearest' })
+      }
+    })
+    heading.append(el('b', '', line), el('span', '', '详情 ↓'))
+    readout.replaceChildren(heading)
+    if (excerpt) readout.append(el('p', '', excerpt))
+    if (transition && transition !== excerpt) readout.append(el('small', '', transition))
     const columns = [links.filter((l) => l.side === 0), links.filter((l) => l.side === 1)]
     const pages = Math.max(1, ...columns.map((l) => Math.ceil(l.length / 4)))
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
@@ -215,7 +244,7 @@ export function field(
         ? 'T' + t.entry.at + ' / ' + t.entry.track
         : t.kind === 'person'
           ? (graph.here.get(t.name) ?? '人物')
-          : '地点'
+          : type(t)
     center.replaceChildren(el('small', '', meta), el('b', '', label(t)))
     center.title = label(t)
     center.setAttribute('aria-live', 'polite')
@@ -243,13 +272,14 @@ export function field(
     subject.replaceChildren()
     tray.hidden = t.kind === 'event'
     if (t.kind !== 'event') {
-      subject.append(hint(type(t)), title(t.name))
+      subject.append(hint(type(t)), title(label(t)))
       if (t.kind === 'person') {
         const site = graph.here.get(t.name)
-        if (site) subject.append(hint('当前状态 · ' + site))
-        if (profile) subject.append(btn('查看' + t.name + '的资料', () => profile(t.name)))
-      }
-      const refs = t.kind === 'person' ? graph.people.get(t.name) : graph.sites.get(t.name)
+        if (site) subject.append(hint('当前状态 · ' + label({ kind: 'place', name: site })))
+        if (profile) subject.append(btn('查看' + label(t) + '的资料', () => profile(t.name)))
+      } else if (inspect)
+        subject.append(btn('打开档案 ↗', () => inspect(t.kind === 'place' ? 'location:' + t.name : t.name)))
+      const refs = graph.namesByKind[t.kind].get(t.name)
       subject.append(hint('近期记录'))
       for (const v of [...(refs ?? [])].reverse().slice(0, 5))
         subject.append(btn('T' + v.at + ' · ' + v.name, () => visit({ kind: 'event', entry: v })))
@@ -267,11 +297,11 @@ export function field(
   function show(v: Entry, restore = false) {
     anchor = v
     const saved = camera.subject
-    if (restore && saved && options.some((o) => o.kind === saved.kind && label(o) === saved.name)) draw(saved)
+    if (restore && saved && graph.namesByKind[saved.kind]?.has(saved.name)) draw(saved)
     else draw({ kind: 'event', entry: v })
   }
   if (pin) {
-    const action = btn('指定给 Agent', () => current && pin(current), 'dwAssign')
+    const action = btn('引用到对话', () => current && pin(current), 'dwAssign')
     controls.append(action)
   }
   if (motion?.changes.length) {

@@ -17,6 +17,10 @@ export function describeCall(name, raw) {
 
   switch (name) {
     case 'world_read':
+      if (args.preflight) return '送审前复核'
+      if (args.script) return '查阅世界剧本'
+      if (args.threads) return '梳理故事线'
+      if (args.scene) return '读取写稿材料'
       if (args.unlinked) return '盘点待关联档案'
       if (args.related) return args.mentions ? '核对文字提及' : '核对生效关系'
       if (args.removal || args.removals) return '核对删除影响'
@@ -29,6 +33,17 @@ export function describeCall(name, raw) {
       if (args.draft) return '回看草稿'
       return '查阅世界'
     case 'world_edit':
+      if (args.writeView) return '独立视角写稿'
+      if (args.catchUp) return '核对手稿缺场'
+      if (args.resume) return '恢复暂停稿'
+      if (args.hold) return '保存暂停点'
+      if (args.reached && !args.changes?.length) return '核对推进目标'
+      if (args.milestones && !args.changes?.length) return '安排推进目标'
+      if (args.changes?.some?.((c) => c?.op === 'work.bind')) return '关联旧手稿与剧本'
+      if (args.changes?.some?.((c) => c?.op === 'work.write')) return '写入作品草稿'
+      if (args.changes?.some?.((c) => c?.op === 'beat.put')) return '安排剧情节点'
+      if (args.changes?.some?.((c) => c?.op === 'work.plan')) return '安排作品视角'
+      if (args.changes?.some?.((c) => c?.op === 'work.profile')) return '设定作品文风'
       if (
         args.changes?.some?.((c) =>
           ['remove', 'message.remove', 'member.remove', 'asset.unlink', 'thread.detach'].includes(c?.op)
@@ -47,6 +62,7 @@ export function describeCall(name, raw) {
 // arguments or raw errors in the progress projection or session header.
 function issue(message) {
   const reason = message.content?.find((c) => c.type === 'text')?.text || ''
+  if (/跳过剧本|场外情节请用|故事线行动需要剧本/.test(reason)) return '需先写世界剧本'
   if (/\.profile\b|档案字段/.test(reason)) return '需要核对档案字段'
   if (/仍有引用|仍被故事锚点引用/.test(reason)) return '还有引用需要修正'
   if (/没有登记实体|删除对象不存在/.test(reason)) return '请核对删除对象'
@@ -94,10 +110,24 @@ function checkpoint(v, totals) {
       ? moments
           .filter((m) => Number.isInteger(m?.at) && Number.isInteger(m.from) && Number.isInteger(m.to))
           .slice(0, 10)
-          .map(({ at, from, to }) => ({ at, from, to }))
+          .map(({ at, from, to, title }) => ({
+            at,
+            from,
+            to,
+            ...(typeof title === 'string' && { title: title.slice(0, 60) })
+          }))
       : []
   }
 }
+export function awaitingScenes(r) {
+  return (
+    r.check.kind === 'work.delivery' &&
+    !r.ok &&
+    r.total > r.written &&
+    r.issues?.every((i) => i.reason === '待写' || i.reason.startsWith('合计 '))
+  )
+}
+
 export function outcome(name, message, result) {
   if (message.isError) return { state: 'error', detail: issue(message) }
   const v = result === undefined ? resultOf(message) : result
@@ -115,21 +145,76 @@ export function outcome(name, message, result) {
       detail: 'T' + v.at + ' · ' + v.total + unit + (v.nextOffset != null ? ' · 后续还有分页' : '')
     }
   }
+  if (name === 'world_read' && v.preflightReport) {
+    const r = v.preflightReport
+    return {
+      state: 'done',
+      detail:
+        '场外进展 ' +
+        r.offstage +
+        ' · 故事线进展 ' +
+        r.progressed +
+        ' · 关系变化 ' +
+        r.relations +
+        ' · 状态变化 ' +
+        r.effects +
+        ' · 消息送达 ' +
+        r.delivered
+    }
+  }
   if (name === 'world_read' && Number.isInteger(v.blockers) && Number.isInteger(v.relations))
     return { state: 'done', detail: v.blockers + ' 处引用待核对 · 关联 ' + v.relations + ' 条关系' }
   if (name === 'world_edit' || name === 'world_submit') {
     const scenes = v.validation?.results?.find?.((r) => r.check?.kind === 'scenes')
-    const advancing =
+    const delivery = v.validation?.results?.filter?.((r) => r.check?.kind === 'work.delivery') ?? []
+    const pendingScenes = delivery.filter(awaitingScenes)
+    const follow = v.validation?.follow
+    const journey = v.validation?.journey
+    const progressing =
+      name === 'world_edit' &&
       v.status === 'blocked' &&
-      scenes &&
-      !scenes.ok &&
+      journey &&
+      !journey.complete &&
+      v.validation.totalProduction === 1 + Number(!!follow?.remaining) &&
       !v.validation.stale?.length &&
       !v.validation.responses?.length &&
       !v.validation.anchors?.some((a) => a.blocked) &&
       v.validation.results.every((r) => r.ok || r === scenes)
-    const blocked = !advancing && (v.status === 'blocked' || v.status === 'stale')
+    const following =
+      !!follow?.remaining &&
+      name === 'world_edit' &&
+      v.status === 'blocked' &&
+      v.validation.totalProduction === 1 &&
+      !v.validation.stale?.length &&
+      !v.validation.responses?.length &&
+      !v.validation.anchors?.some((a) => a.blocked) &&
+      v.validation.results.every((r) => r.ok)
+    const advancing =
+      v.status === 'blocked' &&
+      ((scenes && !scenes.ok) || (name === 'world_edit' && pendingScenes.length > 0)) &&
+      !v.validation.stale?.length &&
+      !v.validation.production?.length &&
+      !v.validation.responses?.length &&
+      !v.validation.anchors?.some((a) => a.blocked) &&
+      v.validation.results.every((r) => r.ok || r === scenes || pendingScenes.includes(r))
+    const blocked =
+      !progressing && !following && !advancing && (v.status === 'blocked' || v.status === 'stale')
     const clock = v.changes
     const parts = [
+      journey
+        ? journey.total
+          ? '目标 ' +
+            journey.done +
+            '/' +
+            journey.total +
+            ' · 剧本 ' +
+            (journey.scenes + (journey.sideScenes ?? 0)) +
+            ' 场'
+          : '待规划目标'
+        : '',
+      follow?.reviews ? '来源待复核 ' + follow.reviews + ' 场' : '',
+      follow?.backlog ? '待补旧场 ' + follow.backlog : '',
+      follow ? '手稿跟随 ' + (follow.total - follow.remaining) + '/' + follow.total + ' 场' : '',
       scenes
         ? '正文 ' + scenes.actual + '/' + scenes.check.count + ' 场'
         : v.writing?.scenes
@@ -137,14 +222,28 @@ export function outcome(name, message, result) {
           : '',
       v.writing?.characters ? v.writing.characters + ' 字' : '',
       v.writing?.added ? '新增 ' + v.writing.added + ' 段' : '',
+      clock?.insertion?.retained ? '保留原稿 ' + clock.insertion.retained + ' 段' : '',
       v.writing?.revised ? '改写 ' + v.writing.revised + ' 段' : '',
       v.writing?.relinked ? '调整场景 ' + v.writing.relinked + ' 段' : '',
       clock?.totalEvents ? clock.totalEvents + ' 个事件' : '',
       clock?.removed?.total ? '移除 ' + clock.removed.total + ' 项' : '',
       clock?.totalIncomplete ? clock.totalIncomplete + ' 份档案有待定项' : '',
-      v.evolution?.advanced ? '场外推进 ' + v.evolution.advanced + ' 项' : '',
+      v.production?.totalBeats ? '剧情节点 ' + v.production.totalBeats + ' 个' : '',
+      ...delivery
+        .slice(0, 3)
+        .map((r) =>
+          [
+            r.check.module === 'screenplay' ? '剧本' : r.check.module === 'storyboard' ? '分镜' : '作品',
+            r.total != null && r.written + '/' + r.total + ' 场',
+            r.seconds > 0 && r.seconds + ' 秒',
+            !advancing && !r.ok && r.reason
+          ]
+            .filter(Boolean)
+            .join(' ')
+        ),
+      v.evolution?.recordedOnly ? '仅记录 ' + v.evolution.recordedOnly + ' 条' : '',
       v.evolution?.threads && v.changes?.to > v.changes?.from
-        ? '登记暗线 ' + (v.evolution.progressed ?? 0) + '/' + v.evolution.threads
+        ? '局面变化 ' + (v.evolution.changedThreads ?? 0) + '/' + v.evolution.threads
         : '',
       v.evolution?.pause ? '场外暂缓' : v.evolution?.check && v.status === 'validated' ? '待核对暗线' : '',
       clock && clock.from !== clock.to ? 'T' + clock.from + ' → T' + clock.to : '',
@@ -156,7 +255,12 @@ export function outcome(name, message, result) {
     ]
     const totals = parts.filter(Boolean).join(' · ')
     const marker = checkpoint(v, totals)
+    if (marker && following) marker.stage = '继续写手稿'
+    if (marker && v.preflight && v.status === 'validated') marker.stage = '待复核剧情'
+    if (marker && v.reviewError) marker.stage = '复核未完成'
+    if (marker && progressing) marker.stage = journey.hold ? '已暂停' : '继续推进'
     if (marker && advancing) marker.stage = '继续推进'
+    if (marker && v.followPause) marker.stage = '跟随暂停'
     return {
       state: blocked ? 'error' : 'done',
       detail: [totals, marker?.stage].filter(Boolean).join(' · ') || '已返回',

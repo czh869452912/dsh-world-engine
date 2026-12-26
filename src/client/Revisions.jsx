@@ -1,3 +1,4 @@
+import { SceneMark } from './Chronology.jsx'
 import React, { useState } from 'react'
 import { promiseChanges } from '../application/manuscript.ts'
 import { redline } from '../project/redline.ts'
@@ -85,7 +86,8 @@ export function ReviewTrail({ proposal, diff, defer }) {
   )
 }
 
-export function Revisions({ changes }) {
+export function Revisions({ changes, timeline }) {
+  const starts = new Map(timeline?.insertion && timeline.groups.map((g) => [g.first, g]))
   const continuation = changes.every((c) => !c.before)
   const [mode, switchTo] = useState(continuation ? '提案' : '对照')
   if (!changes.length) return null
@@ -111,6 +113,7 @@ export function Revisions({ changes }) {
               {(i === 0 || after.chapter !== changes[i - 1].after.chapter) && (
                 <h4>{after.chapter || '正文'}</h4>
               )}
+              <SceneMark group={starts.get(id)} />
               <p>{after.text}</p>
             </React.Fragment>
           ))}

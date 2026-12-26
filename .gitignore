@@ -3,6 +3,7 @@ dist/
 *.log
 .env*
 .world/
+*.dshworld
 *.db
 *.db-*
 *.sqlite

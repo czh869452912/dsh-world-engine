@@ -44,6 +44,35 @@ test('native panel creates, watches and reviews only its bound project', () => {
     db.close()
   }
 })
+
+test('snapshot reuse is opt-in and pinned to one book and one accepted request', (t) => {
+  const db = new Library(':memory:')
+  t.after(() => db.close())
+  const call = (action, knownHead) => dispatch(db, { session: 'author', action, knownHead })
+  const first = call({ op: 'create', name: '渡口', sample: false })
+  const { book, head, stamp } = first
+  const known = { book, request: head.request }
+  const proposal = db.propose(book, 1, '修订', db.head(book).project)
+  const update = call({ op: 'state', stamp }, known)
+  assert.equal(update.reuseHead, head.request)
+  assert.equal(update.head, undefined)
+  assert.equal(update.pulse, undefined)
+  assert.equal(update.pending[0].request, proposal.request)
+  assert.equal(call({ op: 'state', stamp }).head.request, head.request)
+  assert.equal(call({ op: 'state', stamp }, { ...known, book: 'other' }).head.request, head.request)
+  const approved = call({ op: 'decide', book, request: proposal.request, approve: true }, known)
+  assert.equal(approved.reuseHead, undefined)
+  assert.equal(approved.head.request, proposal.request)
+  assert.ok(Object.hasOwn(approved, 'pulse'))
+  assert.equal(call({ op: 'state' }, known).head.request, proposal.request)
+  const other = dispatch(db, {
+    session: 'other',
+    action: { op: 'create', name: '另一本', sample: false },
+    knownHead: known
+  })
+  assert.notEqual(other.book, book)
+  assert.equal(other.head.project.world, '另一本')
+})
 test('idle polls skip history and notice author and agent writes from different connections', () => {
   const temp = mkdtempSync(join(tmpdir(), 'dsh-idle-')),
     file = join(temp, 'db')

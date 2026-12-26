@@ -11,6 +11,24 @@ export const navigationStyle = `
 .dwTerminal .dwStations small{font-size:12px}
 .dwTerminal .dwIndex{padding:0;background:var(--card);color:var(--ink);margin:auto;width:min(820px,94vw);max-height:85vh;overflow:auto;border:1px solid var(--edge);border-top:4px solid var(--flare);box-shadow:0 22px 64px #030a1350;overscroll-behavior:contain}
 .dwTerminal .dwIndex::backdrop{background:#111f2890;backdrop-filter:blur(5px)}
+.dwTerminal .dwLibrary .dwImportButton,.dwProjectFile footer button{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:8px 14px}
+.dwTerminal .dwLibrary .dwImportButton{font-weight:600;color:var(--accent);background:var(--card);height:31px;padding:0 9px;gap:6px}
+.dwTerminal .dwLibrary .dwImportButton:hover{background:var(--tint)}
+@container(max-width:315px){.dwTerminal .dwLibrary .dwImportButton svg{display:none}}
+.dwTerminal .dwIndex.dwProjectFile{width:min(480px,94vw);font-size:14px;line-height:1.65}
+.dwProjectFile .dwPackageInfo{background:var(--wash);padding:14px 16px;margin-bottom:14px}
+.dwProjectFile .dwPackageInfo>strong{display:block;font-size:18px}
+.dwProjectFile .dwPackageInfo dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:12px 0 0;border-top:1px solid var(--edge);padding-top:10px}
+.dwProjectFile .dwPackageInfo dt{font-size:12px;color:var(--mute)}
+.dwProjectFile .dwPackageInfo dd{margin:0;font:600 17px/1.4 var(--mono)}
+.dwTerminal .dwProjectFile .dwPickFile{display:grid;width:100%;justify-items:center;align-content:center;padding:24px 10px;gap:5px;border:1px dashed var(--accent);color:var(--accent)}
+.dwProjectFile .dwPickFile svg{width:26px;height:26px}
+.dwTerminal .dwProjectFile label{font-size:13px;font-weight:600;display:grid;gap:6px}
+.dwProjectFile p{margin:12px 0}
+.dwProjectFile footer{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;padding-top:16px}
+.dwProjectFile [role=status],.dwProjectFile [role=alert]{margin:12px 0 0;padding:10px;background:var(--tint);font-size:13px}
+.dwProjectFile [role=alert]{border-left:3px solid var(--flare)}
+.dwProjectFile progress{display:block;width:100%;height:8px;accent-color:var(--accent)}
 .dwIndex>div{padding:16px clamp(14px,2vw,28px) 24px}
 .dwIndex>div>.dwIndexControls{position:sticky;z-index:1;top:0;padding:12px 0 8px;margin-top:-12px;background:var(--card)}
 .dwIndex .dwIndexGrid section{border:none;padding:0}
@@ -64,4 +82,102 @@ export const navigationStyle = `
 }
 @container(max-width:256px){.dwTerminal .dwStations svg{display:none}}
 @media(prefers-reduced-motion:reduce){.dwTerminal *{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
+
+.dwTerminal .dwIndex.dwAuthorSettings{width:min(536px,94vw);font:14px/1.65 system-ui}
+.dwTerminal .dwAuthorSettings>div{padding:22px clamp(16px,4vw,28px)}
+.dwTerminal .dwAuthorSettings header{justify-content:space-between;margin-bottom:6px}
+.dwTerminal .dwAuthorSettings header small{max-width:56%}
+.dwTerminal .dwAuthorSettings .dwOption{margin-top:16px;padding:14px;background:var(--wash);border-left:2px solid var(--edge)}
+.dwTerminal .dwAuthorSettings .dwOption:has(input:checked){border-color:var(--flare)}
+.dwTerminal .dwAuthorSettings label,.dwTerminal .dwMandatory{display:flex;align-items:center;gap:12px;font-weight:600}
+.dwTerminal .dwAuthorSettings .dwOption label+label,.dwTerminal .dwAuthorSettings .dwOption p+label{margin-top:12px}
+.dwTerminal .dwAuthorSettings p{font-size:13px;color:var(--mute);margin:5px 0 0;line-height:1.65}
+.dwTerminal .dwAuthorSettings .dwOption small{display:block;margin-top:10px;color:var(--mark)}
+.dwTerminal .dwAuthorSettings select{flex:1;min-width:0;max-width:72%;width:auto;margin-left:auto}
+.dwe.dwTerminal .dwAuthorSettings input[role=switch]{appearance:none;flex:none;cursor:pointer;width:34px;height:18px;border-radius:3px;padding:3px;border:0;margin:0;background:var(--mute)}
+.dwe.dwTerminal .dwAuthorSettings input[role=switch]:before{display:block;content:"";width:12px;height:12px;background:var(--card);border-radius:1px}
+.dwe.dwTerminal .dwAuthorSettings input[role=switch]:checked{background:var(--accent)}
+.dwe.dwTerminal .dwAuthorSettings input[role=switch]:checked:before{transform:translateX(16px)}
+.dwTerminal .dwMandatory{margin-top:18px}
+.dwTerminal .dwMandatory small{color:var(--accent);font-size:12px}
+.dwTerminal .dwAuthorSettings footer{position:sticky;bottom:0;z-index:2;background:var(--card);display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;border-top:1px solid var(--edge);margin:16px -4px -10px;padding:12px 4px}
+.dwTerminal .dwJourneyReview{margin:12px 0;overflow-wrap:anywhere}
+.dwTerminal .dwJourneyReview>div{padding:10px 12px;border-left:2px solid var(--edge);background:var(--wash);margin-top:6px}
+.dwTerminal .dwJourneyReview>div p{margin:4px 0}
+.dwTerminal .dwVolumeChoice,.dwTerminal .dwVolumeReader article header{display:flex;gap:10px;align-items:center;justify-content:space-between;margin:10px 0}
+.dwTerminal .dwVolumeChoice select{flex:1;min-width:0}
+.dwTerminal .dwVolumeReader{margin:12px auto 64px;max-width:700px;overflow-wrap:anywhere}
+.dwTerminal .dwVolumeReader article{border-top:1px solid var(--edge);padding:10px 0;content-visibility:auto;contain-intrinsic-height:auto 400px}
+.dwTerminal .dwVolumeReader p{font-family:Georgia,"Noto Serif SC","Songti SC",serif;line-height:1.95;text-indent:2em;white-space:pre-wrap;margin:.7em 0}
+.dwTerminal .dwVolumeReader article header button{flex:none}
+.dwTerminal .dwViewsHeading,.dwTerminal .dwViewTop,.dwTerminal .dwViewActions,.dwTerminal .dwAuthorSettings .dwGrant{display:flex;align-items:center;gap:10px;justify-content:space-between;min-width:0;overflow-wrap:anywhere}
+.dwTerminal .dwViewsHeading{border-top:1px solid var(--edge);margin:12px 0;padding-top:14px}
+.dwTerminal .dwViewsHeading span{margin-right:auto;color:var(--mute);font-size:12px}
+.dwTerminal .dwAuthorSettings .dwViewCard,.dwTerminal .dwViewEmpty{border-left:2px solid var(--edge);background:var(--wash);padding:0 12px;margin-top:10px}
+.dwTerminal .dwAuthorSettings .dwViewEmpty{padding:18px;line-height:1.8}
+.dwTerminal .dwAuthorSettings .dwViewCard[data-primary=true]{border-color:var(--flare)}
+.dwTerminal .dwViewTop{padding-block:6px}
+.dwTerminal .dwViewTop .dwViewExpand{display:flex;flex:1;min-width:0;text-align:left;align-items:center;gap:9px;padding:6px 0;border:0;background:none;color:var(--ink);box-shadow:none;white-space:normal}
+.dwTerminal .dwViewExpand b{font:12px ui-monospace,monospace;color:var(--mark)}
+.dwTerminal .dwViewExpand span:first-of-type{font-weight:650;overflow-wrap:anywhere;flex:1}
+.dwTerminal .dwViewExpand small{display:block;font-size:12px;font-weight:400;color:var(--mute)}
+.dwTerminal .dwViewExpand>small{flex:none;color:var(--accent)}
+.dwTerminal .dwAuthorSettings .dwPrimaryChoice{gap:6px;font-size:13px;border-left:1px solid var(--edge);padding-left:12px;cursor:pointer}
+.dwe.dwTerminal .dwAuthorSettings input[type=radio]{height:15px;width:15px;margin:0;accent-color:var(--accent);cursor:pointer}
+.dwTerminal .dwViewBody{padding:14px 0;border-top:1px solid var(--edge)}
+.dwTerminal .dwViewBody>label+label,.dwTerminal .dwViewBody>p+label{margin-top:10px}
+.dwTerminal .dwAuthorSettings .dwViewBody input[aria-label=手稿名称]{flex:1;min-width:0;max-width:72%;margin-left:auto}
+.dwTerminal .dwViewActions{padding-top:12px;margin-top:12px;border-top:1px solid var(--edge)}
+.dwTerminal .dwAuthorSettings .dwViewBody .dwIsolate{margin-top:14px}
+.dwViewScope{display:block;font-size:12px;color:var(--accent)}
+.dwTerminal .dwReferencePolicy{margin:10px 0;padding:12px;border-radius:10px;background:var(--tint);font-size:13px;line-height:1.55}
+.dwTerminal .dwReferencePolicy p{margin:4px 0 8px}
+.dwTerminal .dwReferencePolicy small{display:block;margin-top:6px}
+.dwTerminal .dwReferencePolicy button{margin:2px 6px 2px 0}
+.dwTerminal .dwAuthorSettings .dwSettingFold{margin:12px 0 0;border-top:1px solid var(--edge);padding:10px 0 0;min-width:0;overflow-wrap:anywhere}
+.dwTerminal .dwAuthorSettings .dwSettingFold summary{cursor:pointer;font-weight:650}
+.dwTerminal .dwAuthorSettings .dwSettingFold summary span{float:right;font-weight:400;color:var(--mute);font-size:12px}
+.dwTerminal .dwAuthorSettings .dwGrant{justify-content:space-between;font-size:12px;color:var(--mute);margin-top:10px}
+.dwTerminal .dwAuthorSettings .dwGrant strong{color:var(--ink)}
+.dwTerminal .dwAuthorSettings .dwGrant b{color:var(--mark)}
+.dwTerminal .dwAuthorSettings .dwGrantForm{padding-top:12px}
+.dwTerminal .dwAuthorSettings .dwGrantPreview{background:var(--card);padding:8px 12px;margin:12px 0;font-size:13px}
+.dwTerminal .dwAuthorSettings .dwVoiceField{align-items:flex-start;flex-direction:column;gap:4px}
+.dwTerminal .dwAuthorSettings textarea{width:100%;box-sizing:border-box;resize:vertical;font:13px/1.55 system-ui;min-height:62px}
+.dwTerminal .dwAuthorSettings .dwGrantTime{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:8px}
+.dwTerminal .dwAuthorSettings .dwGrantTime label{margin:0!important;gap:6px;font-size:12px}
+.dwTerminal .dwAuthorSettings .dwGrantTime input{width:5.4em;min-width:0}
+.dwTerminal .dwAuthorSettings .dwGrantTime button{margin-left:auto}
+@media(max-width:410px){.dwTerminal .dwAuthorSettings .dwOption{padding:10px}.dwTerminal .dwAuthorSettings label{gap:6px}.dwTerminal .dwAuthorSettings footer{gap:4px}.dwTerminal .dwAuthorSettings footer button{padding:6px 8px}}
+.dwTerminal .dwDraftPreview{border:1px solid var(--edge);border-left:3px solid var(--flare);background:var(--card);padding:10px 12px;margin:12px 0 18px;min-width:0;container-type:inline-size;overflow-wrap:anywhere}
+.dwTerminal .dwDraftPreview button,.dwTerminal .dwDraftPreview select{min-height:32px;padding:5px 8px;font-size:13px;line-height:1.45;min-width:0}
+.dwTerminal .dwDraftPreview select{width:100%;text-overflow:ellipsis;background:var(--card)}
+.dwPreviewBar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;font-size:13px}
+.dwPreviewBar strong{color:var(--accent);font-size:14px}
+.dwPreviewTabs{display:grid;grid-template-columns:1fr 1.45fr 1fr 1fr;gap:4px;margin:10px 0}
+.dwTerminal .dwPreviewTabs button{border-color:transparent;background:var(--wash);padding:6px 2px}
+.dwTerminal .dwPreviewTabs button[aria-pressed=true]{background:var(--tint);border-color:var(--accent);color:var(--accent);font-weight:650}
+.dwPreviewTabs b{margin-left:5px;font:12px var(--mono)}
+.dwPreviewNav{display:grid;grid-template-columns:32px minmax(0,1fr) 32px;gap:4px;margin:8px 0}
+.dwTerminal .dwPreviewNav button{font:19px/1 var(--mono)}
+.dwPreviewView>div{display:flex;gap:6px;flex-wrap:wrap}
+.dwPreviewReader{max-height:min(52vh,34em);overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding:12px 8px;margin:8px 0;border-block:1px solid var(--edge)}
+.dwPreviewReader>small{display:block;margin-bottom:10px;color:var(--accent);font:12px/1.7 system-ui}
+.dwPreviewReader>div{white-space:pre-wrap;font-size:15px;line-height:1.9}
+.dwPreviewReader[data-section=manuscript]>div{font:17px/2 Georgia,SimSun,serif}
+.dwResearch{font-size:13px;margin:8px 0;color:var(--mute);line-height:1.7}
+.dwResearch summary{cursor:pointer;color:var(--accent)}
+.dwResearch div{color:var(--ink)}
+.dwResearch p{margin:6px 0}
+.dwTerminal .dwReferencePolicy{background:var(--card);border-left:2px solid var(--accent);padding:10px 12px;margin:12px 0;font-size:13px}
+.dwTerminal .dwReferencePolicy p{margin:6px 0}
+.dwTerminal .dwReferencePolicy small{display:block;padding-top:6px}
+.dwTerminal .dwAuthorSettings .dwKnowledge input[type=search]{width:100%;margin-bottom:8px}
+.dwTerminal .dwAuthorSettings .dwKnowledge label{display:flex;align-items:flex-start;gap:8px;border-top:1px solid var(--edge);padding:8px 0;cursor:pointer;font-size:13px}
+.dwTerminal .dwAuthorSettings .dwKnowledge label>span{flex:1;min-width:0}
+.dwTerminal .dwAuthorSettings .dwKnowledge label span span{display:block;color:var(--mute);line-height:1.6}
+.dwPreviewEmpty{padding:12px 0;color:var(--mute)}
+.dwPreviewFoot{margin-top:8px;color:var(--mute)}
+.dwPreviewFoot small{font-size:12px;opacity:1}
+@container(max-width:310px){.dwPreviewTabs{grid-template-columns:1fr 1fr}}
 `

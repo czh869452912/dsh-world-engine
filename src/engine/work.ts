@@ -5,6 +5,8 @@ export interface Passage {
   version: string
   text: string
   event: string
+  /** An explicitly documented unsuccessful attempt. Legacy passages require success. */
+  outcome?: 'failed' | 'expired'
   reveals: string[]
 }
 export interface Anchor {
@@ -37,20 +39,19 @@ export function readWork(work: Work, log: Log, cut = work.passages.length) {
 export function inspectWork(work: Work, log: Log, cut = work.passages.length) {
   if (work.world !== log.world || work.branch !== log.branch) throw Error('Wrong world edition')
   if (tick(cut) > work.passages.length) throw Error('Invalid cut')
-  const successful = new Set(log.events.filter((e) => e.status === 'success').map((e) => e.id))
+  const status = new Map(log.events.map((e) => [e.id, e.status]))
+  const matches = (p: Passage) => status.get(p.event) === (p.outcome ?? 'success')
   const published = work.passages.slice(0, cut)
   const positions = new Map(work.passages.map((p, i) => [p.id, i + 1]))
   if (positions.size !== work.passages.length) throw Error('Duplicate passage')
-  const stale = published.filter((p) => !successful.has(p.event)).map((p) => p.id)
-  const valid = published.filter((p) => successful.has(p.event))
+  const stale = published.filter((p) => !matches(p)).map((p) => p.id)
+  const valid = published.filter(matches)
   function check(a: Anchor) {
     const pos = positions.get(a.passage)
     if (pos === undefined) return -1
     if (pos > cut) return 0
     const p = published[pos - 1]
-    return successful.has(p.event) && p.version === a.version && a.quote.trim() && p.text.includes(a.quote)
-      ? pos
-      : -1
+    return matches(p) && p.version === a.version && a.quote.trim() && p.text.includes(a.quote) ? pos : -1
   }
   const checks: { index: number; seed: number; evidence: number[]; payoff: number }[] = []
   const promises = work.promises.flatMap((p, index) => {

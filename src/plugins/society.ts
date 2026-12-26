@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { id, type Project } from '../project/model.js'
 import { received, trustHistory } from '../engine/index.js'
 import type { View } from '../knowledge/graph.js'
-import { operation, condition, type Domain } from '../services/registry.js'
+import { operation, condition, type Domain, type SimulationInput } from '../services/registry.js'
 import { put, byId, removeById } from './shared.js'
 
 const name = id.max(60),
@@ -41,7 +41,7 @@ const definition = z
   })
   .strict()
 const version = '1'
-function read(p: Project) {
+function read(p: SimulationInput) {
   const pin = p.extensions?.society
   if (pin && pin.version !== version) throw Error('势力插件版本不符')
   return definition.parse(pin ? pin.data : { factions: [], reports: [], audits: [] })
@@ -348,7 +348,7 @@ export const society: Domain = {
     }
   ]
 }
-export function mandate(p: Project, faction: string, actor: string, at: number, until: number) {
+export function mandate(p: SimulationInput, faction: string, actor: string, at: number, until: number) {
   const member = read(p)
     .factions.find((f) => f.id === faction)
     ?.members.find((m) => m.actor === actor)

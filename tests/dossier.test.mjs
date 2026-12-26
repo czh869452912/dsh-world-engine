@@ -1,3 +1,5 @@
+import { checked } from './preflight-fixture.mjs'
+import { scriptedScene } from '../scripts/fixture-scene.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -160,7 +162,7 @@ test('draft, step replay and approval project different baselines and honor visi
   assert.match(tools.get('world_edit').description, /性别/)
   assert.match((await invoke('world_read')).next, /性别/)
   await assert.rejects(
-    invoke('world_edit', { changes: [put({ ...person, profile: { 身份: '测试' } })] }),
+    invoke('world_edit', { changes: [put({ ...person, profile: { 性别: 2, 身份: '测试' } })] }),
     /性别/
   )
   assert.equal(db.bound('a'), undefined)
@@ -193,28 +195,42 @@ test('draft, step replay and approval project different baselines and honor visi
     draft: first.draft,
     changes: [
       { op: 'remove', type: 'relation', id: 'r' },
-      { op: 'chapter.append', id: 'c', at: 1, chapter: '零点', actor: 'h', paragraphs: ['天亮了。'] },
+      ...scriptedScene({ id: 'c', at: 1, chapter: '零点', actor: 'h', paragraphs: ['天亮了。'] }),
+      { op: 'entity.put', kind: 'thread', id: 'nightwatch', name: '夜巡' },
       {
-        op: 'thread.step',
-        id: 'night',
-        thread: '夜巡',
-        origin: 'scene-c',
-        actor: 'h',
+        op: 'beat.put',
+        id: 'patrol',
+        history: { format: 1, kind: 'note', text: '查询海况。' },
+        threads: ['nightwatch'],
         title: '查询',
-        detail: '查询海况。'
+        intent: '安排夜巡',
+        choice: '查询海况。',
+        stakes: '可能搁浅',
+        attempt: {
+          id: 'night',
+          actor: 'h',
+          at: 1,
+          fragment: {
+            track: 'nightwatch',
+            origin: 'scene-c',
+            offstage: true,
+            title: '查询',
+            detail: '查询海况。'
+          }
+        }
       }
     ]
   })
   const { task, movement } = trace()
   assert.equal('movement' in second, false)
   assert.equal('passageChanges' in second, false)
-  assert.equal(movement.links[0].change, '移除')
+  assert.equal(movement.links.filter((link) => link.change === '移除').length, 1)
   assert.equal(movement.moments.find((v) => v.id === 'night').after.scene, '零点')
   assert.equal(movement.moments.length, 2)
   const replay = (step) => run({ op: 'task', task, step }).movement
   assert.equal(replay(1).nodes.find((n) => n.ref === 'character:h').fields.length, 2)
   assert.equal(replay(2).nodes.find((n) => n.ref === 'character:h').fields, undefined)
-  const submitted = await invoke('world_submit', { draft: second.draft })
+  const submitted = await invoke('world_submit', await checked(invoke, second.draft))
   assert.deepEqual(replay(2).moments, movement.moments)
   const get = { op: 'read', request: submitted.request }
   assert.deepEqual(run(get).movement, movement)

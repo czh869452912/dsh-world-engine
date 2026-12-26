@@ -1,3 +1,4 @@
+import { insertReference } from './composer.js'
 import { storyStyle } from './storyStyle.js'
 import { progress, progressKey, latestTurn } from './progress.js'
 import { RunPanel, RunLabel } from './Progress.jsx'
@@ -7,6 +8,7 @@ import { networkStyle } from './networkStyle.js'
 import { dossierStyle } from './dossierStyle.js'
 import { movementStyle } from './movementStyle.js'
 import { threadStyle } from './threadStyle.js'
+import { productionStyle } from './productionStyle.js'
 import { navigationStyle } from './navigationStyle.js'
 import { ToolRow, Submission } from './Chat.jsx'
 import { submissions, turnKey } from './turn.js'
@@ -17,6 +19,7 @@ import { workspaceStyle } from './workspaceStyle.js'
 import { useAppearance } from './Observatory.jsx'
 import { instrument } from './instrument.js'
 import { Workspace } from './Workspace.jsx'
+import { decodeResponse, responseEncoding } from './response.js'
 import { ModePicker } from './ModePicker.jsx'
 import React, { useEffect, useState, useRef } from 'react'
 import { remote } from '../dsh/contract.ts'
@@ -71,6 +74,7 @@ const style =
   lineStyle +
   networkStyle +
   threadStyle +
+  productionStyle +
   workspaceStyle +
   navigationStyle +
   dossierStyle
@@ -85,19 +89,37 @@ export async function apply(ctx) {
       document.head.append(element)
       return () => element.remove()
     }, 'world styles')
-    const send = async (session, action) => {
-      const result = await ctx.remote.worldEngine.dispatch(JSON.stringify({ session, action }))
+    const send = async (session, action, previous, workspace) => {
+      const knownHead = previous?.head ? { book: previous.book, request: previous.head.request } : undefined
+      const result = await ctx.remote.worldEngine.dispatch(
+        JSON.stringify({ session, action, knownHead, workspace, encoding: responseEncoding() })
+      )
       if (!result.ok) throw Error(result.error?.message || '无法连接世界服务')
-      const data = JSON.parse(result.value)
+      const data = await decodeResponse(result.value)
       if (data.error) throw Error(data.error)
+      if (data.reuseHead) {
+        if (!knownHead || knownHead.book !== data.book || knownHead.request !== data.reuseHead)
+          return send(session, { op: 'state' })
+        return { ...data, head: previous.head, pulse: previous.pulse }
+      }
       return data
     }
-    const ask = async (sessionId, text) => {
+    const ask = async (sessionId, book, base, item) => {
       const scope = ctx.sessions.scope(sessionId)
       if (!scope) throw Error('当前会话不可用，请重新打开对话')
-      const conversation = scope.get('conversation')
-      if (!conversation) throw Error('当前会话尚未就绪')
-      await conversation.send(text)
+      return insertReference(
+        {
+          get input() {
+            const current = ctx.sessions.scope(sessionId)
+            return current?.get('conversation')?.input?.for(current)
+          },
+          sidebar: ctx.sidebarRight,
+          book,
+          base,
+          summary: () => send(sessionId, { op: 'summary' })
+        },
+        item
+      )
     }
     // One lightweight watcher per session. Cards do not poll the entire book.
     const watches = new Map()
@@ -176,18 +198,28 @@ export async function apply(ctx) {
         [error, fail] = useState(''),
         writing = useRef(false),
         revision = useRef(0)
-      const run = async (action) => {
+      const workspace = initialTab === 'activity' && !data?.head ? 'directory' : undefined
+      const run = async (action, onError) => {
         if (writing.current) return false
         writing.current = true
         revision.current++
         try {
-          const value = await send(sessionId, action)
+          // A direct state request from the directory opens the complete
+          // workspace. Once open it stays complete, including during edits.
+          const view =
+            action.op === 'state'
+              ? undefined
+              : action.op === 'lineSwitch' && initialTab === 'activity'
+                ? 'directory'
+                : workspace
+          const value = await send(sessionId, action, data, view)
           if (!value.unchanged) set(value)
           refresh(sessionId)
           fail('')
           return true
         } catch (e) {
-          fail(String(e))
+          if (typeof onError === 'function') onError(e.message)
+          else fail(String(e))
         } finally {
           writing.current = false
         }
@@ -200,7 +232,7 @@ export async function apply(ctx) {
           const start = revision.current
           busy = true
           try {
-            const value = await send(sessionId, { op: 'state', stamp: data?.stamp })
+            const value = await send(sessionId, { op: 'state', stamp: data?.stamp }, data, workspace)
             if (live && start === revision.current && !value.unchanged) set(value)
           } catch (e) {
             if (live && start === revision.current) fail(String(e))
@@ -214,9 +246,9 @@ export async function apply(ctx) {
           live = false
           stop()
         }
-      }, [sessionId, data?.stamp])
+      }, [sessionId, data?.stamp, workspace])
       const mode = useAppearance()
-      const head = data?.head
+      const head = data?.head ?? data?.directory
       return (
         <div
           className="dwe dwTerminal"
@@ -240,7 +272,9 @@ export async function apply(ctx) {
           {data && !head ? (
             <>
               <RunPanel turn={turn} />
-              {turn?.status !== 'open' && <Library library={data.library} mode={mode} run={run} />}
+              {turn?.status !== 'open' && (
+                <Library library={data.library} mode={mode} run={run} send={(a) => send(sessionId, a)} />
+              )}
             </>
           ) : (
             head && (
@@ -253,7 +287,7 @@ export async function apply(ctx) {
                   initialTab={initialTab}
                   followCards={initialTab === 'activity' ? (read) => followCards(sessionId, read) : undefined}
                   data={data}
-                  ask={(text) => ask(sessionId, text)}
+                  ask={(item) => ask(sessionId, data.book, head.base + 1, item)}
                   send={(a) => send(sessionId, a)}
                   run={run}
                   fail={fail}
@@ -341,9 +375,9 @@ export async function apply(ctx) {
             .map((receipt) => (
               <Submission
                 key={sessionId + receipt.call}
-                reviewScope={ctx.sessions.scope(sessionId)}
                 {...{ sessionId, receipt, send, subscribe, refresh }}
-                ask={(text) => ask(sessionId, text)}
+                reviewScope={ctx.sessions.scope(sessionId)}
+                ask={(item, book, base) => ask(sessionId, book, base, item)}
                 openWorld={(request) => open(sessionId, request)}
               />
             ))}

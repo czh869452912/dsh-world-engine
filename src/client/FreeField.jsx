@@ -4,6 +4,7 @@ import { groupLayout, kindOf, relationKind } from './clusters.js'
 import { wireLabels, wireRoutes } from './freeRoutes.js'
 import { symbols, tones, short, activate } from './networkMarks.js'
 import { WireKey, toneOf, titleOf } from './WireKey.jsx'
+import { useDiagramZoom } from './useDiagramZoom.js'
 
 export function Field({
   nodes,
@@ -15,6 +16,7 @@ export function Field({
   pick,
   edge,
   zoom,
+  scale,
   memory,
   groups,
   dense
@@ -23,6 +25,7 @@ export function Field({
     port = useRef(null),
     pan = useRef(memory?.pan)
   const drag = useRef()
+  const restorePinch = useDiagramZoom(port, zoom, scale, dense ? 0.12 : 0.6, dense ? 6 : 10, !dense)
   const [compact, narrow] = useState(memory?.layout?.compact ?? false)
   React.useLayoutEffect(() => {
     const el = port.current
@@ -95,6 +98,7 @@ export function Field({
   }, [field, memory])
   React.useLayoutEffect(() => {
     const el = port.current
+    if (restorePinch()) return
     const { x, y } = (zoom || dense) && pan.current?.center === center ? pan.current : { x: 0.5, y: 0.5 }
     el.scrollLeft = x * el.scrollWidth - el.clientWidth / 2
     el.scrollTop = y * el.scrollHeight - el.clientHeight / 2
@@ -102,7 +106,7 @@ export function Field({
       pan.current = null
       if (memory) memory.pan = null
     }
-  }, [zoom, center, w, h, dense])
+  }, [zoom, center, w, h, dense, restorePinch])
   return (
     <>
       {dense && (

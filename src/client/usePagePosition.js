@@ -13,7 +13,7 @@ export function usePageState(memory, key, initial) {
 // DSH scrolls its conversation view, whereas the right pane scrolls inside
 // the plugin. Neither the host's generated class names nor its DOM depth
 // are part of the extension contract.
-function scrollPort(body) {
+export function scrollPort(body) {
   for (let node = body?.parentElement; node; node = node.parentElement) {
     if (/^(auto|scroll)$/.test(getComputedStyle(node).overflowY)) return node
   }
@@ -27,7 +27,8 @@ export function reveal(el, align = 'nearest') {
   const nav = body.querySelector('.dwNavigation')
   const box = port.getBoundingClientRect()
   const target = el.getBoundingClientRect()
-  const top = box.top + nav.offsetHeight + 8
+  const sceneBar = el.closest('.dwPaper')?.querySelector('.dwSceneJump')
+  const top = box.top + nav.offsetHeight + 8 + (sceneBar?.offsetHeight ?? 0)
   const bottom = box.bottom - (body.dataset.surface === 'full' ? Math.max(175, innerHeight * 0.21) : 12)
   if (align === 'start' || target.top < top || target.bottom > bottom) {
     const delta =

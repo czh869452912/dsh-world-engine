@@ -1,5 +1,6 @@
 import { trustHistory } from '../engine/index.js'
 import { revisionImpact } from './impact.js'
+import { moves, productionChanges } from './productionChanges.js'
 import type { evaluate } from './schema.js'
 
 type Snapshot = ReturnType<typeof evaluate>
@@ -68,6 +69,11 @@ export function compare(before: Snapshot, after: Snapshot) {
     .sort((a, b) => a.at - b.at)
   return {
     trust: changes(opinions(before), opinions(after)),
+    production: productionChanges(before.project, after.project),
+    passageOrder: [...moves(before.project.passages, after.project.passages)].map(([id, move]) => ({
+      id,
+      ...move
+    })),
     impact: revisionImpact(before, after, events, passages),
     from: before.through,
     to: after.through,

@@ -1,3 +1,6 @@
+import { checked } from './preflight-fixture.mjs'
+import { Registry, selectDomains } from '../dist/services/world.js'
+import { scriptedScene } from '../scripts/fixture-scene.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Library } from '../dist/project/store.js'
@@ -15,8 +18,8 @@ const changes = [
   { op: 'entity.put', item: { kind: 'character', id: 'zhou', name: '周宁', summary: '夜班司机' } },
   { op: 'domain.set', key: '车站', values: ['起点', '终点'] }
 ]
-function fixture(t) {
-  const db = new Library(':memory:')
+function fixture(t, legacy = false) {
+  const db = new Library(':memory:', legacy ? new Registry(selectDomains(['script'])) : undefined)
   t.after(() => db.close())
   const tools = new Map()
   registerCompact(
@@ -49,20 +52,48 @@ test('writing preferences follow the conversation before and after binding, with
   assert.match(context('b'), /创作倾向「通用」/)
   run({ op: 'writingMode', mode: 'auto' })
   run({ op: 'writingMode', mode: 'story' }, 'b')
-  assert.match(context('a'), /创作倾向「自动推进」.*约 3 场.*明确要求优先.*讨论时不建稿/)
+  assert.match(context('a'), /创作倾向「自动推进」.*milestones.*不预设场数.*明确要求优先.*讨论时不建稿/)
   assert.match(context('b'), /创作倾向「故事推进」/)
   assert.doesNotMatch(context(), /创作倾向/)
   assert.doesNotMatch(context('a'), /accepted/)
   assert.equal(db.head(book).request, request)
   assert.equal(db.list().length, 1)
-  const scene = { op: 'chapter.append', id: 'dawn', at: 1, paragraphs: ['司机醒了。', '天还没亮。'] }
+  const scene = scriptedScene({ actor: 'zhou', id: 'dawn', at: 1, paragraphs: ['司机醒了。', '天还没亮。'] })
   const before = context('a')
-  const one = await invoke('world_edit', { changes: [scene] })
+  scene[0].scene.view = 'external'
+  scene[0].scene.picks = [{ beat: 'dawn', step: 'rise', facet: 'awake' }]
+  scene[0].history = {
+    format: 1,
+    kind: 'scene',
+    act: 'day',
+    heading: '内景 · 车站 · 黎明',
+    present: ['zhou'],
+    start: '车站还没开门。',
+    silent: true,
+    steps: [
+      {
+        id: 'rise',
+        kind: 'action',
+        actor: 'zhou',
+        text: '周宁揉了揉眼睛，从长椅上坐起来。',
+        facets: [{ id: 'awake', scope: 'external', text: '司机醒了。' }]
+      }
+    ],
+    end: '周宁醒了。'
+  }
+  const one = await invoke('world_edit', {
+    changes: scene,
+    milestones: ['司机醒来'],
+    reached: [
+      { index: 1, beat: 'dawn', step: 'rise', change: '司机醒来坐起', wait: '车站尚未开门，其他人未到班' }
+    ]
+  })
   assert.equal(one.status, 'validated')
   assert.equal(one.writing.scenes, 1)
-  assert.match(one.next, /可沿用最新 draft 继续到约 3 场/)
+  assert.equal(one.validation.journey.complete, true)
+  assert.doesNotMatch(one.next, /约 3 场/)
   assert.equal(context('a'), before)
-  const pending = await invoke('world_submit', { draft: one.draft })
+  const pending = await invoke('world_submit', await checked(invoke, one.draft))
   assert.equal(pending.status, 'pending', 'the author may stop after a single scene')
   assert.match(context('a'), /提案待审/)
   assert.equal(db.head(book).request, request)
@@ -90,18 +121,19 @@ test('malformed records get concrete operation examples, large queries paginate'
 
 test('continuation spans turns and scenes, with one reviewed draft and optional chapter break', async (t) => {
   const { db, invoke, run } = fixture(t)
-  const scene = (at, chapter) => ({
-    op: 'chapter.append',
-    at,
-    id: 'page-' + at,
-    scene: '风向' + at,
-    detail: '风向在变' + at,
-    paragraphs: ['大风。', '天黑。'],
-    ...(chapter && { chapter })
-  })
-  const first = await invoke('world_edit', { title: '海口', changes: [scene(1)] })
+  const scene = (at, chapter) =>
+    scriptedScene({
+      actor: 'sailor',
+      at,
+      id: 'page-' + at,
+      scene: '风向' + at,
+      detail: '风向在变' + at,
+      paragraphs: ['大风。', '天黑。'],
+      ...(chapter && { chapter })
+    })
+  const first = await invoke('world_edit', { title: '海口', changes: [...scene(1)] })
   const book = db.bound('a')
-  const { request } = await invoke('world_submit', { draft: first.draft })
+  const { request } = await invoke('world_submit', await checked(invoke, first.draft))
   run({ op: 'decide', book, request, approve: true })
   const brief = await invoke('world_read')
   assert.deepEqual(brief.currentChapter, { title: '第一章', characters: 6, paragraphs: 2 })
@@ -116,19 +148,19 @@ test('continuation spans turns and scenes, with one reviewed draft and optional 
   assert.ok(input.includes('接续末章') && input.includes('不提前揭晓'))
   const checks = [{ kind: 'scenes', after: 1, count: 3 }]
   assert.ok(input.includes(JSON.stringify(checks)))
-  const saved = await invoke('world_edit', { changes: [scene(2)], checks })
+  const saved = await invoke('world_edit', { changes: [...scene(2)], checks })
   assert.equal(saved.status, 'blocked')
   assert.equal(saved.validation.results[0].actual, 1)
   assert.match(outcome('world_edit', {}, saved).detail, /1\/3 场.*继续推进/)
   assert.equal((await invoke('world_submit', { draft: saved.draft })).status, 'blocked')
   assert.equal(db.list().length, 1)
-  const done = await invoke('world_edit', { draft: saved.draft, changes: [scene(3), scene(4)] })
+  const done = await invoke('world_edit', { draft: saved.draft, changes: [...scene(3), ...scene(4)] })
   assert.equal(done.validation.results[0].actual, 3)
-  const pending = await invoke('world_submit', { draft: done.draft })
+  const pending = await invoke('world_submit', await checked(invoke, done.draft))
   assert.equal(pending.status, 'pending')
   assert.equal(pending.writing.ending, undefined)
   assert.equal(pending.writing.added, 6)
-  assert.equal(pending.changes.scenes.length, 3)
+  assert.equal(pending.production.totalBeats, 3)
   assert.ok((await invoke('world_read', { draft: done.draft })).writing.ending)
   assert.equal(db.head(book).through, 1)
   const proposal = db.read(pending.request)
@@ -136,8 +168,8 @@ test('continuation spans turns and scenes, with one reviewed draft and optional 
   assert.equal(proposal.events.at(-1).fragment.title, '风向4')
   run({ op: 'decide', book, request: pending.request, approve: true })
   assert.equal((await invoke('world_read')).currentChapter.characters, 24)
-  const split = await invoke('world_edit', { changes: [scene(5, '第二章'), scene(6)] })
-  const another = await invoke('world_submit', { draft: split.draft })
+  const split = await invoke('world_edit', { changes: [...scene(5, '第二章'), ...scene(6)] })
+  const another = await invoke('world_submit', await checked(invoke, split.draft))
   const p = db.read(another.request).project
   const parts = chaptersOf(p.passages)
   assert.deepEqual(
@@ -214,7 +246,9 @@ test('first story starts at a validated edit, with no automatic canon or side ef
   run({ op: 'bind', book }, 'b')
   assert.equal(run(card, 'b').unavailable, true)
   const continued = await invoke('world_edit', {
-    changes: [{ op: 'chapter.append', id: 'one', chapter: '第一章', at: 1, paragraphs: ['车来了。'] }]
+    changes: [
+      ...scriptedScene({ actor: 'zhou', id: 'one', chapter: '第一章', at: 1, paragraphs: ['车来了。'] })
+    ]
   })
   assert.equal(continued.base, 1)
 })
@@ -233,11 +267,11 @@ test('the agent previews and corrects a mistaken actor across drafts, review, re
       ...changes,
       { op: 'entity.put', item },
       { op: 'relation.put', item: relation },
-      { op: 'chapter.append', id: 'trip', chapter: '一', at: 1, actor: 'extra', paragraphs: ['车到了。'] }
+      ...scriptedScene({ id: 'trip', chapter: '一', at: 1, actor: 'extra', paragraphs: ['车到了。'] })
     ]
   })
   const book = db.bound('a')
-  const initial = await invoke('world_submit', { draft: first.draft }, 'a', 'opening')
+  const initial = await invoke('world_submit', await checked(invoke, first.draft), 'a', 'opening')
   run({ op: 'decide', book, request: initial.request, approve: true })
   const graph = (base) => run({ op: 'network', book, base })
   const plan = await invoke('world_read', { removal, base: 1 })
@@ -259,7 +293,11 @@ test('the agent previews and corrects a mistaken actor across drafts, review, re
   const correction = await invoke('world_edit', {
     base: 1,
     checks: [plan.check, { kind: 'absent', ref: 'relation:old' }],
-    changes: [{ op: 'event.patch', event: 'scene-trip', actor: 'zhou' }, plan.operation]
+    changes: [
+      { op: 'event.patch', event: 'scene-trip', actor: 'zhou' },
+      plan.operation,
+      { op: 'work.write', unit: 'trip', paragraphs: ['车到了。'] }
+    ]
   })
   assert.equal(correction.status, 'validated')
   assert.deepEqual(correction.changes.removed, { total: 2, refs: [removal, 'relation:old'] })
@@ -397,7 +435,7 @@ test('a future action is a plan until explicitly simulated, including on a rejec
   const { invoke, run, db } = fixture(t)
   const draft = await invoke('world_edit', {
     changes: [
-      { op: 'chapter.append', id: 'bell', chapter: '钟声', at: 1, paragraphs: ['钟声很迟。'] },
+      ...scriptedScene({ actor: 'zhou', id: 'bell', chapter: '钟声', at: 1, paragraphs: ['钟声很迟。'] }),
       {
         op: 'promise.put',
         item: {
@@ -425,7 +463,7 @@ test('a future action is a plan until explicitly simulated, including on a rejec
   assert.equal(draft.changes.to, 1)
   assert.match(draft.next, /尚未发生.*advance/)
   assert.equal(draft.changes.totalPlanned, 1)
-  const submitted = await invoke('world_submit', { draft: draft.draft })
+  const submitted = await invoke('world_submit', await checked(invoke, draft.draft))
   assert.match(submitted.next, /T1.*尚未发生/)
   const card = { op: 'card', call: 'world_submit' }
   assert.equal(run(card).planned[0].title, '握住钟绳')
@@ -440,7 +478,7 @@ test('a future action is a plan until explicitly simulated, including on a rejec
 })
 
 test('chapter scenes can link individual passages to actual delivery and response times', async (t) => {
-  const { db, invoke, run } = fixture(t)
+  const { db, invoke, run } = fixture(t, true)
   const words = '旧戳的事，他问起来了。'
   const first = await invoke('world_edit', {
     changes: [
@@ -511,7 +549,7 @@ test('chapter scenes can link individual passages to actual delivery and respons
 })
 
 test('compare changed prose with the last submission and allow a narrow scene summary revision', async (t) => {
-  const { db, invoke, run } = fixture(t)
+  const { db, invoke, run } = fixture(t, true)
   const chapter = '第一章'
   const first = await invoke('world_edit', {
     title: '归途',
@@ -577,7 +615,13 @@ test('an author can search a draft by chapter without loosening scoped reads', a
   const { draft } = await invoke('world_edit', {
     title: '末班车',
     changes: [
-      { op: 'chapter.append', id: 'c4', chapter: '第四章 归途', at: 1, paragraphs: ['不在正史里的钥匙。'] }
+      ...scriptedScene({
+        actor: 'zhou',
+        id: 'c4',
+        chapter: '第四章 归途',
+        at: 1,
+        paragraphs: ['不在正史里的钥匙。']
+      })
     ]
   })
   const find = { draft, query: '第四章' }
@@ -589,7 +633,7 @@ test('an author can search a draft by chapter without loosening scoped reads', a
   await assert.rejects(invoke('world_read', find, 'b'), /此会话/)
   for (const limited of [{ actor: 'zhou' }, { mode: 'reader' }, { cut: 0 }, { at: 0 }])
     await assert.rejects(invoke('world_read', { ...find, ...limited }), /request、at、cut、mode/)
-  const { request } = await invoke('world_submit', { draft })
+  const { request } = await invoke('world_submit', await checked(invoke, draft))
   run({ op: 'decide', book: db.bound('a'), request, approve: true })
   const reader = { request, mode: 'reader', at: 1, cut: 0, query: '钥匙' }
   assert.deepEqual((await invoke('world_read', reader)).passages, [])
@@ -598,7 +642,7 @@ test('an author can search a draft by chapter without loosening scoped reads', a
 })
 
 test('relinking published prose survives submission and approval without invalidating exact quotes', async (t) => {
-  const { db, invoke, run } = fixture(t)
+  const { db, invoke, run } = fixture(t, true)
   const first = await invoke('world_edit', {
     title: '潮声',
     changes: [

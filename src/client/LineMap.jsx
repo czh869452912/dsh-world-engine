@@ -1,8 +1,10 @@
+import { sceneConsequences } from '../knowledge/eventScenes.ts'
 import { SpatialField } from './SpatialField.jsx'
 import { Tracks } from './Tracks.jsx'
 import { Network } from './Network.jsx'
 import { Futures, futureLayout } from './Futures.jsx'
 import { tip } from './NodePreview.jsx'
+import { useDiagramZoom } from './useDiagramZoom.js'
 import React, { useRef, useState, useEffect, useMemo } from 'react'
 import { names } from './Insights.jsx'
 const label = { trial: '试演', fork: '分岔', meeting: '交汇', parallel: '共同章节' }
@@ -11,7 +13,7 @@ const eventTip = (e) =>
   tip(
     e.kind + '　T' + e.at,
     e.title,
-    e.actor && '人物 · ' + e.actor,
+    e.actor && '人物 · ' + (e.scene?.actor ?? e.recipient ?? e.actor),
     e.detail,
     e.status && e.status !== 'success' ? '未成功' : '',
     Object.entries(e.sets ?? {})
@@ -135,6 +137,7 @@ function Braid({ sketch, compact, fold, lines, active, book, choose, locked, com
     drag = useRef(),
     [width, resize] = useState(700),
     [zoom, scale] = useState(1)
+  const restorePinch = useDiagramZoom(canvas, zoom, scale, 0.65, 2)
   useEffect(() => {
     const ro = new ResizeObserver((entries) => resize(entries[0].contentRect.width))
     ro.observe(canvas.current)
@@ -172,10 +175,12 @@ function Braid({ sketch, compact, fold, lines, active, book, choose, locked, com
     const top = (mark?.y ?? origin.y) * zoom - el.clientHeight / 2
     el.scrollTo({ left, top, behavior: future ? 'instant' : 'auto' })
   }
-  useEffect(center, [
+  React.useLayoutEffect(() => {
+    if (!restorePinch()) center()
+  }, [
     active,
     width,
-    zoom,
+    restorePinch,
     lines.length,
     !!sketch,
     sketch?.selected,
@@ -262,6 +267,7 @@ function Braid({ sketch, compact, fold, lines, active, book, choose, locked, com
           data-scale={zoom < 0.9 ? 'far' : zoom > 1.1 ? 'near' : 'normal'}
           tabIndex={0}
           aria-label="拖动浏览版本谱系"
+          title="双指滑动平移，捏合缩放。也可按住 Ctrl 滚动"
           onPointerDown={(e) => {
             if (e.target.closest('[role=button],button') || e.button !== 0 || e.pointerType === 'touch')
               return
@@ -579,7 +585,7 @@ function Ruler({ ticks, anchors, focus, onFocus, time: cursor }) {
               >
                 {p.kind === '锚点' ? '◆' : p.kind === '收信' ? '▣' : '●'}
                 <span className="dwZoomLabel">
-                  {p.actor ? p.actor + ' · ' : ''}
+                  {p.actor ? (p.scene?.actor ?? p.recipient ?? p.actor) + ' · ' : ''}
                   {short(p.title)}
                 </span>
               </button>
@@ -610,7 +616,8 @@ export function LineMap({
   design,
   through,
   time,
-  backfill
+  backfill,
+  navigate
 }) {
   const [entity, track] = useState('')
   const spans = useRef()
@@ -644,7 +651,12 @@ export function LineMap({
   const selected = entities.find((n) => n.ref === entity)
   const [display, show] = useState(initial.network ? 'network' : 'threads')
   const memory = useRef({ focus: initial.focus, pinned: initial.pinned })
-  const point = (id) => onFocus({ ...events.find((e) => e.id === id), kind: '事件' })
+  const point = (id) => {
+    const item = events.find((e) => e.id === id)
+    if (!item) return
+    if (entity && !item.refs.includes(entity)) track('')
+    onFocus({ ...item, kind: '事件' })
+  }
   const setup = projection && !events.length
   const social = setup || display === 'network'
   const projected = {
@@ -657,7 +669,7 @@ export function LineMap({
     events: events.map((e) => ({
       ...e,
       fragment: { track: e.track, title: e.title, origin: e.origin },
-      informedBy: []
+      informedBy: e.informedBy ?? []
     }))
   }
   return (
@@ -685,6 +697,7 @@ export function LineMap({
           {!social && (
             <Tracks
               head={projected}
+              scripted={events.some((e) => e.beats?.length)}
               time={time}
               selected={
                 focus?.kind === '事件' && focus.at === time
@@ -696,7 +709,7 @@ export function LineMap({
                 point(id)
                 show('network')
               }}
-              select={(track) => point(events.filter((e) => e.track === track).at(-1).id)}
+              select={(track) => point(events.findLast((e) => (e.tracks ?? [e.track]).includes(track)).id)}
             />
           )}
           {social && (
@@ -709,6 +722,24 @@ export function LineMap({
             />
           )}
         </>
+      )}
+      {!sketch && projection && focus && (
+        <EventDetail
+          {...{
+            focus,
+            events,
+            entities,
+            onFocus,
+            point,
+            selectEntity,
+            through,
+            time,
+            seek,
+            show,
+            navigate,
+            backfill
+          }}
+        />
       )}
       <div className="dwTrackBox" hidden={!!sketch}>
         <div className="dwTrackBar">
@@ -765,76 +796,150 @@ export function LineMap({
               ))}
               {!anchors.length && <small>此版未设置锚点</small>}
             </div>
-            {focus && (
-              <div className="dwEvidence" role="region" aria-label="节点详情">
-                <button style={{ float: 'right' }} onClick={() => onFocus(null)} aria-label="收起节点详情">
-                  ×
-                </button>
-                <strong>
-                  {focus.kind}　T{focus.at}　{focus.title}
-                </strong>
-                {focus.track && (
-                  <p>
-                    {focus.offstage ? '场外 · ' : ''}
-                    {focus.track}
-                    {focus.offstage && !focus.origin && !focus.causes?.length ? ' · 尚未关联主场景' : ''}
-                  </p>
-                )}
-                {events
-                  .filter(
-                    (e) => e.id === focus.origin || e.origin === focus.id || focus.causes?.includes(e.id)
-                  )
-                  .map((e) => (
-                    <button key={e.id} onClick={() => point(e.id)}>
-                      {e.id === focus.origin ? '对应场景' : e.origin === focus.id ? '同期暗线' : '前因'} · T
-                      {e.at} {e.title}
-                    </button>
-                  ))}
-                {seek && focus.at <= through && (
-                  <button
-                    onClick={() => {
-                      seek(focus.at)
-                      show('network')
-                    }}
-                  >
-                    查看当时关系
-                  </button>
-                )}
-                {focus.kind === '事件' && projection && backfill && backfill(focus)}
-                <p>
-                  {focus.condition ?? focus.detail}
-                  {focus.status && focus.status !== 'success' ? ' · 未成功' : ''}
-                </p>
-                {Object.entries(focus.sets ?? {}).map(([k, v]) => (
-                  <p key={k}>
-                    {k} · {String(v)}
-                  </p>
-                ))}
-                {seek && focus.at <= through && (
-                  <button onClick={() => seek(focus.at)}>回看 T{focus.at} ↗</button>
-                )}
-                {events
-                  .filter((e) => e.id === (focus.source ?? focus.evidence))
-                  .map((e) => (
-                    <button key={e.id} onClick={() => onFocus({ ...e, kind: '事件' })}>
-                      追溯依据 ↗ T{e.at} · {e.title}
-                    </button>
-                  ))}
-                {focus.refs?.map((ref) => {
-                  const n = entities.find((x) => x.ref === ref)
-                  return (
-                    n && (
-                      <button key={ref} onClick={() => selectEntity(ref)}>
-                        追踪 {n.title}
-                      </button>
-                    )
-                  )
-                })}
-              </div>
-            )}
           </>
         )}
       </div>
+    </div>
+  )
+}
+
+function EventDetail({
+  focus,
+  events,
+  entities,
+  onFocus,
+  point,
+  selectEntity,
+  through,
+  time,
+  seek,
+  show,
+  navigate,
+  backfill
+}) {
+  const scene = focus.scene
+  const changes = scene ? sceneConsequences(scene, Math.min(time, focus.at)) : []
+  const labels = new Map(entities.map((n) => [n.ref, n.title]))
+  const links = events.flatMap((e) => {
+    const text =
+      e.id === (focus.source ?? focus.evidence)
+        ? '追溯依据'
+        : e.id === focus.origin
+          ? '对应场景'
+          : e.origin === focus.id
+            ? '同期暗线'
+            : focus.informedBy?.includes(e.id)
+              ? '消息来源'
+              : focus.causes?.includes(e.id)
+                ? '前因'
+                : focus.kind === '事件' && e.informedBy?.includes(focus.id)
+                  ? '知情后行动'
+                  : focus.kind === '事件' && e.causes?.includes(focus.id)
+                    ? '直接影响'
+                    : null
+    return text ? [{ e, text }] : []
+  })
+  const places = scene?.credits.filter((c) => c.role === '场地') ?? []
+  const subtitle = [
+    scene?.tracks?.join(' / ') ?? focus.track,
+    scene?.actor ?? focus.recipient,
+    ...places.map((c) => c.name),
+    focus.status && focus.status !== 'success' ? '未成功' : null
+  ]
+    .filter(Boolean)
+    .join('　·　')
+  const moments = scene?.moments ?? []
+  const credit = new Map(scene?.credits.map((c) => [c.ref, c]))
+  return (
+    <div className="dwEvidence" role="region" aria-label="节点详情">
+      <button style={{ float: 'right' }} onClick={() => onFocus(null)} aria-label="收起节点详情">
+        ×
+      </button>
+      <small>
+        {focus.kind}　T{focus.at}　{subtitle}
+      </small>
+      <div className="dwEventTitleRow">
+        <strong>{focus.title}</strong>
+        <div className="dwEventLinks">
+          {navigate && moments[0] && (
+            <button onClick={() => navigate('production', moments[0].beat)}>阅读剧本 ↗</button>
+          )}
+          {navigate && focus.kind === '事件' && (
+            <button onClick={() => navigate('atlas', focus.id, focus.at)}>在星图定位 ↗</button>
+          )}
+          {seek && focus.at <= through && (
+            <button
+              onClick={() => {
+                seek(focus.at)
+                show('network')
+              }}
+            >
+              查看当时关系
+            </button>
+          )}
+          {seek && focus.at <= through && focus.at !== time && (
+            <button onClick={() => seek(focus.at)}>回看 T{focus.at} ↗</button>
+          )}
+        </div>
+      </div>
+      <div className="dwEventNarrative">
+        <div>
+          <p>{focus.condition ?? focus.detail}</p>
+          {moments[0]?.end && <p className="dwEventEnding">{moments[0].end}</p>}
+          {moments.slice(1).map((m) => (
+            <details key={m.beat}>
+              <summary>同一事件 · {m.title}</summary>
+              <p>{m.action}</p>
+              {navigate && <button onClick={() => navigate('production', m.beat)}>阅读这场 ↗</button>}
+            </details>
+          ))}
+          {links.length > 0 && (
+            <div className="dwEventLinks">
+              {links.map(({ e, text }) => (
+                <button key={e.id} onClick={() => point(e.id)}>
+                  {text} · T{e.at} {e.title}
+                </button>
+              ))}
+            </div>
+          )}
+          {focus.offstage && !links.length && <small>场外 · 尚未关联主场景</small>}
+        </div>
+        <div>
+          {scene && (
+            <>
+              <b>此刻的变化</b>
+              {changes.length ? (
+                changes.map((text, i) => <p key={i}>{text}</p>)
+              ) : (
+                <p>未登记状态变化或消息送达。</p>
+              )}
+            </>
+          )}
+          {!scene &&
+            Object.entries(focus.sets ?? {}).map(([k, v]) => (
+              <p key={k}>
+                {k} · {String(v)}
+              </p>
+            ))}
+          {!!focus.refs?.length && (
+            <div className="dwCredits">
+              {focus.refs.map((ref) => {
+                const name = labels.get(ref)
+                const c = credit.get(ref)
+                return (
+                  name && (
+                    <button key={ref} aria-label={'追踪 ' + name} onClick={() => selectEntity(ref)}>
+                      {name}
+                      {c ? ' · ' + c.role : ''}
+                    </button>
+                  )
+                )
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+      {focus.kind === '事件' && !moments.length && backfill && backfill(focus)}
     </div>
   )
 }

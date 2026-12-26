@@ -63,6 +63,9 @@ export const theme = `
 .dwe .dwPaper .dwTools{flex-wrap:wrap;gap:4px;border-bottom:1px solid var(--edge);padding-bottom:8px}
 .dwe .dwTools .line{margin:0;gap:3px;max-width:100%}.dwe .dwTools button,.dwe .dwTools select{border:0;padding:5px 9px}
 .dwe .dwTools select{max-width:170px}.dwe .dwPaper article{padding:24px 0}
+.dwe .dwPaper .dwSceneJump{position:sticky;z-index:2;top:92px;background:var(--card);border-block:1px solid var(--edge);padding:6px 0;display:flex;align-items:center;gap:10px;font-size:12px;color:var(--mute)}
+.dwe .dwPaper .dwSceneJump span{flex:none}
+.dwe .dwPaper .dwSceneJump select{flex:1;min-width:0;max-width:28em;font-size:13px}
 .dwe .dwPaper article h2{font:600 1.5em/1.6 Georgia,SimSun,serif;margin:3px 0 14px}
 .dwe .dwSelected{border-radius:0 10px 10px 0;box-shadow:inset 3px 0 var(--accent);background:var(--tint);scroll-margin-block:110px}
 .dwe .dwSelected .line{padding:0 14px 12px;margin:0}

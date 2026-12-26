@@ -2,25 +2,31 @@
 
 默认作者预设提供五个工具。使用哪几个、按什么顺序、何时继续调查由模型结合作者意图决定。讨论可以完全不调用工具。引擎保护版本、权限和正史审批。
 
+新故事和续写优先参照[剧本、编排与作品](script.md)。设计剧情、编排故事和写剧本默认用 `beat.put` 记录作者视角的世界历史，`advance` 推演到指定时刻，按草稿回执复核后送审。作者要求作品或开启手稿自动跟随时，再做场次编排和 `work.write`。要求影视剧本或分镜时按[影视交付](film.md)给出正式稿，首步声明 `work.delivery`。
+
+明确要求写完整现场时，读取 `world_read({capabilities:["script"]})` 中的 `historyExample`，使用 `history` 与 `history.delivery`。精读用 `world_read({script:true,beat,step})`，局部修订用 `beat.step`。盘点旧稿用 `script:true` 配 `coverage` 或 `event`。选材和原句证据分别用 `work.plan.picks` 与 `work.write.uses`。[取信示例](history.md)给出从空书开始的参数、错位修复与复核方式。
+
 | 入口 | 常见参数 | 返回 |
 | --- | --- | --- |
-| `world_read` | 空参数、`selected`、`actor`、`passage`、`refs`、`related`、`unlinked`、`removal`、`removals`、`since`、`draft` 或 `capabilities` | 当前场景与最近五个任务、选段、角色投影、对象、当前联系、独立档案、删除影响、版本增量、审核状态或能力说明 |
+| `world_read` | 空参数、`line`、`base`、`focus`、`sketch`、`manuscript`、`shot`、`scene`、`script`、`thread`、`threads`、`selected`、`actor`、`passage`、`refs`、`related`、`unlinked`、`removal`、`removals`、`since`、`draft`、`preflight` 或 `capabilities` | 当前场景与最近五个任务、作品简报、线索、选段、角色投影、对象、当前联系、独立档案、删除影响、版本增量、审核状态或能力说明 |
 | `world_query` | `query`、`type`、`state`、`from`、`to`、`depth`、`at`、`draft` | 每页最多 20 条，过大的 `limit` 按 20 返回。用 `offset=nextOffset` 继续 |
 | `world_simulate` | `until`、可选 `assumptions` 与 `draft` | 下一次变化，或将假设与原方案推演至同一时刻并比较 |
 | `world_edit` | `changes`，可选 `base`、`draft`，首次可带 `objective`、`checks`，新会话起稿可带 `title` | 草稿引用、验收证据及变化摘要 |
-| `world_submit` | `draft` | 待审回执或阻塞原因。只有作者能采纳 |
+| `world_submit` | `draft`，需复核时加 `preflight` 和要求的 `offstage`、`relations`、`effects` | 待审回执或阻塞原因。只有作者能采纳 |
 
 ## 对话倾向与指令优先级
 
 「世界创作」输入框的[创作倾向](../overview/native.md#对话中的创作倾向)按会话保存，绑定世界前也可设置。只允许 `general`、`setting`、`story`、`auto` 四个值。宿主给创作 Agent 注入对应的短提示。倾向不写入作品、版本或角色记忆，不更换工具集，也不启动后台循环。作者本轮的明确要求优先，包括只讨论、修改设定、控制篇幅、暂不送审等。
 
-每轮由同一个 Agent 负责整理意图、查证、拟稿和送审。复杂推演按需用 `world_simulate`。未要求新稿时先看 `world_read()` 的 `drafts` 是否有待修订的任务。提案进入待审后等作者决定。
+模式提示只使用会话偏好、世界线及选择状态。创作、送审与审核过程中变化的版本、时刻、任务和作者意见由 `world_read()`、`world_read({draft})` 和操作回执提供。先核对工具返回的 `line`、`base` 和 `drafts`，避免沿用上轮基线。
+
+每轮由同一个 Agent 负责查证、拟稿和送审。读到「修订草稿」引用时，先核对 `world_read({line,base,draft})`。状态为 `rejected` 时，按作者新要求与 `feedback` 修改同一稿，后续只传 `draft` 和 `changes`，使用最新步骤重新送审。待审版仍然锁定。若仍是 `pending`，作者可点「退回并修订」。
 
 ## 从新会话开始
 
-未绑定作品时，`world_read()` 返回空的起点和下一步提示，`world_query` 可返回空结果。讨论、查询和读取能力说明不会建书。作者要求创作新故事时，可直接调用 `world_edit({"title":"末班车","changes":[{"op":"passage.write","chapter":"雨夜","text":"最后一位乘客早就下车了。"}]})`。首次编辑与会话绑定一起保存，非法操作会回滚。已有作品的会话请省略 `title`。
+未绑定作品时，`world_read()` 返回空的起点和下一步提示，`world_query` 可返回空结果。讨论、查询和读取能力说明不会建书。作者要求创作新故事时，第一次 `world_edit` 同时给出 `title` 和 `changes`，可按[末班渡船示例](script.md#一份可以从空书执行的示例)建档、写剧本和编排场次。首次编辑与会话绑定一起保存，非法操作会回滚。已有作品的会话请省略 `title`。
 
-首稿以 `base: 0` 起步，校验后使用 `world_submit({draft})` 送审。作者可在对话卡片中采纳或退回。首次采纳前，书库里没有已发布版本，首稿与退回意见可从原会话找回。首次采纳建立 v1，此后可在其他会话绑定该作品。
+首稿以 `base: 0` 起步，通过校验和所需复核后调用 `world_submit` 送审。作者在对话卡片或侧栏采纳、退回或退回并修订。首次采纳前，书库里没有已发布版本，首稿与退回意见可从原会话找回。首次采纳建立 v1，此后可在其他会话绑定该作品。
 
 ### 实体档案
 
@@ -54,7 +60,9 @@
 ]
 ```
 
-`entity.put` 按类型和编号整条替换。兼容旧调用时，省略整个 `profile` 会沿用已有档案字段或补齐「待定」。若提交了 `profile`，缺任一基础字段会被拒绝。已有档案优先用局部修改，`null` 只删除扩展字段。
+`entity.put` 按类型和编号整条替换。新档未提供的基础字段会补为「待定」，在 `changes.incomplete` 中列明。省略整个 `profile` 会沿用已有档案字段。替换已有档案时若提供了 `profile`，基础字段仍须齐全。局部改动用 `entity.patch`，`null` 只删除扩展字段。
+
+默认作者工具支持浅层参数，例如 `{"op":"entity.put","kind":"location","id":"pier","name":"渡口","profile":{"方位":"城南"}}`。旧的 `item` 形式仍然有效。每次建议保存 4–8 条设定，逐步沿用最新的 `draft`，最后合并送审。参数 JSON 无法解析时，宿主会在进入插件前处理。可改用短批次，避免一次重发全部档案。
 
 ```json
 [
@@ -103,7 +111,7 @@ world_simulate({draft,until:8,assumptions,related:["character:lin"],kind:"object
 
 ### 正式关系
 
-每条变更都需要 `op`。新增档案用 `entity.put` 加 `item`。已有档案的局部修改用 `entity.patch` 加 `ref` 和改动字段。关系单独用 `relation.put` 加 `item`，两端可以是任意已登记的实体。例如在同一人物身上分别记录两项隶属和一件物品。
+每条变更都需要 `op`。`entity.put` 和 `relation.put` 可把字段直接放在 `op` 同级，也可以沿用下面的 `item` 写法。已有档案的局部修改用 `entity.patch` 加 `ref` 和改动字段。关系两端填写已登记的完整引用。
 
 ```json
 [
@@ -169,7 +177,9 @@ world_simulate({draft,until:8,assumptions,related:["character:lin"],kind:"object
 
 ### 世界时刻和未来安排
 
-`event.put` 可以预约未来行动，`chapter.append` 推进至本章所指定的时刻。若场外行动也应发生在本章，可在同一批修改的末尾加入 `{"op":"advance","to":3}`。回执 `changes.to` 表示本稿已推演到的时刻，`changes.planned` 列出新增或改动且尚未到期的安排。只做预告时保留计划即可，审阅时会单独标出。作者采纳前正史保持不变。
+`beat.put` 的 `attempt` 可以安排未来行动。`advance` 决定推演到什么时刻。若场外行动也应发生在本章，可在同一批修改的末尾加入 `{"op":"advance","to":3}`。回执 `changes.to` 表示本稿已推演到的时刻，`changes.planned` 列出新增或改动且尚未到期的安排。只做预告时保留计划即可，审阅时会单独标出。作者采纳前正史保持不变。
+
+已编排的作品由场次关联剧本来源。以下两段说明旧手稿的修复方法。
 
 同一章跨越多个时刻时，先用 `event.put` 添加后续场景，也可复用已有行动。用 `{"op":"passage.link","ids":["c3-2","c3-3"],"event":"read-letter"}` 把段落关联到该事件。引文版本保留，事件未成功时对应段落会标为失效。手稿的阅读顺序与世界时间可以不同。若场景行动者在消息送达前的段落中出现了消息原句，引擎会提醒核对。仅匹配较长的明确引文，无法识别同义转述和所有视角冲突。
 
@@ -177,18 +187,32 @@ world_simulate({draft,until:8,assumptions,related:["character:lin"],kind:"object
 
 ## 按需读取与创作
 
+一次 `world_read` 只指定一种读法。`line` 用来核对当前会话绑定。读取当前正史或草稿时，`base` 校验当前版本，带 `draft` 还会核对草稿的起始版本。仅查历史任务状态可单传 `draft`。不能把 `draft` 与 `since`、`request` 混用。检查失败时先读空参和任务状态，别替换掉作者选择的视角。
+
+| 目的 | 调用和续读范围 |
+| --- | --- |
+| 角色当时的见闻 | `world_read({actor:"lan",at:8,limit:10})`，或用 `passage` 代替 `at` 定位已采纳原段。可用人物 ID 或唯一全名，重名用 ID。时间倒序，同刻沿用现场顺序 |
+| 只看作品内已披露的感知和消息 | `world_read({request,mode:"character",actor:"lan",cut:3,at:8})`。`facets` 是有效原句，`observations` 是已披露并送达的消息。其他作品加 `scene:{work:"ink"}` |
+| 查读者正文或作者版本 | 同样指定 `request`、`cut` 和 `at`，分别用 `mode:"reader"` 或 `"author"`，省略 `actor`。作者可读阶段稿，读者截点排除阶段稿。主稿按段，其他作品按场 |
+| 比较 | `world_read({request,compareTo})` 按前者到后者比较，`production` 列出节点、作品、场次和披露变化。`world_read({since:1})` 按相邻的已采纳版本给增量，先翻完 `nextOffset`，再按 `more` 从 `to` 继续 |
+| 单场操作 | `world_read({scene:{unit:"window"}})` 读取获准写稿材料。原稿加 `manuscript:true`。撤销前在 `scene` 旁加 `removal:"unbind"` 等模式核对[场次影响](script.md#撤销场次) |
+
+上表前四项可用 `limit` 控制单页条目数，默认和上限均为 20。返回 `nextOffset` 时沿用原参数并传 `offset:nextOffset`。只根据已过滤结果计算分页。人物查询、历史回看和两版本比较中的超长单条记录会拆入 `parts`。同一 `section`、`row` 的 `text` 按 `part` 从 0 起拼齐 `count` 片，再解析为 JSON。`omitted` 是本次结果之后尚未返回的条目数，缺少 `nextOffset` 表示已到末页。
+
 - `world_read({"draft":"…@2","query":"第四章"})` 和同参数的 `world_query` 均可按作者视角检索草稿。带有视角或阅读进度的查询仍须完整指定版本、时刻、段数和视角。
 - `world_read({"actor":"罗岚","passage":"p1"})` 返回该时刻的角色认知。作者会话历史仍可能包含幕后信息。
 - `world_query({"from":"character:罗岚","type":"event","depth":2})` 查关联事件。精读用 `world_read({"refs":["event:order"]})`。
-- `world_read({"capabilities":[]})` 列出活动领域。指定 `{"capabilities":["society"]}` 获取相应操作和验收规则。
+- `world_read({"capabilities":[]})` 列出领域。传 `["script"]` 查整个领域。需要核对当前草稿已启用哪些领域时只用 `{capabilities:[],draft}`。
+- 指定剧本操作名，例如 `world_read({capabilities:["work.remove","beat.step"]})`，可在 `inputs` 查注册表中的必填字段、可选字段和参数示例。按操作说明选择互斥字段，把示例 ID 和版本换成当前书内的值。
+- `world_read({limit:20,offset:0})` 和 `world_query` 都可分页查找。
 - `world_simulate({"until":16})` 找到下一次变化。试演候选行动可传 `assumptions`，其中 `event.put` 的 expects 表示人物信念，needs 表示客观条件。用新 ID 追加，复用 ID 会替换已有定义。试演本身不落盘。作者可从卡片另存路径。多线项目用 `world_read()` 取当前 `line` 和 `base`，新建草稿时同时传入。见[切线、回看和对照](worldlines.md)。
-- `world_edit({"changes":[{"op":"passage.write","chapter":"夜汛","text":"雾又厚了。"}]})` 创建独立草稿。改写已有段落需提供段落 id。需要保护特定版本时传 base。未指定时以执行当下的最新正史为基线。
+- `world_edit({"changes":[{"op":"passage.write","id":"c2-1","text":"雾又厚了。"}]})` 改写已有段落。新增段请先用 `beat.put` 或 `work.plan` 指定编排，再用 `work.write`。
 - 修订时原样回传上次响应的 draft 和本次 changes。服务校验步骤及基线，保留原始验收要求。通用校验包括项目结构、推演约束和正文依据，特殊要求可在首步声明。两套对照方案应建立两份草稿。
 - 送审后按需用 `world_read({draft})` 读取决定。读草稿内的对象则同时带上 refs。作者在「审阅 → 任务」查看验收、在「审阅 → 提案」采纳或拒绝。
 
 ### 正文验收与试演修正
 
-首次写稿可以把 `checks` 和 `changes` 一起交给 `world_edit`。例如，`{"checks":[{"kind":"passage","contains":"铁索"}],"changes":[{"op":"advance","to":9},{"op":"passage.write","text":"铁索一响。"}]}` 会把验收条件绑定到这段正文。写多个段落时明确指定相同的段落 ID。修订只传 `draft` 和非空 `changes`，此前的验收条件持续生效。漏设条件需要新建独立草稿。
+首次写稿可以把 `checks` 和 `changes` 一起交给 `world_edit`。已有场次 `gate` 时，`{"checks":[{"kind":"passage","id":"gate-1","contains":"铁索"}],"changes":[{"op":"work.write","unit":"gate","paragraphs":["铁索一响。"]}]}` 会把验收条件绑定到指定段落。修订只传 `draft` 和非空 `changes`。原目标与验收条件持续生效。
 
 下一次变化试演的 `arrivals` 给出消息送达时相关人物的信念。最多展示八项送达，每项最多八个字段。人物在 T4 收到此前发出的消息，T4 的行动就能利用它。人物的对白、内心判断和客观事实可以不同。把人物故意说出的话写进正文或事件描述。只有当行动依赖某项信念时才填 `expects`。
 
@@ -196,12 +220,12 @@ world_simulate({draft,until:8,assumptions,related:["character:lin"],kind:"object
 
 ### 跨章埋设与回收
 
-在 `world_edit` 的 `changes` 内先写段落，再引用原句。下例假设前面已有四段。段序按正文顺序计数，独立于世界时间。
+在 `world_edit` 的 `changes` 内先写段落，再引用原句。下例假设前面已有四段且已编排场次 `letter`。段序独立于世界时间。
 
 ```json
 [
-  {"op":"passage.write","id":"p5","chapter":"信角","text":"信角还系着一小截蓝绳结。"},
-  {"op":"promise.put","item":{"id":"knot","question":"谁系上了蓝绳结？","seed":{"passage":"p5","quote":"蓝绳结"},"evidence":[],"earliest":7,"due":8}}
+  {"op":"work.write","unit":"letter","chapter":"信角","paragraphs":["信角还系着一小截蓝绳结。"]},
+  {"op":"promise.put","item":{"id":"knot","question":"谁系上了蓝绳结？","seed":{"passage":"letter-1","quote":"蓝绳结"},"evidence":[],"earliest":7,"due":8}}
 ]
 ```
 
@@ -211,43 +235,86 @@ world_simulate({draft,until:8,assumptions,related:["character:lin"],kind:"object
 
 ### 开放式续写
 
+现有剧本可直接按 `world_read({scene:{unit:"场次ID"}})` 取写稿材料。若需先推进剧情，用 `beat.put` 的 `scene` 或独立的 `work.plan` 指定可见材料、本场目的与收束。草稿回执中如有 `production.next.brief` 可直接使用。改编或只改文风时保持世界时刻不变。默认 DSH 作者工具不接受 `chapter.append` 或新建 `thread.step`，显式关闭 script 的旧环境仍可使用。
+
 默认 `world_read()` 是作者摘要。返回当前线、版本、世界时间、已读段数、近文和草稿，按内容补充事实来源、实际接收的信念、在途消息、相关实体、目标、伏笔和近期事件。摘要优先放未回收且即将到期的伏笔和可核对的铺垫。长段保留结尾，`omitted` 列出省略的记录数。可用 `world_read({passage})` 取原段，或用 `world_query` 找到引用再按 `refs` 精读。人物视角与指定选段单独投影。
 
 用 `world_simulate({until:14,assumptions:[]})` 一次查到 T14，`timeline` 最多给出 20 条未来事件，`remainingEvents` 表示其余事件数。`arrivals` 包含本区间送达的消息和对应时刻的信念，即使当时没有新事件。省略 assumptions 则只寻找下一次变化。试演本身不会写入书库。
 
-`world_read()` 的 `currentChapter` 包含末章标题、字数和段数。每个 `chapter.append` 增加一场。省略 `chapter` 就接在末章，没有正文则从第一章起笔。场景名可单独填 `scene`。只有情节需要或作者明确要求新章时才传新 `chapter`。多场可同批添加，也可沿用最新 `draft` 分步完成，最后统一送审。下例假定正史在 T8，已经登记伏笔 knot 且第七段可以回收。多世界线的首次写稿同时传入刚读到的 line 和 base。
+`world_read()` 的 `currentChapter` 包含末章标题、字数和段数。`work.write` 省略 `chapter` 就接在末章，没有正文则从第一章起笔。下面假设当前在 T8，已登记伏笔 knot 且第七段可以回收。多世界线的首次编辑同时传入刚读到的 `line` 和 `base`。
 
 ```json
 {
   "objective": "续写来客一场",
   "changes": [
     {
-      "op": "chapter.append",
-      "id": "c2",
-      "scene": "来客",
-      "at": 12,
-      "actor": "陆七",
-      "track": "灯塔",
-      "detail": "陆七承认自己打了绳结",
-      "relation": ["陆七", "沈澄", "坦白"],
-      "messages": [{"to": "沈澄", "via": "当面", "memory": {"note": "陆七承认蓝绳结出自他手。"}}],
-      "paragraphs": ["塔下响了两声。", "陆七说：“蓝绳结是我打的。”"]
+      "op": "beat.put", "id": "c2", "title": "来客", "threads": ["正文"],
+      "story": "陆七在塔下说明蓝绳结的来历。", "intent": "洗清嫌疑", "choice": "承认自己打结", "stakes": "暴露自己去过塔楼",
+      "attempt": {"id":"visit","at":12,"actor":"陆七","messages":[{"to":"沈澄","via":"当面","memory":{"note":"陆七承认蓝绳结出自他手。"}}]},
+      "scene": {"show":["塔下传来两声响动","陆七承认打结"],"goal":"揭晓绳结的来历","stop":"说完停笔"}
     },
+    {"op": "advance", "to":12},
+    {"op":"work.write","unit":"c2","paragraphs":["塔下响了两声。","陆七说：“蓝绳结是我打的。”"]},
     {"op": "promise.payoff", "id": "knot", "quote": "蓝绳结是我打的"}
   ]
 }
 ```
 
-- 每场支持 1 到 500 个非空段落。新段 ID 为 `c2-1`、`c2-2` 等，共用事件 `scene-c2`。at 必须晚于续写所基于的正史。角色、关系、故事线、说明、消息和事实变化可按需提供。角色用稳定 ID，人物认知只随实际送达的消息变化。已安排的场外事件随时间推进自动重放。
-- 续写任务的后续修订持续核对原事件、正文和既有伏笔绑定。若有意改写既有历史，请分开新建普通草稿。普通 `passage.write` 仍按操作执行时的世界时刻生成场景，`historyChange` 提醒核对影响。
+- 每场支持 1 到 100 个非空段落。示例新段 ID 为 `c2-1`、`c2-2`，共用事件 `visit`。同一场追加用 `append:true`。只有时间推进和事件推演才改变世界状态。
+- 若有意改写既有历史，请分开新建普通草稿，重新核对受影响的剧本、作品和既有伏笔。`passage.write` 只修改已有段落。
 - 回收省略 passage 时，原句必须在同批写入的段落中唯一匹配。若只得到新线索，可以暂不回收。退回时可在原草稿中用 `{"op":"promise.defer","id":"knot"}` 撤销回收标记，再用 `passage.write` 按原段 ID 修改文字。该操作本身不会改正文。
-- 新建省略 draft。保存后看回执中的 `writing`、`validation`、`next`，核对增改段数、结尾和伏笔引用。已通过的稿件可直接 `world_submit({draft})`。审核中无需反复调用工具。用 `world_read({draft})` 查决定和意见，`latestDraft` 指向后续步骤，`world_read({draft,passage:"c2-2"})` 可取该稿原段。修订只需 draft 和 changes。
+- 新建省略 draft。保存后看回执中的 `writing`、`validation`、`next`，核对增改段数、结尾和伏笔引用。有 `preflight` 时先完成下文的剧情复核。审核中无需反复调用工具。用 `world_read({draft})` 查决定和意见，`latestDraft` 指向后续步骤，`world_read({draft,passage:"c2-2"})` 可取该稿原段。修订只需 draft 和 changes。
 
-自动推进的场数是提示。手稿中明确指定连续多场时，首步可传 `checks:[{"kind":"scenes","after":8,"count":3}]`，其中 `after` 为起稿时的正史时刻。计数范围为该时刻之后已有正文的成功主场景，同一事件的多段只算一场，场外事件不计。场数不足时继续同一草稿。验收通过代表达到最低场数，内容与节奏由作者判断。成功送审的回执省去已展示的结尾和候选暗线，`world_read({draft})` 仍能查完整摘要。
+## 按目标推进
+
+普通「故事推进」按现场自然分场。自动推进先把作者要求的变化与终点按先后写入 `world_edit` 顶层 `milestones`。作者只给了方向时，先确定可观察的阶段结果。可同批写剧情，或先保存目标。
+
+```json
+{"objective":"从取信异常写到约定暗号","milestones":["发现取信窗口的异样","试探值班员的反应","改变取件计划","留下下一次联络的记号"],"changes":[]}
+```
+
+1. 沿用最新 `draft`，按 `validation.journey.current` 发展局面。核对 `parallelCandidates` 给出的线、人物、消息、动机和行动机会。条件具备时主动建立 `thread` 和并行场次。实际已经发生的变化才可推进计数。
+2. 用 `reached` 提交依据，可与 `beat.put`、`advance` 同批。`index` 从 1 计，`beat` 和 `step` 指向本轮已发生的完整现场和动作或对白，`change` 写本次实际改变。给 `parallel` 时指定截至此步已发生的另一场独立支线，同一场不能重复报进度。没有合适行动时用 `wait` 说明具体约束。两者必填其一。
+3. `world_read({draft})` 返回 `validation.journey.records`。目标可以跨场，同一场的不同动作也可依次证明多个目标。改写被引用的动作或事件会重新打开受影响的进度，单独增加视角感知不会清除原有证据。遗漏目标、乱序、复用同一步、未决行动和阶段稿均不能通过。目标列表在首次保存后固定，改变终点时另起草稿。
+4. 尚有未完成的目标或跟随时，继续同稿。按作者要求暂停或需决定重大分岔时用 `world_edit({draft,changes:[],hold:"等待作者决定是否揭露寄信人"})`，说明暂停点。作者确认继续后，沿用原会话和最新稿，以 `world_edit({draft,resume:true,changes:[]})` 恢复，再按新回执操作。完成目标和手稿要求后仍须复核再送审。
+
+```json
+{
+  "draft":"DRAFT_2",
+  "changes":[],
+  "reached":[
+    {"index":1,"beat":"window","step":"knock","change":"她听见柜内的敲击晚了一拍","wait":"值班员还守在柜台前，无法去后门传信"},
+    {"index":2,"beat":"coins","step":"ask","change":"她主动借找零试探柜员","parallel":"hide-letter"}
+  ]
+}
+```
+
+示例 ID 须换成本稿中的真实引用。宿主在本轮即将结束时检查最新草稿，进度没有变化时只提醒一次。收到新指示、取消、切换创作倾向或基线变化时停止提醒。插件不会开新轮，也不能绕过模型或宿主的调用限制。验收程序可以核对动作和顺序，目标有没有忠实覆盖原要求、转折是否自然仍需作者判断。
+
+只有明确指定手稿场数时才加 `checks:[{"kind":"scenes","after":8,"count":3}]`，其中 `after` 为起稿时的正史时刻。可用 `work` 指定手稿，创作会话默认取当前主稿。只计其后已经写出正文的场次，同场多个段落不重复计数。补写之前的场次不冲抵新场要求。场数是最低交付量，不取代推进目标。
+
+## 送审前复核剧情
+
+在启用剧本领域的 DSH 创作会话中，新任务推进世界时刻或在同一时刻新增已裁决的剧本事件后，只有已校验通过的最新草稿才提示读取 `preflight`。已请求送审却漏填复核项时，按 `reviewError` 修正。纯设定、只编排已发生的现场、改旧段落和预排尚未发生的行动通常不触发。独立写稿会话沿用原来的材料授权。
+
+工具输入不完整时，先按 `changes[i]` 修正同一批操作，失败不会保存其中一部分。登记线名称只有在能唯一确定时才会转成 ID。精读剧本可传 `limit`，按 `nextOffset` 翻页。只知道作品编号时，`world_read({draft,scene:{work}})` 可以返回单元目录。
+
+1. 先读 `validation`，沿用 `draft` 修订。遇到 `historyIssue` 先按顶层 `next` 处理。自动推进的场外线也需要完整现场。把简记补成现场时保留同一节点 ID 和原 `sources`，避免重复生成事件。环境、声音中夹入表演会定位到节点和步骤。若 `validation.follow` 中还有 `remaining` 或 `reviews`，按[手稿跟随](script.md#手稿自动跟随)在本稿继续。`validated` 表示内容校验通过。
+2. 有 `preflight` 时，单独调用 `world_read({draft,preflight:true})`。只有最新且通过内容校验的步骤会返回 `preflightReport.preflight`。普通读稿仅列计数，人物、读者和作品简报不可混读复核材料。
+3. 对照 `details` 中的事件、场外人物、目标、消息和可回收伏笔。通过 `world_read({draft,actor})` 核对知情和行动机会。对未动的线可查 `world_read({draft,threads:true})`。有遗漏就用 `world_edit` 续改，重新读取最新步骤复核。
+4. `world_submit` 回传最新 `draft`、`preflight` 码和 `preflightReport.required` 指定的各项理由。缺码、旧码、缺项、空泛占位或重复理由会返回 `blocked` 和 `reviewError`，不会产生提案。每项应有独立的场内依据，去掉标点至少 6 个字符，全文至多 500 字。理由保存在审阅记录中。
+
+| 字段 | 复核范围 | 怎样处理 |
+| --- | --- | --- |
+| `offstage` | 场外没有实际变化或送达，或有未动的登记线 | 核对相关人物是否有动机、知情和机会。交汇的明线场可推进故事线，但单独计算场外事件。没有机会可说明为什么要等 |
+| `relations` | 没有关系、信任或态度变化，或本稿新改了未标生效事件的关系 | 初始关系可以不填事件。新变化用 `relation.put` 的新 ID，`event` 传本次成功事件的原始 ID。关系未变可说明人物仍受哪些约束 |
+| `effects` | 有只记录经过的事件，或没有其他状态变化与消息送达 | 核对事件实际结果、物品去向、所知和送达时刻。角色说出口的承诺可保留为对白，必要时说明尚未履约 |
+
+复核比较正史基线与本稿的实际推演，包含旧事件本轮才到达的消息。`details` 是有限摘要，`recordOnly` 等总数可能更大。系统能核验结构、证据和提交步骤，动机与理由的可信度由作者审阅。只有采纳后才进入正史。
 
 ## Agent 如何接续场外变化
 
-当 `evolution.check` 为真，先核对候选线索。若有依据则补充场外进展，否则送审时用 `pause` 简述暂缓理由。已推进场外时不保存多余的暂缓理由。
+旧稿若没有 `preflight` 且 `evolution.check` 为真，先核对候选线索。若有依据则补充场外进展，否则送审时用 `pause` 简述暂缓理由。已推进场外时不保存多余的暂缓理由。
 
 作者视角的 `world_read({})` 和 `world_simulate` 可返回 `signals`。消息送达后，人物判断发生变化、同时收到不同说法或留下记忆，都可能成为线索。摘要按送达时间从近到远，每人看最新一条，最多提示三人。Agent 可结合原文、意图和其他情节决定跟进或留白。宿主空闲时不会启动模型。
 
@@ -255,12 +322,13 @@ world_simulate({draft,until:8,assumptions,related:["character:lin"],kind:"object
 
 `open` 表示尚未发现关联行动，`acted` 表示人物已有成功行动参考过来源事件，`answered` 表示行动明确引用了这一条消息。状态由当前分支重放得出，不能据此判定人物心愿已经满足。人物投影只显示其所知，作者侧的行动理由不会自动传给其他人物。
 
-以文化祭为例，在 T3 用 `world_simulate({until:6})` 预见 T4 的语音。先用 `advance` 把草稿推至 T4，再用 `world_read({draft, actor:"小满", at:4})` 核对。若决定写她试图收回纸条，可以把这条线索的 `basis` 原样复制到 `response`，补上动机。下列操作可与 `advance` 到 T5 和关联到 `borrow` 的 `passage.write` 一起交给 `world_edit`。
+以文化祭为例，在 T3 用 `world_simulate({until:6})` 预见 T4 的语音。先用 `advance` 把草稿推至 T4，再用 `world_read({draft, actor:"小满", at:4})` 核对。把线索的 `basis` 复制到 `response`，补上动机。下例与 `advance` 到 T5 一起提交。若作者还要求小说，另行编排作品。
 
 ```json
 {
-  "op": "event.put",
-  "item": {
+  "op":"beat.put", "id":"borrow-note", "threads":["正文"],
+  "intent":"收回纸条", "choice":"假借橡皮", "stakes":"可能暴露误会",
+  "attempt": {
     "id": "borrow", "actor": "小满", "at": 5,
     "after": ["pass"], "expects": {"邀约对象": "小满"},
     "response": {
@@ -288,7 +356,7 @@ world_simulate({draft,until:8,assumptions,related:["character:lin"],kind:"object
 
 ## 建立上下文
 
-创作预设按会话解析书库，自动注入版本、时间、段落数、选段提醒、逾期伏笔数、等待数量与最近任务状态。用 world_status 获取焦点、近期事件、任务和伏笔摘要。用 world_help 获取当前插件的节点类型、命令、验收和示例。world_status.context 显示摘要来源与字符预算，面板「上下文」同步展示。参见[行程任务示例](plugins.md#扩展推演)。模型输出的引用和工程里的文字都按数据处理。
+下面的动态上下文和扩展工具仅用于显式启用 `legacyTools` 的旧环境。默认作者预设通过五个工具读取实时状态，详见本文开头。旧环境用 world_status 获取焦点、近期事件、任务和伏笔摘要，用 world_help 获取当前插件能力。
 
 | 工具 | 调用示例 | 如何继续 |
 | --- | --- | --- |

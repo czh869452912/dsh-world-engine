@@ -1,5 +1,8 @@
 import type { View } from '../knowledge/graph.js'
 import type { Outcome } from '../engine/index.js'
+import { beatsBySource, describeChange, eventEvidence } from './evidence.js'
+import { sceneOrder } from './sceneOrder.js'
+import { storyText } from './history.js'
 
 export function threadNames(project: View['project']) {
   const declarations = (project.entities ?? []).filter((e) => e.kind === 'thread')
@@ -21,7 +24,14 @@ export function threadNames(project: View['project']) {
 export function storyTracks(v: View) {
   const prose = new Set(v.project.passages.map((p) => p.event))
   const { resolve, declarations } = threadNames(v.project)
-  const lane = (e: Outcome) => {
+  const beats = beatsBySource(v.project)
+  const linked = (e: Pick<Outcome, 'id' | 'fragment'>) => {
+    const items = beats.get(e.id)
+    if (items) return [...new Set(items.flatMap((b) => b.threads).filter((t) => t !== '正文'))]
+    const legacy = resolve(e.fragment?.track)
+    return legacy ? [legacy] : []
+  }
+  const legacyLane = (e: Outcome) => {
     const raw = e.fragment?.track
     if (prose.has(e.id) && !e.fragment?.offstage) return '正文'
     const match = resolve(raw)
@@ -29,29 +39,56 @@ export function storyTracks(v: View) {
     if (raw === '暗线' && e.actor) return '暗线 · ' + e.actor
     return raw || '场外'
   }
+  const lanes = (e: Outcome) => {
+    const items = beats.get(e.id)
+    return items ? [...new Set(items.flatMap((b) => b.threads))] : [legacyLane(e)]
+  }
+  const lane = (e: Outcome) => lanes(e)[0]
   const hidden = (e: Outcome) =>
-    !!e.fragment?.offstage ||
-    (!prose.has(e.id) &&
-      (!!resolve(e.fragment?.track) ||
-        /^暗线|^场外/.test(lane(e)) ||
-        !!e.decision ||
-        !!e.routine ||
-        !!e.response))
-  return { lane, hidden, resolve, declarations, prose }
+    beats.has(e.id)
+      ? !lanes(e).includes('正文')
+      : !!e.fragment?.offstage ||
+        (!prose.has(e.id) &&
+          (!!resolve(e.fragment?.track) ||
+            /^暗线|^场外/.test(lane(e)) ||
+            !!e.decision ||
+            !!e.routine ||
+            !!e.response))
+  return { lane, lanes, hidden, resolve, declarations, prose, linked, beats }
 }
 
-export function threads(v: View, tracks = storyTracks(v)) {
+export function threads(v: View, tracks = storyTracks(v), evidence = eventEvidence(v)) {
   const latest = new Map<string, number>()
   const planned = new Map<string, number>()
+  const changed = new Map<string, { at: number; event: string; effect: string; usedBy?: string }>()
+  const signals = new Map<string, { at: number; actor: string; via: string; source: string; index: number }>()
+  const pending = new Map<string, string>()
   for (const e of v.events) {
-    const id = tracks.resolve(e.fragment?.track)
-    if (id && tracks.hidden(e) && e.status === 'success' && e.at <= v.through)
+    if (e.at > v.through || (!tracks.beats.has(e.id) && (!tracks.hidden(e) || e.status !== 'success')))
+      continue
+    for (const id of tracks.linked(e)) {
       latest.set(id, Math.max(e.at, latest.get(id) ?? 0))
+      const proof = evidence.get(e.id)
+      for (const [index, m] of (e.messages ?? []).entries()) {
+        const at = e.at + (m.delay ?? 0)
+        if (at <= v.through && at >= (signals.get(id)?.at ?? -1))
+          signals.set(id, { at, actor: m.to, via: m.via, source: e.id, index })
+      }
+      const delta = proof?.changes.at(-1)
+      if (delta && delta.at >= (changed.get(id)?.at ?? -1))
+        changed.set(id, {
+          at: delta.at,
+          event: e.id,
+          effect: describeChange(delta),
+          usedBy: proof?.uses.find((u) => u.changeIndices.includes(proof.changes.length - 1))?.id
+        })
+      const beat = tracks.beats.get(e.id)?.find((b) => b.threads.includes(id))
+      if (beat) pending.set(id, beat.stakes.slice(0, 120))
+    }
   }
   for (const a of v.project.actions) {
-    const id = tracks.resolve(a.fragment?.track)
-    if (id && !tracks.prose.has(a.id) && a.at > v.through)
-      planned.set(id, Math.min(a.at, planned.get(id) ?? Infinity))
+    if (!tracks.prose.has(a.id) && a.at > v.through)
+      for (const id of tracks.linked(a)) planned.set(id, Math.min(a.at, planned.get(id) ?? Infinity))
   }
   return tracks.declarations
     .map((e) => ({
@@ -59,6 +96,11 @@ export function threads(v: View, tracks = storyTracks(v)) {
       name: e.name,
       last: latest.get(e.id),
       next: planned.get(e.id),
+      question: e.profile?.['核心问题']?.toString().slice(0, 160),
+      stage: e.profile?.['阶段']?.toString().slice(0, 80),
+      change: changed.get(e.id),
+      signal: signals.get(e.id),
+      stakes: pending.get(e.id),
       summary: e.summary?.slice(0, 100)
     }))
     .sort((a, b) => (a.last ?? -1) - (b.last ?? -1))
@@ -76,13 +118,33 @@ export function threadLedger(v: View) {
     last?: number
     next?: number
     summary?: string
+    question?: string
+    stage?: string
+    change?: (typeof declared)[number]['change']
+    signal?: (typeof declared)[number]['signal']
+    stakes?: string
     events: Outcome[]
     planned: Action[]
     loose: number
+    main?: boolean
+    beats: { id: string; title: string; sources: string[] }[]
   }
   const index = new Map<string, Row>()
   for (const t of declared)
-    index.set(t.id, { ...t, key: 'thread:' + t.id, events: [], planned: [], loose: 0 })
+    index.set(t.id, { ...t, key: 'thread:' + t.id, events: [], planned: [], loose: 0, beats: [] })
+  const main: Row = { key: 'main', name: '明线', main: true, events: [], planned: [], loose: 0, beats: [] }
+  const scriptRow = (id: string) => (id === '正文' ? main : index.get(id)!)
+  const withScript = <T extends Outcome | Action>(event: T, id: string) => {
+    const b = tracks.beats.get(event.id)!.find((beat) => beat.threads.includes(id))!
+    return {
+      ...event,
+      fragment: { ...event.fragment, track: id, title: b.title ?? b.id, detail: storyText(b).slice(0, 4000) }
+    }
+  }
+  for (const b of v.project.beats ?? []) {
+    const ref = { id: b.id, title: b.title ?? b.id, sources: b.sources }
+    for (const t of b.threads) scriptRow(t).beats.push(ref)
+  }
   const other = new Map<string, Row>()
   const actions = new Set(v.project.actions.map((a) => a.id))
   const scenes = v.events.filter((e) => !tracks.hidden(e) && e.status === 'success' && actions.has(e.id))
@@ -91,12 +153,22 @@ export function threadLedger(v: View) {
   const times = new Set(scenes.map((e) => e.at))
   const rowFor = (name: string, id?: string) => {
     if (id) return index.get(id)!
-    if (!other.has(name)) other.set(name, { key: 'other:' + name, name, events: [], planned: [], loose: 0 })
+    if (!other.has(name))
+      other.set(name, { key: 'other:' + name, name, events: [], planned: [], loose: 0, beats: [] })
     return other.get(name)!
   }
   let loose = 0,
     planned = 0
   for (const e of v.events) {
+    if (tracks.beats.has(e.id) && e.at <= v.through) {
+      for (const id of tracks.lanes(e)) {
+        const row = scriptRow(id)
+        row.events.push(withScript(e, id))
+        row.last = Math.max(e.at, row.last ?? 0)
+      }
+      times.add(e.at)
+      continue
+    }
     if (!tracks.hidden(e) || e.at > v.through) continue
     const row = rowFor(tracks.lane(e), tracks.resolve(e.fragment?.track))
     row.events.push(e)
@@ -111,6 +183,16 @@ export function threadLedger(v: View) {
     }
   }
   for (const action of v.project.actions) {
+    if (tracks.beats.has(action.id)) {
+      if (action.at > v.through)
+        for (const id of new Set(tracks.beats.get(action.id)!.flatMap((b) => b.threads))) {
+          const row = scriptRow(id)
+          row.planned.push(withScript(action, id))
+          row.next = Math.min(action.at, row.next ?? Infinity)
+        }
+      if (action.at > v.through) planned++
+      continue
+    }
     if (action.at <= v.through || !action.fragment || tracks.prose.has(action.id)) continue
     const raw = action.fragment.track
     const id = tracks.resolve(raw)
@@ -120,7 +202,7 @@ export function threadLedger(v: View) {
     row.next = Math.min(action.at, row.next ?? Infinity)
     planned++
   }
-  const rows = [...index.values(), ...other.values()]
+  const rows = [...(main.beats.length ? [main] : []), ...index.values(), ...other.values()]
   for (const row of rows) row.planned.sort((a, b) => a.at - b.at)
   return {
     rows,
@@ -145,7 +227,11 @@ export function threadPage(v: View, offset = 0, query = '') {
         (row) =>
           match(row.id) ||
           match(row.name) ||
+          match(row.question) ||
+          match(row.stage) ||
+          match(row.stakes) ||
           match(row.summary) ||
+          row.beats.some((b) => match(b.id) || match(b.title)) ||
           [...row.events, ...row.planned].some(
             (e) => match(e.id) || match(e.actor) || match(e.fragment?.title)
           )
@@ -157,8 +243,19 @@ export function threadPage(v: View, offset = 0, query = '') {
     const e = row.events.at(-1)
     const value = {
       id: row.id,
+      ...(row.main && { main: true }),
+      ...(row.beats.length && {
+        beats: row.beats.slice(-4).map((b) => 'beat:' + b.id),
+        totalBeats: row.beats.length,
+        script: { script: true, thread: row.id ?? '正文' }
+      }),
       name: row.name,
       summary: row.summary,
+      question: row.question,
+      stage: row.stage,
+      change: row.change,
+      signal: row.signal,
+      stakes: row.stakes,
       registered: !!row.id,
       last: row.last,
       next: row.next,
@@ -166,7 +263,7 @@ export function threadPage(v: View, offset = 0, query = '') {
       latest: e && {
         id: e.id,
         at: e.at,
-        title: e.fragment?.title,
+        title: row.beats.find((b) => b.sources.includes('event:' + e.id))?.title ?? e.fragment?.title,
         actor: e.actor,
         origin: e.fragment?.origin,
         status: e.status
@@ -186,20 +283,57 @@ export function threadPage(v: View, offset = 0, query = '') {
   }
 }
 
+// Each scene is read once, at its last source. Do not use the event's
+// short label as script text: one event can support several distinct scenes.
+export function threadScript(v: View) {
+  const times = new Map(v.events.map((e) => ['event:' + e.id, e.at]))
+  const rows = sceneOrder(v.project.beats ?? [], (ref) => times.get(ref) ?? Infinity)
+  return rows.flatMap(({ beat, at }) => {
+    if (at > v.through) return []
+    const h = beat.history?.kind === 'scene' ? beat.history : undefined
+    const source = beat.sources.find((ref) => times.get(ref) === at)!
+    return [
+      {
+        id: beat.id,
+        event: source.slice(6),
+        at,
+        title: beat.title ?? (beat.choice.length <= 42 ? beat.choice : beat.id),
+        threads: beat.threads,
+        stage: beat.history?.stage,
+        ...(h
+          ? {
+              heading: h.heading,
+              start: h.start,
+              end: h.end,
+              steps: h.steps?.map(({ kind, actor, text }) => ({ kind, actor, text }))
+            }
+          : { text: storyText(beat) })
+      }
+    ]
+  })
+}
+
 /** Send only what is visible in the author's read-only draft ledger. */
 export function threadPreview(v: View, changed: Set<string>) {
   const { editable, rows, scenes, ...summary } = threadLedger(v)
   type Action = View['project']['actions'][number]
+  const script = threadScript(v)
+  const shown = new Set(script.map((s) => s.event))
   const item = (e: Outcome | Action) => ({
     id: e.id,
     at: e.at,
     actor: e.actor,
-    fragment: e.fragment && { title: e.fragment.title, detail: e.fragment.detail, origin: e.fragment.origin },
+    fragment: e.fragment && {
+      title: e.fragment.title,
+      ...(!shown.has(e.id) && { detail: e.fragment.detail }),
+      origin: e.fragment.origin
+    },
     ...('status' in e && { status: e.status }),
     changed: changed.has(e.id)
   })
   return {
     through: v.through,
+    script,
     names: (v.project.entities ?? [])
       .filter((x) => x.kind === 'character')
       .map(({ id, kind, name }) => ({ id, kind, name })),
@@ -216,29 +350,86 @@ export function threadPreview(v: View, changed: Set<string>) {
   }
 }
 
-export function evolution(v: View, changed: Outcome[], addedProse: boolean, previousTime = -1) {
+export function evolution(
+  v: View,
+  changed: Outcome[],
+  addedProse: boolean,
+  previousTime = -1,
+  scripted = false
+) {
   const tracks = storyTracks(v)
-  const open = threads(v, tracks)
-  const outcomes = changed.filter(tracks.hidden)
+  const proof = eventEvidence(v)
+  const open = threads(v, tracks, proof)
+  const affected = new Set(changed.map((e) => e.id))
+  const recent = (at: number, id: string) => (previousTime < 0 ? affected.has(id) : at > previousTime)
+  const outcomes = v.events.filter((e) => {
+    if (!tracks.hidden(e) && !tracks.linked(e).length) return false
+    const p = proof.get(e.id)
+    return (
+      affected.has(e.id) ||
+      p?.changes.some((d) => recent(d.at, e.id)) ||
+      p?.uses.some((d) => recent(d.at, d.id))
+    )
+  })
   if (!open.length && !outcomes.length) return
   const progressed = new Set<string>()
+  const changedThreads = new Set<string>()
+  const used = new Set<string>()
+  const recorded = new Set<string>()
+  let effective = 0
   const receipts = outcomes.map((e) => {
-    const track = tracks.resolve(e.fragment?.track)
-    if (track && e.status === 'success' && (!addedProse || e.at > previousTime)) progressed.add(track)
-    return { id: e.id, at: e.at, track: tracks.lane(e), origin: e.fragment?.origin, status: e.status }
+    const links = tracks.linked(e)
+    const evidence = proof.get(e.id)
+    const delta = evidence?.changes.filter((d) => recent(d.at, e.id)) ?? []
+    const uses = evidence?.uses.filter((d) => recent(d.at, d.id)) ?? []
+    if (links.length && delta.length) effective++
+    for (const track of links) {
+      recorded.add(track)
+      if (delta.length) changedThreads.add(track)
+      if (uses.length) used.add(track)
+      // Compatibility count for old clients. It only measured successful entries.
+      if (affected.has(e.id) && e.status === 'success' && (!addedProse || e.at > previousTime))
+        progressed.add(track)
+    }
+    return {
+      id: e.id,
+      at: e.at,
+      track: links[0] ?? tracks.lane(e),
+      origin: e.fragment?.origin,
+      status: e.status,
+      ...(links.length > 1 && { threads: links }),
+      effect: delta.length ? describeChange(delta[0]) : undefined,
+      usedBy: uses.length
+        ? uses.slice(0, 2).map(({ keys, changeIndices, ...use }) => ({
+            ...use,
+            keys: keys.slice(0, 3),
+            ...(keys.length > 3 && { moreKeys: keys.length - 3 })
+          }))
+        : undefined,
+      recordOnly: !delta.length && !uses.length
+    }
   })
-  const remaining = open.filter((t) => !progressed.has(t.id))
+  const withScript = !!v.project.beats?.length
+  const progress = withScript ? changedThreads : progressed
+  const remaining = open.filter((t) => !progress.has(t.id))
   return {
     threads: open.length,
+    changedThreads: changedThreads.size,
+    usedThreads: used.size,
+    recordedOnly: [...recorded].filter((t) => !changedThreads.has(t) && !used.has(t)).length,
     candidates: remaining.slice(0, 5),
-    progressed: progressed.size,
+    successfulThreads: progressed.size,
+    progressed: progress.size,
     remaining: remaining.length,
-    advanced: outcomes.filter((e) => e.status === 'success').length,
+    advanced: withScript
+      ? effective
+      : outcomes.filter((e) => affected.has(e.id) && e.status === 'success').length,
     unlinked: outcomes.filter((e) => !e.fragment?.origin && !e.causes.length && !e.informedBy.length).length,
-    events: receipts.slice(0, 8),
+    events: receipts.sort((a, b) => Number(a.recordOnly) - Number(b.recordOnly)).slice(0, 8),
     // Explicit legacy offstage events can stand alone. An unrelated automatic
     // receipt, unsuccessful attempt or historical correction cannot cover a chapter.
     check:
+      !scripted &&
       addedProse &&
       !!open.length &&
       !outcomes.some(

@@ -1,4 +1,4 @@
-// Author preferences are scoped to a DSH conversation, not to a world,
+// Writing mode is scoped to a DSH conversation, not to a world,
 // a revision, or a character. Only static text enters the host context.
 export const modeIds = ['general', 'setting', 'story', 'auto'] as const
 export type WritingMode = (typeof modeIds)[number]
@@ -10,25 +10,78 @@ export const writingModes = {
   },
   setting: {
     title: '设定优先',
-    hint: '先理清人物、势力与规则，需要时也能写场景。',
+    hint: '先理清人物、势力与规则，再按需设计剧情。',
     guide:
-      '优先梳理档案、关系与冲突，核对既有 ID。明确的多重归属分条记录。仅完善设定时保持原时刻，作者想看具体情节时可直接写。'
+      '优先梳理档案、关系与冲突，核对既有 ID。明确的多重归属分条记录。仅完善设定时保持原时刻，设计情节用剧本。'
   },
   story: {
     title: '故事推进',
-    hint: '接着末章写到一个转折，随剧情补充设定。',
+    hint: '按自然节奏展开当前剧情，可连续写多场。',
     guide:
-      '续写时写足一个完整场景，呈现行动、转折与余波，可参考 800–1500 字。随剧情补档案和暗线，不因次要设定反复询问。'
+      '按作者要求和当前冲突安排一场或多场，不限制场数。时间、地点、视角或行动目标改变时自然切场，动作、原话和回应依次展开。让有动机、知情和行动机会的场外人物自主行动。要求小说或开启手稿跟随时，按作品视角和声线写完整场景，可参考 800–1500 字。随剧情补档案。'
   },
   auto: {
     title: '自动推进',
-    hint: '让故事连续发展，默认约 3 场合成一稿，模型用量较高。',
+    hint: '持续推进到指定目标，跨场跟进明暗线。模型用量较高，可随时停止。',
     guide:
-      '收到推进请求后自主选路，通常连写约 3 场完整正文，每场可参考 800–1200 字。后一场承接前一场的后果。多步沿用最新 draft，不逐场询问，最后合并送审。重大取舍可停在分岔处。单独讨论、整理设定或改稿时不额外续写。'
+      '收到故事推进请求，用 world_edit 顶层 milestones 按序保留作者要经历的变化和终点，方向开放时定一个可观察的阶段结果。持续推进，不预设场数，不把目标压成场数。诱因、尝试、受挫、再选择和结果可跨多场，转时、换地或换视角才自然切场。每场用完整现场，边写边核对场外人物的动机、刚得知的消息和行动机会，条件成熟时主动建立并推进有后果的支线。按 validation.journey 以实际行动记 reached，未完成沿用最新 draft 继续。达成后合稿复核送审。重大分岔、作者要求暂停或只留草稿时用 hold 记录原因。单独讨论、设定或改稿不额外推进。'
   }
 }
 
 export function modeGuide(mode: WritingMode) {
   const { title, guide } = writingModes[mode]
   return '当前创作倾向「' + title + '」。' + guide + '本轮明确要求优先，只讨论时不建稿。'
+}
+
+// Manuscript follow is an author grant for the current conversation and
+// world line. Freeze a copy in each new creative task, outside canon.
+export const perspectives = ['character', 'external', 'narrator', 'global'] as const
+export type Perspective = { perspective: (typeof perspectives)[number]; actor?: string }
+export type SettingGrant = {
+  ref: string
+  field?: string
+  from: number
+  until?: number
+  stamp?: string
+  related?: true
+}
+export type FollowView = Perspective & {
+  work: string
+  title?: string
+  paused?: boolean
+  isolated?: boolean
+  voice?: string
+  references?: SettingGrant[]
+  range?: 'new'
+  since?: number
+  includeSide?: boolean
+}
+export type AuthorSettings = Perspective & {
+  complete?: boolean
+  follow: boolean
+  primary?: string
+  views?: FollowView[]
+}
+export const defaultSettings: AuthorSettings = { follow: false, perspective: 'external' }
+export function pointOfView(settings: Perspective) {
+  return settings.perspective === 'character' ? { pov: settings.actor! } : { view: settings.perspective }
+}
+// Legacy settings already target the original passage ledger. Present them
+// as one card without modifying the book or any frozen task on load.
+export function viewCards(s: AuthorSettings = defaultSettings): FollowView[] {
+  if (s.views) return s.views
+  return s.follow ? [{ work: 'main', perspective: s.perspective, ...(s.actor && { actor: s.actor }) }] : []
+}
+export function activeViews(s: AuthorSettings = defaultSettings) {
+  return s.follow
+    ? viewCards(s)
+        .filter((v) => !v.paused)
+        .sort((a, b) => Number(b.work === s.primary) - Number(a.work === s.primary))
+    : []
+}
+export const perspectiveNames = {
+  character: '人物限知',
+  external: '外部观察',
+  narrator: '讲述者',
+  global: '全局视角'
 }

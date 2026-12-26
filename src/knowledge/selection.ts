@@ -1,9 +1,11 @@
 import { observe } from '../engine/index.js'
-import { neighborhood, type Target, type Entry } from './neighborhood.js'
+import { neighborhood, nodeRef, type Target, type Entry } from './neighborhood.js'
 import type { View } from './graph.js'
+import { eventScenes, sceneHeadline, sceneSummary } from './eventScenes.js'
 
 export type NodeFocus = { base: number; time: number; viewer: string; kind: Target['kind']; key: string }
 export function visibleEntries(view: View, time: number, viewer: string): Entry[] {
+  const scenes = viewer ? undefined : eventScenes(view, time)
   const log = { ...view, world: view.project.world, branch: view.project.branch }
   return viewer
     ? observe(log, viewer, time).map((o) => ({
@@ -16,15 +18,23 @@ export function visibleEntries(view: View, time: number, viewer: string): Entry[
       }))
     : view.events
         .filter((e) => e.at <= time)
-        .map((e) => ({
-          at: e.at,
-          name: e.fragment?.title ?? e.decision?.rule ?? e.id,
-          track: e.fragment?.track ?? e.goal ?? e.actor ?? '世界',
-          text: e.fragment?.detail ?? '',
-          relation: e.fragment?.relation,
-          recipients: [...new Set(e.messages.filter((m) => e.at + (m.delay ?? 0) <= time).map((m) => m.to))],
-          event: e
-        }))
+        .map((e) => {
+          const scene = scenes!.get(e.id)!
+          return {
+            scene,
+            at: e.at,
+            name: sceneHeadline(scene, e.fragment?.title ?? e.decision?.rule ?? e.id),
+            track: scene.moments.length
+              ? scene.tracks.join(' / ')
+              : (e.fragment?.track ?? e.goal ?? scene.actor ?? '世界'),
+            text: sceneSummary(scene, e.fragment?.detail),
+            relation: e.fragment?.relation,
+            recipients: [
+              ...new Set(e.messages.filter((m) => e.at + (m.delay ?? 0) <= time).map((m) => m.to))
+            ],
+            event: e
+          }
+        })
 }
 
 export function describeSelection(view: View & { base: number }, focus: NodeFocus) {
@@ -34,8 +44,7 @@ export function describeSelection(view: View & { base: number }, focus: NodeFocu
   const entries = visibleEntries(view, time, viewer)
   const graph = neighborhood(entries)
   const entry = viewer ? entries[Number(key)] : entries.find((e) => e.event?.id === key)
-  if (kind === 'event' ? !entry : !(kind === 'person' ? graph.people : graph.sites).has(key))
-    throw Error('该时刻和视角下找不到对象')
+  if (kind === 'event' ? !entry : !graph.namesByKind[kind].has(key)) throw Error('该时刻和视角下找不到对象')
   const target: Target = kind === 'event' ? { kind, entry: entry! } : { kind, name: key }
   function summarize(t: Target) {
     if (t.kind === 'event') {
@@ -52,9 +61,9 @@ export function describeSelection(view: View & { base: number }, focus: NodeFocu
     }
     return {
       kind: t.kind,
-      title: t.name,
+      title: graph.title(t),
       location: t.kind === 'person' ? graph.here.get(t.name) : undefined,
-      ...(!viewer && { ref: (t.kind === 'person' ? 'character:' : 'location:') + t.name })
+      ...(!viewer && { ref: nodeRef(t.kind, t.name) })
     }
   }
   const links = graph.explore(target)

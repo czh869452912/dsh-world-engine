@@ -1,3 +1,4 @@
+import { checkedTask } from './preflight-fixture.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { query } from '../dist/knowledge/query.js'
@@ -136,7 +137,7 @@ test('append protection spans rejected revisions but permits new writing and int
     assert.equal(first.writing.promises[0].payoff.quote, resolve.quote)
     assert.equal(first.writing.ending.id, 'c2-3')
     assert.equal(first.historyChange, undefined)
-    db.decide(submit(db, book, 'a', 1).request, false, '换个结尾')
+    db.decide(submit(db, book, 'a', 1, undefined, checkedTask(db, book, 'a', 1)).request, false, '换个结尾')
     assert.throws(() => save(1, { ...write(1), text: '偷换原段' }), /原段/)
     assert.throws(() => save(1, { op: 'remove', type: 'event', id: 'scene-p1' }), /已有时段/)
     assert.equal(db.task(book, 'a').step, 1)

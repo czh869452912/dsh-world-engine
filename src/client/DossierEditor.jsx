@@ -28,6 +28,7 @@ export function DossierEditor({ source, data, run, inspect, close }) {
   const [busy, lock] = useState(false)
   const [error, warn] = useState('')
   const dialog = useRef(null)
+  const identity = useRef(null)
   const template = templates[kind]
   const stale = head.request !== data.head.request
   useEffect(() => {
@@ -50,7 +51,11 @@ export function DossierEditor({ source, data, run, inspect, close }) {
     const key = id.trim() || name.trim()
     const old = head.project.entities ?? []
     const exists = old.some((e) => e.kind === kind && e.id === key)
-    if (exists && !registered) return warn('该类型已有这个编号。请换用独立编号，或打开原档修改。')
+    if (exists && !registered) {
+      identity.current.open = true
+      identity.current.querySelector('input')?.focus()
+      return warn('该类型已有这个编号。请换用独立编号，或打开原档修改。')
+    }
     const profile = Object.fromEntries(template.core.map((label) => [label, fields[label].trim()]))
     if (!name.trim() || Object.values(profile).some((v) => !v))
       return warn('名称和基础字段不能为空。没有依据的内容可填“待定”。')
@@ -158,21 +163,26 @@ export function DossierEditor({ source, data, run, inspect, close }) {
             名称
             <input required value={name} maxLength={200} onChange={(e) => rename(e.target.value)} />
           </label>
-          <label>
-            稳定编号
-            <input
-              value={id}
-              readOnly={fixed}
-              maxLength={200}
-              placeholder="默认使用名称，同名时请区分"
-              onChange={(e) => identify(e.target.value)}
-            />
-          </label>
-          <label>
-            别名
-            <input placeholder="用顿号分隔" value={aliases} onChange={(e) => aka(e.target.value)} />
-          </label>
         </div>
+        <details ref={identity}>
+          <summary>编号与别名{aliases && ' · ' + aliases}</summary>
+          <div className="dwProfileInputs">
+            <label>
+              稳定编号
+              <input
+                value={id}
+                readOnly={fixed}
+                maxLength={200}
+                placeholder={name.trim() || '默认使用名称，同名时请区分'}
+                onChange={(e) => identify(e.target.value)}
+              />
+            </label>
+            <label>
+              别名
+              <input placeholder="用顿号分隔" value={aliases} onChange={(e) => aka(e.target.value)} />
+            </label>
+          </div>
+        </details>
         <h3>基础字段</h3>
         <small>仅填写有依据的设定。未知保留“{unknownField}”，不适用可直接写“不适用”。</small>
         <div className="dwProfileInputs">

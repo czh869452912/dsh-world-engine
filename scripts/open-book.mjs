@@ -69,7 +69,7 @@ export async function openBook({ page, click, wait, inspectBook }) {
     await wait('审阅 1')
     await click('审阅 1')
     await page.locator('.dwProposal').filter({ hasText: '对比基线 v' + (before.base + 1) }).first().waitFor()
-    await click('采纳正文和世界')
+    await click('采纳本稿')
     await click('概览')
     await wait('审阅 0')
     assert.equal(read().current.request, pending.request)

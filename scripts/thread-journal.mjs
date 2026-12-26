@@ -95,7 +95,7 @@ export async function threadJournal({ page, click, wait, inspectBook }) {
       .filter({ hasText: '对比基线 v' + (before.base + 1) })
       .first()
     await proposal.waitFor()
-    await click('采纳正文和世界')
+    await click('采纳本稿')
     await wait('审阅 0')
     await click('概览')
     assert.equal(

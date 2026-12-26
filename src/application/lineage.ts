@@ -1,4 +1,5 @@
-import { createHash } from 'node:crypto'
+import { digest } from '../project/digest.js'
+export { digest }
 import { z } from 'zod'
 import type { Library, LineOrigin } from '../project/store.js'
 import { id, evaluate, type Project } from '../project/schema.js'
@@ -39,7 +40,6 @@ export const recipe = z.discriminatedUnion('kind', [
     requires: z.array(id).max(64)
   })
 ])
-export const digest = (payload: unknown) => createHash('sha256').update(JSON.stringify(payload)).digest('hex')
 type Version = ReturnType<Library['read']>
 const log = (v: Version) => ({ ...v, world: v.project.world, branch: v.project.branch })
 const facts = (v: Version) => Object.fromEntries([...snapshot(log(v)).values()].map((f) => [f.key, f.value]))
@@ -84,6 +84,8 @@ export function contrast(db: Library, book: string, left: string, right: string)
   const fa = assessAnchors(a),
     fb = assessAnchors(b)
   return {
+    production: diff.production,
+    passageOrder: diff.passageOrder,
     events: diff.events.map((e) => ({
       detailBefore: e.before?.fragment?.detail,
       detailAfter: e.after?.fragment?.detail,

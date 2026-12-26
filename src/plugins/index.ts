@@ -1,4 +1,7 @@
 import { anchors } from './anchors.js'
+import { script } from './script.js'
+import { novel, comic, storyboard } from './works.js'
+import { screenplay, shootingBoard } from './film.js'
 import { responses } from './responses.js'
 import { perspectivesDomain } from './perspectives.js'
 import { routines } from './routines.js'
@@ -14,14 +17,22 @@ import { simulation } from './simulation.js'
 import { characters } from './characters.js'
 import { narrative } from './narrative.js'
 import { assets } from './assets.js'
-import { Registry } from '../services/registry.js'
-export const builtin = [
+import { Registry, type Domain } from '../services/registry.js'
+export const builtin: Domain[] = [
   simulation,
   anchors,
   perspectivesDomain,
   responses,
   characters,
   narrative,
+  script,
+  ...[novel, comic, screenplay, shootingBoard].map(
+    (m): Domain => ({
+      id: m.id,
+      workModules: m === shootingBoard ? [m, storyboard] : [m],
+      appliesTo: (v) => !!v.project.works?.some((w) => w.module === m.id)
+    })
+  ),
   assets,
   tasks,
   workbench,

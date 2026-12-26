@@ -5,12 +5,12 @@ import { landingPage, parentTab, sections, sectionOf, tabs } from './navigation.
 // carry meaning for keyboard navigation and assistive technology.
 const symbols = {
   activity: 'M2 3h6v6H2zM12 3h6v6h-6zM2 13h16M2 17h10',
-  manuscript: 'M3 2h10l4 4v12H3zM12 2v5h5M6 10h8M6 14h6',
+  production: 'M3 2h10l4 4v12H3zM12 2v5h5M6 10h8M6 14h6',
   atlas: 'M10 1v5m0 8v5M1 10h5m8 0h5M3 10a7 7 0 1 0 14 0 7 7 0 1 0-14 0M9 10h2',
   review: 'M4 2h12v16H4zM7 6h6M7 11l2 2 4-4'
 }
 
-export function More({ panels, navigate, tab }) {
+export function More({ panels, navigate, tab, preferences }) {
   const ref = useRef(null)
   const [open, set] = useState(false)
   useEffect(() => {
@@ -42,6 +42,28 @@ export function More({ panels, navigate, tab }) {
     >
       <summary aria-label="更多选项">•••</summary>
       <div>
+        {preferences && (
+          <button
+            aria-haspopup="dialog"
+            onClick={() => {
+              ref.current.open = false
+              ref.current.querySelector('summary').focus()
+              preferences()
+            }}
+          >
+            创作设置
+          </button>
+        )}
+        <button
+          aria-haspopup="dialog"
+          onClick={() => {
+            ref.current.open = false
+            ref.current.querySelector('summary').focus()
+            navigate('exportProject')
+          }}
+        >
+          导出工程
+        </button>
         {panels
           .filter((p) => p.placement === 'diagnostics')
           .map((p) => (
@@ -73,13 +95,13 @@ export function WorkspaceNavigation({
   expanded,
   toggleWriting
 }) {
-  const { head, pending } = data
+  const { directory, pending } = data
+  const head = data.head ?? directory
+  const beats = directory?.beats ?? head.project.beats?.length ?? 0
+  const events = directory?.events ?? head.events.length
   const group = sectionOf(tab, active?.placement)
   const parent = parentTab(tab, active?.placement)
-  const summary =
-    head.base < 0
-      ? '采纳首稿后，作品将加入书库'
-      : head.project.passages.length + ' 段手稿 · ' + head.events.length + ' 个事件'
+  const summary = head.base < 0 ? '采纳首稿后，作品将加入书库' : beats + ' 个剧本节点 · ' + events + ' 个事件'
   return (
     <>
       <div className="dwNavigation">
@@ -90,9 +112,15 @@ export function WorkspaceNavigation({
               data-return-key={'section:' + id}
               aria-pressed={group === id}
               data-pending={id === 'review' && pending.length > 0}
-              data-editing={id === 'manuscript' && !!draft}
-              title={id === 'manuscript' && draft ? '继续编辑手稿' : undefined}
-              onClick={() => navigate(landingPage(id, head.events.length))}
+              data-editing={id === 'production' && !!draft}
+              title={id === 'production' && draft ? '继续编辑手稿' : undefined}
+              onClick={() =>
+                navigate(
+                  id === 'production' && (draft || !data.scriptEnabled)
+                    ? 'manuscript'
+                    : landingPage(id, events)
+                )
+              }
             >
               <svg viewBox="0 0 20 20" aria-hidden="true">
                 <path d={symbols[id]} />
@@ -122,7 +150,7 @@ export function WorkspaceNavigation({
           )}
           {head.base >= 0 && !draft && ['activity', 'manuscript'].includes(tab) && (
             <button className="dwWriteMode" aria-expanded={expanded} onClick={toggleWriting}>
-              指定场数
+              续写范围
             </button>
           )}
           {draft && tab !== 'manuscript' && (

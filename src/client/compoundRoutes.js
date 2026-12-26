@@ -48,7 +48,7 @@ function corners(points) {
   return result
 }
 
-function curve(points) {
+export function curve(points) {
   const pair = (p) => p.join(' ')
   let d = 'M' + pair(points[0])
   for (let i = 1; i < points.length - 1; i++) {
@@ -89,6 +89,20 @@ function laneFor(a, b, track) {
   return best.runs
 }
 
+// An optional overview for very dense faction maps. Never defer a link
+// to a faction, a change under review, a state assignment or a user hint.
+// Geometry and all indexes still use the complete set of edges.
+export function deferredSettings(wires, changed, size) {
+  const deferred = new Set()
+  if (!wires.some((w) => w.a.kind === 'faction' || w.b.kind === 'faction')) return deferred
+  for (const w of wires) {
+    if (w.a.kind === 'faction' || w.b.kind === 'faction' || changed.has(w.edge.key)) continue
+    if (['thread', 'lore', 'object', 'location'].includes(w.kind)) deferred.add(w)
+  }
+  if (deferred.size <= Math.max(80, size)) deferred.clear()
+  return deferred
+}
+
 export function compoundRoutes(field, edges) {
   const track = tracks(field),
     sockets = new Map()
@@ -115,7 +129,12 @@ export function compoundRoutes(field, edges) {
   wires.sort((a, b) => Number(a.edge.hint) - Number(b.edge.hint) || a.distance - b.distance)
   for (const wire of wires) {
     const { a, b, parent } = wire
-    const runs = parent ? [{ pos: parent.box.x + 4 }] : laneFor(a, b, track)
+    // The header owns a clear horizontal strip. All the members of a
+    // column share its left rail, including nested faction headers.
+    const child = parent === a ? b : a
+    const runs = parent
+      ? [{ pos: parent.box.x + 4 + (child.col - parent.col) * field.pitch }]
+      : laneFor(a, b, track)
     for (const run of runs) run.save?.()
     wire.runs = runs.map((r) => r.pos)
     const y = wire.runs[1]
@@ -161,8 +180,10 @@ export function compoundRoutes(field, edges) {
 // Choose legible, horizontal labels directly on an available segment. A label
 // must not cover a frame, an endpoint or another caption. Suppress captions
 // before ever suppressing the links they describe.
-export function routeLabels(field, wires, emphasis = false) {
+export function routeLabels(field, wires, emphasis = false, reserved = []) {
   const labels = new Map()
+  // Costs only increase. Stop checking a candidate once it cannot be shown.
+  const maxPenalty = emphasis ? Infinity : 5
   const runs = wires
     .filter((w) => !w.internal)
     .map((w) => {
@@ -181,6 +202,7 @@ export function routeLabels(field, wires, emphasis = false) {
   const blocks = field.boxes
     .filter((b) => !b.depth)
     .map((b) => ({ x0: b.x, y0: b.y, x1: b.x + b.w, y1: b.y + b.h }))
+  blocks.push(...reserved)
   for (const { w, pieces } of runs) {
     if (w.edge.hint && !emphasis) continue
     const label = w.edge.current[0].label
@@ -206,14 +228,14 @@ export function routeLabels(field, wires, emphasis = false) {
         let penalty = (horizontal ? 0 : 1) + Math.abs(t - 0.5) * 2 + (width - size) * 0.05
         for (const line of runs) {
           if (line.w !== w && line.pieces.some((p) => touches(rect, p))) penalty += 2
-          if (penalty >= (best?.penalty ?? Infinity)) break
+          if (penalty > maxPenalty || penalty >= (best?.penalty ?? Infinity)) break
         }
         if (!best || penalty < best.penalty) best = { x, y, width: size, penalty, rect }
         if (penalty === 0) break
       }
       if (best?.penalty === 0) break
     }
-    if (!best || (!emphasis && best.penalty > 5)) continue
+    if (!best || best.penalty > maxPenalty) continue
     labels.set(w.edge.key, best)
     blocks.push(best.rect)
   }

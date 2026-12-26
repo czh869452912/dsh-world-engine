@@ -1,6 +1,8 @@
+import { registerViewpoint } from './viewpoint.js'
 import { readScene } from './scene.js'
-import { modeGuide } from '../project/preferences.js'
+import { sessionContext } from './authoring.js'
 import { registerCompact } from './compact.js'
+import { registerWriter, type WriterBinding } from './writer.js'
 import { authorContext } from '../services/context.js'
 import { registerAgent } from './agent.js'
 import { WorldRemote } from './remote.js'
@@ -25,8 +27,32 @@ export async function apply(
     database?: string
     book?: string
     viewer?: string
+    viewpoint?: boolean
+    writer?: WriterBinding
   } = {}
 ) {
+  if (config.viewpoint) {
+    ctx.inject(['worldProject'], (ctx) => registerViewpoint(ctx, ctx.worldProject.db))
+    return
+  }
+  if (config.writer !== undefined) {
+    if (
+      !config.writer ||
+      !config.book ||
+      !config.database ||
+      config.host ||
+      config.sessions ||
+      config.viewer ||
+      process.env.DSH_WORLD_VIEWER ||
+      config.legacyTools
+    )
+      throw Error('独立写稿需要专用会话、固定书库与作品绑定，不能混用作者或人物配置')
+    await mountWorld(ctx, config.database, selectDomains(config.disabledDomains))
+    ctx.inject(['worldProject'], (ctx) =>
+      registerWriter(ctx, ctx.worldProject.db, config.book!, config.writer!)
+    )
+    return
+  }
   if (config.host) {
     await mountWorld(ctx, config.database ?? database(), selectDomains(config.disabledDomains))
     await ctx.plugin(WorldRemote)
@@ -51,13 +77,10 @@ export async function apply(
               interpolate: false,
               text: ({ session }) => {
                 if (!session) return ''
+                if (!config.legacyTools) return sessionContext(db, session.id)
                 const book = db.bound(session.id)
                 const head = book ? db.workingHead(book) : null
-                if (!book || !head)
-                  return config.legacyTools
-                    ? '请通过「选择世界」创建或选择作品。'
-                    : modeGuide(db.writingMode(session.id)) +
-                        '\n本会话未绑定作品。新故事可直接 world_edit({title,changes})，续写已有作品请先选择世界。'
+                if (!book || !head) return '请通过「选择世界」创建或选择作品。'
                 return authorContext(db, head, session.id).text
               }
             }),
@@ -181,7 +204,9 @@ export async function apply(
               }
               if (old) Object.assign(old, next)
               else project.passages.push(next)
-              const saved = db.propose(book, base, chapter, project, book + '/' + request)
+              const saved = db.propose(book, base, chapter, project, book + '/' + request, {
+                requireScene: false
+              })
               if (config.sessions)
                 db.record(book, exec.agent!.session.id, exec.name, exec.callId, saved.request, base)
               return JSON.stringify({ request: saved.request, status: saved.status, review: saved.review })

@@ -1,10 +1,12 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react'
+import { ReferenceButton } from './ReferenceButton.jsx'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useProjection } from './useProjection.js'
 import { RelationForm, StagedRelations, stageRelation } from './RelationForm.jsx'
 import { frame, networkDiff, connectionIndex } from './network.js'
 import { Independent } from './Independent.jsx'
 import { Field } from './FreeField.jsx'
-import { neighborhoods, overviewIndex, kindOf, isMembership } from './clusters.js'
+import { neighborhoods, overviewIndex, kindOf, isMembership, relationKind } from './clusters.js'
+import { kinds as wireKinds } from './WireKey.jsx'
 import { NetworkOverview } from './NetworkOverview.jsx'
 import { CompoundField, FrameZoom } from './CompoundField.jsx'
 import { symbols, tones } from './networkMarks.js'
@@ -16,6 +18,44 @@ const faction = (ref) => ref.startsWith('faction:')
 const person = (ref) => ref.startsWith('character:')
 const settings = (ref) => !person(ref) && !faction(ref)
 
+// Zoom changes the viewport only. Keep the sorted history and SVG elements
+// intact when there are hundreds of visible pairs.
+const RelationRows = React.memo(function RelationRows({ edges, removed, delta, name, pick }) {
+  return (
+    <div className="dwNetRows">
+      {[...edges]
+        .sort(
+          (a, b) =>
+            Number(delta.changed.has(b.key)) - Number(delta.changed.has(a.key)) ||
+            b.current[0].at - a.current[0].at
+        )
+        .map((e) => (
+          <button key={e.key} onClick={() => pick(e.key)}>
+            <small>{delta.changed.get(e.key) ?? 'T' + e.current[0].at}</small>
+            {e.current
+              .map(
+                (r) =>
+                  name(r.from) +
+                  (e.hint ? ' · ' : ' → ') +
+                  name(r.to) +
+                  '　' +
+                  (isMembership(r) ? '隶属 · ' : '') +
+                  r.label +
+                  (r.verify ? ' · 待核对' : '')
+              )
+              .join(' ／ ')}
+            　›
+          </button>
+        ))}
+      {removed.map((e) => (
+        <button key={e.key} onClick={() => pick(e.key)}>
+          已移除 · {name(e.from)} ／ {name(e.to)}　{e.current[0].label}　›
+        </button>
+      ))}
+    </div>
+  )
+})
+
 export function Network({
   map,
   baseline,
@@ -26,6 +66,8 @@ export function Network({
   onTime,
   caption,
   controls,
+  follow,
+  ask,
   open,
   memory,
   showEvent,
@@ -51,7 +93,7 @@ export function Network({
   const [cards, setCards] = useState([])
   const page = cards.at(-1)
   const preview = page?.id
-  const showCard = (id) => setCards((stack) => (id ? [...stack.slice(-15), { id }] : []))
+  const showCard = useCallback((id) => setCards((stack) => (id ? [...stack.slice(-15), { id }] : [])), [])
   const inspect = useRef(null)
   const createForm = useRef(null)
   const [clue, revealClue] = useState('')
@@ -99,25 +141,30 @@ export function Network({
   const delta = useMemo(() => networkDiff(now, before), [now, before])
   const all = [...now.nodes.values()]
   const center = now.nodes.has(focus) ? focus : ''
-  const card = (ref) => {
-    // The editable dossier has the latest contacts, even during replay.
-    // Earlier frames must retain their own evidence and time.
-    if (open && at === map.through) return open(ref)
-    play(false)
-    showCard(ref)
-  }
-  const select = (ref) => {
+  const card = useCallback(
+    (ref) => {
+      // The editable dossier has the latest contacts, even during replay.
+      // Earlier frames must retain their own evidence and time.
+      if (open && at === map.through) return open(ref)
+      play(false)
+      showCard(ref)
+    },
+    [open, at, map.through, showCard]
+  )
+  const select = useCallback((ref) => {
     setFocus(ref)
     revealClue('')
     pick('')
     filter('all')
     scale(0)
-  }
+  }, [])
   const activeLayer = layer === 'changes' && !before ? 'all' : layer
+  const category = activeLayer.startsWith('kind:') ? activeLayer.slice(5) : ''
   const { nodes, edges, removed } = useMemo(() => {
     const near = new Set([center])
     const matches = (e) => {
       if (center && e.from !== center && e.to !== center) return false
+      if (category) return relationKind(e) === category
       const a = faction(e.from),
         b = faction(e.to)
       if (activeLayer === 'members') return (a && person(e.to)) || (b && person(e.from))
@@ -136,7 +183,7 @@ export function Network({
       if (
         e.from === center ||
         e.to === center ||
-        (!center && ['members', 'hints', 'settings'].includes(activeLayer))
+        (!center && (category || ['members', 'hints', 'settings'].includes(activeLayer)))
       ) {
         near.add(e.from)
         near.add(e.to)
@@ -149,7 +196,7 @@ export function Network({
           (activeLayer === 'people' && person(n.ref)) ||
           (activeLayer === 'settings' && (settings(n.ref) || near.has(n.ref))) ||
           (activeLayer === 'groups' && faction(n.ref)) ||
-          (['members', 'hints'].includes(activeLayer) && near.has(n.ref)) ||
+          ((category || ['members', 'hints'].includes(activeLayer)) && near.has(n.ref)) ||
           n.ref === center)
     )
     return {
@@ -157,7 +204,7 @@ export function Network({
       edges: eligible,
       removed: delta.removed.filter((e) => matches(e) && (activeLayer !== 'hints' || e.hint))
     }
-  }, [now, activeLayer, center, delta])
+  }, [now, activeLayer, category, center, delta])
   const lost = removed.find((e) => e.key === edge)
   const current = edges.find((e) => e.key === edge) ?? lost
   const priorEdge = before?.edges.get(edge)
@@ -187,10 +234,10 @@ export function Network({
     () => (!graph || center || !visible.length ? null : neighborhoods(visible, edges)),
     [graph, center, visible, edges]
   )
-  const inspectLink = (key) => {
+  const inspectLink = useCallback((key) => {
     pick(key)
     requestAnimationFrame(() => inspect.current?.scrollIntoView({ block: 'nearest' }))
-  }
+  }, [])
   const inspectClue = (ref, key) => {
     select(ref)
     revealClue(ref)
@@ -208,7 +255,10 @@ export function Network({
   }
   const projected = now.nodes.get(preview)
   const selected = now.nodes.get(center)
-  const name = (ref) => now.nodes.get(ref)?.name ?? before?.nodes.get(ref)?.name ?? ref
+  const name = useCallback(
+    (ref) => now.nodes.get(ref)?.name ?? before?.nodes.get(ref)?.name ?? ref,
+    [now, before]
+  )
   const tick = (i) => onTime(i >= map.times.length - 1 ? null : map.times[Math.max(i, 0)])
   useEffect(() => {
     if (!playing) return
@@ -235,36 +285,7 @@ export function Network({
     <div className="dwNetwork">
       <div className="dwNetHead">
         <strong>关系图谱　T{at}</strong>
-        {!center && !!nodes.length && (
-          <div className="dwNetViews" role="group" aria-label="布局方式">
-            {networkViews.map(
-              ([id, label]) =>
-                (id !== 'matrix' || canCompare) && (
-                  <button
-                    key={id}
-                    aria-pressed={display === id}
-                    onClick={() => {
-                      switchMode(id)
-                      scale(0)
-                    }}
-                  >
-                    {label}
-                  </button>
-                )
-            )}
-          </div>
-        )}
         <span>{caption}</span>
-        {compound && (
-          <button
-            className="dwFrameAside"
-            aria-pressed={sidebar}
-            onClick={() => setBeside(!sidebar)}
-            title="切换关系明细在下方或右侧显示"
-          >
-            并排明细
-          </button>
-        )}
         {desk && (
           <button onClick={() => desk({ network: true, focus: center, at, pinned })}>世界线回看 ↗</button>
         )}
@@ -293,6 +314,13 @@ export function Network({
           <option value="groups">势力间</option>
           <option value="members">人物与势力</option>
           <option value="settings">物品、地点、故事线与世界观</option>
+          <optgroup label="按图例类别">
+            {['member', 'contact', 'state', 'thread', 'lore', 'object', 'location'].map((kind) => (
+              <option key={kind} value={'kind:' + kind}>
+                {wireKinds[kind][0]}
+              </option>
+            ))}
+          </optgroup>
           <option value="hints">待核实提及</option>
           <option value="changes" disabled={!before}>
             只看变化
@@ -319,41 +347,85 @@ export function Network({
         >
           {pinned ? '取消对照' : '固定对照'}
         </button>
-        {display === 'factions' && !!overview.factions.length && (
-          <button
-            aria-pressed={strict}
-            title="仅把存在明确隶属关系的实体放进势力框，其他联系仍保留连线"
-            onClick={() => setStrict(!strict)}
-          >
-            仅按隶属分组
-          </button>
+        {(follow || !center || graph || compound) && (
+          <details className="dwNetDisplay">
+            <summary>
+              显示设置{!center && !!nodes.length && ' · ' + networkViews.find(([id]) => id === display)?.[1]}
+            </summary>
+            <div className="dwNetControls">
+              {!center && !!nodes.length && (
+                <div className="dwNetViews" role="group" aria-label="布局方式">
+                  {networkViews.map(
+                    ([id, label]) =>
+                      (id !== 'matrix' || canCompare) && (
+                        <button
+                          key={id}
+                          aria-pressed={display === id}
+                          onClick={() => {
+                            switchMode(id)
+                            scale(0)
+                          }}
+                        >
+                          {label}
+                        </button>
+                      )
+                  )}
+                </div>
+              )}
+              {compound && (
+                <button
+                  className="dwFrameAside"
+                  aria-pressed={sidebar}
+                  onClick={() => setBeside(!sidebar)}
+                  title="切换关系明细在下方或右侧显示"
+                >
+                  并排明细
+                </button>
+              )}
+
+              {follow}
+              {display === 'factions' && !!overview.factions.length && (
+                <button
+                  aria-pressed={strict}
+                  title="把普通联系移到框外，保留全部连线。只看组织层级可在关系图层选明确隶属"
+                  onClick={() => setStrict(!strict)}
+                >
+                  仅按隶属分组
+                </button>
+              )}
+              {(graph || compound) && (
+                <>
+                  {linked.length < nodes.length && (
+                    <button
+                      aria-pressed={hide}
+                      onClick={() => {
+                        if (compound) setHideLoose(!hide)
+                        else setConnected(!hide)
+                        scale(0)
+                      }}
+                    >
+                      {hide ? '显示' : '隐藏'}无连线实体 {nodes.length - linked.length}
+                    </button>
+                  )}
+                  {regions && (
+                    <button
+                      aria-pressed={grouped}
+                      title="按唯一直接关联的势力分区，含虚线时也计入提及"
+                      onClick={() => {
+                        group(!grouped)
+                        scale(0)
+                      }}
+                    >
+                      势力分区
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
+          </details>
         )}
         {(graph || compound) && (
           <>
-            {linked.length < nodes.length && (
-              <button
-                aria-pressed={hide}
-                onClick={() => {
-                  if (compound) setHideLoose(!hide)
-                  else setConnected(!hide)
-                  scale(0)
-                }}
-              >
-                {hide ? '显示' : '隐藏'}无连线实体 {nodes.length - linked.length}
-              </button>
-            )}
-            {regions && (
-              <button
-                aria-pressed={grouped}
-                title="按唯一直接关联的势力分区，含虚线时也计入提及"
-                onClick={() => {
-                  group(!grouped)
-                  scale(0)
-                }}
-              >
-                势力分区
-              </button>
-            )}
             {!visible.length ? null : compound || free ? (
               <FrameZoom {...{ zoom, scale, free }} />
             ) : (
@@ -445,8 +517,9 @@ export function Network({
               nodes={visible}
               actual={actual}
               byType={display === 'types'}
+              overview={display === 'factions' && activeLayer === 'all' && !strict}
               pick={inspectLink}
-              {...{ edges, strict, zoom, edge, delta, memory, select, card }}
+              {...{ edges, strict, zoom, scale, edge, delta, memory, select, card }}
             />
           ) : !graph ? (
             <NetworkOverview
@@ -465,11 +538,17 @@ export function Network({
             <Field
               nodes={visible}
               dense={free}
-              {...{ edges, center, delta, select, card, pick, edge, zoom, memory }}
+              {...{ edges, center, delta, select, card, pick, edge, zoom, scale, memory }}
               groups={grouped && regions}
             />
           ) : (
-            <p>{!all.length ? '尚无实体。设定保存后会在这里出现。' : '此范围暂无对象。'}</p>
+            <p>
+              {!all.length
+                ? '尚无实体。设定保存后会在这里出现。'
+                : category === 'member'
+                  ? '此范围暂无明确隶属。任职、成员和下属势力会出现在这里。'
+                  : '此范围暂无对象。'}
+            </p>
           )}
           {map.times.length > 1 && (
             <div className="dwNetTime">
@@ -558,6 +637,16 @@ export function Network({
               <button disabled={!now.nodes.has(current.to)} onClick={() => select(current.to)}>
                 {name(current.to)}
               </button>
+              {!lost && (
+                <ReferenceButton
+                  ask={ask}
+                  label={current.hint ? '待核实提及' : '关系'}
+                  title={name(current.from) + ' / ' + name(current.to) + ' · T' + at}
+                  refs={[current.from, current.to]}
+                  at={at}
+                  guidance="用 world_read({line,base,refs,at}) 核对双方，用 world_read({line,base,related:refs,at}) 核对当时关系。名称提及不能当作已确认的关系。"
+                />
+              )}
               {lost && <div>已移除 · 以下为对照时的记录</div>}
               {!lost && priorEdge && delta.changed.has(current.key) && (
                 <div className="dwNetDelta">
@@ -602,6 +691,13 @@ export function Network({
               {selected && (
                 <div className="dwNetDetail">
                   <strong>{selected.name}</strong> <button onClick={() => card(center)}>资料 ↗</button>
+                  <ReferenceButton
+                    ask={ask}
+                    label="关系图谱"
+                    title={selected.name + ' · T' + at}
+                    refs={[center]}
+                    at={at}
+                  />
                   <div>{selected.summary}</div>
                 </div>
               )}
@@ -612,37 +708,7 @@ export function Network({
                   {...{ center, name, head, map, propose }}
                 />
               )}
-              <div className="dwNetRows">
-                {[...edges]
-                  .sort(
-                    (a, b) =>
-                      Number(delta.changed.has(b.key)) - Number(delta.changed.has(a.key)) ||
-                      b.current[0].at - a.current[0].at
-                  )
-                  .map((e) => (
-                    <button key={e.key} onClick={() => pick(e.key)}>
-                      <small>{delta.changed.get(e.key) ?? 'T' + e.current[0].at}</small>
-                      {e.current
-                        .map(
-                          (r) =>
-                            name(r.from) +
-                            (e.hint ? ' · ' : ' → ') +
-                            name(r.to) +
-                            '　' +
-                            (isMembership(r) ? '隶属 · ' : '') +
-                            r.label +
-                            (r.verify ? ' · 待核对' : '')
-                        )
-                        .join(' ／ ')}
-                      　›
-                    </button>
-                  ))}
-                {removed.map((e) => (
-                  <button key={e.key} onClick={() => pick(e.key)}>
-                    已移除 · {name(e.from)} ／ {name(e.to)}　{e.current[0].label}　›
-                  </button>
-                ))}
-              </div>
+              <RelationRows {...{ edges, removed, delta, name, pick }} />
               {!edges.length && !!all.length && (
                 <p>此范围没有生效的连线。可在聊天中指定关系，也可打开虚线查看设定中的名称提及。</p>
               )}
@@ -782,7 +848,7 @@ export function ReviewNetwork({ proposal, send, book }) {
     </>
   )
 }
-export function LiveNetwork({ data, send, initial, open, run, inspect, showEvent, desk, memory }) {
+export function LiveNetwork({ data, send, ask, initial, open, run, inspect, showEvent, desk, memory }) {
   const [wide, expand] = useState(memory.wide ?? false)
   useEffect(() => {
     memory.wide = wide
@@ -844,6 +910,28 @@ export function LiveNetwork({ data, send, initial, open, run, inspect, showEvent
       caption={
         draft ? (draft.status ? '待审' : '草稿') + ' · 第 ' + draft.step + ' 步 · 未采纳' : '正史 v' + base
       }
+      ask={
+        base && !draft && ask
+          ? (item) =>
+              ask({
+                ...item,
+                onInserted: () => {
+                  if (wide) expand(false)
+                }
+              })
+          : null
+      }
+      follow={
+        <button
+          aria-pressed={!canon}
+          onClick={() => {
+            lock(!canon)
+            seek(null)
+          }}
+        >
+          {canon ? '跟随 Agent' : '● 跟随中'}
+        </button>
+      }
       controls={
         <>
           {!wide && (
@@ -851,15 +939,6 @@ export function LiveNetwork({ data, send, initial, open, run, inspect, showEvent
               展开沙盘
             </button>
           )}
-          <button
-            aria-pressed={!canon}
-            onClick={() => {
-              lock(!canon)
-              seek(null)
-            }}
-          >
-            {canon ? '跟随 Agent' : '● 跟随中'}
-          </button>
         </>
       }
     />

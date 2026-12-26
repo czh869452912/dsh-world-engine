@@ -2,6 +2,7 @@ export * from './context.js'
 import { Registry, type Domain } from './registry.js'
 import { builtin } from '../plugins/index.js'
 export * from './registry.js'
+export type { WorkModule, VisibleScene, Blocks } from './outputs.js'
 export { builtin }
 export type { Project } from '../project/model.js'
 export type { View } from '../knowledge/graph.js'

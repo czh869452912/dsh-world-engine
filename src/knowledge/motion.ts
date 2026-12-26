@@ -16,6 +16,9 @@ export function changesAt(view: View, entries: Entry[], time: number, viewer: st
       if (entry.at === time) changes.push({ kind: 'delivery', entry, text: viewer + ' 收到 · ' + entry.name })
     return changes
   }
+  const names = new Map(view.project.entities?.map((e) => [e.kind + ':' + e.id, e.name]))
+  const person = (id: string) => names.get('character:' + id) ?? id
+  const site = (id: string) => names.get('location:' + id) ?? id
   const index = new Map(entries.map((v) => [v.event?.id, v]))
   const positions = new Map<string, string>()
   for (const entry of entries) {
@@ -27,7 +30,7 @@ export function changesAt(view: View, entries: Entry[], time: number, viewer: st
           kind: 'delivery',
           entry,
           actor: m.to,
-          text: m.to + ' · ' + m.via + ' · ' + entry.name
+          text: person(m.to) + ' · ' + m.via + ' · ' + entry.name
         })
     }
     if (e.status !== 'success') continue
@@ -43,7 +46,7 @@ export function changesAt(view: View, entries: Entry[], time: number, viewer: st
           actor,
           site: leaving ? prior : value,
           entry,
-          text: actor + (leaving ? ' 离开 ' + prior : ' 抵达 ' + value)
+          text: person(actor) + (leaving ? ' 离开 ' + site(prior) : ' 抵达 ' + site(value))
         })
       }
     }

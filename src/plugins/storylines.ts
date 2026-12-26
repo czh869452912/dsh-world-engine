@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { id, schema } from '../project/model.js'
 import { operation } from '../services/registry.js'
 import { put, byId } from './shared.js'
-import { threads } from '../project/threads.js'
+import { storyTracks, threads } from '../project/threads.js'
 import type { View } from '../knowledge/graph.js'
 import { condition, type Domain } from '../services/registry.js'
 import { plan, type Plan } from '../engine/index.js'
@@ -45,16 +45,20 @@ function stages(view: View, at = view.through) {
 }
 function lines(view: View) {
   const rows = stages(view)
-  const events = view.events.filter((e) => e.fragment)
-  const latest = new Map(events.map((e) => [e.fragment!.track, e]))
-  const tracks = new Set([...rows.map((r) => r.thread), ...events.map((e) => e.fragment!.track)])
+  const { beats, lanes } = storyTracks(view)
+  const events = view.events.filter((e) => e.at <= view.through && (e.fragment || beats.has(e.id)))
+  const latest = new Map(events.flatMap((e) => lanes(e).map((track) => [track, e] as const)))
+  const tracks = new Set([...rows.map((r) => r.thread), ...latest.keys()])
   const byId = new Map(view.events.map((e) => [e.id, e]))
   return [...tracks].map((thread) => {
     const steps = rows.filter((r) => r.thread === thread)
     const recent = latest.get(thread)
     const from = new Set(
       [...(recent?.informedBy ?? []), ...(recent?.causes ?? [])]
-        .map((id) => byId.get(id)?.fragment?.track)
+        .flatMap((id) => {
+          const e = byId.get(id)
+          return e && (e.fragment || beats.has(id)) ? lanes(e) : []
+        })
         .filter((t) => t && t !== thread)
     )
     const progress = steps.length
@@ -71,7 +75,12 @@ function lines(view: View) {
         .filter(Boolean)
         .join('　')
     )
-    if (recent) detail.push('最近 T' + recent.at + ' · ' + recent.fragment!.title)
+    if (recent) {
+      const beat = beats.get(recent.id)?.find((b) => b.threads.includes(thread))
+      detail.push(
+        '最近 T' + recent.at + ' · ' + (beat?.title ?? beat?.choice ?? recent.fragment?.title ?? recent.id)
+      )
+    }
     if (from.size) detail.push('关联故事线 · ' + [...from].join('、'))
     return { title: thread + progress, detail: detail.join('\n'), event: recent?.id }
   })
@@ -80,6 +89,7 @@ function lines(view: View) {
 export const storylines: Domain = {
   id: 'storylines',
   appliesTo: (v, at) =>
+    !!v.project.beats?.length ||
     v.project.entities?.some((e) => e.kind === 'thread') ||
     v.project.goals.some((g) => g.motive) ||
     v.events.some((e) => e.at <= at && e.fragment),
@@ -222,7 +232,7 @@ export const storylines: Domain = {
             text:
               '已有 ' +
               open.length +
-              ' 条故事线。按动机推进场外事件，用 thread.step 同刻关联。仅 evolution.check 为真且无合理进展时填 pause。'
+              ' 条故事线。检查核心问题、谁能行动和实际后果。同期可各自等待。仅旧稿 evolution.check 为真且无合理进展时填 pause。'
           }
         ]
       : []

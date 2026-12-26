@@ -1,30 +1,41 @@
 import React from 'react'
 import { usePageState } from './usePagePosition.js'
 
-export function Edition({ data, story, inspect, go, agenda }) {
-  const { head, lines, book } = data
+export function Edition({ data, story, inspect, go, agenda, expand }) {
+  const { directory, lines, book } = data
+  const head = data.head ?? directory
+  const upcoming = directory?.upcoming ?? story.upcoming.length
   const versions = lines.find((l) => l.book === book)?.versions
   const previous = versions?.at(-2)
   const count = story.chapters
     ? story.chapters + ' 章 · ' + story.characters.toLocaleString('zh-CN') + ' 字'
-    : story.entities.length + ' 项设定'
+    : (directory?.entities ?? story.entities.length) + ' 项设定'
   const items = [
     [count, '手稿', () => go(story.chapters ? 'manuscript' : 'catalog')],
-    [story.cast.length + ' 人', '人物', () => go('network')],
+    [(directory?.cast ?? story.cast.length) + ' 人', '人物', () => go('network')],
     [story.open + ' 条伏笔', '待解', () => go('promises')],
     [
-      story.upcoming.length + ' 项',
+      upcoming + ' 项',
       '未来安排',
-      story.upcoming.length
-        ? () => {
+      upcoming
+        ? (expand ??
+          (() => {
             agenda.current?.focus()
             agenda.current?.scrollIntoView({ block: 'center' })
-          }
+          }))
         : null
     ]
   ]
   return (
     <div className="dwEdition">
+      <button className="dwSince" data-return-key="script" onClick={() => go('production')}>
+        <strong>世界剧本</strong>
+        <span>
+          {directory?.beats ?? head.project.beats?.length ?? 0} 个节点 ·{' '}
+          {directory?.works ?? head.project.works?.length ?? 0} 部作品
+        </span>
+        <span>阅读 ›</span>
+      </button>
       <div className="dwTotals">
         {items.map(([v, k, act], i) => (
           <button key={k} data-return-key={'total:' + k} onClick={act} disabled={!act}>
@@ -76,7 +87,7 @@ export function FirstSetting({ story, open, go }) {
   )
 }
 
-const title = (e) => e.fragment?.title || e.id
+const title = (e) => e.fragment?.title ?? e.id
 export function Activity({ story, open, name, showEvent, viewPerson, agenda, memory }) {
   const [all, expand] = usePageState(memory, 'people', false)
   const { cast, upcoming, entities } = story
@@ -101,7 +112,7 @@ export function Activity({ story, open, name, showEvent, viewPerson, agenda, mem
               <span>最近收到</span>
             </div>
           )}
-          {cast.slice(0, all ? cast.length : 4).map(({ id, action, message }) => (
+          {cast.slice(0, all ? cast.length : 4).map(({ id, action, title: beatTitle, message }) => (
             <div key={id} className="dwActorRow">
               <button
                 data-return-key={'person:' + id}
@@ -118,9 +129,9 @@ export function Activity({ story, open, name, showEvent, viewPerson, agenda, mem
                     <button
                       data-return-key={'action:' + id}
                       onClick={() => showEvent(action.id)}
-                      title={title(action)}
+                      title={beatTitle ?? title(action)}
                     >
-                      <small>T{action.at}</small> {title(action)}
+                      <small>T{action.at}</small> {beatTitle ?? title(action)}
                       {action.status !== 'success' && ' · 未成功'}
                     </button>
                   ) : (

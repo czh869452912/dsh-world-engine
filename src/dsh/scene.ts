@@ -1,12 +1,103 @@
 import { describeSelection } from '../knowledge/selection.js'
+import { passageTimes } from '../project/chapters.js'
 import { contextContacts } from '../knowledge/related.js'
 import { mind, observe, inspectWork } from '../engine/index.js'
 import type { Library } from '../project/store.js'
+import type { View } from '../knowledge/graph.js'
+import { scriptIndex } from '../project/script.js'
+import { historyLens } from '../project/history.js'
+import { resolveActor, scopedRead } from '../knowledge/scope.js'
+import { readPage } from './readPage.js'
+
+// World knowledge and disclosed knowledge reach this pager only after their
+// respective projections. Keep same-tick rows in the order the scene was told.
+function characterPage(
+  state: ReturnType<typeof mind>,
+  observations: ReturnType<typeof observe>,
+  facets: { text: string; via?: string; at?: number }[],
+  offset: number,
+  limit: number
+) {
+  const { data, page } = readPage(
+    {
+      facets,
+      observations,
+      memories: state.memories,
+      beliefs: Object.entries(state.beliefs),
+      trust: state.trust,
+      relations: state.relations ?? []
+    },
+    offset,
+    limit
+  )
+  return {
+    mind: {
+      beliefs: Object.fromEntries(data.beliefs),
+      trust: data.trust,
+      memories: data.memories,
+      ...(data.relations.length && { relations: data.relations })
+    },
+    observations: data.observations,
+    ...(data.facets.length && { facets: data.facets }),
+    ...page
+  }
+}
+
+// Web controls use the complete local projection. Agent requests share the
+// projection but page its visible rows, including oversized individual blocks.
+export function observationPage(db: Library, book: string, input: unknown, offset = 0, limit = 20) {
+  const v = scopedRead(db, book, input)
+  const { line, revision, at, cut, mode } = v
+  const stamp = { line, revision, at, cut, mode }
+  if ('mind' in v)
+    return {
+      ...stamp,
+      actor: v.actor,
+      ...characterPage(v.mind, v.observations, v.facets ?? [], offset, limit)
+    }
+  if ('facts' in v) {
+    const { data, page } = readPage(
+      { passages: v.passages, events: v.events, facts: Object.entries(v.facts), promises: v.promises },
+      offset,
+      limit
+    )
+    return { ...stamp, ...data, facts: Object.fromEntries(data.facts), ...page }
+  }
+  const { data, page } =
+    'units' in v
+      ? readPage({ units: v.units }, offset, limit)
+      : readPage({ passages: v.passages }, offset, limit)
+  return { ...stamp, ...data, ...page }
+}
+
+// Candidate perceptions describe experience. Only messages affect mind().
+export function actorScene(v: View, base: number, actor: string, horizon: number, offset = 0, limit = 20) {
+  if (!Number.isSafeInteger(horizon) || horizon < 0 || horizon > v.through)
+    throw Error('人物时刻超出当前版本范围')
+  actor = resolveActor(v, actor)
+  const log = { ...v, world: v.project.world, branch: v.project.branch }
+  const facets = v.project.beats?.some((b) => b.history) ? historyLens(scriptIndex(v), actor, horizon) : []
+  const recent = (a: { at: number }, b: { at: number }) => b.at - a.at
+  const state = mind(log, actor, horizon)
+  state.memories.sort(recent)
+  return JSON.stringify({
+    base,
+    horizon,
+    ...characterPage(state, observe(log, actor, horizon).sort(recent), facets.sort(recent), offset, limit)
+  })
+}
 export function readScene(
   db: Library,
   book: string,
   session: string | undefined,
-  { passage, base, actor, selected }: { passage?: string; base?: number; actor?: string; selected?: boolean }
+  {
+    passage,
+    base,
+    actor,
+    selected,
+    offset,
+    limit
+  }: { offset?: number; limit?: number; passage?: string; base?: number; actor?: string; selected?: boolean }
 ) {
   const focus = selected ? db.focus(book, session) : undefined
   if (selected) {
@@ -32,17 +123,13 @@ export function readScene(
   const scene =
     passage === undefined
       ? undefined
-      : head.events.find((e) => e.id === p.passages[cut - 1].event && e.status === 'success')
+      : head.events.find(
+          (e) => e.id === p.passages[cut - 1].event && e.status === (p.passages[cut - 1].outcome ?? 'success')
+        )
   if (passage !== undefined && !scene) throw Error('场景事件不可用')
-  const horizon = scene?.at ?? p.horizon
+  const horizon = passage === undefined ? p.horizon : passageTimes(head).get(passage)!
   const log = { ...head, world: p.world, branch: p.branch }
-  if (actor !== undefined)
-    return JSON.stringify({
-      base: head.base + 1,
-      horizon,
-      mind: mind(log, actor, horizon),
-      observations: observe(log, actor, horizon)
-    })
+  if (actor !== undefined) return actorScene(head, head.base + 1, actor, horizon, offset, limit)
   const { review, checks } = inspectWork({ ...p, id: p.world }, log, cut)
   return JSON.stringify({
     world: p.world,

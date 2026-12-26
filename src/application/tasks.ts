@@ -1,3 +1,5 @@
+import { bindDeliveries } from './filmDelivery.js'
+import { prepareSuggestions, type WriterSuggestions } from './quoteSuggestions.js'
 import { deliveryChanges } from '../project/deliveries.js'
 import { evolution } from '../project/threads.js'
 import { chronology } from '../project/chronology.js'
@@ -6,12 +8,26 @@ import { randomUUID } from 'node:crypto'
 import type { Library } from '../project/store.js'
 import { id, evaluate, type Project } from '../project/schema.js'
 import { writingSummary } from './manuscript.js'
+import { productionSummary, productionDelta } from './production.js'
 import { compare } from '../project/changes.js'
-import { assetId } from '../project/model.js'
+import { assetId, type Unit } from '../project/model.js'
 import { pendingFields } from '../project/dossier.js'
 import { reviewMap } from '../knowledge/reviewMap.js'
 import { unlinkedClues } from '../knowledge/related.js'
 import { applyBatch, validate, type Check, type Command } from './operations.js'
+import { completeHistory, requestedHistory } from '../project/historyReview.js'
+import {
+  reaffirmable,
+  retainOriginalEvidence,
+  verifyProductionVersions
+} from '../project/productionReview.js'
+import { viewCards, type AuthorSettings } from '../project/preferences.js'
+import { journeyFields, journeyProgress, journeyLabels, updateJourney, type Journey } from './journey.js'
+import { checkCatchUp, followTargets, insertionPages, manuscriptFollow, protectVolumes } from './follow.js'
+import { sceneReview, ticketFor, reviewNotes, type ReviewNotes, type ReviewInput } from './preflight.js'
+import { sceneCueIssues } from '../project/sceneChecks.js'
+import { digest } from '../project/digest.js'
+import { unitById } from '../project/script.js'
 
 const edit = (db: Library) =>
   z
@@ -21,10 +37,55 @@ const edit = (db: Library) =>
       base: z.number().int().nonnegative(),
       objective: id.optional(),
       checks: z.array(db.registry.parser('kind')).min(1).max(20).optional(),
-      operations: z.array(db.registry.parser('op')).min(1).max(50)
+      ...journeyFields,
+      catchUp: z.literal(true).optional(),
+      resume: z.literal(true).optional(),
+      operations: z.array(db.registry.parser('op')).max(50)
     })
     .strict()
+    .refine(
+      (a) => a.operations.length || a.milestones || a.reached || a.hold || a.catchUp || a.resume,
+      '请提供 changes、推进目标或补写请求'
+    )
+// Author-only counts. Neither raw queries nor private lookup results are persisted here.
+export type ViewResearch = {
+  byKind?: Record<string, { searches: number; hits: number }>
+  supplied: string[]
+  settings: number
+  perceptions: number
+  memories: number
+  facts: number
+  excerpts: number
+  manuscript: number
+  searches: number
+  hits: number
+}
+export type ViewWrite = {
+  research?: ViewResearch
+  work: string
+  unit: string
+  proof: string
+  unheard?: string
+  scope?: string
+  action?: 'write' | 'refresh' | 'revise'
+  child?: string
+}
+export function viewProof(u: Unit, revisions: Map<string, string>) {
+  return digest([u.version, u.result, u.result?.pages?.map((id) => revisions.get(id))])
+}
 type Draft = {
+  settings?: AuthorSettings
+  viewWrites?: ViewWrite[]
+  followVersion?: 2
+  auto?: boolean
+  journey?: Journey
+  catchUp?: boolean
+  followPause?: string
+  review?: ReviewNotes
+  suggestions?: ReturnType<typeof prepareSuggestions>
+  requireScene?: boolean
+  session?: string
+  confirmed?: { work: string; unit: string }[]
   objective: string
   checks: Check[]
   operations: Command[]
@@ -50,6 +111,8 @@ function removedReferences(before: Project, after: Project) {
       ...p.actions.map((a) => 'action:' + a.id),
       ...p.goals.map((g) => 'goal:' + g.id),
       ...p.rules.map((r) => 'rule:' + r.id),
+      ...(p.beats ?? []).map((b) => 'beat:' + b.id),
+      ...(p.works ?? []).map((w) => 'work:' + w.id),
       ...(p.storyAnchors ?? []).map((a) => 'anchor:' + a.id)
     ]
   }
@@ -65,7 +128,11 @@ function load(db: Library, book: string, task: string, step?: number) {
 }
 // Check the original accepted baseline across every revision, including
 // draft edits after rejection. Counterfactual simulations remain unrestricted.
-function protectPast(before: ReturnType<typeof evaluate>, after: ReturnType<typeof evaluate>) {
+function protectPast(
+  before: ReturnType<typeof evaluate>,
+  after: ReturnType<typeof evaluate>,
+  settings?: AuthorSettings
+) {
   const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
   const past = after.events.filter((e) => e.at <= before.through)
   for (let i = 0; i < Math.max(past.length, before.events.length); i++) {
@@ -78,8 +145,17 @@ function protectPast(before: ReturnType<typeof evaluate>, after: ReturnType<type
           '）。请将新事件和场景放在此后，改写历史可另建普通草稿'
       )
   }
-  for (const [i, page] of before.project.passages.entries()) {
-    if (!same(page, after.project.passages[i]))
+  const original = new Set(before.project.passages.map((p) => p.id))
+  let inserted: Set<string> | undefined
+  let position = 0
+  for (const page of before.project.passages) {
+    while (after.project.passages[position] && !original.has(after.project.passages[position].id)) {
+      inserted ??= insertionPages(before, after, settings)
+      if (!inserted.has(after.project.passages[position].id))
+        throw Error('续写不能改动原段 ' + page.id + ' 的位置。补写请按跟随计划插入。')
+      position++
+    }
+    if (!same(page, after.project.passages[position++]))
       throw Error('续写不能改动原段 ' + page.id + '，改写请另建普通草稿')
   }
   const promises = new Map(after.project.promises.map((q, i) => [q.id ?? '@' + i, q]))
@@ -90,20 +166,108 @@ function protectPast(before: ReturnType<typeof evaluate>, after: ReturnType<type
       throw Error('续写不能删除或改绑原伏笔 ' + id + '，请保留原铺垫和已有回收')
   }
 }
-export function editTask(db: Library, book: string, input: unknown, automatic = false, session?: string) {
+// The same new action can arrive inline, in a separate command, or in an
+// earlier step of this task. Resolve references against the accepted baseline.
+function continuesHistory(
+  db: Library,
+  before: ReturnType<typeof evaluate>,
+  after: ReturnType<typeof evaluate>,
+  operations: Command[],
+  checks: Check[]
+) {
+  if (checks.some((c) => c.kind === 'scenes')) return true
+  if (
+    operations.some((o) => db.registry.command(o.op).preserveHistory || (o.op === 'beat.put' && !!o.attempt))
+  )
+    return true
+  if (!after.project.beats?.length) return false
+  const known = new Set(before.project.actions.map((a) => a.id))
+  const future = new Set(
+    after.project.actions.flatMap((a) => (!known.has(a.id) && a.at > before.through ? ['event:' + a.id] : []))
+  )
+  return future.size > 0 && after.project.beats.some((b) => b.sources.some((id) => future.has(id)))
+}
+
+function validTask(
+  db: Library,
+  prior: ReturnType<typeof evaluate> & { request: string },
+  current: ReturnType<typeof evaluate>,
+  checks: Check[],
+  requireScene?: boolean,
+  settings?: AuthorSettings,
+  journey?: Journey,
+  catchUp?: boolean
+) {
+  const result = validate(current, checks, db.registry)
+  const gap =
+    (requireScene || settings?.complete || journey) && completeHistory(prior.project, current, !requireScene)
+  const problems = [...db.quoteIssues(prior, current), ...sceneCueIssues(prior.project, current.project)]
+  const progress = journeyProgress(prior, current, journey)
+  if (progress && !progress.complete)
+    problems.push({
+      reason:
+        '自动推进 · ' +
+        (progress.hold ?? (progress.current ? '待完成 ' + progress.current : '请补充本轮目标')) +
+        '。见 validation.journey。'
+    })
+  const follow = manuscriptFollow(prior, current, settings, catchUp)
+  if (follow?.order) problems.push({ reason: follow.next! })
+  if (follow?.remaining)
+    problems.push({
+      reason:
+        '手稿自动跟随 · 另有 ' + follow.remaining + ' 场缺少本视角有效的成稿引用。见 validation.follow。'
+    })
+  try {
+    verifyProductionVersions(prior.project, current.project)
+  } catch (error) {
+    problems.push({ reason: (error as Error).message })
+  }
+  if (gap) problems.push({ reason: gap })
+  const historyIssue = gap || undefined
+  if (!problems.length) return { ...result, follow, journey: progress, historyIssue }
+  const issues = [...problems, ...(result.production ?? [])]
+  return {
+    ...result,
+    follow,
+    historyIssue,
+    journey: progress,
+    ok: false,
+    production: issues.slice(0, 12),
+    totalProduction: problems.length + (result.totalProduction ?? 0)
+  }
+}
+function taskSettings(data: Draft, through: number): AuthorSettings | undefined {
+  return data.settings?.follow && !data.followVersion
+    ? {
+        ...data.settings,
+        views: viewCards(data.settings).map((v) => ({ ...v, range: 'new', since: through }))
+      }
+    : data.settings
+}
+export function editTask(
+  db: Library,
+  book: string,
+  input: unknown,
+  automatic = false,
+  session?: string,
+  writer?: WriterSuggestions,
+  written?: Omit<ViewWrite, 'proof'>
+) {
   const args = edit(db).parse(input)
   const { task, step, base, operations } = args
   const head = db.workingHead(book)
   if (!head || head.base + 1 !== base) throw Error('基线过期，请读取 world_changes 后在最新版本新建任务')
   const prior = db.task(book, task)
-  const encoded = JSON.stringify(args)
+  const encoded = JSON.stringify(writer ? { ...args, writer } : args)
   if (prior?.step === step + 1 && JSON.parse(prior.payload).input === encoded) return review(db, book, task)
   if ((prior?.step ?? 0) !== step)
     throw Error(
       automatic ? '草稿步骤已变化。请用 world_read({draft}) 查看 latestDraft。' : '请先读取任务最新 step'
     )
-  const old = prior ? load(db, book, task).data : undefined
+  const old = prior ? (JSON.parse(prior.payload) as Draft) : undefined
   if (prior && prior.base !== base) throw Error('任务基线过期，请新建任务')
+  if (prior?.proposal && db.read(prior.proposal).status === 'pending')
+    throw Error('任务已送审。请作者在审阅卡片点“退回并修订”后沿用原 draft，勿另建同名草稿。')
   if (
     old &&
     (args.checks || (args.objective !== undefined && (!automatic || args.objective !== old.objective)))
@@ -112,50 +276,347 @@ export function editTask(db: Library, book: string, input: unknown, automatic = 
   const objective = old?.objective ?? args.objective,
     checks = old?.checks ?? args.checks ?? (automatic ? [] : undefined)
   if (!objective || !checks) throw Error('首步请指定 objective 和 checks')
-  const view = applyBatch(old?.project ?? head.project, operations, randomUUID(), db.registry)
-  const preserveHistory =
-    old?.preserveHistory || operations.some((o) => db.registry.command(o.op).preserveHistory)
-  if (preserveHistory) protectPast(head, view)
-  const test = validate(view, checks, db.registry)
-  db.saveStep(
-    book,
-    task,
-    base,
-    step + 1,
-    JSON.stringify({
-      objective,
-      checks,
-      operations,
-      removed:
-        old && operations.some((o) => o.op === 'remove')
-          ? removedReferences(old.project, view.project)
-          : undefined,
-      project: view.project,
-      preserveHistory,
-      session,
-      passed: test.ok,
-      input: encoded
-    })
+  if (!old && automatic && session) {
+    const primary = db.authorSettings(session, book).primary
+    if (primary && primary !== 'main')
+      for (const c of checks) if (c.kind === 'scenes' && !c.work) c.work = primary
+  }
+  // Once an author explicitly requests a draft, preserve its status through
+  // acceptance and export. A later final delivery rewrites the reviewed scene.
+  const prepared = operations.map((op) => {
+    if (op.op !== 'work.write' || (!op.output && !op.paragraphs)) return op
+    const draft = checks.some(
+      (c) =>
+        c.kind === 'work.delivery' &&
+        c.stage === 'draft' &&
+        c.work === (op.work ?? 'main') &&
+        (!Array.isArray(c.units) || c.units.includes(op.unit))
+    )
+    return draft ? { ...op, draft: true } : op
+  })
+  const view = applyBatch(old?.project ?? head.project, prepared, randomUUID(), db.registry)
+  if (prepared.some((op) => op.op === 'work.write'))
+    retainOriginalEvidence(head, old?.project ?? head.project, view)
+  bindDeliveries(checks, operations, view.project, db.registry, old ? undefined : objective)
+  const requireScene =
+    old?.requireScene ?? (requestedHistory(objective) || (!!session && db.sceneRequired(session, book, base)))
+  const settings = old
+    ? taskSettings(old, head.through)
+    : automatic && !writer && db.registry.domains.some((d) => d.id === 'script')
+      ? db.authorSettings(session, book)
+      : undefined
+  const auto = old ? !!old.auto : !!settings && db.writingMode(session) === 'auto'
+  const catchUp = args.catchUp || old?.catchUp
+  if (args.catchUp && old && !old.catchUp) throw Error('补写请另起任务，不能更换当前草稿目标')
+  if (catchUp && (args.milestones || args.reached))
+    throw Error('补写时不推进剧情，请省略 milestones 和 reached')
+  if (
+    args.resume &&
+    (!(old?.journey?.hold || old?.followPause) ||
+      args.hold ||
+      operations.length ||
+      args.milestones ||
+      args.reached ||
+      args.catchUp ||
+      old.session !== session)
   )
-  return review(db, book, task)
+    throw Error('仅在原会话恢复已暂停的稿件时单独传 resume:true 与 changes:[]。')
+  const followPause = old?.settings?.follow && !old.journey && !args.milestones ? args.hold : undefined
+  const journey = updateJourney(
+    head,
+    view,
+    old?.journey,
+    auto,
+    followPause ? { ...args, hold: undefined } : args
+  )
+  if (catchUp && !settings?.follow) throw Error('请先开启手稿自动跟随，在新任务中补写')
+  const preserveHistory =
+    old?.preserveHistory || !!journey || catchUp || continuesHistory(db, head, view, operations, checks)
+  if (catchUp) checkCatchUp(head, view, settings!, operations)
+  if (preserveHistory) {
+    protectPast(head, view, settings)
+    if (settings?.follow) protectVolumes(head, view)
+  }
+  const test = validTask(db, head, view, checks, requireScene, settings, journey, catchUp)
+  if (followPause && !test.follow?.remaining && !test.follow?.reviews && !test.follow?.order)
+    throw Error('本稿没有待补场次，无需暂停跟随。')
+  if (args.catchUp && !test.follow?.remaining && !operations.length)
+    throw Error('所选视角没有缺场，无需另建补写稿')
+  let viewWrites = old?.viewWrites
+  // A parent can change scene eligibility in the same edit as a removal.
+  // Keep enforcing the original grants even if the follow queue vanishes.
+  const volumes = test.follow?.volumes ?? (viewWrites?.length && settings ? followTargets(settings) : [])
+  if (volumes.some((v) => v.isolated)) {
+    const works = new Map(view.project.works?.map((w) => [w.id, w]))
+    const approved = new Map(head.project.works?.map((w) => [w.id, new Map(w.units.map((u) => [u.id, u]))]))
+    const revisions = new Map(view.project.passages.map((p) => [p.id, p.version]))
+    const proofs = new Map(viewWrites?.map((w) => [JSON.stringify([w.work, w.unit]), w]))
+    const next: NonNullable<Draft['viewWrites']> = []
+    for (const { work, isolated } of volumes) {
+      if (!isolated) continue
+      for (const u of works.get(work)?.units ?? []) {
+        const original = approved.get(work)?.get(u.id)
+        if (original?.result || (!u.result && original?.version === u.version)) continue
+        if (!u.result) {
+          if (u.picks?.length)
+            throw Error('已授权独立视角，请勿手动编排跟随场次。用 writeView:true 调度下一场。')
+          continue
+        }
+        const proof = viewProof(u, revisions)
+        const saved = proofs.get(JSON.stringify([work, u.id]))
+        const justWritten = written?.work === work && written.unit === u.id
+        if (!justWritten && saved?.proof !== proof)
+          throw Error(
+            '此稿已开启独立视角。请用 world_edit({draft,writeView:true,changes:[]}) 写稿，勿由主对话代写或替换分卷。'
+          )
+        next.push({ ...(justWritten ? written : saved!), proof })
+      }
+    }
+    const retained = new Set(next.map((w) => JSON.stringify([w.work, w.unit])))
+    if (viewWrites?.some((w) => !retained.has(JSON.stringify([w.work, w.unit]))))
+      throw Error('不能删除或解绑本稿独立视角已经写出的场次。请按 validation.follow 核对原稿。')
+    viewWrites = next
+  }
+  const data: Draft = {
+    viewWrites,
+    auto,
+    journey,
+    catchUp,
+    followPause,
+    followVersion: old ? old.followVersion : 2,
+    settings,
+    objective,
+    checks,
+    operations,
+    removed:
+      old && operations.some((o) => o.op === 'remove')
+        ? removedReferences(old.project, view.project)
+        : undefined,
+    project: view.project,
+    suggestions: writer && prepareSuggestions(view, writer),
+    requireScene,
+    preserveHistory,
+    session: old?.session ?? session,
+    passed: test.ok,
+    input: encoded
+  }
+  db.saveStep(book, task, base, step + 1, data)
+  // The saved step already has a parsed project and a complete validation.
+  // Only this synchronous response may reuse it. Later reads and submission
+  // validate the stored step again against its original accepted revision.
+  return reviewStep(db, book, task, undefined, false, {
+    step: step + 1,
+    data,
+    head,
+    current: view,
+    validation: test
+  })
+}
+export function savedStep(db: Library, book: string, task: string, step: number) {
+  const { data } = load(db, book, task, step)
+  return {
+    view: evaluate(data.project, db.registry),
+    ops: data.operations,
+    writes: data.viewWrites,
+    paused: !!(data.followPause || data.journey?.hold)
+  }
 }
 export function candidate(db: Library, book: string, task: string, step?: number) {
   return evaluate(load(db, book, task, step).data.project, db.registry)
 }
+export function confirmSuggestions(
+  db: Library,
+  session: string,
+  book: string,
+  task: string,
+  step: number,
+  selected: number[]
+) {
+  const { row, data } = load(db, book, task)
+  const { suggestions } = data
+  if (
+    db.bound(session) !== book ||
+    !suggestions ||
+    row.step !== step ||
+    row.proposal ||
+    db.currentRevision(book) !== row.base
+  )
+    throw Error('候选引文或稿件版本已变化，请重新核对')
+  const wanted = new Set(selected)
+  const uses = suggestions.rows.flatMap((r, i) => (wanted.has(i) ? [r.link] : []))
+  if (!uses.length || uses.length !== selected.length) throw Error('候选引文位置无效')
+  const report = editTask(
+    db,
+    book,
+    {
+      task,
+      step,
+      base: row.base,
+      operations: [{ op: 'work.write', work: suggestions.work, unit: suggestions.unit, uses }]
+    },
+    true,
+    session
+  )
+  db.record(book, session, '核对独立写稿引文', undefined, undefined, row.base)
+  return { step: report.step, confirmed: uses.length }
+}
+function confirmation(book: string, task: string, step: number, rows: ReturnType<typeof reaffirmable>) {
+  if (!rows.length) return
+  return { token: digest([book, task, step, rows]), units: rows.map(({ work, unit }) => ({ work, unit })) }
+}
+function authorConfirmation(
+  book: string,
+  task: string,
+  step: number,
+  before: ReturnType<typeof evaluate>,
+  after: ReturnType<typeof evaluate>
+) {
+  const rows = reaffirmable(before, after)
+  const target = confirmation(book, task, step, rows)
+  if (!target) return
+  const relevant = new Set(rows.flatMap((r) => r.sources.map((s) => s.beat)))
+  const original = new Map(before.project.beats?.map((b) => [b.id, b]))
+  const names = {
+    title: '标题',
+    threads: '故事线',
+    story: '经过',
+    history: '现场',
+    intent: '意图',
+    choice: '选择',
+    stakes: '未决',
+    trigger: '起因',
+    place: '地点',
+    cast: '角色',
+    turn: '转折',
+    sources: '来源'
+  }
+  const describe = (item: unknown) => (typeof item === 'string' ? item : (JSON.stringify(item) ?? '（无）'))
+  const changes = after.project.beats?.flatMap((b) => {
+    const old = original.get(b.id)
+    if (!old || !relevant.has(b.id) || old.version === b.version) return []
+    const fields = (Object.keys(names) as (keyof typeof names)[]).flatMap((key) => {
+      const previous = describe(old[key]),
+        next = describe(b[key])
+      return previous === next ? [] : [{ label: names[key], before: previous, after: next }]
+    })
+    return [{ id: b.id, title: b.title ?? b.id, fields }]
+  })
+  const works = new Map(after.project.works?.map((w) => [w.id, w]))
+  return {
+    ...target,
+    changes,
+    units: target.units.map((item) => {
+      const work = works.get(item.work)
+      return {
+        ...item,
+        title: work?.title,
+        number: work && work.units.findIndex((u) => u.id === item.unit) + 1
+      }
+    })
+  }
+}
+export function reaffirmTask(
+  db: Library,
+  session: string,
+  book: string,
+  task: string,
+  step: number,
+  token: string
+) {
+  const { row, data } = load(db, book, task)
+  const head = db.workingHead(book)
+  if (db.bound(session) !== book || !head || row.step !== step || row.proposal || row.base !== head.base + 1)
+    throw Error('草稿已变化，请先刷新并核对最新步骤')
+  const current = evaluate(data.project, db.registry)
+  const rows = reaffirmable(head, current)
+  const target = confirmation(book, task, step, rows)
+  if (!target || target.token !== token) throw Error('原稿与最新依据不匹配，不能确认')
+  const version = randomUUID()
+  for (const item of rows) {
+    const { unit } = unitById(current.project, item.work, item.unit)
+    unit.result = { ...unit.result!, version, basis: item.basis, sources: item.sources }
+  }
+  const candidate = evaluate(current.project, db.registry)
+  const test = validTask(
+    db,
+    head,
+    candidate,
+    data.checks,
+    data.requireScene,
+    taskSettings(data, head.through),
+    data.journey,
+    data.catchUp
+  )
+  db.saveStep(book, task, row.base, step + 1, {
+    ...data,
+    input: JSON.stringify({ token, step }),
+    operations: [],
+    removed: undefined,
+    project: candidate.project,
+    confirmed: target.units,
+    session,
+    passed: test.ok
+  })
+  db.record(book, session, '复核原稿依据', undefined, undefined, row.base)
+  return { task, step: step + 1, confirmed: target.units.length }
+}
 export function review(db: Library, book: string, task: string, step?: number, authorDetails = false) {
-  const { row, data } = load(db, book, task, step)
-  const head = db.workingHead(book)!
+  return reviewStep(db, book, task, step, authorDetails)
+}
+function reviewStep(
+  db: Library,
+  book: string,
+  task: string,
+  step: number | undefined,
+  authorDetails: boolean,
+  fresh?: {
+    step: number
+    data: Draft
+    head: NonNullable<ReturnType<Library['workingHead']>>
+    current: ReturnType<typeof evaluate>
+    validation: ReturnType<typeof validTask>
+  }
+) {
+  const latest = fresh && db.taskState(book, task)
+  const cached =
+    fresh &&
+    fresh.step === latest?.step &&
+    !latest.proposal &&
+    fresh.head.base + 1 === latest.base &&
+    db.currentRevision(book) === latest.base
+      ? { ...fresh, row: latest }
+      : undefined
+  const { row, data } = cached ?? load(db, book, task, step)
+  const head = cached?.head ?? db.workingHead(book)!
   const saved = row.proposal ? db.read(row.proposal) : null
-  const current = saved ?? evaluate(data.project, db.registry)
-  const validation = validate(current, data.checks, db.registry)
+  const current = saved ?? cached?.current ?? evaluate(data.project, db.registry)
   const outdated = head.base + 1 !== row.base
+  const original = outdated ? db.baseline({ book, base: row.base }) : head
+  const validation =
+    cached?.validation ??
+    validTask(
+      db,
+      original,
+      current,
+      data.checks,
+      data.requireScene,
+      taskSettings(data, original.through),
+      data.journey,
+      data.catchUp
+    )
   const status =
     saved?.status === 'accepted'
       ? 'accepted'
       : outdated
         ? 'stale'
         : (saved?.status ?? (validation.ok ? 'validated' : 'blocked'))
-  const original = db.baseline({ book, base: row.base })
+  const preflight = data.settings
+    ? sceneReview(
+        original,
+        current,
+        db.registry.domains.some((d) => d.id === 'responses')
+      )
+    : undefined
   const diff = compare(original, current)
   const edited = new Set(
     data.operations.flatMap((op) => {
@@ -173,14 +634,19 @@ export function review(db: Library, book: string, task: string, step?: number, a
   const time = chronology(
     current,
     new Set(diff.passages.map((p) => p.id)),
+    original.project,
     db.previousSubmission(book, row) ?? original.project
   )
   const mail = deliveryChanges(original, current)
-  const latestStep = step === undefined ? row.step : db.task(book, task)!.step
+  const latestStep = step === undefined ? row.step : db.taskState(book, task)!.step
   const scenes = new Set<string>(),
     pages = new Set<string>()
   for (const op of data.operations) {
     if (op.op === 'chapter.append') scenes.add('scene-' + op.id)
+    if (op.op === 'work.write' && (!op.work || op.work === 'main')) {
+      const unit = current.project.works?.find((w) => w.id === 'main')?.units.find((u) => u.id === op.unit)
+      for (const id of unit?.result?.pages ?? []) pages.add(id)
+    }
     if (op.op === 'thread.step') scenes.add(String(op.id))
     if (op.op === 'scene.describe') scenes.add(String(op.event))
     if (op.op === 'passage.write') pages.add(String(op.id))
@@ -199,12 +665,30 @@ export function review(db: Library, book: string, task: string, step?: number, a
     current,
     diff.events.flatMap((e) => (e.after ? [e.after] : [])),
     diff.passages.some((p) => !p.before && p.after) && current.through > original.through,
-    original.through
+    original.through,
+    !!current.project.works
+      ?.find((w) => w.id === 'main')
+      ?.units.some((u) =>
+        u.result?.pages?.some((id) => diff.passages.some((p) => p.id === id && !p.before && !!p.after))
+      )
+  )
+  const production = productionSummary(
+    original,
+    current,
+    db.registry,
+    'tool',
+    diff.production,
+    !validation.totalProduction
   )
   return {
     task,
+    preflight,
+    review: data.review,
     ...(latestStep > row.step && { latestStep }),
     objective: data.objective,
+    ...(data.catchUp && { catchUp: true }),
+    ...(data.followPause && { followPause: data.followPause }),
+    ...(data.requireScene && { requireScene: true }),
     step: row.step,
     base: row.base,
     head: head.base + 1,
@@ -219,15 +703,120 @@ export function review(db: Library, book: string, task: string, step?: number, a
         pending: '等待作者决定',
         rejected: '根据反馈继续 world_edit',
         blocked: '根据证据修订 world_edit',
-        validated: 'world_submit 送审'
+        validated: preflight
+          ? '先用 world_read({draft,preflight:true}) 复核场外、关系、事实与消息。修订后重新复核。'
+          : 'world_submit 送审'
       } as Record<string, string>
     )[status],
     validation,
+    ...(!row.proposal &&
+      row.step === latestStep &&
+      !outdated &&
+      data.suggestions && {
+        suggestedQuotes: data.suggestions.rows.length,
+        ...(authorDetails && { suggestions: data.suggestions })
+      }),
+    ...(production && { production }),
     ...(activity && { evolution: { ...activity, pause: data.pause } }),
     writing: writingSummary(original, current, diff.passages),
     // Keep the author's full passages and graph out of model tool receipts.
     ...(authorDetails && {
+      ...(status === 'blocked' &&
+        row.step === latestStep &&
+        !row.proposal &&
+        diff.fields.includes('beats') && {
+          confirmation: authorConfirmation(book, task, row.step, original, current)
+        }),
+      ...(data.journey &&
+        validation.journey && {
+          journeyLabels: journeyLabels(current, data.journey, validation.journey.done)
+        }),
+      ...(validation.follow && {
+        followLabels: validation.follow.volumes.map((v) => ({
+          work: v.work,
+          primary: v.work === (data.settings?.primary ?? 'main'),
+          title:
+            current.project.works?.find((w) => w.id === v.work)?.title ??
+            data.settings?.views?.find((c) => c.work === v.work)?.title ??
+            current.project.entities?.find((e) => e.kind === 'character' && e.id === v.pov)?.name
+        }))
+      }),
+      confirmed: data.confirmed,
+      research: data.viewWrites?.flatMap(({ work, unit, research }) => {
+        if (!research) return []
+        const w = current.project.works?.find((w) => w.id === work)
+        const scene = w?.units.find((u) => u.id === unit)?.beats[0]
+        return [
+          {
+            volume: w?.title ?? work,
+            scene: current.project.beats?.find((b) => b.id === scene)?.title ?? scene,
+            info: research
+          }
+        ]
+      }),
+      viewReviews: data.viewWrites?.flatMap(({ work, unit, action }) => {
+        if (!action || action === 'write') return []
+        const volume = current.project.works?.find((w) => w.id === work)
+        const beat = volume?.units.find((u) => u.id === unit)?.beats[0]
+        return [
+          {
+            work: volume?.title ?? work,
+            scene: current.project.beats?.find((b) => b.id === beat)?.title ?? beat,
+            action
+          }
+        ]
+      }),
+      ...(status !== 'stale' &&
+        !row.proposal &&
+        row.step === latestStep && {
+          writingTargets: current.project.works?.flatMap((w) =>
+            w.units.map((u) => ({
+              title: w.title,
+              work: w.id,
+              unit: u.id,
+              request: head.request,
+              draft: { task, step: row.step }
+            }))
+          )
+        }),
       passageChanges: diff.passages,
+      timeline: time,
+      dialogueNotes: data.viewWrites?.flatMap(({ work, unit, unheard }) => {
+        if (!unheard) return []
+        const volume = current.project.works?.find((w) => w.id === work)
+        const beat = volume?.units.find((u) => u.id === unit)?.beats[0]
+        return [
+          {
+            work: volume?.title ?? work,
+            scene: current.project.beats?.find((b) => b.id === beat)?.title ?? beat,
+            unheard
+          }
+        ]
+      }),
+      // Keep film bodies out of the task list. Fetch only the scene opened
+      // by the author, at this exact draft step, via the native remote.
+      ...(production && {
+        filmScenes: current.project.works?.flatMap((work) => {
+          if (work.module !== 'screenplay' && work.module !== 'storyboard') return []
+          const targets = data.checks.filter((c) => c.kind === 'work.delivery' && c.work === work.id)
+          if (!targets.length) return []
+          const all = targets.some((c) => !Array.isArray(c.units))
+          const scope = new Set(targets.flatMap((c) => (Array.isArray(c.units) ? c.units : [])))
+          return work.units.flatMap((u, i) =>
+            all || scope.has(u.id)
+              ? [
+                  {
+                    work: work.id,
+                    title: work.title,
+                    unit: u.id,
+                    number: i + 1,
+                    written: !!u.result
+                  }
+                ]
+              : []
+          )
+        })
+      }),
       movement:
         row.step === 1
           ? reviewMap(original, current, diff)
@@ -243,6 +832,7 @@ export function review(db: Library, book: string, task: string, step?: number, a
       }
     }),
     changes: {
+      ...(edited.size && { entities: [...edited].slice(0, 20), totalEntities: edited.size }),
       ...(clues && { unlinked: clues }),
       ...(incomplete.length && {
         incomplete: incomplete.slice(0, 8),
@@ -253,8 +843,11 @@ export function review(db: Library, book: string, task: string, step?: number, a
       stepRemoved: data.removed,
       from: diff.from,
       to: diff.to,
+      ...(time.insertion && { insertion: time.insertion }),
       ...(time.groups.length && {
-        paragraphTimes: time.groups.slice(0, 10).map(({ at, from, to }) => ({ at, from, to }))
+        paragraphTimes: time.groups
+          .slice(0, 10)
+          .map(({ at, from, to, title }) => ({ at, from, to, ...(data.catchUp && { title }) }))
       }),
       ...(time.warnings.length && { earlyQuotes: time.warnings }),
       ...(time.scenes.length && {
@@ -284,17 +877,81 @@ export function review(db: Library, book: string, task: string, step?: number, a
     }
   }
 }
-export function submit(db: Library, book: string, task: string, step: number, pause?: string) {
+export function historyRepair(issue: string) {
+  const id = issue.split(' · ')[0]
+  if (!issue.includes(' · ')) return issue
+  return (
+    issue +
+    '。先用 world_read({draft,script:true,beat:' +
+    JSON.stringify(id) +
+    '}) 核对原节点和来源。' +
+    (issue.includes('简记')
+      ? '沿用同一 id 和 sources，以 beat.put 把这场补成完整的 history.kind="scene"，包括场头、在场人物、起止状态和有依据的连续动作。保留原事件，不要再造 attempt。'
+      : '按现场 version 修订命中的步骤，保留未改部分和来源。') +
+    '修好再继续，勿重复预检或送审。'
+  )
+}
+
+// Tickets are returned only by an explicit review of the latest validated
+// step. The step is immutable and cannot be replaced or reverted in place.
+export function preflightTask(
+  db: Library,
+  book: string,
+  task: string,
+  step: number,
+  session?: string,
+  call?: string
+) {
+  const report = review(db, book, task, step)
+  if (report.latestStep || report.status !== 'validated' || !report.preflight)
+    throw Error(
+      report.latestStep
+        ? '请先读取最新草稿'
+        : report.status === 'validated'
+          ? '本稿无需剧情复核，可直接送审。'
+          : '本步 ' +
+            report.status +
+            '，尚不能预检。请按 validation 修订同稿，未出现 validated 前不要重试预检或送审。' +
+            (report.validation.historyIssue
+              ? historyRepair(report.validation.historyIssue)
+              : (report.validation.follow?.next ??
+                report.validation.journey?.next ??
+                report.validation.production?.[0]?.reason ??
+                report.next))
+    )
+  const { preflight: check, base } = report
+  if (session) db.record(book, session, '送审前复核', call, undefined, base)
+  return { step, base, preflight: ticketFor(book, task, base, step, check), ...check }
+}
+export function submit(
+  db: Library,
+  book: string,
+  task: string,
+  step: number,
+  pause?: string,
+  input?: ReviewInput
+) {
   const { data, row } = load(db, book, task)
   if (step !== row.step) throw Error('请提交最新任务步骤')
   const report = review(db, book, task)
   if (!row.proposal && report.status === 'validated') {
-    db.submitStep(book, task, step, data.objective, data.project, pause)
+    let notes: ReviewNotes | undefined
+    if (report.preflight) {
+      const result = reviewNotes(
+        report.preflight,
+        ticketFor(book, task, row.base, step, report.preflight),
+        input
+      )
+      if (result.error) return { ...report, status: 'blocked', next: result.error, reviewError: result.error }
+      notes = result.notes
+    }
+    db.submitStep(book, task, step, data.objective, data.project, pause, notes)
     return review(db, book, task)
   }
   return report
 }
-export function changesSince(db: Library, book: string, since: number) {
+
+export function changesSince(db: Library, book: string, since: number, window = { offset: 0, limit: 20 }) {
   const head = db.head(book)
   if (!head) throw Error('首稿尚未采纳，暂无可比较的正史版本')
   if (!Number.isSafeInteger(since) || since < 1 || since > head.base + 1) throw Error('版本范围无效')
@@ -302,6 +959,17 @@ export function changesSince(db: Library, book: string, since: number) {
   const after = db.baseline({ book, base: to })
   const before = db.baseline({ book, base: since })
   const d = compare(before, after)
+  const production = productionDelta(d.production, window)
+  const next = window.offset + (production.changes.length || window.limit)
+  const moreRows =
+    Math.max(
+      d.passageOrder.length,
+      d.production.length,
+      d.events.length,
+      d.passages.length,
+      d.trust.length,
+      d.impact.after.promises.length
+    ) > next
   return {
     from: since,
     to,
@@ -309,11 +977,17 @@ export function changesSince(db: Library, book: string, since: number) {
     more: to < head.base + 1,
     request: after.request,
     fields: d.fields,
+    ...(moreRows && { nextOffset: next }),
+    ...(d.production.length && { production }),
+    ...(d.passageOrder.length && {
+      passageOrder: d.passageOrder.slice(window.offset, next),
+      moved: d.passageOrder.length
+    }),
     removed: removedReferences(before.project, after.project),
-    events: d.events.slice(0, 20).map((e) => e.id),
+    events: d.events.slice(window.offset, next).map((e) => e.id),
     eventCount: d.events.length,
-    passages: d.passages.slice(0, 20).map((e) => e.id),
-    trust: d.trust.slice(0, 10),
-    promises: d.impact.after.promises.slice(0, 10).map((p) => p.question)
+    passages: d.passages.slice(window.offset, next).map((e) => e.id),
+    trust: d.trust.slice(window.offset, next),
+    promises: d.impact.after.promises.slice(window.offset, next).map((p) => p.question)
   }
 }

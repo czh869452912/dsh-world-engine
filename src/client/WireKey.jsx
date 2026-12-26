@@ -1,10 +1,15 @@
 import React from 'react'
 export const kinds = {
+  member: ['明确隶属', 'gold'],
+  contact: ['人物与势力往来', 'blue'],
   people: ['人物间', 'mark'],
   groups: ['势力间', 'org'],
-  contact: ['人物与势力往来', 'blue'],
-  other: ['设定联系', 'rose'],
-  member: ['明确隶属', 'gold'],
+  state: ['实际持有与位置', 'state-ink'],
+  thread: ['故事线联系', 'accent'],
+  lore: ['世界观联系', 'rose'],
+  object: ['物品联系', 'item-ink'],
+  location: ['地点联系', 'site-ink'],
+  other: ['其他联系', 'mute'],
   hint: ['待核实', 'mute']
 }
 export const ink = (tone) => 'var(--' + tone + ')'
@@ -17,11 +22,12 @@ export const titleOf = (w) =>
     })
     .join(' ／ ')
 
-export function WireKey({ count, actual, wires, selected, mark, children }) {
+export function WireKey({ count, actual, wires, selected, mark, controls, children }) {
   return (
     <div className="dwFrameKey">
+      {controls}
       <b>
-        图中 {count} 个对象　实线 {actual} 对
+        图中 {count} 个对象　{controls ? '实线共' : '实线'} {actual} 对
       </b>
       {Object.entries(kinds).map(([kind, [name, tone]]) => {
         const count = wires.filter((w) => w.kind === kind).length

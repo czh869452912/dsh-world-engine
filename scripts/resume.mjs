@@ -67,21 +67,37 @@ export async function resume({ page, click, wait, inspectBook }) {
     .locator('.dwReadThrough')
     .getByText(/陆七承认/)
     .waitFor()
+  assert.equal(await first.getByRole('button', { name: '送审此稿' }).count(), 0)
+  await click('复核剧情')
+  const review = first.locator('.dwPreflight')
+  await first.getByRole('button', { name: '送审此稿' }).waitFor()
+  for (const [label, reason] of Object.entries({
+    场外行动: '来客在塔下停步，门外尚无人收到信号。',
+    关系与态度: '陆七认下绳结，沈澄只开了一道门缝，尚未表态。',
+    事实与消息: '绳结来历仅有陆七的说法，尚待查证。'
+  })) {
+    const field = review.getByLabel(label)
+    if (await field.count()) await field.fill(reason)
+  }
   await click('送审此稿')
-  await wait('采纳正文和世界')
+  await wait('采纳本稿')
   const initial = inspectBook((db) => db.read(db.task(before.book, task).proposal))
   assert.equal(initial.status, 'pending')
+  await page.locator('.dwReviewDecision summary').first().click()
   await page
     .getByLabel('审核意见')
     .fill(
       '请只改第二章的第二段，保留蓝绳结为未回收，撤回原来的回收标记。让陆七摇头，写出“摇了摇头”四个字。不要说出是谁打的结。其余段落和事件都保留。'
     )
-  await click('拒绝提案')
+  await click('仅退回')
   await click('概览')
   const second = await shortcut()
   await second.getByText(/作者意见.*摇了摇头/).waitFor()
   const start = Date.now()
-  await click('发给 Agent 继续修订')
+  await click('引用到对话修订')
+  const editor = page.locator('[data-composer-input]:visible').first()
+  await editor.getByRole('button',{name:'移除引用'}).waitFor()
+  await editor.press('Enter')
   await click('概览')
   const done = page.getByText(/已完成，用时/).first()
   await page.getByText('审阅 1', { exact: true }).first().or(done).first().waitFor({ timeout: 180000 })
@@ -107,12 +123,13 @@ export async function resume({ page, click, wait, inspectBook }) {
   await done.waitFor({ timeout: 60000 })
   await click('审阅 1')
   await page.locator('.dwProposal').filter({ hasText: '对比基线 v1' }).first().waitFor()
-  await click('采纳正文和世界')
+  await click('采纳本稿')
   await click('概览')
   await wait('审阅 0')
   assert.equal(current().head.request, draft.request)
   await click('手稿 ↗')
   const download = page.waitForEvent('download')
+  await click('整理章节与导出')
   await click('导出正文 Markdown')
   const file = await download
   assert.ok(file.suggestedFilename().endsWith('v2.md'))

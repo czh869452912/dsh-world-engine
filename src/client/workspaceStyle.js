@@ -47,11 +47,10 @@ export const workspaceStyle = `
 .dwTerminal .dwSubnav .dwWriteMode{border:1px solid var(--edge);background:var(--card);color:var(--accent);font-weight:600}
 .dwTerminal .dwSubnav .dwWriteMode[aria-expanded=true]{background:var(--tint);border-color:var(--accent)}
 .dwTerminal .dwContinue{max-width:740px;padding:14px;background:var(--card);border:1px solid var(--edge);border-top:2px solid var(--flare);margin:12px 0}
-.dwTerminal .dwContinue .dwFlex{flex-wrap:wrap;gap:6px}
-.dwTerminal .dwContinue .dwModes button{padding:6px 10px}
-.dwTerminal .dwContinue p{margin:8px 0}
-.dwTerminal .dwContinue textarea{font:14px/1.7 system-ui;resize:vertical}
-.dwTerminal .dwContinue .primary{display:block;margin-top:10px;padding:7px 16px}
+.dwTerminal .dwContinue .primary{padding:7px 16px}
+.dwTerminal .dwReviewDecision{border-top:2px solid var(--rule);padding-top:8px;outline-offset:3px}
+.dwTerminal .dwReviewDecision summary{color:var(--mark)}
+.dwTerminal .dwReviewDecision .line{margin-bottom:0}
 .dwTerminal .dwContinue small{display:block;color:var(--mute);opacity:1}
 .dwTerminal .dwLibrary{max-width:760px}
 .dwTerminal .dwWelcome,.dwTerminal .dwStart,.dwTerminal .dwShelf{padding:18px;margin:14px 0;background:var(--card);border:1px solid var(--edge);border-radius:2px}
@@ -84,10 +83,19 @@ export const workspaceStyle = `
 .dwTerminal .dwTimelineTools select{max-width:49%;border-color:transparent}
 .dwTerminal .dwBody .dwTools button,.dwTerminal .dwBody .dwTools select{border-color:transparent;background:none}
 .dwTerminal .dwBody .dwBook .dwTools{border-bottom:1px solid var(--edge);padding-bottom:6px;gap:5px}
+.dwTerminal .dwBody .dwBook .dwTools input{width:6.5em;text-align:center}
+.dwTerminal .dwBody .dwBook.dwPaged aside .dwOutline{display:grid;max-height:clamp(104px,20vh,240px)}
+@container(max-width:520px){
+  .dwTerminal .dwBody .dwBook.dwPaged aside .dwOutline{max-height:112px}
+}
+.dwTerminal .dwBody .dwPaged .dwOutline button span{min-width:0;overflow-wrap:anywhere}
+.dwTerminal .dwBody .dwPaged .dwPaper .dwTools .line{margin:0;gap:4px}
+.dwTerminal .dwBody .dwPaged .dwPaper .dwTools button{padding:5px 8px}
 .dwTerminal .dwTools .line{margin:0;gap:4px}
 .dwTerminal .dwTools .line button{padding-inline:8px}
 .dwTerminal .dwBody .dwBook .dwSelected .line{gap:6px}
 .dwTerminal .dwBody .dwBook .dwSelected .line button{border:1px solid var(--edge);background:var(--card);color:var(--ink);font:500 13px/1.5 system-ui;padding:5px 9px}
+.dwTerminal .dwBody .dwBook .dwSelected .line button.dwDialogueCheck{color:var(--accent);flex-basis:100%;text-align:start}
 .dwTerminal .dwBody .dwBook .dwSelected .line button:is(:hover,:focus-visible){border-color:var(--accent);color:var(--accent);background:var(--tint)}
 .dwTerminal :is(.dwEmpty,.dwJournal,.dwProposalHead,.dwViewSwitch,.dwCheck),.dwTerminal .dwTasks>.dwFlex{
   box-sizing:border-box;min-width:0;background:var(--card);border:1px solid var(--edge);
@@ -160,6 +168,7 @@ export const workspaceStyle = `
   .dwTerminal .dwHeading small{gap:5px}
   .dwTerminal .dwHeading h2{font-size:20px}
   .dwTerminal .dwSubnav button,.dwTerminal .dwSubnav .dwBack{padding-inline:5px}
+  .dwTerminal .dwPages button{padding-inline:3px;font-size:13px}
   .dwTerminal :is(.dwEmpty,.dwJournal article,.dwJournal header,.dwBeliefs,.dwProposalHead,.dwViewSwitch,.dwCheck){padding:10px}
   .dwTerminal .dwJournal .dwLogRow{gap:5px}
   .dwTerminal .dwLogRow button{padding:5px 8px}

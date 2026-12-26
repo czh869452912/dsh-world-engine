@@ -1,8 +1,15 @@
+import { manuscriptFollow } from './follow.js'
+import { pointOfView, activeViews } from '../project/preferences.js'
+import { workReview } from '../project/workReview.js'
+import { scriptIndex, scriptTimeline } from '../project/script.js'
+import { coverageCounts } from '../project/coverage.js'
+import { publicationCounts } from '../project/publication.js'
+import { storyText } from '../project/history.js'
 import type { Library } from '../project/store.js'
 import type { View } from '../knowledge/graph.js'
 import { relationPreviews } from '../knowledge/related.js'
 import { lastChapter } from '../project/chapters.js'
-import { threads } from '../project/threads.js'
+import { storyTracks, threads } from '../project/threads.js'
 import { bookFields, kinds, unknownField, templates } from '../project/dossier.js'
 import { assessAnchors } from '../project/anchors.js'
 import { highlights } from '../plugins/responses.js'
@@ -129,13 +136,13 @@ function eventRow(e: Outcome) {
 function promises(view: View) {
   const { project: p, review } = view
   const pages = new Map(p.passages.map((page) => [page.id, page]))
-  const success = new Set(view.events.filter((e) => e.status === 'success').map((e) => e.id))
+  const stale = new Set(view.review.stale)
   return review.promises
     .map((r, i) => {
       const q = p.promises[i]
       const page = pages.get(q.seed.passage)
       const verified =
-        page && success.has(page.event) && q.seed.version === page.version && page.text.includes(q.seed.quote)
+        page && !stale.has(page.id) && q.seed.version === page.version && page.text.includes(q.seed.quote)
       return {
         id: q.id ?? '@' + i,
         title: r.title,
@@ -158,9 +165,55 @@ function promises(view: View) {
     .sort((a, b) => Number(a.state === '已回收') - Number(b.state === '已回收') || a.due - b.due)
 }
 
-export function authorBrief(db: Library, head: NonNullable<ReturnType<Library['head']>>) {
+function priorityThreads(v: View) {
+  const tracks = storyTracks(v)
+  const focus = new Set(
+    v.project.storyAnchors?.filter((a) => a.strength === 'locked').flatMap((a) => a.tracks ?? [])
+  )
+  const due = new Map<string, number>()
+  const actors = new Map<string, string>()
+  const latest = new Map<string, string>()
+  for (const g of v.project.goals)
+    if (g.motive && !g.paused && g.until >= v.through) {
+      const t = tracks.resolve(g.motive.thread)
+      if (t && g.until < (due.get(t) ?? Infinity)) {
+        due.set(t, g.until)
+        actors.set(t, g.actor)
+      }
+    }
+  for (const e of v.events)
+    for (const id of tracks.linked(e)) {
+      const b = tracks.beats.get(e.id)?.find((b) => b.threads.includes(id))
+      latest.set(id, b ? 'beat:' + b.id : 'event:' + e.id)
+      if (e.actor && !due.has(id)) actors.set(id, e.actor)
+    }
+  return threads(v, tracks)
+    .map((row) => {
+      const deadline = due.get(row.id)
+      const why = focus.has(row.id)
+        ? '锁定锚点关联'
+        : deadline !== undefined && deadline <= v.through + 2
+          ? '目标到期 T' + deadline
+          : row.next !== undefined && row.next <= v.through + 2
+            ? '已安排 T' + row.next
+            : row.signal?.at === v.through
+              ? '本刻收到消息'
+              : row.change?.at === v.through
+                ? '本刻有变化'
+                : undefined
+      return { ...row, why, actor: actors.get(row.id), ref: latest.get(row.id) }
+    })
+    .sort((a, b) => Number(!!b.why) - Number(!!a.why))
+}
+
+export function authorBrief(db: Library, head: NonNullable<ReturnType<Library['head']>>, session?: string) {
   const { book, project: p, through } = head
   const base = head.base + 1
+  const coverage = coverageCounts(head)
+  const settings = db.authorSettings(session, book)
+  const primary = settings.primary ?? 'main'
+  const primaryWork = p.works?.find((w) => w.id === primary)
+  const isolated = activeViews(settings).some((v) => v.work === primary && v.isolated)
   const active = new Set(db.registry.forView(head).map((d) => d.id))
   const focus = new Set(db.origin(book)?.anchors ?? [])
   const omitted: Record<string, number> = {}
@@ -170,8 +223,40 @@ export function authorBrief(db: Library, head: NonNullable<ReturnType<Library['h
     line: book,
     base,
     horizon: through,
-    cut: p.passages.length,
-    currentChapter: lastChapter(p.passages),
+    ...publicationCounts(p.passages.length, p.works),
+    ...(db.registry.domains.some((d) => d.id === 'script') && {
+      script: {
+        count: p.beats?.length ?? 0,
+        unboundScenes: coverage.unbound,
+        coverage,
+        ...(settings.complete && { requireCompleteScene: true }),
+        ...(settings.follow && {
+          manuscriptFollow: pointOfView(settings),
+          missingScenes: manuscriptFollow(head, head, settings, true)?.remaining ?? 0,
+          volumes: activeViews(settings).length,
+          primary: settings.primary,
+          ...(activeViews(settings).some((v) => v.isolated) && { isolated: true })
+        }),
+        next:
+          '用 world_read({script:true}) 查剧本。新场用 beat.put 的 history.kind=scene 连写动作、原话和回应。' +
+          (settings.follow
+            ? '已开启手稿自动跟随。补足各视角感知并按 validation.follow 续写。只补缺场时 world_edit({catchUp:true,changes:[]})。'
+            : '仅按作者要求用 work.plan、work.write 演绎作品。') +
+          '仅最新回执为 validated 且有 preflight 时复核，blocked 时先修正最外层 next 所指问题。'
+      }
+    }),
+    currentChapter: primary === 'main' ? lastChapter(p.passages) : undefined,
+    ...(primary !== 'main' && {
+      primaryManuscript: {
+        work: primary,
+        title: primaryWork?.title,
+        lastUnit: primaryWork?.units
+          .slice()
+          .reverse()
+          .find((u) => !!u.result && !u.result.draft)?.id,
+        next: '此稿按作品场次存储，续写给对应 work，不指定 chapter。'
+      }
+    }),
     passages: [],
     promises: [],
     events: [],
@@ -202,7 +287,7 @@ export function authorBrief(db: Library, head: NonNullable<ReturnType<Library['h
     if (keep.length) result[name] = reverse ? keep.reverse() : keep
     if (total > keep.length) omitted[name] = total - keep.length
   }
-  // Keep actionable work ahead of history and reserve the prompt for prose.
+  // Keep actionable work ahead of the wider author context.
   // Retain the most recent historical draft as a handle for follow-up questions.
   const history = db.tasks(book)
   const tasks = history.filter((t) => t.base === base && t.status !== 'accepted')
@@ -237,7 +322,54 @@ export function authorBrief(db: Library, head: NonNullable<ReturnType<Library['h
   )
   add('anchors', anchors, 6, 1450)
   if (active.has('storylines') && p.entities?.some((e) => e.kind === 'thread'))
-    add('threads', threads(head), 6, 1000)
+    add('threads', priorityThreads(head), 6, 1600)
+  if (active.has('script')) {
+    const index = scriptIndex(head)
+    const timeline = scriptTimeline(index)
+    const recent = timeline
+      .filter((r) => r.at <= through)
+      .slice(-6)
+      .reverse()
+    const future = timeline.find((r) => r.at > through)
+    if (future) recent.splice(1, 0, future)
+    add(
+      'works',
+      (p.works ?? []).map((w) => {
+        const { delivery: r, review } = workReview(w, index.pageVersions)
+        const changed = review.filter((u) => u.changed)
+        return {
+          id: w.id,
+          title: w.title,
+          module: w.module,
+          guide: w.style && clip(w.style.guide, 120),
+          total: r.total,
+          written: r.written,
+          ready: r.ready,
+          ...(changed.length && { changedPages: { units: changed.length, next: changed[0].unit } }),
+          next: r.remaining[0]?.id
+        }
+      }),
+      4,
+      820
+    )
+    add(
+      'beats',
+      recent.map(({ beat: b, at }) => ({
+        id: b.id,
+        at,
+        state: index.inspect(b).state,
+        threads: b.threads,
+        title: b.title,
+        ...((b.story || b.history) && { story: clip(storyText(b), 120) }),
+        choice: clip(b.choice, 90),
+        stakes: clip(b.stakes, 80)
+      })),
+      3,
+      760,
+      false,
+      p.beats?.length
+    )
+  }
   if (focus.size)
     add(
       'lineAnchors',
@@ -245,7 +377,30 @@ export function authorBrief(db: Library, head: NonNullable<ReturnType<Library['h
       16,
       500
     )
-  add('passages', chapterTail(head), 4, 3400, true, p.passages.length)
+  if (primary === 'main' && !isolated) add('passages', chapterTail(head), 4, 3400, true, p.passages.length)
+  if (primary !== 'main' && primaryWork && !isolated)
+    add(
+      'primaryTail',
+      primaryWork.units
+        .slice(-4)
+        .reverse()
+        .flatMap((u) =>
+          u.result?.blocks?.length && !u.result.draft
+            ? [
+                {
+                  work: primary,
+                  unit: u.id,
+                  text: u.result.blocks
+                    .at(-1)!
+                    .text.slice(-1000)
+                    .replace(/^[\uDC00-\uDFFF]/, '')
+                }
+              ]
+            : []
+        ),
+      4,
+      2600
+    )
   add('promises', promises(head), 6, 1550)
   if (active.has('responses')) add('signals', highlights(head.events, through), 3, 950)
   add('facts', upcoming.facts, 12, 1250)
@@ -332,7 +487,7 @@ export function authorBrief(db: Library, head: NonNullable<ReturnType<Library['h
   if (Object.keys(omitted).length)
     result.more =
       '省略数量见 omitted。按 passage 读原段，按 actor 查人物，按 refs 读对象或用 world_query 搜索。' +
-      (omitted.threads ? '用 world_read({threads:true}) 分页检查暗线。' : '')
+      (omitted.threads ? '用 world_read({threads:true}) 分页检查故事线。' : '')
   else delete result.omitted
   return JSON.stringify(result)
 }

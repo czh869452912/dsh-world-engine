@@ -75,7 +75,7 @@ try {
       selected: document.querySelector('table button.active')?.textContent
     }))
   await page.getByLabel('世界时间').fill('6')
-  await page.getByPlaceholder('搜索事件、人物或故事线').fill('寻父')
+  await page.getByLabel('筛选事件').fill('寻父')
   await page.locator('table button', { hasText: '发现信封' }).click()
   const expected = await inspect()
   await click('转藏灯塔')

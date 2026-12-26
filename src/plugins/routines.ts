@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { Domain } from '../services/registry.js'
+import type { Domain, SimulationInput } from '../services/registry.js'
 import { operation, condition } from '../services/registry.js'
 import { id, schema, type Project } from '../project/model.js'
 import { put, byId, removeById } from './shared.js'
@@ -17,7 +17,7 @@ const routine = schema.shape.actions.element
   })
   .strict()
 const list = z.array(routine).max(100)
-function definitions(p: Readonly<Project>) {
+function definitions(p: SimulationInput) {
   const pin = p.extensions?.routines
   if (pin && pin.version !== '1') throw Error('日程插件版本不符')
   return list.parse(pin?.data ?? [])

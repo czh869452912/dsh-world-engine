@@ -130,11 +130,11 @@ function DraftProgress({ marker, name }) {
           <b>T{m.at}</b> {m.state === '在途' ? '预计送达' : m.state} {name ? name(m.actor) : '消息'}
         </div>
       ))}
-      {marker.moments.length > 1 && (
+      {(marker.moments.length > 1 || marker.moments[0]?.title) && (
         <div className="dwDraftClock" aria-label="草稿各段的世界时刻">
           {marker.moments.map((m) => (
             <span key={m.from}>
-              <b>T{m.at}</b> 第 {m.from}
+              <b>T{m.at}</b> {m.title && m.title + ' · '}第 {m.from}
               {m.from !== m.to && '–' + m.to} 段
             </span>
           ))}

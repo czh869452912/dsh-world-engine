@@ -1,4 +1,6 @@
 import { AttachStory, Backfill } from './StoryForms.jsx'
+import { ProductionDiff, PassageMoves } from './ProductionDiff.jsx'
+import { cast, perception } from './characters.js'
 import { NodePreview } from './NodePreview.jsx'
 import { useSketch } from './Sketch.jsx'
 import { LineMap } from './LineMap.jsx'
@@ -40,11 +42,24 @@ function Facts({ facts }) {
     </div>
   )
 }
-function Observation({ book, version, send, at, clock }) {
-  const [cut, read] = useState(version.cut),
+function Observation({ book, version, send, at, clock, map }) {
+  const [position, read] = useState(null),
     [mode, setMode] = useState('reader'),
     [actor, setActor] = useState(''),
     [query, search] = useState('')
+  const maximum = mode === 'author' ? (version.authorCut ?? version.cut) : version.cut
+  const people = React.useMemo(() => {
+    if (!map) return []
+    const names = new Map(
+      map.entities.filter((n) => n.type === 'character').map((n) => [n.ref.slice(10), n.title])
+    )
+    for (const item of [...map.events, ...map.receipts]) {
+      if (item.actor && !names.has(item.actor)) names.set(item.actor, item.actor)
+    }
+    const label = cast({ entities: [...names].map(([id, name]) => ({ kind: 'character', id, name })) })
+    return [...names.keys()].map((id) => ({ id, label: label(id) }))
+  }, [map])
+  const cut = Math.min(position ?? maximum, maximum)
   const scope = { request: version.request, mode, at, cut, query, ...(mode === 'character' ? { actor } : {}) }
   const { data: v, error } = useRead(
     send,
@@ -67,13 +82,13 @@ function Observation({ book, version, send, at, clock }) {
         <label>
           已读进度　
           <b>
-            {cut} / {version.cut} 段
+            {cut} / {maximum} 段
           </b>
           <input
             aria-label="已读段数"
             type="range"
             min="0"
-            max={version.cut}
+            max={maximum}
             value={cut}
             onChange={(e) => read(+e.target.value)}
           />
@@ -86,7 +101,14 @@ function Observation({ book, version, send, at, clock }) {
           <option value="author">作者 · 世界与手稿</option>
         </select>
         {mode === 'character' && (
-          <input placeholder="输入人物全名" value={actor} onChange={(e) => setActor(e.target.value)} />
+          <select aria-label="回看人物" value={actor} onChange={(e) => setActor(e.target.value)}>
+            <option value="">{!map ? '正在载入人物…' : people.length ? '选择人物' : '本版本暂无人物'}</option>
+            {people.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.label}
+              </option>
+            ))}
+          </select>
         )}
         <input
           aria-label="回看检索"
@@ -96,6 +118,17 @@ function Observation({ book, version, send, at, clock }) {
         />
       </div>
       {error && <p role="alert">{error}</p>}
+      {mode === 'reader' && !maximum && (
+        <p className="dwMuted">
+          这版还没有读者可见的手稿。作者可在故事脉络中点选事件，查看剧本和已登记的变化。
+        </p>
+      )}
+      {mode !== 'author' && at < version.time && (
+        <div className="line">
+          <small>按已读段数截取，再隐藏较晚的叙述。倒叙时，前文可能暂时不可见。</small>
+          <button onClick={() => clock(version.time)}>按作品顺序连读</button>
+        </div>
+      )}
       {v?.passages?.map((t) => (
         <article key={t.number}>
           <small>
@@ -104,7 +137,11 @@ function Observation({ book, version, send, at, clock }) {
           <p>{t.text}</p>
         </article>
       ))}
-      {v?.passages?.length === 0 && <p>此范围没有匹配的正文。</p>}
+      {v?.passages?.length === 0 && (
+        <p>
+          {!maximum && version.authorCut ? '本版正文均为阶段稿，尚未向读者开放。' : '此范围没有匹配的正文。'}
+        </p>
+      )}
       {v?.events && (
         <>
           <h3>世界事实</h3>
@@ -127,7 +164,15 @@ function Observation({ book, version, send, at, clock }) {
       ))}
       {v?.mind && (
         <>
-          <small>仅含已读段落明确披露、且此时已收到的消息。</small>
+          <small>仅含已读段落中有有效引文的感知，以及此时已收到并披露的消息。</small>
+          <h3>感知引文</h3>
+          {v.facets?.map((f, i) => (
+            <p key={i}>
+              {perception[f.via] ?? f.via} · 「{f.text}」
+            </p>
+          ))}
+          {!v.facets?.length && <p>没有匹配的感知引文。</p>}
+          <h3>已披露消息</h3>
           <Facts facts={v.mind.beliefs} />
           {v.observations.map((o, i) => (
             <p key={i}>
@@ -140,15 +185,23 @@ function Observation({ book, version, send, at, clock }) {
     </>
   )
 }
-function Difference({ book, left, right, send }) {
+function Difference({ book, left, right, send, from, to }) {
   const { data, error } = useRead(send, { op: 'lineCompare', book, left, right })
   if (!data) return <p>{error || '正在比较…'}</p>
   return (
     <div className="dwDiffLines">
+      <div className="dwPair">
+        <b>原版 · {from}</b>
+        <b>对照版 · {to}</b>
+      </div>
       <p>
         事件差异 {data.events.length}　事实差异 {data.facts.length}　人物差异 {data.minds.length}　正文差异{' '}
         {data.passages.length}
+        　剧本差异 {data.production.filter((d) => !d.work).length}　作品差异{' '}
+        {data.production.filter((d) => d.work).length}
       </p>
+      <ProductionDiff key={left + '/' + right} rows={data.production} wide />
+      <PassageMoves moves={data.passageOrder} />
       {data.anchors.map(({ item, other, same }) => (
         <p key={item.id}>
           ◆ {item.title} ·{' '}
@@ -456,6 +509,7 @@ export function LineDesk({
   data: { lines, book, head },
   trial: inputTrial,
   initial = {},
+  fromLine,
   run,
   send,
   close,
@@ -493,14 +547,27 @@ export function LineDesk({
   // away from it clears the evidence so it cannot describe a future state.
   const clock = (at) => {
     seek({ request: looking.request, at })
-    focus((prev) => (prev?.request === looking.request && prev.value?.at === at ? prev : null))
+    const event = mapped.data?.events.findLast((e) => e.at === at && e.scene?.moments.length)
+    focus((prev) =>
+      prev?.request === looking.request && prev.value?.at === at
+        ? prev
+        : event
+          ? { request: looking.request, value: { ...event, kind: '事件' } }
+          : null
+    )
   }
   const entry = useRef(initial.event)
   useEffect(() => {
-    if (!entry.current || !mapped.data) return
-    const event = mapped.data.events.find((e) => e.id === entry.current)
+    if (!mapped.data || !looking || mapped.data.request !== looking.request) return
+    const event =
+      entry.current && source === looking.request
+        ? mapped.data.events.find((e) => e.id === entry.current)
+        : mapped.data.events.findLast((e) => e.at === at && e.scene?.moments.length)
     entry.current = null
-    if (event) focus({ request: source, value: { ...event, kind: '事件' } })
+    if (event) {
+      focus({ request: looking.request, value: { ...event, kind: '事件' } })
+      if (event.at !== at) seek({ request: looking.request, at: event.at })
+    }
   }, [mapped.data])
   const choose = (n) => {
     tell('')
@@ -528,12 +595,22 @@ export function LineDesk({
     )
     action('read')
   }
+  // Release the modal focus trap only after the composer accepts the
+  // reference. A rejected insertion leaves the author's drawing in place.
+  const cite = (item) =>
+    ask({
+      ...item,
+      onInserted: () => {
+        ref.current?.close()
+        close()
+      }
+    })
   const sketch = useSketch({
     active: kind === 'sketch',
     book,
     version,
     send,
-    ask,
+    ask: cite,
     line: current.name,
     stale: latest(current).request !== source,
     projection: mapped.data,
@@ -574,7 +651,7 @@ export function LineDesk({
             fold={fold}
             lines={lines}
             active={looking?.request}
-            caption={(looking?.line?.name??current.name)+' · v'+looking?.revision}
+            caption={(looking?.line?.name ?? current.name) + ' · v' + looking?.revision}
             book={book}
             choose={choose}
             through={looking?.time}
@@ -597,15 +674,11 @@ export function LineDesk({
                         />
                       )
                     ) : (
-                      <Backfill
-                        key={looking.request + e.id}
-                        event={e}
-                        {...{ book, ask, close }}
-                        current={latest(current)}
-                      />
+                      <Backfill key={looking.request + e.id} event={e} ask={cite} />
                     ))
                 : null
             }
+            navigate={looking?.request === head.request && kind === 'read' ? fromLine : undefined}
             projection={mapped.data}
             error={mapped.error}
             focus={point && point.request === looking?.request ? point.value : null}
@@ -714,12 +787,20 @@ export function LineDesk({
                 key={looking.request}
                 book={book}
                 version={looking}
+                map={mapped.data}
                 send={send}
                 at={at}
                 clock={clock}
               />
             ) : kind === 'compare' ? (
-              <Difference book={book} left={source} right={other.request} send={send} />
+              <Difference
+                book={book}
+                left={source}
+                right={other.request}
+                from={current.name + ' ' + stamp(version)}
+                to={other.line.name + ' ' + stamp(other)}
+                send={send}
+              />
             ) : (
               <Plan
                 key={[source, other?.request, kind].join('/')}

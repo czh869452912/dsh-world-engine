@@ -5,6 +5,7 @@ import { bar, btn, details, el, hint, panel, pill, row, select, stack, title } f
 import { snapshot, beliefs, mind, observe, impact, plan } from '../engine/index.js'
 import type { evaluate } from '../project/schema.js'
 import type { Entry } from '../knowledge/neighborhood.js'
+import { sceneConsequences } from '../knowledge/eventScenes.js'
 import { visibleEntries } from '../knowledge/selection.js'
 
 // Browsers may leave a partially visible button behind the pinned story lane.
@@ -20,7 +21,13 @@ function revealMoment(button: HTMLButtonElement) {
   else if (rect.right > end) clip.scrollLeft += rect.right - end
 }
 
-function network(people: string[], entries: Entry[], focus: string, choose: (name: string) => void) {
+function network(
+  people: string[],
+  entries: Entry[],
+  focus: string,
+  choose: (name: string) => void,
+  display: (name: string) => string
+) {
   const wrap = stack()
   const all = entries.filter((e) => e.relation && (!focus || e.relation.slice(0, 2).includes(focus)))
   const neighbors = new Set(all.flatMap((e) => e.relation!.slice(0, 2)))
@@ -143,7 +150,7 @@ function network(people: string[], entries: Entry[], focus: string, choose: (nam
   }
   for (const draw of labels) draw()
   for (const [name, [x, y]] of pos) {
-    const label = short(name, 7)
+    const label = short(display(name), 7)
     const width = Math.max(68, Array.from(label).length * 15 + 20)
     const box = shape('rect', {
       cursor: 'pointer',
@@ -159,7 +166,7 @@ function network(people: string[], entries: Entry[], focus: string, choose: (nam
       { x, y: y + 5, 'text-anchor': 'middle', fill: 'white', role: 'button', tabindex: 0, cursor: 'pointer' },
       label
     )
-    n.setAttribute('aria-label', name)
+    n.setAttribute('aria-label', display(name))
     n.setAttribute('aria-pressed', String(name === focus))
     const pick = () => choose(name === focus ? '' : name)
     n.addEventListener('click', pick)
@@ -179,7 +186,7 @@ function network(people: string[], entries: Entry[], focus: string, choose: (nam
 
 export type View = {
   pinNode?: (value: {
-    kind: 'person' | 'event' | 'place'
+    kind: 'person' | 'event' | 'place' | 'entity'
     key: string
     viewer: string
     time: number
@@ -190,6 +197,9 @@ export type View = {
   viewer?: string
   inspectPerson?: (name: string) => void
   inspectEvent?: (id: string) => void
+  inspectRef?: (ref: string) => void
+  openScene?: (id: string) => void
+  openLine?: (id: string, at: number) => void
   focus?: string
   filter?: string
   key?: string
@@ -220,6 +230,8 @@ export function atlas(sim: ReturnType<typeof evaluate>, jump: (passage: string) 
     control.setAttribute('aria-label', label)
     return control
   }
+  const dossiers = new Map(p.entities?.map((e) => [e.kind + ':' + e.id, e.name]))
+  const display = (id: string) => dossiers.get('character:' + id) ?? id
   const actors = [
     ...new Set(
       [
@@ -228,7 +240,8 @@ export function atlas(sim: ReturnType<typeof evaluate>, jump: (passage: string) 
           ...e.messages.map((m) => m.to),
           ...(e.fragment?.relation?.slice(0, 2) ?? [])
         ]),
-        ...p.goals.map((g) => g.actor)
+        ...p.goals.map((g) => g.actor),
+        ...(p.entities ?? []).filter((e) => e.kind === 'character').map((e) => e.id)
       ].filter((a): a is string => !!a)
     )
   ]
@@ -241,7 +254,7 @@ export function atlas(sim: ReturnType<typeof evaluate>, jump: (passage: string) 
   const stamp = pill('')
   const search = document.createElement('input')
   search.value = filter
-  search.placeholder = '搜索事件、人物或故事线'
+  search.placeholder = '搜索事件、人物、场地、道具…'
   const content = stack()
   const replay = view.camera
     ? playback(
@@ -290,7 +303,7 @@ export function atlas(sim: ReturnType<typeof evaluate>, jump: (passage: string) 
         search,
         filterMenu(
           '观察视角',
-          [['', '作者全知'], ...actors.map((a) => [a, a + ' 所知'])],
+          [['', '作者全知'], ...actors.map((a) => [a, display(a) + ' 所知'])],
           viewer,
           (v) => {
             replay?.pause()
@@ -312,8 +325,19 @@ export function atlas(sim: ReturnType<typeof evaluate>, jump: (passage: string) 
     const keyOf = (v: Entry) => v.event?.id ?? JSON.stringify([v.name, v.at, v.track, v.text])
     stamp.textContent = 'T' + time
     const data = visibleEntries(sim, time, viewer)
-    const shown = data.filter((e) =>
-      [e.name, e.track, e.text, e.event?.actor, ...(e.relation ?? [])].some((v) => v?.includes(filter))
+    const shown = data.filter(
+      (e) =>
+        !filter ||
+        [
+          e.name,
+          e.track,
+          e.text,
+          e.event?.actor,
+          ...(e.relation ?? []),
+          ...(e.scene?.credits.flatMap((c) => [c.name, c.ref, c.role]) ?? []),
+          ...(e.scene?.moments.flatMap((m) => [m.title, m.action, m.heading, m.end]) ?? []),
+          ...(e.scene?.changes.map((d) => d.text) ?? [])
+        ].some((v) => v?.toLocaleLowerCase().includes(filter.toLocaleLowerCase()))
     )
     const allTimes = [...new Set(shown.map((e) => e.at))]
     const size = view.size ?? 12
@@ -356,10 +380,32 @@ export function atlas(sim: ReturnType<typeof evaluate>, jump: (passage: string) 
       if (!cells.has(key)) cells.set(key, [])
       cells.get(key)!.push(entry)
     }
+    const ties = shown.flatMap((entry) => {
+      if (!entry.scene) return entry.relation ? [entry] : []
+      return entry.scene.ties.flatMap((t) =>
+        t.from.startsWith('character:') && t.to.startsWith('character:')
+          ? [
+              {
+                ...entry,
+                relation: [t.from.slice(10), t.to.slice(10), (t.ended ? '解除 · ' : '') + t.label] as [
+                  string,
+                  string,
+                  string
+                ]
+              }
+            ]
+          : []
+      )
+    })
     const people = [
       ...new Set(
         shown.flatMap((e) =>
-          [...(e.relation?.slice(0, 2) ?? []), e.event?.actor].filter((s): s is string => !!s)
+          [
+            ...(e.relation?.slice(0, 2) ?? []),
+            e.event?.actor,
+            ...(e.scene?.credits.filter((c) => c.ref.startsWith('character:')).map((c) => c.ref.slice(10)) ??
+              [])
+          ].filter((s): s is string => !!s)
         )
       )
     ]
@@ -378,7 +424,7 @@ export function atlas(sim: ReturnType<typeof evaluate>, jump: (passage: string) 
     const scene =
       view.camera && recent.length
         ? field(
-            data,
+            shown,
             view.camera,
             (e) => locate(e, true),
             viewer ? undefined : view.inspectPerson,
@@ -391,12 +437,17 @@ export function atlas(sim: ReturnType<typeof evaluate>, jump: (passage: string) 
                     key: t.kind === 'event' ? (t.entry.event?.id ?? String(data.indexOf(t.entry))) : t.name
                   })
               : undefined,
-            { time, changes: changesAt(sim, data, time, viewer) }
+            {
+              time,
+              changes: changesAt(sim, data, time, viewer).filter((c) => !filter || shown.includes(c.entry))
+            },
+            viewer ? undefined : view.inspectRef
           )
         : undefined
     release = scene?.dispose
     function inspect(v: Entry, restore = false) {
       scene?.show(v, restore)
+      if (side.parentElement?.classList.contains('dwInspector')) side.parentElement.scrollTop = 0
       active = v
       view.key = keyOf(v)
       for (const b of table.querySelectorAll('button')) b.classList.remove('active')
@@ -407,14 +458,59 @@ export function atlas(sim: ReturnType<typeof evaluate>, jump: (passage: string) 
       side.replaceChildren(hint('T' + v.at + '　/　' + v.track), title(v.name), el('p', 'prose', v.text))
       const e = v.event
       if (!e) return
-      if (view.inspectEvent) side.append(btn('查看事件资料', () => view.inspectEvent!(e.id)))
+      const info = v.scene
+      if (info) {
+        const first = info.moments[0]
+        const links = row()
+        links.classList.add('dwAtlasLinks')
+        if (view.openLine) links.append(btn('世界线定位 ↗', () => view.openLine!(e.id, e.at)))
+        if (view.openScene && first) links.append(btn('阅读剧本 ↗', () => view.openScene!(first.beat)))
+        const when = hint('T' + v.at + '　/　' + v.track + (info.actor ? '　·　' + info.actor : ''))
+        const name = title(v.name)
+        side.replaceChildren(when, name)
+        side.setAttribute('aria-label', '所选事件')
+        if (first?.heading && first.heading !== v.name) side.append(hint(first.heading))
+        if (links.childElementCount) side.append(links)
+        if (v.text) side.append(el('p', 'prose', v.text))
+        if (first?.end) side.append(el('p', 'dwEventEnding', first.end))
+        for (const m of info.moments.slice(1)) {
+          const more = el(
+            'details',
+            'dwOtherScene',
+            el('summary', '', '同一事件 · ' + m.title),
+            el('p', 'prose', m.action ?? '')
+          )
+          if (view.openScene) more.append(btn('阅读这场 ↗', () => view.openScene!(m.beat)))
+          side.append(more)
+        }
+        if (info.credits.length) {
+          const list = el('div', 'dwCredits')
+          for (const c of info.credits) {
+            const who = c.name + ' · ' + c.role
+            list.append(
+              view.inspectRef && dossiers.has(c.ref)
+                ? btn(who, () => view.inspectRef!(c.ref))
+                : el('span', '', who)
+            )
+          }
+          side.append(list)
+        }
+        const consequences = sceneConsequences(info, time)
+        if (consequences.length) {
+          const changes = el('div', 'dwEventChanges', el('b', '', '实际变化与消息'))
+          for (const item of consequences.slice(0, 6)) changes.append(el('p', '', item))
+          if (consequences.length > 6)
+            changes.append(hint('另有 ' + (consequences.length - 6) + ' 项，见事件记录'))
+          side.append(changes)
+        } else if (first) side.append(hint('已记录现场，未登记状态变化或消息送达。'))
+      }
       side.append(
         row(
           pill(
             e.status === 'success' ? '成功' : e.status === 'failed' ? '受阻' : '过期',
             e.status !== 'success'
           ),
-          hint(e.actor ?? '')
+          ...(view.inspectEvent ? [btn('查看事件资料', () => view.inspectEvent!(e.id))] : [])
         )
       )
       if (e.decision) side.append(hint('计划　' + e.decision.steps.join(' → ')))
@@ -432,7 +528,7 @@ export function atlas(sim: ReturnType<typeof evaluate>, jump: (passage: string) 
             ].join(' ')
           )
         )
-      for (const [k, value] of Object.entries(e.sets)) side.append(bar(k, pill(String(value))))
+      if (!info) for (const [k, value] of Object.entries(e.sets)) side.append(bar(k, pill(String(value))))
       function refs(label: string, ids: string[]) {
         if (!ids.length) return
         const links = row(hint(label))
@@ -448,7 +544,7 @@ export function atlas(sim: ReturnType<typeof evaluate>, jump: (passage: string) 
         side.append(links)
       }
       refs('前因', e.causes)
-      refs('消息', e.informedBy)
+      refs('消息来源', e.informedBy)
       refs(
         '影响',
         impact({ ...log, events: log.events.filter((o) => o.at <= time) }, [e.id]).affected.slice(1)
@@ -511,26 +607,26 @@ export function atlas(sim: ReturnType<typeof evaluate>, jump: (passage: string) 
         title('事件中的人物互动'),
         filterMenu(
           '筛选互动人物',
-          [['', '全部人物'], ...people.map((n) => [n, n])],
+          [['', '全部人物'], ...people.map((n) => [n, viewer ? n : display(n)])],
           focus,
           selectPerson
         )
       )
     )
     if (!viewer && focus && view.inspectPerson)
-      relations.append(btn('查看' + focus + '的资料', () => view.inspectPerson!(focus)))
-    if (people.length) {
-      relations.append(network(people, shown, focus, selectPerson))
+      relations.append(btn('查看' + display(focus) + '的资料', () => view.inspectPerson!(focus)))
+    if (ties.length) {
+      relations.append(network(people, ties, focus, selectPerson, viewer ? (name) => name : display))
       const records = stack()
       records.classList.add('relationshipHistory')
-      for (const v of shown.filter((v) => v.relation && (!focus || v.relation.slice(0, 2).includes(focus)))) {
+      for (const v of ties.filter((v) => v.relation && (!focus || v.relation.slice(0, 2).includes(focus)))) {
         const [a, b, k] = v.relation!
         records.append(
           bar(
-            a + ' → ' + b,
+            viewer ? a + ' → ' + b : display(a) + ' → ' + display(b),
             pill(k),
             btn('T' + v.at + ' · ' + v.name, () => {
-              locate(v)
+              locate(shown.find((s) => s.event && s.event === v.event) ?? v)
               side.scrollIntoView({ block: 'nearest' })
             })
           )
@@ -539,7 +635,10 @@ export function atlas(sim: ReturnType<typeof evaluate>, jump: (passage: string) 
       if (records.childElementCount) relations.append(records)
     } else
       relations.append(
-        hint('此范围暂无人物互动。' + (view.inspectPerson ? '查看设定与势力请切换到「关系」。' : ''))
+        hint(
+          '此范围没有事件绑定的人物关系变化。在场与对话可在事件详情中查看。' +
+            (view.inspectPerson ? '查看设定与势力请切换到「关系」。' : '')
+        )
       )
     const state = panel(
       title(viewer ? '人物认知' : '世界事实'),

@@ -55,6 +55,20 @@ function states(v: View) {
   return { names, edges }
 }
 
+// Preserve long continuous ranges without putting unbounded lists in a
+// chat card. For many separate ranges, explicitly indicate the omission.
+function pageRange(numbers?: number[]) {
+  if (!numbers?.length) return
+  const parts: string[] = []
+  for (let i = 0; i < numbers.length; i++) {
+    if (parts.length === 8) return parts.join('、') + '…'
+    const start = numbers[i]
+    while (numbers[i + 1] === numbers[i] + 1) i++
+    parts.push(start === numbers[i] ? String(start) : start + '–' + numbers[i])
+  }
+  return parts.join('、')
+}
+
 function scenes(view: View) {
   const tracks = storyTracks(view)
   const threads = new Map(tracks.declarations.map((e) => [e.id, e.name]))
@@ -74,17 +88,21 @@ function scenes(view: View) {
     const origin = e.fragment?.origin
     return {
       at: e.at,
-      title: e.fragment?.title ?? e.decision?.rule ?? e.id,
+      title: tracks.beats.get(e.id)?.[0].title ?? e.fragment?.title ?? e.decision?.rule ?? e.id,
       actor: e.actor && (actors.get(e.actor) ?? e.actor),
       actorId: e.actor,
       status: e.status,
-      detail: clip(e.fragment?.detail),
-      lane: threads.get(lane) ?? lane,
+      detail: clip(tracks.beats.get(e.id)?.[0].choice ?? e.fragment?.detail),
+      lane: tracks
+        .lanes(e)
+        .map((id) => threads.get(id) ?? id)
+        .join(' / '),
       laneId: lane,
       hidden: tracks.hidden(e),
       origin,
       scene: origin && (events.get(origin)?.fragment?.title ?? origin),
-      passages: sources.get(e.id)?.slice(0, 8)
+      passages: sources.get(e.id)?.slice(0, 8),
+      pageRange: pageRange(sources.get(e.id))
     }
   }
   return { events, describe }
@@ -159,17 +177,36 @@ export function reviewMap(
   const left = scenes(before),
     right = scenes(after)
   const events = new Set(diff.events.map((e) => e.id))
-  const text = new Set(
-    diff.passages.flatMap((p) => [p.after?.event, p.before?.event].filter((id): id is string => !!id))
-  )
-  const moments = [...new Set([...events, ...text])]
+  // An event may already exist even if none of its prose was written.
+  // Derive the prose delta from stable passage ids, never event existence.
+  const text = new Map<string, { added: number; removed: number; revised: number; linked: number }>()
+  for (const { before: old, after: page } of diff.passages) {
+    for (const id of new Set([old?.event, page?.event])) {
+      if (!id) continue
+      const counts = text.get(id) ?? { added: 0, removed: 0, revised: 0, linked: 0 }
+      if (!old) counts.added++
+      else if (!page) counts.removed++
+      else if (old.text !== page.text) counts.revised++
+      else counts.linked++
+      text.set(id, counts)
+    }
+  }
+  const moments = [...new Set([...events, ...text.keys()])]
     .flatMap((id) => {
       const a = left.describe(left.events.get(id)),
         b = right.describe(right.events.get(id))
       if (!a && !b) return []
-      return [
-        { id, change: difference(a, b), before: a, after: b, prose: text.has(id), event: events.has(id) }
-      ]
+      const proseChanges = text.get(id)
+      const event = events.has(id)
+      const change =
+        event || !proseChanges
+          ? difference(a, b)
+          : proseChanges.revised || proseChanges.linked || (proseChanges.added && proseChanges.removed)
+            ? '改写'
+            : proseChanges.added
+              ? '新增'
+              : '移除'
+      return [{ id, change, before: a, after: b, prose: !!proseChanges, proseChanges, event }]
     })
     .sort((a, b) => (a.after ?? a.before)!.at - (b.after ?? b.before)!.at)
   return { from: diff.from, to: diff.to, nodes, links, context, moments }

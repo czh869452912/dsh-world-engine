@@ -21,6 +21,9 @@ function inspectBook(check) {
 
 import { bundle, cli, node, path } from './dsh.mjs'
 const live = process.argv.includes('--live')
+const workspace = process.argv.includes('--workspace')
+const projectFileTest = process.argv.includes('--project-file')
+const historyTest = process.argv.includes('--history')
 const { WORLD_MODEL_URL: endpoint, WORLD_MODEL: modelId, WORLD_MODEL_KEY: key } = process.env
 if (live) {
   if (!endpoint || !modelId || !key) throw Error('请配置 WORLD_MODEL_URL、WORLD_MODEL 和 WORLD_MODEL_KEY')
@@ -37,6 +40,7 @@ const env = {
   WORLD_FIXTURE_KEY: live ? key : 'test-only'
 }
 delete env.DSH_WORLD_VIEWER
+if (workspace) env.WORLD_QA_TIMING = '1'
 const plugin = (...args) =>
   execFileSync(node, [cli, 'plugin', '--profile', 'web', ...args], {
     env,
@@ -47,6 +51,38 @@ let host,
   browser,
   installed = false
 try {
+  let measure
+  if (projectFileTest) {
+    assert.ok(!live && !workspace)
+    const { seedProjectFile } = await import('./check-project-file.mjs')
+    seedProjectFile(env.DSH_WORLD_DB)
+  }
+  if (workspace) {
+    assert.ok(!live, 'Only use the isolated local fixture for measurements')
+    const { workspaceFixture } = await import('./check-workspace.mjs')
+    const size = process.argv[process.argv.indexOf('--workspace') + 1]
+    measure = workspaceFixture(env.DSH_WORLD_DB, Number(!size || size.startsWith('--') ? 5000 : size))
+  }
+  if (process.argv.includes('--backfill')) {
+    assert.ok(!live && !workspace)
+    const { seedBackfill } = await import('./check-backfill.mjs')
+    seedBackfill(env.DSH_WORLD_DB)
+  }
+  if (process.argv.includes('--progression')) {
+    assert.ok(!live && !workspace)
+    const { seedProgression } = await import('./check-progression.mjs')
+    seedProgression(env.DSH_WORLD_DB)
+  }
+  if (process.argv.includes('--follow')) {
+    assert.ok(!live && !workspace)
+    const { seedFollow } = await import('./check-follow.mjs')
+    seedFollow(env.DSH_WORLD_DB)
+  }
+  if (process.argv.includes('--reading')) {
+    assert.ok(!live && !workspace)
+    const { seedReading } = await import('./check-reading.mjs')
+    seedReading(env.DSH_WORLD_DB)
+  }
   if (!live) {
     model.listen(0, '127.0.0.1')
     await once(model, 'listening')
@@ -76,6 +112,10 @@ try {
     windowsHide: true,
     stdio: ['ignore', 'pipe', 'pipe']
   })
+  if (measure) {
+    host.stdout.on('data', measure.receive)
+    host.stderr.on('data', measure.receive)
+  }
   const url = await new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(Error('DSH startup timeout')), 90000)
     let output = ''
@@ -98,6 +138,11 @@ try {
   const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1480, height: 900 } })
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
+  if (historyTest || projectFileTest) {
+    page.on('console', (m) => {
+      if (m.type() === 'error') errors.push(m.text().replace(/token=[^\s]+/g, 'token=…'))
+    })
+  }
   page.setDefaultTimeout(12000)
   const click = (t) => page.getByText(t, { exact: true }).first().click()
   const wait = (t) => page.getByText(t, { exact: true }).first().waitFor()
@@ -122,7 +167,10 @@ try {
     await preset.click()
   }
   await wait('选择世界')
-  if (!process.argv.includes('--first-story')) await click('选择世界')
+  if (!process.argv.includes('--first-story')) {
+    await click('选择世界')
+    if (!projectFileTest) await click('手动创建世界或从样例开始')
+  }
   const example = async (name) => {
     await page.getByLabel('创作起点').selectOption({ label: name + '样例' })
     await click('从' + name + '样例创建')
@@ -131,7 +179,45 @@ try {
     await click('探索')
     await click('资料库')
   }
-  if (process.argv.includes('--continuation')) {
+  if (workspace) {
+    await measure.check(page)
+    assert.deepEqual(errors, [])
+  } else if (projectFileTest) {
+    const { checkProjectFile } = await import('./check-project-file.mjs')
+    await checkProjectFile(page, env.DSH_WORLD_DB)
+    assert.deepEqual(errors, [])
+    console.log('Official DSH Web passed: portable project preview, cancel, import, export and media round trip')
+  } else if (process.argv.includes('--backfill')) {
+    const { checkBackfill } = await import('./check-backfill.mjs')
+    await checkBackfill(page, env.DSH_WORLD_DB)
+    assert.deepEqual(errors, [])
+    console.log('Official DSH Web passed: backfill review, preserved text, scene clocks, paragraph links and navigation')
+  } else if (process.argv.includes('--progression')) {
+    const { checkProgression } = await import('./check-progression.mjs')
+    await checkProgression(page, env.DSH_WORLD_DB)
+    assert.deepEqual(errors, [])
+    console.log('Official DSH Web passed: turn steering, parallel history, viewpoint agents, scoped world lookup and switching manuscripts')
+  } else if (process.argv.includes('--follow')) {
+    const { checkFollow } = await import('./check-follow.mjs')
+    await checkFollow(page, env.DSH_WORLD_DB)
+    assert.deepEqual(errors, [])
+    console.log('Official DSH Web passed: settings, manuscript follow, preflight, paragraph and map links')
+  } else if (process.argv.includes('--reading')) {
+    const { checkReading } = await import('./check-reading.mjs')
+    await checkReading(page)
+    assert.deepEqual(errors, [])
+    console.log('Official DSH Web passed: continuous script, thread, links, themes and return')
+  } else if (historyTest) {
+    const { checkHistory } = await import('./check-history.mjs')
+    await checkHistory(page, env.DSH_WORLD_DB)
+    assert.deepEqual(errors, [])
+    console.log('Official DSH Web passed: full history, returned draft, POV, citations, approval and revalidation')
+  } else if (process.argv.includes('--production')) {
+    const { checkProduction } = await import('./check-production.mjs')
+    await checkProduction(page, env.DSH_WORLD_DB)
+    assert.deepEqual(errors, [])
+    console.log('Official DSH Web passed: script, POV, work modules, style and approval')
+  } else if (process.argv.includes('--continuation')) {
     const { checkContinuation } = await import('./check-continuation.mjs')
     await checkContinuation(page, env.DSH_WORLD_DB)
     assert.deepEqual(errors, [])
@@ -172,31 +258,36 @@ try {
       const processLog = page.locator('.dwHistoryRun').first()
       await processLog.getByText('创作过程').click()
       await processLog.getByRole('button', { name: /第 2 次操作/ }).click()
-      await processLog.locator('.dwRunFocus').getByText(/校验通过/).waitFor()
+      await processLog.locator('.dwRunFocus').getByText(/待复核剧情/).waitFor()
+      await processLog.getByRole('button', { name: /第 3 次操作/ }).click()
+      await processLog.locator('.dwRunFocus').getByText(/送审前复核/).waitFor()
       await processLog.getByText('逐项记录').click()
-      assert.equal(await processLog.locator('li').count(), 3)
+      assert.equal(await processLog.locator('li').count(), 4)
       await processLog.locator('.dwCheckpoint').getByText('已送审', { exact: true }).waitFor()
       await processLog.getByText('创作过程').click()
       await page.setViewportSize({ width: 390, height: 844 })
       await card.scrollIntoViewIfNeeded()
       assert.ok(await card.evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
       await page.setViewportSize({ width: 1480, height: 900 })
-      await card.getByText('写意见').click()
-      await card.getByLabel('给这份稿件的意见').fill('保留车票的悬念')
-      await card.getByText('采纳本稿').click()
+      const panel = page.locator('.dwTerminal').last()
+      await card.locator('.dwReviewNote summary').click()
+      await card.getByLabel('审核意见',{exact:true}).fill('保留车票的悬念')
+      await card.getByText('采纳本稿',{exact:true}).click()
       await card.getByText('已采纳 · v1').waitFor()
+      assert.equal(await page.locator('.dwTerminal').count(),0)
+      assert.equal(db.head(first.book).project.beats.length, 1)
       assert.equal(db.head(first.book).project.passages.length, 2)
       assert.equal(db.feedback(first.request), '保留车票的悬念')
       await card.getByText('查看详情').click()
-      const panel = page.locator('.dwTerminal').last()
       await panel.getByText(/作者意见 · 保留车票的悬念/).waitFor()
+      await panel.getByText('创作', { exact: true }).click()
       await panel.getByText('手稿', { exact: true }).click()
       assert.match(await panel.getByLabel('正史原文').inputValue(), /日期是明天/)
       await panel.getByText('概览', { exact: true }).click()
       const navigation = panel.getByRole('navigation', { name: '工作台' })
       await navigation.getByText('审阅 0').waitFor()
       const position = await navigation.boundingBox()
-      for (const tab of ['手稿', '探索', '审阅 0', '概览']) {
+      for (const tab of ['创作', '探索', '审阅 0', '概览']) {
         await navigation.getByText(tab, { exact: true }).click()
         assert.deepEqual(await navigation.boundingBox(), position, tab + ' 的主导航位置发生变化')
       }
@@ -209,23 +300,29 @@ try {
       const setup = card.filter({ hasText: '青桥站' })
       await setup.getByRole('button', { name: /新增人物 · 周宁/ }).click()
       await setup.locator('.dwDeltaInspect').getByText('从未误过点的夜班司机').waitFor()
-      await setup.getByText('写意见').click()
-      await setup.getByLabel('给这份稿件的意见').fill('车站还在运营')
-      await setup.getByText('退回修改').click()
+      await input.fill('把车站修订为仍在运营，其他内容保留。')
+      await setup.locator('.dwReviewNote summary').click()
+      await setup.getByLabel('审核意见',{exact:true}).fill('车站还在运营')
+      const originalTask = db.tasks(first.book)[0].task
+      await setup.getByText('退回并修订',{exact:true}).click()
       await setup.getByText('已退回').waitFor()
       await setup.getByText('审核意见 · 车站还在运营').waitFor()
       assert.equal(db.head(first.book).request, first.request)
       assert.equal(db.list()[0].status, 'rejected')
       await card.first().getByText('已采纳 · v1').waitFor()
-      await setup.getByText('发给 Agent 继续修订').click()
+      await input.getByRole('button',{name:'移除引用'}).waitFor()
+      assert.match(await input.innerText(), /把车站修订为仍在运营/)
+      assert.equal(db.tasks(first.book)[0].status,'rejected')
+      await input.press('Enter')
       const updated = card.filter({ hasText: '仍在运营的夜班车站' })
-      await updated.getByText('采纳设定').click()
+      await updated.getByText('采纳本稿',{exact:true}).click()
       await updated.getByText('已采纳 · v2').waitFor()
       assert.equal(
         db.head(first.book).project.entities.find((e) => e.id === 'station').summary,
         '仍在运营的夜班车站'
       )
       assert.equal(db.tasks(first.book)[0].step, 2)
+      assert.equal(db.tasks(first.book)[0].task, originalTask)
       await input.fill('细写发现车票的过程，改写第二段后送审。')
       await input.press('Enter')
       const revision = card.filter({ hasText: '改写发现车票的过程' })
@@ -235,7 +332,7 @@ try {
       await revision.getByText(/后排的座椅/).waitFor()
       await revision.getByText('提案', { exact: true }).click()
       await revision.getByText(/车票印的是明天的日期/).waitFor()
-      await revision.getByText('查看详情').click()
+      await revision.getByText('查看详情 ↗').click()
       const scene = panel.locator('.dwProposal .dwDeltaPreview')
       await panel.locator('.dwProposal .dwMovement').getByText('查看场景 ↗').click()
       await scene.getByText(/车票印的是明天的日期/).waitFor()
@@ -245,7 +342,7 @@ try {
       await scene.getByText('切到提案').click()
       await scene.getByText(/车票印的是明天的日期/).waitFor()
       await scene.getByText('收起预览').click()
-      await panel.getByText('采纳正文和世界').click()
+      await panel.getByText('采纳本稿').click()
       await revision.getByText('已采纳 · v3').waitFor()
       assert.match(db.head(first.book).project.passages[1].text, /车票印的是明天的日期/)
       assert.equal(await card.count(), 4)
@@ -261,7 +358,8 @@ try {
       await correction.locator('.dwSettings').getByText('移除关系', { exact: true }).waitFor()
       await correction.locator('.dwSettings').getByText('character:extra', { exact: true }).waitFor()
       assert.equal(db.head(first.book).project.relations.length, 1)
-      await correction.getByText('采纳设定').click()
+      await correction.getByText('查看详情 ↗').click()
+      await panel.getByText('采纳本稿',{exact:true}).click()
       await correction.getByText('已采纳 · v4').waitFor()
       const final = db.head(first.book).project
       assert.deepEqual(
@@ -270,6 +368,36 @@ try {
       )
       assert.equal(final.relations.length, 0)
       assert.match(final.passages[1].text, /车票印的是明天的日期/)
+      await page.getByRole('button', { name: '收起右侧边栏' }).first().click()
+      await input.fill('编排车站的明暗线，先只设计剧情，不写手稿。')
+      await input.press('Enter')
+      await wait('明暗线剧本已送审。')
+      const history = card.filter({ hasText: '编排明暗线剧本' })
+      await history.locator('.dwScriptChange summary').filter({hasText:'核对日期'}).click()
+      await history.getByText(/发现值班簿也比今天快了/).first().waitFor()
+      await history.getByText('明线 / 值班簿',{exact:true}).waitFor()
+      assert.equal(db.head(first.book).project.beats.length,1)
+      await history.getByText('采纳本稿',{exact:true}).click()
+      await history.getByText('已采纳 · v5').waitFor()
+      const scripted = db.head(first.book)
+      assert.equal(scripted.project.beats.length,3)
+      assert.equal(scripted.through,2)
+      assert.deepEqual(scripted.project.passages,final.passages)
+      assert.deepEqual(scripted.project.works,final.works)
+      await history.getByText('查看详情',{exact:true}).click()
+      await panel.getByText('探索',{exact:true}).click()
+      await panel.locator('.dwPages').getByText('故事线',{exact:true}).click()
+      const ledger=panel.locator('.dwThreads')
+      await ledger.locator('.dwThreadGrid').getByText('值班簿',{exact:true}).click()
+      await ledger.getByText('阅读本线剧本 ↗').click()
+      const script=panel.locator('.dwProduction')
+      assert.equal(await script.getByLabel('筛选剧本故事线').inputValue(),'ledger')
+      await script.locator('.dwBeat h3').getByText('未寄出的信',{exact:true}).first().waitFor()
+      await script.getByText(/尚未发生/).first().waitFor()
+      assert.equal(await script.getByText('‹ 上一节点').count(),0)
+      await script.locator('.dwBeat').getByText(/发现值班簿也比今天快了/).waitFor()
+      await page.setViewportSize({width:390,height:844})
+      assert.ok(await script.evaluate((el) => el.scrollWidth <= el.clientWidth+1))
       assert.deepEqual(errors, [])
       console.log(
         'Official DSH Web passed: first story, replay, inline approval and rejection, manuscript and entity removal'
@@ -342,11 +470,16 @@ try {
     await desk.getByLabel('故事时刻').fill('6')
     await desk.getByLabel('从礼堂门口等人连线').click()
     await desk.getByLabel('选择锚点 把误会说清').click()
-    await desk.getByLabel('推演意图').fill('比较鼓起勇气坦白和仍然犹豫两条走向。只试演，保留两个版本的差异。')
     await desk.getByText('保存草图').click()
     await desk.getByText('已保存独立草稿。').waitFor()
     const start = Date.now()
-    await desk.getByText('交给 Agent 推演').click()
+    await desk.getByText('引用草图到对话').click()
+    const sketchInput=page.locator('[data-composer-input]:visible').first()
+    await sketchInput.getByRole('button',{name:'移除引用'}).waitFor()
+    await page.keyboard.insertText('比较鼓起勇气坦白和仍然犹豫两条走向。只试演，保留两个版本的差异。')
+    await sketchInput.press('Enter')
+    await panel.locator('.dwLineLink').click()
+    await desk.getByText('＋ 规划推演').click()
     const streamed = desk
       .locator('.dwLive[data-tick]')
       .first()
@@ -454,7 +587,7 @@ try {
     await panel.locator('.dwRevision').first().waitFor()
     await panel.screenshot({ path: 'dist/dsh-response.png' })
     assert.match(await panel.innerText(), /正史 v1 · T3/)
-    await click('采纳正文和世界')
+    await click('采纳本稿')
     await page
       .locator('.dwTerminal .dwHeading')
       .getByText(/正史 v2 · T5/)
@@ -631,7 +764,6 @@ try {
       assert.equal(await desk.locator('.dwBeat').count(), 1)
       await desk.getByText('撤销', { exact: true }).click()
       assert.equal(await desk.locator('.dwBeat').count(), 2)
-      await desk.getByLabel('推演意图').fill('比较鼓起勇气坦白和仍然犹豫两条走向。')
       await page.emulateMedia({ reducedMotion: 'reduce' })
       const beat = desk.locator('.dwBeat').last()
       await page.setViewportSize({ width: 394, height: 844 })
@@ -660,7 +792,13 @@ try {
       await hover.getByText(/前置 · 礼堂门口等人/).waitFor()
       await page.keyboard.press('Escape')
       await desk.screenshot({ path: 'dist/dsh-plan.png' })
-      await desk.getByText('交给 Agent 推演').click()
+      await desk.getByText('引用草图到对话').click()
+      const sketchInput=page.locator('[data-composer-input]:visible').first()
+      await sketchInput.getByRole('button',{name:'移除引用'}).waitFor()
+      await page.keyboard.insertText('比较鼓起勇气坦白和仍然犹豫两条走向。只试演，保留两个版本的差异。')
+      await sketchInput.press('Enter')
+      await panel.locator('.dwLineLink').click()
+      await desk.getByText('＋ 规划推演').click()
       // A quick first tick can pass between browser paints. Assert that
       // streaming is visible, then inspect each exact tick via saved frames.
       const liveFrame = desk.locator('.dwLive[data-mode="live"]')
@@ -894,7 +1032,7 @@ try {
       await page.locator('.dwProposal').filter({ hasText: '对比基线 v1' }).first().waitFor()
       await wait('世界变化 · T8 → T9')
       await page.locator('.dwe p').filter({ hasText: '铁索' }).first().waitFor()
-      await click('采纳正文和世界')
+      await click('采纳本稿')
       await page
         .locator('.dwTerminal .dwHeading')
         .getByText(/正史 v2 · T9/)
@@ -940,7 +1078,7 @@ try {
             assert.ok(trajectory.includes(tool))
           assert.match(trajectory, /world_simulate/)
           assert.ok(trajectory.includes(prompt))
-          assert.ok(trajectory.includes('世界已绑定'))
+          assert.equal(trajectory.match(/当前创作倾向「通用」/g)?.length, 1, 'mode reminder should appear once')
           await page.screenshot({ path: 'dist/dsh-trajectory.png' })
           await click('对话')
           await page
@@ -976,8 +1114,9 @@ try {
           .waitFor()
         if (!round) await wait('罗岚 对 值夜人 的信任 · 40 → 55')
         if (!round) await page.screenshot({ path: 'dist/dsh-review.png' })
-        if (round) await page.getByLabel('审核意见').fill('保留悬念')
-        await click(round === 0 ? '采纳正文和世界' : '拒绝提案')
+        if (round) await page.locator('.dwReviewDecision summary').first().click()
+        if (round) await page.locator('.dwReviewDecision:visible').getByLabel('审核意见').fill('保留悬念')
+        await page.locator('.dwReviewDecision:visible').getByText(round === 0 ? '采纳本稿' : '仅退回',{exact:true}).click()
         await click('概览')
         await wait('审阅 0')
         await page
@@ -1085,18 +1224,18 @@ try {
       assert.deepEqual(await skyStyle(), daySky)
       await sky.getByRole('button', { name: '追溯人物 · 沈澄' }).press('Enter')
       assert.match(await hub.innerText(), /沈澄/)
-      await scopeChart.getByText('指定给 Agent').click()
-      await page.locator('.dwAgentRef').filter({ hasText: '沈澄' }).first().waitFor()
+      await scopeChart.getByText('引用到对话').click()
+      const ask = page.locator('[data-composer-input]:visible').first()
+      await ask.getByRole('button',{name:'移除引用'}).waitFor()
       await scopeChart.getByLabel('返回上一节点').click()
       assert.match(await hub.innerText(), /印痕吻合/)
-      const ask = page.locator('[data-composer-input]:visible').first()
       await click('对话')
-      await ask.fill('核对星图选中对象。')
+      await ask.press('End')
+      await page.keyboard.insertText('核对星图选中对象。')
       await ask.press('Enter')
       await wait('已核对沈澄在 T9 的关联。')
       await click('世界')
-      await page.getByRole('button', { name: '取消指定', exact: true }).first().click()
-      await page.locator('.dwAgentRef').first().waitFor({ state: 'hidden' })
+      assert.equal(await page.locator('.dwAgentRef').count(),0)
       await atlas.locator('table button').filter({ hasText: '印痕吻合' }).click()
       if (await sky.isVisible()) await toggleSky.click()
       assert.match(await hub.innerText(), /印痕吻合/)
@@ -1141,11 +1280,8 @@ try {
       await book.screenshot({ path: 'dist/dsh-manuscript.png' })
       await field.focus()
       await field.evaluate((el) => el.setSelectionRange(0, 4))
-      await book.getByText('指定 DSH 选段').click()
-      await page
-        .getByText(/已指定本会话选段/)
-        .first()
-        .waitFor()
+      await book.getByText('引用选段到对话').click()
+      await ask.getByRole('button',{name:'移除引用'}).click()
       await book.locator('.dwSelected button').last().click()
       await page.getByText('‹ 返回', { exact: true }).first().click()
       assert.deepEqual(
@@ -1155,12 +1291,9 @@ try {
       const source = await field.inputValue()
       assert.match(source, /右下角/)
       await field.evaluate((el) => el.setSelectionRange(0, 0))
-      await book.getByText('指定 DSH 整段').click()
-      await page
-        .getByText(/已指定本会话选段/)
-        .first()
-        .waitFor()
-      assert.equal(await field.evaluate((el) => el.selectionEnd - el.selectionStart), source.length)
+      await book.getByText('引用整段到对话').click()
+      await ask.getByRole('button',{name:'移除引用'}).click()
+      assert.equal(await field.evaluate((el) => el.selectionEnd - el.selectionStart), 0)
       await book.getByText('改写本段').click()
       const revised = source.replace('石缝', '门缝').replace('父亲', '祖父')
       await book.getByLabel('修改正文').fill(revised)

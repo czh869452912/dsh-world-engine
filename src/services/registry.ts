@@ -1,7 +1,9 @@
 import type { AuthorInput, Fragment, assemble } from './context.js'
 import { z } from 'zod'
-import type { Project, compiledActions } from '../project/model.js'
+import type { Beat, Project, compiledActions } from '../project/model.js'
 import type { View } from '../knowledge/graph.js'
+import type { WorkModule } from './outputs.js'
+import type { ScriptIndex } from '../project/script.js'
 
 export interface GraphWriter {
   add(
@@ -18,17 +20,24 @@ export interface GraphWriter {
 export type Verdict = { ok: boolean; reason?: string; [key: string]: unknown }
 export type Command = { op: string; [key: string]: unknown }
 export type Check = { kind: string; [key: string]: unknown }
+export type EditContext = {
+  registry: Registry
+  script(): ScriptIndex
+  digest(input: unknown): string
+  stepVersions: WeakMap<Beat, string>
+}
 export function operation<T extends Command>(
   schema: z.ZodType<T, z.ZodTypeDef, unknown>,
   help: string,
-  apply: (p: Project, input: T, version: string) => void,
+  apply: (p: Project, input: T, version: string, context?: EditContext) => void,
   options: { preserveHistory?: boolean } = {}
 ) {
   return {
     schema,
     help,
     preserveHistory: !!options.preserveHistory,
-    run: (p: Project, input: unknown, version: string) => apply(p, schema.parse(input), version)
+    run: (p: Project, input: unknown, version: string, context?: EditContext) =>
+      apply(p, schema.parse(input), version, context)
   }
 }
 export function condition<T extends Check>(
@@ -61,7 +70,25 @@ export type Panel = {
 // A domain can generate graph nodes without an entity declaration. Report the
 // editable source (including future definitions), not only the current edges.
 export type EntityLink = (kind: string, id: string | undefined, source: string, field: string) => void
+// Simulation plugins compile world inputs only. New fields in Project do not
+// implicitly become simulation inputs. Each provider receives its own copy.
+export type SimulationInput = Readonly<
+  Pick<
+    Project,
+    | 'world'
+    | 'branch'
+    | 'horizon'
+    | 'domains'
+    | 'actions'
+    | 'goals'
+    | 'rules'
+    | 'extensions'
+    | 'entities'
+    | 'relations'
+  >
+>
 export interface Domain {
+  workModules?: WorkModule[]
   /** Limit projections to relevant projects. Commands and replay stay available. */
   appliesTo?: (view: View, at: number) => boolean
   nodes?: string[]
@@ -73,7 +100,7 @@ export interface Domain {
   checks?: Record<string, ReturnType<typeof condition>>
   simulation?: {
     version: string
-    compile: (data: unknown, project: Readonly<Project>) => z.infer<typeof compiledActions>
+    compile: (data: unknown, project: SimulationInput) => z.infer<typeof compiledActions>
   }
   context?: (input: AuthorInput) => Fragment[]
   graph?: (view: View, at: number, writer: GraphWriter) => void
@@ -97,6 +124,16 @@ export class Registry {
     if (!/^[a-z][a-z0-9.-]*$/.test(domain.id) || this.entries.has(domain.id))
       throw Error('Invalid or duplicate plugin ' + domain.id)
     if (domain.commands && Object.hasOwn(domain.commands, 'remove')) throw Error('Reserved command remove')
+    const modules = new Set(this.workModules.map((m) => m.id))
+    const versions = new Set<string>()
+    for (const m of domain.workModules ?? []) {
+      const key = m.id + '@' + m.version
+      if (!/^[a-z][a-z0-9.-]*$/.test(m.id) || !m.version.trim() || modules.has(m.id) || versions.has(key))
+        throw Error('Invalid or duplicate work module ' + m.id)
+      // One domain owns an ID. Its first adapter creates new works, other
+      // versions only read and edit works already pinned to their version.
+      versions.add(key)
+    }
     for (const kind of ['commands', 'checks', 'removals'] as const)
       for (const key of Object.keys(domain[kind] ?? {})) {
         if (this.find(kind, key)) throw Error('Duplicate ' + kind + ' ' + key)
@@ -114,6 +151,20 @@ export class Registry {
         this.revision++
       }
     }
+  }
+  get workModules() {
+    return this.domains.flatMap((d) => d.workModules ?? [])
+  }
+  get currentWorkModules() {
+    return this.workModules.filter((m) => this.workModule(m.id) === m)
+  }
+  workModule(id: string, version?: string) {
+    const module = this.workModules.find(
+      (m) => m.id === id && (version === undefined || m.version === version)
+    )
+    if (!module)
+      throw Error('缺少作品模块或版本不符 ' + id + (version ? '@' + version : '') + '。已保存作品仍可阅读。')
+    return module
   }
   private find<K extends 'commands' | 'checks' | 'removals'>(kind: K, key: string) {
     for (const d of this.entries.values()) {

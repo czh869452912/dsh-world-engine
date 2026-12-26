@@ -54,6 +54,11 @@ export const chatStyle = `
 .dwSubmission .dwConsequences button{margin-left:auto;padding-inline:2px}
 .dwSubmission summary{cursor:pointer}
 .dwSubmission .dwExpandText,.dwSubmission .dwModes button[aria-pressed=true]{color:var(--tone)}
+.dwSubmission .dwReviewNote{margin-top:12px;font-size:13px;color:var(--quiet)}
+.dwSubmission .dwReviewNote textarea{color:var(--ink)}
+.dwSubmission .dwScriptChange{margin:6px 0;padding:6px 10px;background:var(--wash);border-left:2px solid var(--mark)}
+.dwSubmission .dwScriptChange small{display:block;color:var(--quiet);margin-block:3px}
+.dwSubmission .dwScriptChange p{white-space:pre-wrap;overflow-wrap:anywhere}
 .dwSubmission footer{border-top:1px solid var(--hair);margin-top:10px;padding-top:12px;font-size:13px}
 .dwSubmission footer button:first-child{margin-right:auto;color:var(--quiet)}
 .dwSubmission footer button{padding:6px 11px}
@@ -72,11 +77,19 @@ export const chatStyle = `
 .dwSubmission .dwRevision section .dwFlex{font-size:13px;color:var(--quiet);justify-content:space-between}
 .dwSubmission .dwRevision ins{background:#32996a25;text-decoration:none}
 .dwSubmission .dwRevision del{background:#df573425}
-@container(max-width:310px){.dwSubmission footer{gap:4px}.dwSubmission footer button{padding:6px}}
+@container(max-width:380px){.dwSubmission footer{display:grid;grid-template-columns:1fr 1fr;gap:6px}.dwSubmission footer button{margin:0;padding:6px;min-height:36px}.dwSubmission footer button:first-child{margin:0}}
 @media(max-width:700px){.dwEntry>span{display:none}}
 
+.dwInsertion{margin:12px 0;padding:10px 12px;border-inline-start:3px solid var(--tone,var(--accent));background:var(--wash);font-size:13px;line-height:1.8;overflow-wrap:anywhere}
+.dwInsertion>strong{display:block;color:var(--tone,var(--accent))}
+.dwInsertion>small,.dwSceneMark span{color:var(--quiet,var(--mute));font-size:12px}
+.dwSceneMark{display:flex;align-items:baseline;flex-wrap:wrap;gap:5px 12px;border-top:1px solid var(--hair,var(--edge));margin:18px 0 3px;padding:7px 0;font-size:13px;line-height:1.6;letter-spacing:.03em}
+.dwSceneMark strong{overflow-wrap:anywhere}
+.dwSceneMark b{font:600 13px/1.6 ui-monospace,monospace;color:var(--tone,var(--accent))}
+.dwSceneMark span{margin-left:auto}
+.dwMoments strong{display:block;font-size:13px;font-weight:550;overflow-wrap:anywhere}
 .dwMoments{display:flex;gap:16px;overflow-x:auto;margin:12px 0 8px;scrollbar-width:thin}
-.dwMoments>div{flex:1 0 70px;position:relative;border-top:1px solid var(--hair,var(--edge));padding:6px 4px}
+.dwMoments>div{flex:1 0 105px;position:relative;border-top:1px solid var(--hair,var(--edge));padding:6px 4px}
 .dwMoments>div:before{content:'';position:absolute;top:0;left:0;width:22px;height:2px;background:var(--tone,var(--accent))}
 .dwMoments b{font:600 13px/1.8 ui-monospace,monospace;display:block;color:var(--tone,var(--accent))}
 .dwMoments span{display:block;font-size:12px;color:var(--quiet,var(--mute))}

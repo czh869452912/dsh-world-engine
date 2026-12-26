@@ -1,5 +1,7 @@
+import { sourceId } from './evidence.js'
 import type { Project } from './model.js'
 import type { View } from '../knowledge/graph.js'
+import { publishedPages } from './publication.js'
 
 type Pages = Project['passages']
 type Chapter = { title: string; start: number; items: Pages; characters: number }
@@ -10,11 +12,50 @@ export const continuationTitle = (pages: Pages) => (pages.length ? titleOf(pages
 
 // A scene can contain many paragraphs. Only events that actually occurred
 // and carry prose contribute to a writing target.
-export function countScenes(view: View, after: number) {
-  const written = new Set(view.project.passages.filter((p) => p.text.trim()).map((p) => p.event))
-  return view.events.filter(
-    (e) => e.at > after && e.status === 'success' && !e.fragment?.offstage && written.has(e.id)
-  ).length
+export function countScenes(view: View, after: number, workId = 'main') {
+  if (workId !== 'main') {
+    const work = view.project.works?.find((w) => w.id === workId)
+    if (!work?.prose) return 0
+    const at = new Map(view.events.map((e) => [e.id, e.at]))
+    const times = new Map(
+      view.project.beats?.map((b) => [b.id, Math.max(...b.sources.map((s) => at.get(sourceId(s)) ?? -1))])
+    )
+    return work.units.filter((u) => {
+      if (!u.result?.blocks?.length || u.result.draft) return false
+      const time = u.tellingAt ?? u.at ?? Math.max(...u.beats.map((b) => times.get(b) ?? -1))
+      return time > after && time <= view.through
+    }).length
+  }
+  const times = passageTimes(view)
+  const scripted = new Map(
+    view.project.works
+      ?.find((w) => w.id === 'main')
+      ?.units.flatMap((u) => (u.result?.pages ?? []).map((id) => [id, u.id] as const))
+  )
+  const offstage = new Set(view.events.filter((e) => e.fragment?.offstage).map((e) => e.id))
+  const scenes = new Set<string>()
+  for (const p of publishedPages(view.project)) {
+    if (!p.text.trim() || (times.get(p.id) ?? -1) <= after) continue
+    const unit = scripted.get(p.id)
+    if (unit) scenes.add('unit:' + unit)
+    else if (!offstage.has(p.event)) scenes.add('event:' + p.event)
+  }
+  return scenes.size
+}
+
+// An approved writing unit can occur at a delivery later than its source action.
+export function passageTimes(view: View) {
+  const events = new Map(view.events.map((e) => [e.id, e]))
+  const times = new Map<string, number>()
+  for (const t of view.project.passages) {
+    const e = events.get(t.event)
+    if (e && e.status === (t.outcome ?? 'success')) times.set(t.id, e.at)
+  }
+  for (const u of view.project.works?.find((w) => w.id === 'main')?.units ?? [])
+    if (u.at !== undefined)
+      for (const id of u.result?.pages ?? [])
+        if (times.has(id)) times.set(id, Math.max(times.get(id)!, u.tellingAt ?? u.at))
+  return times
 }
 
 // Only walk the current chapter when building an agent context for a long book.

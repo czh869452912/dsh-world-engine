@@ -43,7 +43,7 @@ export function DestinationIndex({ data, tab, navigate, close }) {
         <div className="dwIndexControls">
           <header>
             <strong>功能索引</strong>
-            <small>INDEX / {data.head.project.branch}</small>
+            <small>INDEX / {data.directory?.branch ?? data.head.project.branch}</small>
             <button onClick={close}>关闭</button>
           </header>
           <input

@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
 import { Masthead } from './Observatory.jsx'
+import { FileMark, ProjectFile } from './ProjectFile.jsx'
 
 const starts = [
   [false, '空白世界', '用自己的故事开篇'],
@@ -9,7 +10,8 @@ const starts = [
   ['pact', '雾港同盟', '观察势力之间的谈判与选择']
 ]
 
-export function Library({ library, mode, run }) {
+export function Library({ library, mode, run, send }) {
+  const [importing, open] = useState(false)
   const [name, rename] = useState('')
   const [choice, choose] = useState(0)
   const [query, find] = useState('')
@@ -29,44 +31,18 @@ export function Library({ library, mode, run }) {
   )
   return (
     <div className="dwBody dwLibrary">
-      <Masthead title="开始创作" mode={mode} />
+      <Masthead title="开始创作" mode={mode}>
+        <button className="dwImportButton" onClick={() => open(true)} disabled={busy} aria-haspopup="dialog">
+          <FileMark />
+          导入工程
+        </button>
+      </Masthead>
+      {importing && <ProjectFile {...{ send, run }} close={() => open(false)} />}
       <div className="dwWelcome">
         <h3>有想法，直接在对话里说</h3>
-        <p>描述人物、背景或一个场景。写好后，你可以在对话里读稿、修改或采纳。</p>
+        <p>描述人物、背景或一个场景。写好后，从对话打开审阅，核对改动再采纳。</p>
         <blockquote>写《末班车》第一章。司机在空车上捡到一张明天的车票，先别揭晓它的来历。</blockquote>
       </div>
-      <form
-        className="dwStart"
-        onSubmit={(e) => {
-          e.preventDefault()
-          if (name.trim()) select({ op: 'create', name: name.trim(), sample })
-        }}
-      >
-        <h3>提前建好世界</h3>
-        <div>
-          <input
-            aria-label="世界名称"
-            placeholder="书名或世界名称"
-            maxLength={200}
-            value={name}
-            onChange={(e) => rename(e.target.value)}
-          />
-          <select aria-label="创作起点" value={choice} onChange={(e) => choose(Number(e.target.value))}>
-            {starts.map(([, title], i) => (
-              <option key={title} value={i}>
-                {title}
-                {i ? '样例' : ''}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <small>{hint}</small>
-          <button className="primary" disabled={busy || !name.trim()}>
-            {sample ? '从' + label + '样例创建' : '创建空白世界'}
-          </button>
-        </div>
-      </form>
       {!!library.length && (
         <div className="dwShelf">
           <h3>继续已有作品</h3>
@@ -89,6 +65,40 @@ export function Library({ library, mode, run }) {
           {!books.length && <p>没有找到匹配的作品</p>}
         </div>
       )}
+      <details className="dwManualStart">
+        <summary>手动创建世界或从样例开始</summary>
+        <form
+          className="dwStart"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (name.trim()) select({ op: 'create', name: name.trim(), sample })
+          }}
+        >
+          <div>
+            <input
+              aria-label="世界名称"
+              placeholder="书名或世界名称"
+              maxLength={200}
+              value={name}
+              onChange={(e) => rename(e.target.value)}
+            />
+            <select aria-label="创作起点" value={choice} onChange={(e) => choose(Number(e.target.value))}>
+              {starts.map(([, title], i) => (
+                <option key={title} value={i}>
+                  {title}
+                  {i ? '样例' : ''}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <small>{hint}</small>
+            <button className="primary" disabled={busy || !name.trim()}>
+              {sample ? '从' + label + '样例创建' : '创建空白世界'}
+            </button>
+          </div>
+        </form>
+      </details>
     </div>
   )
 }

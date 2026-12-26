@@ -1,39 +1,61 @@
 import { createServer } from 'node:http'
 import { inventoryFixture } from './fixture-inventory.mjs'
+import { filmFixture, shotFixture } from './fixture-film.mjs'
+import { productionFixture } from './fixture-production.mjs'
+import { progressionResponse } from './fixture-progression.mjs'
+import { followFixture } from './fixture-follow.mjs'
+import { letterFixture } from './fixture-history.mjs'
+import { scriptedScene } from './fixture-scene.mjs'
 export const model = createServer(async (req, res) => {
   const chunks = []
   for await (const c of req) chunks.push(c)
   const r = JSON.parse(Buffer.concat(chunks).toString())
+  if ((process.argv.includes('--progression') || process.argv.includes('--backfill')) && progressionResponse(r, res)) return
   const messages = r.messages || []
   // The host also delivers context updates as user-role blocks between tool calls.
   const pinned = messages.some(
     (m) => m.role === 'user' && JSON.stringify(m.content).includes('核对星图选中对象')
   )
   const campus = messages.some((m) => m.role === 'user' && JSON.stringify(m.content).includes('保留纸条误会'))
-  const lineText = messages
-    .filter((m) => m.role === 'user')
-    .flatMap((m) => (typeof m.content === 'string' ? [m.content] : m.content.map((c) => c.text ?? '')))
-    .find((t) => t.includes('请推演世界线草图'))
-  const sketch = lineText && JSON.parse(lineText.split('\n').find((t) => t.startsWith('{"line":')))
-  const resume = messages
-    .flatMap((m) =>
-      m.role === 'user'
-        ? [typeof m.content === 'string' ? m.content : m.content.map((c) => c.text ?? '').join('')]
-        : []
-    )
-    .map((t) => t.match(/继续修订指定草稿 (\{"draft":".+?"\})/))
-    .find(Boolean)
-  const tools = messages
+  const userText=messages.filter((m) => m.role==='user')
+    .flatMap((m) => typeof m.content==='string' ? [m.content] : m.content.map((c) => c.text ?? ''))
+  function referenceData(text) {
+    const rows=[]
+    for (const line of text.split('\n')) {
+      try {
+        const data=JSON.parse(line.replace(/^\s*(?:>\s*)?/, ''))
+        if (data?.line && Number.isInteger(data.base)) rows.push(data)
+      } catch { /* free-form user direction */ }
+    }
+    return rows
+  }
+  const refs=userText.flatMap(referenceData)
+  const resume=refs.findLast((r)=>r.draft)
+  const focus=refs.findLast((r)=>r.focus)?.focus
+  const plan=refs.findLast((r)=>r.sketch)
+  const results = messages
     .slice(
       messages.findLastIndex(
         (m) =>
           m.role === 'user' &&
-          /新建故事《末班车》|补充人物和车站|细写发现车票|删除误建的周临|让沈澄在灯塔修灯|沿用前文|请推演世界线草图|保留纸条误会|核对星图选中对象|继续修订指定草稿|自动推进故事，共写|"续写"|核对本场道具/.test(
+          /新建故事《末班车》|补充人物和车站|细写发现车票|删除误建的周临|编排车站的明暗线|让沈澄在灯塔修灯|沿用前文|请推演世界线草图|保留纸条误会|核对星图选中对象|继续修订指定草稿|自动推进故事，共写|"续写"|核对本场道具|试写关印剧本|推进渡口取件的剧情|写成手稿 · |补手稿对照 · |演练渡口取信|修订取信的木响|演绎取信两版|只调整周叔动机|只改第三镜的机位|旗讯.*12 ?秒|修订草稿 · |推演草图 · /.test(
             JSON.stringify(m.content)
           )
       ) + 1
     )
     .filter((m) => m.role === 'tool')
+  // Keep the fixture's scripted indices stable across the additional review read.
+  const checks = new Map()
+  const tools = results.filter((m) => {
+    try {
+      const value = JSON.parse(m.content)
+      if (value.preflightReport) {
+        checks.set(value.draft, value.preflightReport)
+        return false
+      }
+    } catch { /* tool error rather than a review */ }
+    return true
+  })
   const enabled =
     r.tools
       ?.map((t) => t.function?.name)
@@ -49,7 +71,7 @@ export const model = createServer(async (req, res) => {
   }
   const base = read(0).base ?? 1
   const text = '灯芯轻轻一跳，远处的铁索又响了。'
-  const page = { op: 'passage.write', id: 'draft-' + base, chapter: '夜汛', text }
+  const page = { op: 'work.write', unit: 'draft-' + base, chapter: '夜汛', paragraphs:[text] }
   const prior =
     base === 2
       ? [
@@ -70,6 +92,7 @@ export const model = createServer(async (req, res) => {
       fragment: { title: '借橡皮', track: '纸条', detail: '小满借着拿橡皮，试着取回纸条。' }
     }
   }
+  const sketch=plan && referenceData(String(tools[1]?.content ?? '')).find((r)=>r.goals)
   const beats = sketch?.goals.map((g) => ({
     op: 'event.put',
     item: {
@@ -124,7 +147,7 @@ export const model = createServer(async (req, res) => {
       ]
     : setting && resume
       ? [
-          ['world_read', JSON.parse(resume[1])],
+          ['world_read', { draft:resume.draft }],
           [
             'world_edit',
             {
@@ -176,8 +199,8 @@ export const model = createServer(async (req, res) => {
                   title: '末班车',
                   objective: '让车票的来历保持悬念',
                   changes: [
-                    {
-                      op: 'chapter.append',
+                    ...scriptedScene({
+                      actor: 'zhou',
                       id: 'ticket',
                       chapter: '第一章 雨夜',
                       at: 1,
@@ -185,7 +208,7 @@ export const model = createServer(async (req, res) => {
                         '周宁关了车灯。最后一名乘客已经在三站前下车了。',
                         '后排的座椅上躺着一张车票，日期是明天。'
                       ]
-                    }
+                    })
                   ]
                 }
               ],
@@ -199,19 +222,67 @@ export const model = createServer(async (req, res) => {
     .find((t) => t.includes('自动推进故事，共写'))
   const discuss = !auto && messages.some((m) => m.role === 'user' && JSON.stringify(m.content).includes('只讨论潮汐'))
   const spontaneous = auto && messages.some((m) => m.role === 'user' && JSON.stringify(m.content).includes('"续写"'))
-  const scene = (i) => ({
-    op: 'chapter.append', at: read(0).horizon + i, id: (spontaneous ? 'dock-' : 'ride-') + i,
-    scene: ['候船', '逆流', '灯塔'][i - 1], paragraphs: ['渡船航行的第 ' + i + ' 场。', '灯光闪过。']
-  })
+  const scene = (i) => {
+    const ops = scriptedScene({
+      actor: 'p0', at: read(0).horizon + i, id: (spontaneous ? 'dock-' : 'ride-') + i,
+      scene: ['候船', '逆流', '灯塔'][i - 1], paragraphs: ['渡船航行的第 ' + i + ' 场。', '灯光闪过。']
+    })
+    if (spontaneous) {
+      const b = ops[0]
+      b.history = {
+        format: 1, kind: 'scene', act: 'river', order: i, heading: '外景 · 船头 · 夜',
+        present: ['p0'], silent: true, start: '渡船迎着上游的水。',
+        steps: [{
+          kind: 'action', id: 'turn', actor: 'p0', text: '他推过舵柄，渡船调转了方向。',
+          facets: [{ id: 'seen', scope: 'external', text: '灯光闪过。' }]
+        }],
+        end: '渡船越过水面的亮处。'
+      }
+      b.scene.view = 'external'
+      b.scene.picks = [{ beat: b.id, step: 'turn', facet: 'seen' }]
+    }
+    return ops
+  }
   const inventory = messages.some((m) => m.role === 'user' && JSON.stringify(m.content).includes('核对本场道具'))
   const kit = inventory ? inventoryFixture(read, base) : null
-  const steps = inventory ? kit.steps : discuss ? [] : auto ? [
+  const film = messages.some((m) => m.role === 'user' && /旗讯.*12 ?秒/.test(JSON.stringify(m.content)))
+  const camera = userText.some((s) => s.includes('只改第三镜的机位'))
+  const letter = followFixture(read, base, userText, refs.at(-1)) ?? letterFixture(read, base, userText, resume)
+  const production = letter ?? (camera ? shotFixture(read,refs.findLast((r) => r.shot)) : film ? filmFixture(read,base) : messages.some((m) => m.role === 'user' && JSON.stringify(m.content).includes('试写关印剧本'))
+    ? productionFixture(read, base, messages)
+    : null)
+  const history = userText.some((s) => s.includes('编排车站的明暗线'))
+  const steps = history ? [
+    ['world_read',{}],
+    ['world_read',{script:true}],
+    ['world_edit',{base,objective:'编排明暗线剧本',changes:[
+      {op:'entity.put',kind:'thread',id:'ledger',name:'值班簿',profile:{阶段:'发端'}},
+      {op:'beat.put',id:'compare',title:'核对日期',threads:['正文','ledger'],
+        history:{format:1,kind:'scene',act:'station',heading:'内景 · 车站值班室 · 夜',present:['zhou'],
+          start:'车票摊在值班簿旁。', silent:true,steps:[
+            {id:'press',kind:'action',actor:'zhou',text:'周宁把车票压在值班簿上。'},
+            {id:'date',kind:'action',actor:'zhou',text:'他对齐两行日期，发现值班簿也比今天快了一天。'}
+          ],end:'车票盖住了值班员的签名。'},intent:'找出错印的车票',
+        choice:'核对值班簿',stakes:'错过交车时间',attempt:{id:'check',at:2,actor:'zhou'}},
+      {op:'beat.put',id:'erase',title:'未寄出的信',threads:['ledger'],
+        story:'值班员取走了夹在封底的信。',intent:'保守秘密',choice:'取信',stakes:'留下痕迹',
+        attempt:{id:'take-letter',at:3,actor:'clerk'}},
+      {op:'advance',to:2}
+    ]}],
+    ['world_read',{script:true,thread:'ledger',draft:read(2).draft}],
+    ['world_submit',{draft:read(2).draft}]
+  ] : production ? production.steps : inventory ? kit.steps : discuss ? [] : auto ? [
     ['world_read', {}],
     ['world_edit', {
       base, line: read(0).line, objective: '逆水行舟',
-      checks: spontaneous ? undefined : JSON.parse(auto.replaceAll('\\','').match(/checks:(\[\{.+?\}\])/)?.[1] ?? '[]'), changes: [scene(1)]
+      ...(spontaneous && { milestones: ['渡船逆流驶近灯塔'] }),
+      checks: spontaneous ? undefined : JSON.parse(auto.replaceAll('\\','').match(/checks:(\[\{.+?\}\])/)?.[1] ?? '[]'), changes: scene(1)
     }],
-    ['world_edit', { draft: read(1).draft, changes: [scene(2), scene(3)] }],
+    ['world_edit', { draft: read(1).draft, changes: [...scene(2), ...scene(3)],
+      ...(spontaneous && {
+        reached: [{ index: 1, beat: 'dock-3', step: 'turn', change: '渡船转向灯塔', wait: '岸上尚无人看见渡船' }]
+      })
+    }],
     ['world_submit', { draft: read(2).draft, pause: '聚焦渡船' }]
   ] : dossier ? [
     ['world_read', {}],
@@ -226,12 +297,14 @@ export const model = createServer(async (req, res) => {
       ]
     }],
     ['world_edit', { draft: read(1).draft, changes: [
-      { op: 'chapter.append', id: 'lantern', at: 10, actor: '沈澄', chapter: '北岸微光',
+      ...scriptedScene({ id: 'lantern', at: 10, actor: '沈澄', chapter: '北岸微光',
         detail: '陆七交还密信，沈澄决定带他一同出港。', relation: ['沈澄', '陆七', '同行'],
-        paragraphs: ['灯还亮着。沈澄把缆绳递给陆七，指了指北岸。'] },
-      { op: 'thread.step', id: 'code', actor: '岑遥', title: '截获密电', detail: '出现第三组不明呼号。',
-        origin: 'scene-lantern', thread: '密电', relation: ['岑遥', '沈澄', '通报'] },
-      { op: 'relation.put', item: { id: 'a3', from: 'character:罗岚', to: 'character:沈澄', label: '委托', ended: true, event: 'scene-lantern' } }
+        paragraphs: ['灯还亮着。沈澄把缆绳递给陆七，指了指北岸。'] }).slice(0,2),
+      { op: 'beat.put', id:'intercept', title:'截获密电', history:{format:1,kind:'note',text:'出现第三组不明呼号。'}, threads:['密电'], intent:'查清信号',choice:'岑遥尝试译电',stakes:'暴露行动',
+        attempt:{id: 'code', actor:'岑遥', at:10, fragment:{title:'截获密电', detail:'出现第三组不明呼号。',
+        offstage:true, origin:'scene-lantern',track:'密电',relation:['岑遥','沈澄','通报']}} },
+      { op: 'relation.put', item: { id: 'a3', from: 'character:罗岚', to: 'character:沈澄', label: '委托', ended: true, event: 'scene-lantern' } },
+      { op:'work.write', unit:'lantern', chapter:'北岸微光', paragraphs:['灯还亮着。沈澄把缆绳递给陆七，指了指北岸。'] }
     ] }],
     ['world_submit', { draft: read(2).draft }]
   ] :
@@ -252,8 +325,8 @@ export const model = createServer(async (req, res) => {
             {
               base,
               changes: [
-                {
-                  op: 'chapter.append',
+                ...scriptedScene({
+                  actor: '小满',
                   id: 'face',
                   chapter: '正面',
                   at: 4,
@@ -262,7 +335,7 @@ export const model = createServer(async (req, res) => {
                     '“你翻个面。”',
                     '小满抬手把手机翻了个面，惹得夏禾一阵笑。'
                   ]
-                }
+                })
               ]
             }
           ],
@@ -270,7 +343,7 @@ export const model = createServer(async (req, res) => {
         ]
       : resume
         ? [
-            ['world_read', JSON.parse(resume[1])],
+            ['world_read', { draft:resume.draft }],
             [
               'world_edit',
               {
@@ -292,8 +365,8 @@ export const model = createServer(async (req, res) => {
                 {
                   base,
                   changes: [
-                    {
-                      op: 'chapter.append',
+                    ...scriptedScene({
+                      actor: '陆七',
                       id: 'answer',
                       chapter: '第二章',
                       at: 12,
@@ -302,31 +375,32 @@ export const model = createServer(async (req, res) => {
                         '陆七承认，信角的蓝绳结是他打的。',
                         '她攥着信，直到窗外最后一盏灯也熄了。'
                       ]
-                    },
+                    }),
                     { op: 'promise.payoff', id: 'knot', quote: '蓝绳结是他打的' }
                   ]
                 }
               ],
               ['world_submit', { draft: read(2).draft }]
             ]
-          : sketch
+          : plan
             ? [
                 ['world_read', {}],
+                ['world_read', {sketch:plan.sketch}],
                 [
                   'world_simulate',
                   {
-                    base: sketch.base,
-                    draft: sketch.draft,
-                    until: sketch.until,
+                    base: sketch?.base,
+                    draft: sketch?.draft,
+                    until: sketch?.until,
                     paths: [
                       { id: '坦白', changes: beats },
-                      { id: '犹豫', changes: beats.slice(0, 2) }
+                      { id: '犹豫', changes: beats?.slice(0, 2) }
                     ]
                   }
                 ]
               ]
             : pinned
-              ? [['world_read', { selected: true }]]
+              ? [['world_read', { focus }]]
               : campus
                 ? [
                     ['world_read', {}],
@@ -373,10 +447,12 @@ export const model = createServer(async (req, res) => {
                           grounded,
                           { op: 'advance', to: 5 },
                           {
-                            op: 'passage.write',
-                            id: 'reply',
-                            event: 'borrow',
-                            text: '“借块橡皮。”小满把手伸向纸条。夏禾看了看她掌心的两块橡皮，把第三块放了上去。'
+                            op:'beat.put',id:'reply',threads:['正文'],intent:'取回纸条',choice:'借橡皮',stakes:'可能被发现',
+                            sources:['event:borrow'], scene:{show:['借橡皮'],goal:'呈现误会',stop:'橡皮交给小满'}
+                          },
+                          {
+                            op: 'work.write',unit:'reply',
+                            paragraphs:['“借块橡皮。”小满把手伸向纸条。夏禾看了看她掌心的两块橡皮，把第三块放了上去。']
                           }
                         ]
                       }
@@ -428,20 +504,32 @@ export const model = createServer(async (req, res) => {
                       {
                         base,
                         objective: '推进暗线并写出铁索声',
-                        checks: [{ kind: 'passage', id: page.id, contains: '铁索' }],
-                        changes: [
-                          { op: 'advance', to: read(1).at ?? 9 },
-                          { ...page, text: '灯芯微动。' }
-                        ]
+                        checks: [{ kind: 'passage', id: page.unit+'-1', contains: '铁索' }],
+                        changes: scriptedScene({id:page.unit,chapter:page.chapter,actor:'沈澄',at:read(1).at??9,paragraphs:['灯芯微动。']})
                       }
                     ],
                     ['world_edit', { draft: read(4).draft, changes: [page] }],
                     ['world_submit', { draft: read(5).draft }],
                     ...prior
                   ])
-  const [name, args] = steps[tools.length] ?? []
+  let [name, args] = steps[tools.length] ?? []
+  if (name === 'world_submit' && tools.some((_, i) => read(i).draft === args.draft && read(i).preflight)) {
+    const check = checks.get(args.draft)
+    if (!check) {
+      name = 'world_read'
+      args = { draft: args.draft, preflight: true }
+    } else {
+      const reasons = {
+        offstage: '场外人物暂未获得新的行动机会。',
+        relations: '当事人仍然按照原先的约定行动。',
+        effects: '短暂的接触没有改变事实或送达新的消息。'
+      }
+      args = { ...args, preflight: check.preflight }
+      for (const key of check.required) args[key] = reasons[key]
+    }
+  }
   const call = enabled && !!name
-  if (call && dossier && [2, 3].includes(tools.length) && model.listenerCount('savedStep'))
+  if (call && dossier && !checks.size && [2, 3].includes(tools.length) && model.listenerCount('savedStep'))
     await new Promise((resolve) => model.emit('savedStep', tools.length - 1, resolve))
   const firstResult =
     setting && resume && !revision
@@ -451,13 +539,16 @@ export const model = createServer(async (req, res) => {
         : firstStory
           ? read(0).base === 0 && read(2).status === 'pending'
           : null
-  const ok = inventory ? kit.ok :
+  const ok = history ? read(1).total===1 && read(3).total===2 && read(4).status==='pending' &&
+    JSON.stringify(messages).includes('世界剧本是世界历史的正文') &&
+    userText.join('\n').match(/当前创作倾向「通用」/g)?.length===1
+    : production ? production.ok : inventory ? kit.ok :
     discuss ? latestMode === '自动推进' && JSON.stringify(messages).includes('只讨论时不建稿') :
     spontaneous ? latestMode === '自动推进' && JSON.stringify(messages).includes('创作倾向仅补足未说明的偏好') &&
-      read(0).currentChapter?.paragraphs === 7 && read(1).status === 'validated' &&
+      read(0).currentChapter?.paragraphs === 7 && read(1).validation?.journey?.done === 0 && read(1).status === 'blocked' &&
       read(2).status === 'validated' && read(3).status === 'pending' :
     auto ? latestMode === '设定优先' && read(1).status === 'blocked' && read(2).status === 'validated' &&
-    read(3).status === 'pending' && auto.includes('接续末章') && auto.includes('沿河而上') :
+    read(3).status === 'pending' && auto.includes('接续末章') && userText.some((s) => s.includes('沿河而上')) :
     dossier ? read(3).status === 'pending' :
     (correction
       ? read(1).relations === 1 && read(2).changes?.removed?.total === 2 && read(3).status === 'pending'
@@ -469,7 +560,7 @@ export const model = createServer(async (req, res) => {
         : openWriting
           ? read(1).timeline?.some((e) => e.changes.港簿) && read(3).status === 'pending'
           : sketch
-            ? read(0).line === sketch.line && read(1).shared?.length === 2
+            ? read(0).line === sketch.line && read(2).shared?.length === 2
             : pinned
               ? read(0).selection?.ref === 'character:沈澄' && read(0).horizon === 9
               : campus
@@ -502,11 +593,11 @@ export const model = createServer(async (req, res) => {
         role: 'assistant',
         content: enabled
           ? ok
-            ? inventory ? '草稿中有二十件，试演卸下一件后余十九件。' : discuss ? '本轮只讨论，不改稿。' : spontaneous ? '已接续末章。' : sketch
+            ? letter ? letter.message : camera ? '已送审第三镜的低机位版本，其余三镜保留。' : film ? '《旗讯》剧本和分镜已合并送审。四镜共 12 秒，24 帧每秒。' : production ? '剧本与两份作品已送审。' : inventory ? '草稿中有二十件，试演卸下一件后余十九件。' : discuss ? '本轮只讨论，不改稿。' : spontaneous ? '已接续末章。' : sketch
               ? '两条候选已试演。'
               : pinned
                 ? '已核对沈澄在 T9 的关联。'
-                : correction
+                : history ? '明暗线剧本已送审。' : correction
                   ? '人物和关系移除稿已送审。'
                   : revision
                     ? '改写稿已送审。'

@@ -1,20 +1,21 @@
 // Each destination has one stable parent. Dynamic domains join the same index.
 export const sections = [
   ['activity', '概览'],
-  ['manuscript', '手稿'],
+  ['production', '创作'],
   ['atlas', '探索'],
   ['review', '审阅']
 ]
 export const tabs = {
   activity: [],
-  manuscript: [
-    ['manuscript', '正文'],
+  production: [
+    ['production', '剧本与作品'],
+    ['manuscript', '手稿'],
     ['promises', '伏笔']
   ],
   atlas: [
     ['atlas', '图谱'],
     ['network', '关系'],
-    ['threads', '暗线'],
+    ['threads', '故事线'],
     ['timeline', '时间线'],
     ['catalog', '资料库']
   ],
@@ -52,7 +53,7 @@ const labels = new Map([
   ...Object.values(tabs).flat(),
   ['atlas', '事件图谱'],
   ['network', '关系图谱'],
-  ['threads', '暗线进度'],
+  ['threads', '故事线进度'],
   ['people', '人物视角']
 ])
 
@@ -60,6 +61,7 @@ export function routeTitle(screen, panels) {
   if (!screen) return ''
   const { id, object, memory } = screen
   if (id === 'catalog' && object) return memory.title ?? '资料详情'
+  if (id === 'production' && memory.title) return memory.title
   if (id === 'review' && object) return '稿件详情'
   if (id === 'network' && memory.wide) return '关系沙盘'
   return labels.get(id) ?? panels.find((p) => p.id === id)?.title ?? '专题'
@@ -72,7 +74,7 @@ export function destinations(data) {
       [
         ['activity', '概览', '当前进度、人物动向与待办'],
         ['network', '关系图谱', '六类实体、势力交叉表与实时草稿'],
-        ['threads', '暗线进度', '并行演进、场外行动、补叙与关联场景'],
+        ['threads', '故事线进度', '明线、暗线、多线交汇、剧本与场外行动'],
         ['atlas', '事件图谱', '三维星图、局部关联与人物所知'],
         ['timeline', '时间线', '故事轨迹、场外行动、消息和来源']
       ]
@@ -80,6 +82,7 @@ export function destinations(data) {
     [
       '创作与资料',
       [
+        ['production', '剧本与作品', '读剧本、分镜和漫画，引用场次，核对剧情依据'],
         ['manuscript', '手稿', '分章阅读、选段、编辑与导出'],
         ['promises', '伏笔', '铺垫、回收与逾期'],
         ['catalog', '资料库', '实体档案、人物卡、地点、势力与参考素材'],
@@ -110,7 +113,8 @@ export function destinations(data) {
       [
         ['review', '提案', '查看差异、采纳或退回'],
         ['tasks', '任务', '恢复草稿、查看校验和送审'],
-        ['history', '记录', '追踪调用、版本与决定']
+        ['history', '记录', '追踪调用、版本与决定'],
+        ['exportProject', '导出工程', '备份全部世界线和草稿，在新会话导入工程']
       ]
     ]
   ]
@@ -122,8 +126,8 @@ export function destinations(data) {
     groups.push([
       title,
       data.panels
-        .filter((p) => !assigned.has(p.id) && placements.includes(p.placement) && p.rows?.length)
-        .map((p) => [p.id, p.title, p.rows.length + ' 条记录'])
+        .filter((p) => !assigned.has(p.id) && placements.includes(p.placement) && (p.count ?? p.rows?.length))
+        .map((p) => [p.id, p.title, (p.count ?? p.rows.length) + ' 条记录'])
     ])
   }
   return groups.filter(([, rows]) => rows.length)
@@ -132,9 +136,10 @@ export function destinations(data) {
 // The first visible result is the Enter target. Prefer a named page over a
 // match in another page's description, even when that group comes first.
 const aliases = {
-  manuscript: ['正文', '写作', '指定场数'],
+  manuscript: ['正文', '写作', '续写范围'],
+  production: ['剧本', '改编', '文风', '作品', '漫画', '分镜'],
   network: ['关系沙盘', ...networkViews.map(([, label]) => label)],
-  threads: ['暗线'],
+  threads: ['暗线', '明线', '多线', '故事线'],
   timeline: ['故事轨迹'],
   catalog: ['实体档案', '全部资料', '档案'],
   desk: ['世界线', '观测台', '世界线观测'],

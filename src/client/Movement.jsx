@@ -128,11 +128,23 @@ function Detail({ item, name, onObject, onScene, related }) {
       </div>
     ))
   const m = item.scene
+  const counts = item.proseChanges
+  const edits =
+    counts &&
+    [
+      counts.added && '新增正文 ' + counts.added + ' 段',
+      counts.revised && '改写正文 ' + counts.revised + ' 段',
+      counts.removed && '移除正文 ' + counts.removed + ' 段',
+      counts.linked && '调整关联或章节 ' + counts.linked + ' 段'
+    ]
+      .filter(Boolean)
+      .join(' · ')
   return (
     <>
       <div className="dwDeltaType" data-change={item.change}>
-        {item.change}
-        {item.event ? (m.hidden ? '场外事件' : '事件') : '正文'}　·　{outcome[m.status]}
+        {item.event
+          ? item.change + (m.hidden ? '场外事件' : '事件') + ' · ' + outcome[m.status]
+          : (edits || item.change + '正文') + ' · 事件未变'}
       </div>
       <strong>
         T{m.at}　{m.title}
@@ -148,7 +160,11 @@ function Detail({ item, name, onObject, onScene, related }) {
       )}
       {m.detail && <span>{m.detail}</span>}
       {m.scene && !related.some((l) => l.id === m.origin) && <span>关联场景　{m.scene}</span>}
-      {!!m.passages?.length && <small>正文第 {m.passages.join('、')} 段</small>}
+      {item.event && edits && <small>{edits}</small>}
+      {m.pageRange && <small>本场正文第 {m.pageRange} 段</small>}
+      {!item.event && counts?.removed > 0 && item.before?.pageRange && (
+        <small>原稿第 {item.before.pageRange} 段</small>
+      )}
       {onScene && <button onClick={() => onScene(item)}>查看场景 ↗</button>}
     </>
   )
@@ -323,7 +339,9 @@ export function Movement({ movement, caption = '本轮变化', onObject, onScene
           </button>
         )}
         <span>
-          {movement.from === movement.to ? 'T' + movement.to : 'T' + movement.from + ' → T' + movement.to}
+          {movement.from === movement.to
+            ? '世界 T' + movement.to
+            : 'T' + movement.from + ' → T' + movement.to}
         </span>
       </div>
       <div className="dwDeltaMode">
@@ -475,7 +493,7 @@ export function LiveMovement({ data, send, inspect, go }) {
         </button>
       )}
       {movement.moments.some((m) => m.after?.hidden) && (
-        <button onClick={() => go('threads')}>暗线进度 ↗</button>
+        <button onClick={() => go('threads')}>故事线进度 ↗</button>
       )}
       <button onClick={() => go('tasks', draft.task)}>回看步骤 ↗</button>
     </Movement>
@@ -520,7 +538,7 @@ export function ReviewMovement({ proposal, action, memory: screen, open, showEve
         memory={memory}
         onSelect={() => choose(null)}
         onObject={(ref, prior) => choose({ ref, prior })}
-        onScene={(m) => choose({ id: m.id, after: !!m.after })}
+        onScene={(m) => choose({ id: m.id, after: !!m.after && (m.event || m.change !== '移除') })}
       />
       {selected && (
         <div
@@ -555,7 +573,10 @@ export function ReviewMovement({ proposal, action, memory: screen, open, showEve
           {event && (
             <>
               <h3>
-                T{event.at} · {event.fragment?.title || event.id}
+                T{event.at} ·{' '}
+                {version.project.beats?.find((b) => b.sources.includes('event:' + event.id))?.title ||
+                  event.fragment?.title ||
+                  event.id}
               </h3>
               <p>{event.fragment?.detail}</p>
               {version.project.passages.map(

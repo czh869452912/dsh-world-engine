@@ -1,3 +1,4 @@
+import type { EventScene } from './eventScenes.js'
 import type { Outcome } from '../engine/index.js'
 
 // Entries have already been projected to the selected time and point of view.
@@ -11,12 +12,28 @@ export type Entry = {
   event?: Outcome
   recipients?: string[]
   positions?: Record<string, unknown>
+  scene?: EventScene
 }
-export type Target = { kind: 'person' | 'place'; name: string } | { kind: 'event'; entry: Entry }
+export type NodeKind = 'person' | 'place' | 'entity'
+export const nodeRef = (kind: NodeKind, name: string) =>
+  kind === 'entity' ? name : (kind === 'person' ? 'character:' : 'location:') + name
+export function nodeFor(ref: string): { kind: NodeKind; name: string } {
+  if (ref.startsWith('character:')) return { kind: 'person', name: ref.slice(10) }
+  if (ref.startsWith('location:')) return { kind: 'place', name: ref.slice(9) }
+  return { kind: 'entity', name: ref }
+}
+export type Target = { kind: NodeKind; name: string } | { kind: 'event'; entry: Entry }
 export type Link = { target: Target; caption: string; side: 0 | 1 }
 export function neighborhood(entries: Entry[]) {
   const people = new Map<string, Set<Entry>>()
   const sites = new Map<string, Set<Entry>>()
+  const entities = new Map<string, Set<Entry>>()
+  const labels = new Map<string, string>()
+  const namesByKind = { person: people, place: sites, entity: entities }
+  const title = (target: Target) =>
+    target.kind === 'event'
+      ? target.entry.name
+      : (labels.get(nodeRef(target.kind, target.name)) ?? target.name)
   const here = new Map<string, string>()
   const occupants = new Map<string, Set<string>>()
   const locations = new Map<Entry, Map<string, string>>()
@@ -37,6 +54,11 @@ export function neighborhood(entries: Entry[]) {
         if (!outgoing.has(id)) outgoing.set(id, new Map())
         outgoing.get(id)!.set(v, e.informedBy.includes(id) ? '知情行动' : '直接影响')
       }
+    }
+    for (const c of v.scene?.credits ?? []) {
+      labels.set(c.ref, c.name)
+      const node = nodeFor(c.ref)
+      include(namesByKind[node.kind], node.name, v)
     }
     for (const n of names(v)) include(people, n, v)
     for (const n of v.recipients ?? []) include(people, n, v)
@@ -90,7 +112,16 @@ export function neighborhood(entries: Entry[]) {
       for (const name of new Set([...names(v), ...changes.keys()])) {
         person(name, name === e?.actor ? '行动者' : (v.relation?.[2] ?? '人物'), 0)
       }
-      for (const who of v.recipients ?? []) if (!names(v).has(who)) person(who, '已收信', 1)
+      const attached = new Set([...names(v), ...changes.keys()])
+      for (const c of v.scene?.credits ?? []) {
+        const node = nodeFor(c.ref)
+        if (node.kind === 'person') {
+          if (attached.has(node.name)) continue
+          attached.add(node.name)
+        }
+        links.push({ target: node, caption: c.role, side: node.kind === 'person' ? 0 : 1 })
+      }
+      for (const who of v.recipients ?? []) if (!attached.has(who)) person(who, '已收信', 1)
       for (const [actor, site] of changes) if (site !== '在途') place(site, actor + ' · 位置')
       const index = entries.indexOf(v)
       for (const side of [0, 1] as const) {
@@ -99,14 +130,27 @@ export function neighborhood(entries: Entry[]) {
         const neighbor = entries[index + step]
         if (neighbor) event(neighbor, side === 0 ? '上一记录' : '下一记录', side)
       }
-    } else if (target.kind === 'person') {
+    } else if (target.kind === 'person' || target.kind === 'entity') {
       const name = target.name
-      const site = here.get(name)
+      const site = target.kind === 'person' ? here.get(name) : undefined
       if (site && site !== '在途') place(site, '当前位置')
       const seen = new Set<string>()
-      for (const v of [...(people.get(name) ?? [])].reverse()) {
-        event(v, v.track, 0)
-        if (!v.relation) continue
+      const ref = nodeRef(target.kind, name)
+      for (const v of [...(namesByKind[target.kind].get(name) ?? [])].reverse()) {
+        const credit = v.scene?.credits.find((c) => c.ref === ref)
+        event(v, credit?.role ?? v.track, 0)
+        for (const r of v.scene?.ties ?? []) {
+          if (r.from !== ref && r.to !== ref) continue
+          const other = r.from === ref ? r.to : r.from
+          if (seen.has(other)) continue
+          seen.add(other)
+          links.push({
+            target: nodeFor(other),
+            caption: (r.from === ref ? '→ ' : '← ') + (r.ended ? '解除 · ' : '') + r.label,
+            side: 1
+          })
+        }
+        if (v.scene || !v.relation) continue
         const [a, b, label] = v.relation
         if (a !== name && b !== name) continue
         const other = a === name ? b : a
@@ -114,10 +158,11 @@ export function neighborhood(entries: Entry[]) {
         seen.add(other)
       }
     } else {
-      for (const v of [...(sites.get(target.name) ?? [])].reverse()) event(v, '位置记录', 0)
+      for (const v of [...(sites.get(target.name) ?? [])].reverse())
+        event(v, v.scene?.credits.find((c) => c.ref === 'location:' + target.name)?.role ?? '位置记录', 0)
       for (const actor of occupants.get(target.name) ?? []) person(actor, '当前在场', 1)
     }
     return links
   }
-  return { people, sites, here, explore }
+  return { people, sites, entities, here, explore, title, namesByKind }
 }

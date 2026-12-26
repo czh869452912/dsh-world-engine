@@ -1,3 +1,4 @@
+import { Registry, selectDomains } from '../dist/services/world.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Library } from '../dist/project/store.js'
@@ -19,7 +20,8 @@ const shadow = {
   detail: '账页化成灰。'
 }
 async function fixture(t) {
-  const db = new Library(':memory:')
+  // Exercise pre-script books with the legacy story commands still enabled.
+  const db = new Library(':memory:', new Registry(selectDomains(['script'])))
   t.after(() => db.close())
   const tools = new Map()
   registerCompact(

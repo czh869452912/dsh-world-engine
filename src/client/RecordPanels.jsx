@@ -62,11 +62,15 @@ export function History({ trace, inspect, memory }) {
               版本记录
             </button>
           )}
-          <details>
-            <summary>调用信息</summary>
-            <small>会话 {v.session}</small>
-            {v.call && <small>调用 {v.call}</small>}
-          </details>
+          {v.session ? (
+            <details>
+              <summary>调用信息</summary>
+              <small>会话 {v.session}</small>
+              {v.call && <small>调用 {v.call}</small>}
+            </details>
+          ) : (
+            <small>来自工程包</small>
+          )}
         </article>
       ))}
     </section>
