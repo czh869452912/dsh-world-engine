@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto'
+import { editTask } from '../../application/tasks.js'
+import { sessionStep, type Target } from './journal.js'
 import { applyBatch } from '../../application/operations.js'
 import { changedBasis, productionIssues } from '../../project/productionReview.js'
 import { readableBlocks, matchesPages } from '../../project/script.js'
@@ -41,6 +43,29 @@ export const proposeProject = (f: Flow, label: string, project: Project) =>
   propose(f, label, { op: 'propose', project })
 export const proposeProduction = (f: Flow, label: string, changes: object[]) =>
   propose(f, label, { op: 'production', changes })
+
+// Multi-step repairs must keep the author's existing checks and never
+// auto-accept fresh provenance for an old result.
+export function productionStep(f: Flow, label: string, operations: object[], draft?: Target) {
+  current(f)
+  if (draft) {
+    const row = sessionStep(f, draft)
+    if (!row || row.latest !== draft.step || row.base !== f.base || row.proposal)
+      throw Error('草稿已变，请重新选择最新一步')
+  }
+  const { task, step } = editTask(
+    f.db,
+    f.book,
+    {
+      base: f.base,
+      ...(draft ?? { task: randomUUID(), step: 0, objective: clip(label, 150) }),
+      operations
+    },
+    true,
+    f.session
+  )
+  return f.finish('已保存草稿，请核对关联内容', { kind: 'proof', step: 'summary', target: { task, step } })
+}
 
 type Affected = { work: string; unit: string }
 type Impact = { label: string; changes: object[]; units: Affected[] }

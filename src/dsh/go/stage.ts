@@ -3,7 +3,7 @@ import { historyGaps, senses, storyText } from '../../project/history.js'
 import { beat as beatSchema, type Beat, type History, type HistoryStep } from '../../project/model.js'
 import { perspectiveNames } from '../../project/preferences.js'
 import { scriptIndex } from '../../project/script.js'
-import { current, proposeProduction } from './proposals.js'
+import { current, productionStep, proposeProduction } from './proposals.js'
 import {
   button,
   buttons,
@@ -124,6 +124,9 @@ function sceneProblems(edit: StageEdit, index: ReturnType<typeof scriptIndex>) {
 function refresh(s: StageEdit) {
   const h = s.beat.history
   h.silent = !h.steps.some((x) => x.kind === 'dialogue')
+}
+function adaptations(s: Screen | Flow, beat: string) {
+  return current(s).project.works?.flatMap((w) => w.units.filter((u) => u.beats.includes(beat))) ?? []
 }
 export function stageView(s: Screen, p: Extract<Page, { kind: 'stage' }>) {
   const edit = s.edits.stage
@@ -286,6 +289,7 @@ export function stageView(s: Screen, p: Extract<Page, { kind: 'stage' }>) {
     )
   }
   if (p.step === 'review') {
+    const linked = adaptations(s, b.id).length
     const labels = new Map(entities.map((x) => [x.kind + ':' + x.id, x.name]))
     const text = [
       b.title,
@@ -314,11 +318,18 @@ export function stageView(s: Screen, p: Extract<Page, { kind: 'stage' }>) {
       '核对现场',
       gap.length ? note(gap.join(' · '), 'warn') : note('结构齐备。人物感知仍需逐一核对。'),
       ...prose(s, p, text),
+      !!linked && note('已有 ' + linked + ' 场引用本节点。先保存草稿，核对取材和原稿后再送审。'),
       buttons(
         button('继续编辑', s.goto(main)),
-        button('送审阶段稿', s.action({ op: 'stage', step: 'save', draft: true }))
+        !linked && button('送审阶段稿', s.action({ op: 'stage', step: 'save', draft: true }))
       ),
-      !gap.length && buttons(button('送审完整现场', s.action({ op: 'stage', step: 'save', draft: false })))
+      !gap.length &&
+        buttons(
+          button(
+            linked ? '保存草稿并复核' : '送审完整现场',
+            s.action({ op: 'stage', step: 'save', draft: false })
+          )
+        )
     )
   }
   if (p.step === 'steps')
@@ -589,6 +600,7 @@ function save(f: Flow, edit: StageEdit, draft: boolean) {
   const parsed = beatSchema.parse({ ...b, history: { ...h, stage: draft ? 'draft' : undefined } })
   const { version, ...next } = parsed
   const label = (draft ? '现场阶段稿' : '修订现场') + ' · ' + (b.title ?? b.id)
+  const submit = adaptations(f, b.id).length ? productionStep : proposeProduction
   // Retain version-checked, step-only edits where no other field changed.
   if (original?.history?.kind === 'scene' && parsed.history?.kind === 'scene') {
     const prior = original.history.steps ?? []
@@ -603,10 +615,10 @@ function save(f: Flow, edit: StageEdit, draft: boolean) {
           : [{ op: 'beat.step', id: b.id, version, step: x.id, replace: x }]
       )
       if (!changes.length) throw Error('现场尚无改动')
-      if (changes.length <= 20) return proposeProduction(f, label, changes)
+      if (changes.length <= 20) return submit(f, label, changes)
     }
   }
-  return proposeProduction(f, label, [{ op: 'beat.put', ...next }])
+  return submit(f, label, [{ op: 'beat.put', ...next }])
 }
 export function stageAction(f: Flow, c: StageCommand) {
   if (c.step === 'open') return begin(f, c)
