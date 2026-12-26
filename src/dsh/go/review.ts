@@ -23,6 +23,18 @@ import {
   type Screen
 } from './ui.js'
 
+const topics: Record<string, string> = { offstage: '场外', relations: '关系', effects: '事实与消息' }
+export function reviewRecord(s: Desk, request: string) {
+  const notes = s.db.reviewNotes(request)
+  return (
+    notes &&
+    Object.entries(notes)
+      .filter(([key, value]) => topics[key] && value)
+      .map(([key, value]) => topics[key] + '　' + value)
+      .join('\n')
+  )
+}
+
 export function submission(s: Desk, request: string) {
   const record = s.pending.find((item) => item.request === request)
   if (!record || (record.call && s.db.submitted(s.book, s.session, record.call) !== request)) return
@@ -192,6 +204,8 @@ export function review(s: Screen, page: ReviewPage) {
     const detail = diff.rows[page.detail]
     return frame(s, detail.title, caption(detail.kind + '　' + info), ...prose(s, page, detail.text))
   }
+  const notes = reviewRecord(s, request)
+  if (notes && page.detail === -1) return frame(s, '剧情复核意见', caption(info), ...prose(s, page, notes))
   const pause = s.db.pauseReason(request)
   const confirm = (verdict: 'approve' | 'revise' | 'reject') => s.goto({ kind: 'confirm', verdict, request })
   const readable =
@@ -207,6 +221,7 @@ export function review(s: Screen, page: ReviewPage) {
     !!locks.length && note('涉及已锁定锚点　' + locks.map((x) => x.title).join('、'), 'warn'),
     !!item.review.stale.length && note('正文引用需要修复，请退回修订。', 'bad'),
     !!pause && note('暂缓原因　' + String(pause)),
+    !!notes && buttons(button('查看复核意见', s.goto({ kind: 'review', request, detail: -1 }))),
     heading('变更摘要 · ' + diff.rows.length + ' 项'),
     caption('涉及' + (diff.fields.join('、') || '推演记录') + '。点按条目查看详情。'),
     ...pages(

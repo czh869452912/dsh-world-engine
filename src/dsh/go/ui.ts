@@ -1,5 +1,6 @@
 import type { JournalPage } from './journal.js'
 import type { Library } from '../../project/store.js'
+import type { ProofPage, ProofCommand } from './proof.js'
 import type { RelationsPage, RelationsCommand } from './relations.js'
 import type { DossierPage, DossierCommand } from './dossier.js'
 import type { WritingMode } from '../../project/preferences.js'
@@ -19,6 +20,7 @@ export type Sample = boolean | 'tide' | 'campus' | 'pact'
 export type Verdict = 'approve' | 'reject' | 'revise'
 export type Source = { request: string } | { task: string; step: number }
 export type Page = (
+  | ProofPage
   | JournalPage
   | ImpactPage
   | RelationsPage
@@ -43,6 +45,7 @@ export type Page = (
 ) & { offset?: number; part?: number }
 
 export type Command =
+  | ProofCommand
   | ImpactCommand
   | RelationsCommand
   | DossierCommand

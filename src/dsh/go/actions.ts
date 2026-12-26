@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { proofAction } from './proof.js'
 import { sessionStep } from './journal.js'
 import { relationsAction } from './relations.js'
 import { dossierAction } from './dossier.js'
@@ -151,6 +152,8 @@ export class Navigation {
     }
     const flow: Flow = { ...s, read, run, go, finish }
     switch (cmd.op) {
+      case 'proof':
+        return proofAction(flow, cmd)
       case 'impact':
         return impactAction(flow, cmd)
       case 'relations':

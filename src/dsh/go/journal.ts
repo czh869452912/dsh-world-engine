@@ -1,5 +1,5 @@
 import { candidate } from '../../application/tasks.js'
-import { differences } from './review.js'
+import { differences, reviewRecord } from './review.js'
 import {
   button,
   buttons,
@@ -30,17 +30,6 @@ const labels = { accepted: '已采纳', rejected: '已退回', pending: '待审'
 const status = (s: Desk, t: Task) =>
   t.status ? labels[t.status] : t.base !== s.base ? '已过期' : t.passed ? '校验通过' : '待修订'
 const at = (version: number) => (version ? '基于 v' + version : '首稿')
-const topics: Record<string, string> = { offstage: '场外', relations: '关系', effects: '事实与消息' }
-export function reviewRecord(s: Desk, request: string) {
-  const notes = s.db.reviewNotes(request)
-  return (
-    notes &&
-    Object.entries(notes)
-      .filter(([key, value]) => topics[key] && value)
-      .map(([key, value]) => topics[key] + '　' + value)
-      .join('\n')
-  )
-}
 
 export function journalView(s: Screen, p: Extract<Page, { kind: 'journal' }>) {
   const { db, book, session } = s
@@ -121,6 +110,14 @@ export function journalView(s: Screen, p: Extract<Page, { kind: 'journal' }>) {
         !!visible && button('通读这份稿件', s.goto({ kind: 'reader', source, archive: true }))
       ),
     !!reviewed && buttons(button('打开审阅', s.goto({ kind: 'review', request: request! }))),
+    !!current &&
+      !request &&
+      buttons(
+        button(
+          '校验与送审',
+          s.goto({ kind: 'proof', step: 'summary', target: { task: task.task, step: task.step } })
+        )
+      ),
     !!current &&
       (!request || task.status === 'rejected') &&
       buttons(button('引用草稿修订', s.action({ op: 'resume', task: task.task, step: task.step }))),
