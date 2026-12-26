@@ -1,9 +1,15 @@
 import { Library } from '../dist/project/store.js'
 import { registerGo } from '../dist/dsh/go/index.js'
 import assert from 'node:assert/strict'
+import { resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { binding } from '../dist/dsh/binding.js'
 import { registerCompact } from '../dist/dsh/compact.js'
 import { checked } from './preflight-fixture.mjs'
+
+const sdk = process.env.DSH_GO_ROOT
+  ? await import(pathToFileURL(resolve(process.env.DSH_GO_ROOT, 'sdk/plugin-kit/lib/view-check.js')).href)
+  : null
 
 // Run the shipped tools against a disposable library, without a model.
 export function compactCalls(db, session, callId = 'go-submit') {
@@ -18,10 +24,12 @@ export function compactCalls(db, session, callId = 'go-submit') {
     const tool = tools.get(name)
     const output = await tool.execute(args, {
       name,
+      signal: new AbortController().signal,
       agent: { session: { id: session } },
       callId: name === 'world_submit' ? callId : name
     })
-    return JSON.parse(output)
+    // The sketch prompt is intentionally plain text, other outputs are JSON.
+    return args.sketch ? output : JSON.parse(output)
   }
   return { call, tools }
 }
@@ -96,6 +104,14 @@ export function fixture(t) {
     const view = (id = 'world') => {
       const tree = handlers.get(id).view(scope)
       const raw = JSON.stringify(tree)
+      if (sdk) {
+        const { issues } = sdk.checkView(tree, { budget: 'panel', data: {} })
+        assert.deepEqual(
+          issues.filter((x) => x.kind !== 'note' || !x.message.includes('对比度')),
+          [],
+          tree.title
+        )
+      }
       assert.ok(Buffer.byteLength(raw) < (id === 'world' ? 32768 : 12288))
       assert.doesNotMatch(raw, /当前内容已变化/)
       return tree

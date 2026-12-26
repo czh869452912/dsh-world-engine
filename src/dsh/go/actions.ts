@@ -4,6 +4,7 @@ import { dispatch } from '../remote.js'
 import { submission } from './review.js'
 import { clip, home, type Command, type Desk, type Page, type Screen, type Flow, type Effect } from './ui.js'
 import { lineAction } from './lines.js'
+import { sketchAction } from './sketch.js'
 import { revisionText, workbench } from './workbench.js'
 
 export type { Effect } from './ui.js'
@@ -51,7 +52,11 @@ export class Navigation {
           page.kind === 'events' &&
           prior.lane === page.lane &&
           prior.event === page.event) ||
-        ['queue', 'shelf', 'lines', 'versions', 'confirm'].includes(page.kind) ||
+        (prior.kind === 'report' &&
+          page.kind === 'report' &&
+          prior.path === page.path &&
+          (prior.frame === undefined) === (page.frame === undefined)) ||
+        ['sketch', 'queue', 'shelf', 'lines', 'versions', 'confirm'].includes(page.kind) ||
         JSON.stringify({ ...prior, part: undefined, offset: undefined }) ===
           JSON.stringify({ ...page, part: undefined, offset: undefined }))
     if (!replace) this.history = [...this.history.slice(-19), prior]
@@ -64,6 +69,20 @@ export class Navigation {
     if (this.version && this.version !== version) this.open()
     this.version = version
     if (!this.form) this.reset()
+  }
+
+  progress(s: Desk) {
+    const p = this.page
+    if (
+      p.kind !== 'report' ||
+      p.path !== undefined ||
+      p.frame !== undefined ||
+      s.book === '' ||
+      this.version !== JSON.stringify([s.book, s.base])
+    )
+      return
+    const status = s.db.sketchProgress(s.session, s.book, p.source, p.task)
+    return status?.report?.attempt ?? status?.cursor ?? 'waiting'
   }
 
   render(s: Desk) {
@@ -109,6 +128,8 @@ export class Navigation {
     switch (cmd.op) {
       case 'line':
         return lineAction(flow, cmd)
+      case 'sketch':
+        return sketchAction(flow, cmd)
       case 'back':
         this.page = this.history.pop() ?? home
         this.reset()

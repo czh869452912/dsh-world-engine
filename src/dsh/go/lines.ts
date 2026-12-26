@@ -59,12 +59,12 @@ export type LinePage =
   | { kind: 'compare'; source: string; other?: string; detail?: number }
   | Design
   | Trial
-  | { kind: 'previewLine'; input: Recipe; token: string }
+  | { kind: 'previewLine'; input: Recipe; token: string; attempt?: string }
 export type LineCommand = { op: 'line' } & (
   | { step: 'observe'; lens: Lens; maxTime: number; maxCut: number }
   | { step: 'prepare'; plan: Design }
   | { step: 'trial'; plan: Trial; index: number }
-  | { step: 'publish'; input: Recipe; token: string }
+  | { step: 'publish'; input: Recipe; token: string; attempt?: string }
 )
 const version = (v: View) => v.project.branch + ' v' + (v.base + 1)
 const nameOf = (v: View, id: string) =>
@@ -548,9 +548,9 @@ function trials(s: Desk, plan: Trial) {
   )
 }
 
-export function previewLine(f: Flow, input: Recipe) {
+export function previewLine(f: Flow, input: Recipe, attempt?: string) {
   const { token } = planLines(f.db, f.book, input)
-  return f.go({ kind: 'previewLine', input, token })
+  return f.go({ kind: 'previewLine', input, token, attempt })
 }
 
 export function lineView(s: Screen, page: Extract<Page, LinePage>) {
@@ -599,7 +599,12 @@ export function lineView(s: Screen, page: Extract<Page, LinePage>) {
       caption(version(origin) + (incoming ? ' × ' + version(incoming) : '')),
       ...prose(s, page, detail),
       note('确认后新增 ' + summaries.length + ' 条世界线。原版本和当前创作线保持不变。', 'warn'),
-      buttons(button('确认创建世界线', s.action({ op: 'line', step: 'publish', input: r, token })))
+      buttons(
+        button(
+          '确认创建世界线',
+          s.action({ op: 'line', step: 'publish', input: r, token, attempt: page.attempt })
+        )
+      )
     )
   }
   const v = s.db.ancestor(s.book, page.source)
@@ -709,6 +714,11 @@ export function lineAction(f: Flow, cmd: LineCommand) {
       })
     }
     case 'publish':
+      if (cmd.input.kind === 'trial' && cmd.input.draft) {
+        const current = f.db.sketch(f.session, f.book, cmd.input.source, cmd.input.draft.split('@')[0])
+        if (!cmd.attempt || current?.report?.attempt !== cmd.attempt)
+          throw Error('试演结果已更新，请重新核对')
+      }
       f.run({ op: 'linePlan', book: f.book, recipe: cmd.input, token: cmd.token })
       return f.finish('已创建，仍在原线创作', { kind: 'lines' })
   }

@@ -4,6 +4,7 @@ import { events, people } from './knowledge.js'
 import { reader, reference } from './reader.js'
 import { review } from './review.js'
 import { lineView } from './lines.js'
+import { sketchView } from './sketch.js'
 import {
   button,
   buttons,
@@ -171,6 +172,7 @@ function lines(s: Screen, page: Page) {
   return frame(
     s,
     '世界线与版本',
+    s.base > 0 && buttons(button('规划推演', s.goto({ kind: 'sketch', nodes: [] }))),
     ...pages(
       s,
       page,
@@ -215,6 +217,9 @@ function compose(s: Screen) {
 export function workbench(s: Screen, page: Page) {
   if (!s.book) return library(s, page)
   switch (page.kind) {
+    case 'sketch':
+    case 'report':
+      return sketchView(s, page)
     case 'version':
     case 'observe':
     case 'compare':

@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { campus } from '../dist/sample/campus.js'
 import { mind } from '../dist/engine/index.js'
-import { fixture, findAction } from './go-fixture.mjs'
+import { fixture, findAction, compactCalls } from './go-fixture.mjs'
 
 function setup(t, late = false) {
   const f = fixture(t)
@@ -29,6 +29,62 @@ function setup(t, late = false) {
   pick()
   return { ...f, book, source, pick }
 }
+
+test('Go sketches stay session scoped, replay only elapsed frames and save a checked path', async (t) => {
+  const { tap, db, book, text, source } = setup(t)
+  tap('创作台')
+  tap('世界线与版本')
+  tap('规划推演')
+  tap('添加目标')
+  tap('行动人')
+  tap('小满')
+  tap('加入草图', { title: '走到操场', at: '5' })
+  tap('添加目标')
+  tap('接续')
+  tap('走到操场')
+  assert.match(tap('加入草图', { title: '说清误会', at: '5' }).toast, /整数/)
+  tap('加入草图', { title: '说清误会', at: '7' })
+  tap('保存推演草图', { intent: '克制一些' })
+  const link = tap('引用到对话试演')
+  assert.ok(link.insert)
+  assert.equal(link.command, undefined)
+  const args = JSON.parse(link.insert.split('\n')[1])
+  const { call } = compactCalls(db, 'a')
+  assert.match(await call('world_read', args), /克制一些/)
+  db.bind('b', book)
+  await assert.rejects(compactCalls(db, 'b').call('world_read', args), /原会话|过期/)
+  const saved = db.sketch('a', book, source.request, args.sketch)
+  const ops = saved.plan.nodes.map((n) => ({
+    op: 'event.put',
+    item: {
+      id: 'beat-' + n.key,
+      at: n.at,
+      ...(n.actor && { actor: n.actor }),
+      ...(n.parent && { after: ['beat-' + n.parent] }),
+      fragment: { title: n.title, track: '正文', detail: n.title }
+    }
+  }))
+  await call('world_simulate', {
+    draft: args.sketch + '@1',
+    base: 1,
+    until: 7,
+    paths: [
+      { id: '正面', changes: ops },
+      { id: '沉默', changes: ops.slice(0, 1) }
+    ]
+  })
+  tap('回放分歧')
+  assert.doesNotMatch(text(), /说清误会/)
+  tap('下一步')
+  assert.match(text(), /说清误会/)
+  tap('返回')
+  tap('正面')
+  tap('预览新分支', { name: '约定' })
+  assert.equal(db.lines(book).length, 1)
+  tap('确认创建世界线')
+  assert.equal(db.head(db.lines(book)[1].book).through, 7)
+  assert.equal(db.head(book).request, source.request)
+})
 
 test('Go observation respects both disclosure and delayed delivery', (t) => {
   const { tap, text, db, book, source } = setup(t, true)

@@ -181,7 +181,16 @@ export function registerGo(
             // author's keyboard, selection or scroll position on this page.
             const stamp =
               s && s.book
-                ? JSON.stringify([s.book, s.base, s.title, s.branch, s.mode, s.pending, s.draft])
+                ? JSON.stringify([
+                    s.book,
+                    s.base,
+                    s.title,
+                    s.branch,
+                    s.mode,
+                    s.pending,
+                    s.draft,
+                    id === panel && states.get(s.session)?.progress(s)
+                  ])
                 : token
             if (previous === undefined) emit({})
             else if (stamp !== displayed) go.refresh(id, { sessionId: scope.sessionId })
