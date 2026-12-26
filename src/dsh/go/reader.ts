@@ -1,3 +1,5 @@
+import { filmMarkdown } from '../../project/film.js'
+import { sessionStep } from './journal.js'
 import { candidate } from '../../application/tasks.js'
 import { unitTitle } from '../../project/chronology.js'
 import { storyText } from '../../project/history.js'
@@ -25,8 +27,10 @@ function snapshot(s: Screen, source: Reading['source'], archive?: boolean) {
     if (!s.pending.some((p) => p.request === source.request)) return
     const view = s.db.read(source.request)
     if (view.book === s.book && view.status === 'pending') return view
-  } else if (s.draft?.task === source.task && s.draft.step === source.step && !s.draft.proposal) {
-    return candidate(s.db, s.book, source.task, source.step)
+  } else {
+    const r = sessionStep(s, source)
+    if (r && r.latest === source.step && r.base === s.base && !r.proposal)
+      return candidate(s.db, s.book, source.task, source.step)
   }
 }
 
@@ -99,10 +103,18 @@ export function reader(s: Screen, page: Reading) {
     entries = work.units.map((u, i) => ({
       title: i + 1 + '　' + unitTitle(u, index.beats),
       detail: u.result ? u.result.blocks?.[0]?.text || '已有成稿' : '尚未成稿',
-      read: () =>
-        readableBlocks(p, work, u)
-          .map((b) => [b.text, b.caption].filter(Boolean).join('\n'))
-          .join('\n\n'),
+      read: () => {
+        const rows = readableBlocks(p, work, u)
+        if (work.module === 'screenplay' || work.module === 'storyboard')
+          return filmMarkdown(rows, u.spec?.fps, true)
+        return rows
+          .map((b, pos) =>
+            [work.module === 'comic' && '第 ' + (pos + 1) + ' 格', b.text, b.caption]
+              .filter(Boolean)
+              .join('\n')
+          )
+          .join('\n\n')
+      },
       context: { scene: { work: work.id, unit: u.id }, manuscript: true }
     }))
   }
@@ -140,6 +152,19 @@ export function reader(s: Screen, page: Reading) {
         .join('　')
     ),
     ...prose(s, page, current.read()),
+    !source &&
+      section?.startsWith('work/') &&
+      buttons(
+        button(
+          '查看场次编排',
+          s.goto({
+            kind: 'studio',
+            step: 'scene',
+            work: section.slice(5),
+            unit: works.find((w) => 'work/' + w.id === section)!.units[item].id
+          })
+        )
+      ),
     section === 'main' &&
       !source &&
       buttons(

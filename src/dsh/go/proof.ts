@@ -99,6 +99,8 @@ export function proofView(s: Screen, p: Extract<Page, { kind: 'proof' }>) {
         ready ? 'info' : 'warn'
       ),
       ...(detail ? prose(s, p, detail) : []),
+      !!r.writingTargets?.length &&
+        buttons(button('草稿作品与授权', s.goto({ kind: 'studio', step: 'library', draft: target }))),
       !!r.suggestions &&
         buttons(button('核对候选引文', s.goto({ kind: 'proof', target, step: 'quotes', selected: [] }))),
       !!r.confirmation && buttons(button('复核原稿依据', s.goto({ kind: 'proof', target, step: 'retain' }))),

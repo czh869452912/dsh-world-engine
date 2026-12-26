@@ -1,5 +1,6 @@
 import type { JournalPage } from './journal.js'
 import type { Library } from '../../project/store.js'
+import type { StudioPage, StudioCommand } from './studio.js'
 import type { LensPage, LensCommand } from './lens.js'
 import type { AnchorsPage, AnchorsCommand } from './anchors.js'
 import type { CluesPage, CluesCommand } from './clues.js'
@@ -24,6 +25,7 @@ export type Sample = boolean | 'tide' | 'campus' | 'pact'
 export type Verdict = 'approve' | 'reject' | 'revise'
 export type Source = { request: string } | { task: string; step: number }
 export type Page = (
+  | StudioPage
   | LensPage
   | AnchorsPage
   | CluesPage
@@ -53,6 +55,7 @@ export type Page = (
 ) & { offset?: number; part?: number }
 
 export type Command =
+  | StudioCommand
   | LensCommand
   | AnchorsCommand
   | CluesCommand
@@ -232,10 +235,13 @@ export function pages<T>(
   ]
 }
 
+const pageSize = 1600
+export const lastPart = (page: Page, text: string) =>
+  ((page.part ?? 0) + 1) * pageSize >= Array.from(text).length
 export function prose(s: Screen, page: Page, text: string): Block[] {
   if (!text.trim()) return [caption('暂无内容')]
   const chars = Array.from(text)
-  const size = 1600
+  const size = pageSize
   const count = Math.ceil(chars.length / size)
   const part = Math.min(page.part ?? 0, count - 1)
   return [

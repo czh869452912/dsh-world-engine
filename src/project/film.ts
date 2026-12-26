@@ -28,21 +28,23 @@ export function lineLabel(person: { speaker: string; cue?: string }) {
 
 // Public scene and shot numbers are part of the output. Keep internal unit
 // IDs, planning notes and coverage requirements out of this portable text.
-export function filmMarkdown(rows: Readonly<Blocks>, fps?: number) {
+export function filmMarkdown(rows: Readonly<Blocks>, fps?: number, plain = false) {
+  const speaker = (person: Parameters<typeof lineLabel>[0]) =>
+    plain ? lineLabel(person) : '**' + lineLabel(person) + '**'
   const ranges = shotRanges(rows, fps)
   return rows
     .map(({ text, caption, part, shot, seconds }, i) => {
       switch (part?.type) {
         case 'heading':
           return (
-            '## ' +
+            (plain ? '' : '## ') +
             [part.scene, part.setting, text, part.time].join('　') +
             '\n\n' +
             (part.cast.length ? '出场　' + part.cast.join('、') : '空镜') +
             (part.silent ? '　·　无对白' : '')
           )
         case 'dialogue':
-          return '**' + lineLabel(part) + '**　' + text
+          return speaker(part) + '　' + text
         case 'sound':
           return '声音　' + text
         case 'end':
@@ -53,7 +55,7 @@ export function filmMarkdown(rows: Readonly<Blocks>, fps?: number) {
       const { start, end, from, to } = ranges[i]
       const frames = from === undefined ? '' : ' · F' + from + '–' + (to! - 1)
       return [
-        '### ' +
+        (plain ? '' : '### ') +
           (shot?.id ?? '镜头 ' + (i + 1)) +
           ' · ' +
           start +
@@ -66,7 +68,7 @@ export function filmMarkdown(rows: Readonly<Blocks>, fps?: number) {
         shot && shot.framing + '　' + shot.camera,
         shot && '调度　' + shot.blocking,
         text,
-        ...(shot?.dialogue?.map((d) => '**' + lineLabel(d) + '**　' + d.line) ?? []),
+        ...(shot?.dialogue?.map((d) => speaker(d) + '　' + d.line) ?? []),
         caption && '声音　' + caption,
         shot?.poses?.map((p) => 'F' + (p.frame + (from ?? 0)) + ' ' + p.pose).join('　'),
         shot && '衔接　' + shot.cut
