@@ -382,6 +382,11 @@ nav [aria-pressed='true'] {
   text-align: center;
   padding: 2px 10px 10px;
 }
+/* Go can extend the WebView beneath Android's gesture indicator while
+   reporting a zero safe area. Keep the bottom row clear in both cases. */
+footer {
+  padding-bottom: max(12px, env(safe-area-inset-bottom, 0px));
+}
 @media (min-width: 760px) {
   main {
     display: grid;
@@ -441,7 +446,7 @@ nav [aria-pressed='true'] {
     margin-bottom: 2px;
   }
   #detail {
-    padding-bottom: 4px;
+    padding-bottom: 10px;
   }
   #contacts {
     padding: 2px 0;

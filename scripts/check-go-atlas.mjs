@@ -75,6 +75,10 @@ try {
     await page.screenshot({ path: join(out, name + '.png') })
   }
   const node = page.locator('#chart g[role="button"]').first()
+  const checkInset = async () => {
+    const box = await page.locator('#open').boundingBox()
+    assert.ok(box && box.y + box.height + 20 <= page.viewportSize().height, 'keep gesture bar clear')
+  }
   await node.waitFor()
   await page.locator('#source').selectOption('follow')
   await page.waitForFunction(() => document.getElementById('source').value === 'follow')
@@ -85,6 +89,7 @@ try {
   await node.tap()
   await page.locator('#detail').waitFor()
   assert.equal(await page.locator('#name').textContent(), data.nodes[0].name)
+  await checkInset()
   await shot('atlas-detail')
   await page.locator('#focus').tap()
   await page.locator('#overview').waitFor()
@@ -123,6 +128,10 @@ try {
   assert.equal(data.query, '沈澄')
   await page.setViewportSize({ width: 320, height: 550 })
   await shot('atlas-small')
+  await node.tap()
+  await page.locator('#detail').waitFor()
+  await checkInset()
+  await page.locator('#close').tap()
   await page.locator('#fit').tap()
   await page.locator('#mode').tap()
   await page.locator('[data-layer="events"]').tap()
