@@ -1,4 +1,5 @@
 import { templates } from '../../project/dossier.js'
+import { memberships } from '../../plugins/society.js'
 import type { Library } from '../../project/store.js'
 import { clip } from './ui.js'
 
@@ -17,9 +18,11 @@ export function mentions(db: Library, session: string, query: string): Mention[]
   const base = h.base + 1
   const q = query.trim().toLowerCase()
   const buckets: Mention[][] = [[], [], []]
+  const seen = new Set<string>()
   function add(type: string, kind: string, id: string, title: string, aliases: string[] = []) {
     const ref = type + ':' + id
-    if (unsafe.test(ref)) return
+    if (seen.has(ref) || unsafe.test(ref)) return
+    seen.add(ref)
     const names = [id, ref, title, ...aliases].map((x) => x.toLowerCase())
     const rank =
       !q || names.includes(q)
@@ -40,9 +43,20 @@ export function mentions(db: Library, session: string, query: string): Mention[]
     })
   }
   for (const e of h.project.entities ?? []) add(e.kind, templates[e.kind].title, e.id, e.name, e.aliases)
+  for (const f of memberships(h.project)) {
+    add('faction', '势力', f.id, f.id)
+    for (const m of f.members)
+      if (m.at <= h.through && h.through <= m.until) add('character', '人物', m.actor, m.actor)
+  }
+  for (const e of h.events) {
+    if (e.at > h.through) continue
+    if (e.actor) add('character', '人物', e.actor, e.actor)
+    if (e.fragment?.track && e.fragment.track !== '正文')
+      add('thread', '故事线', e.fragment.track, e.fragment.track)
+  }
   for (const b of h.project.beats ?? []) add('beat', '剧本', b.id, b.title ?? b.id)
   for (const e of h.events)
-    if (e.at <= h.through)
+    if (e.at <= h.through && (q || e.fragment?.title || e.decision?.rule))
       add('event', '事件 · T' + e.at, e.id, e.fragment?.title ?? e.decision?.rule ?? e.id)
   return buckets.flat().slice(0, 8)
 }

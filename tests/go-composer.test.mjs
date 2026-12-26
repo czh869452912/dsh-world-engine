@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { project } from '../scripts/fixture-scale.mjs'
+import { pact } from '../dist/sample/pact.js'
 import { fixture, compactCalls, manuscript } from './go-fixture.mjs'
 
 test('Go slash commands enter the requested native view without invoking a model or taking a decision', async (t) => {
@@ -59,4 +60,18 @@ test('Go mentions rank safe canonical names and produce actual line- and revisio
   await assert.rejects(call('world_read', old), /正史已更新/)
   allowed.delete('a')
   assert.deepEqual(items('北星'), [])
+})
+
+test('Go mentions include readable active members and factions without a separate profile', async (t) => {
+  const { db, handlers, scope } = fixture(t)
+  db.createBound('a', pact('雾港同盟', db.registry))
+  const { call } = compactCalls(db, 'a')
+  const items = handlers.get('world-mention')('', scope)
+  assert.ok(items.some((i) => i.label === '沈澄'))
+  assert.ok(items.some((i) => i.label === '渡船会'))
+  assert.doesNotMatch(JSON.stringify(items), /diplomacy:stock/)
+  for (const item of items) {
+    const { results } = await call('world_read', JSON.parse(item.insertText.slice(11, -1)))
+    assert.ok(!results[0].missing, item.label)
+  }
 })
