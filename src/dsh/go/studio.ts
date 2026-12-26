@@ -108,7 +108,10 @@ export function studioView(s: Screen, p: Extract<Page, { kind: 'studio' }>) {
       s,
       version + ' · 作品制作',
       caption((project.beats?.length ?? 0) + ' 个剧本节点 · ' + works.length + ' 部作品'),
-      buttons(button('读世界剧本', s.goto({ kind: 'reader', source: draft, section: 'script' }))),
+      buttons(
+        button('读世界剧本', s.goto({ kind: 'reader', source: draft, section: 'script' })),
+        !draft && button('剧本管理', s.goto({ kind: 'script', step: 'overview' }))
+      ),
       !draft &&
         buttons(
           button('新建作品', s.goto({ kind: 'profile', step: 'medium' })),

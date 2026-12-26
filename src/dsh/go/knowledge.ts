@@ -182,6 +182,7 @@ export function events(s: Screen, page: Extract<Page, { kind: 'events' }>) {
       ...prose(s, page, detail),
       buttons(
         button('前因与后果', s.goto({ kind: 'story', step: 'trace', event: event.id })),
+        button('剧本处理', s.goto({ kind: 'script', step: 'event', event: event.id })),
         !!event.fragment?.origin &&
           button('关联主场景', s.goto({ kind: 'events', event: event.fragment.origin, lane: '' })),
         !!event.fragment &&

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { scriptAction } from './script.js'
 import { orderAction } from './order.js'
 import { profileAction } from './profile.js'
 import { samplesAction } from './samples.js'
@@ -160,6 +161,8 @@ export class Navigation {
     }
     const flow: Flow = { ...s, read, run, go, finish }
     switch (cmd.op) {
+      case 'script':
+        return scriptAction(flow, cmd)
       case 'order':
         return orderAction(flow, cmd)
       case 'profile':

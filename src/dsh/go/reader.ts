@@ -153,6 +153,14 @@ export function reader(s: Screen, page: Reading) {
     ),
     ...prose(s, page, current.read()),
     !source &&
+      section === 'script' &&
+      buttons(
+        button(
+          '节点与改编',
+          s.goto({ kind: 'script', step: 'beat', beat: scriptTimeline(index)[item].beat.id })
+        )
+      ),
+    !source &&
       section?.startsWith('work/') &&
       buttons(
         button(

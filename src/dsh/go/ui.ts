@@ -1,5 +1,6 @@
 import type { JournalPage } from './journal.js'
 import type { Library } from '../../project/store.js'
+import type { ScriptPage, ScriptCommand } from './script.js'
 import type { OrderPage, OrderCommand } from './order.js'
 import type { ProfilePage, ProfileCommand } from './profile.js'
 import type { SamplesPage, SamplesCommand } from './samples.js'
@@ -28,6 +29,7 @@ export type Sample = boolean | 'tide' | 'campus' | 'pact'
 export type Verdict = 'approve' | 'reject' | 'revise'
 export type Source = { request: string } | { task: string; step: number }
 export type Page = (
+  | ScriptPage
   | OrderPage
   | ProfilePage
   | SamplesPage
@@ -61,6 +63,7 @@ export type Page = (
 ) & { offset?: number; part?: number }
 
 export type Command =
+  | ScriptCommand
   | OrderCommand
   | ProfileCommand
   | SamplesCommand
