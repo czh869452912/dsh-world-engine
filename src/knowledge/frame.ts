@@ -121,3 +121,112 @@ export function connectionIndex({ nodes, edges }: ReturnType<typeof frame>) {
     .sort((a, b) => (hints.get(b.ref)?.length ?? 0) - (hints.get(a.ref)?.length ?? 0))
   return { independent, hints, suggested }
 }
+
+export function networkDiff(now: ReturnType<typeof frame>, before?: ReturnType<typeof frame>) {
+  const added = new Set<string>(),
+    touched = new Set<string>(),
+    changed = new Map<string, '变更' | '新增'>(),
+    removed: FramePair[] = [],
+    missing: Network['nodes'] = []
+  if (before) {
+    for (const [key, node] of now.nodes) {
+      const prior = before.nodes.get(key)
+      if (!prior) added.add(key)
+      else if (
+        prior.name !== node.name ||
+        prior.summary !== node.summary ||
+        JSON.stringify(prior.profile) !== JSON.stringify(node.profile) ||
+        JSON.stringify(prior.aliases) !== JSON.stringify(node.aliases)
+      )
+        touched.add(key)
+    }
+    for (const [key, node] of before.nodes) if (!now.nodes.has(key)) missing.push(node)
+    for (const [key, e] of before.edges)
+      if (!now.edges.has(key)) {
+        removed.push(e)
+        touched.add(e.from)
+        touched.add(e.to)
+      }
+    for (const [key, e] of now.edges) {
+      const old = before.edges.get(key)
+      if (old?.signature === e.signature) continue
+      changed.set(key, old ? '变更' : '新增')
+      touched.add(e.from)
+      touched.add(e.to)
+    }
+  }
+  return { added, touched, changed, removed, missing }
+}
+type Member = Network['nodes'][number] & {
+  order: number
+  kind: string
+  confirmed: number
+  links: Tie[]
+  groups: Map<string, Tie>
+}
+type Tie = { other: Member; edge: FramePair; affiliation?: ActiveRow; row: ActiveRow }
+export const kindOf = (ref: string) => ref.slice(0, ref.indexOf(':'))
+export const isMembership = (row?: ActiveRow) =>
+  row?.layer === '任职' || (row?.layer === '关系' && row.membership === true)
+export function relationKind(edge: FramePair) {
+  if (edge.hint) return 'hint'
+  if (edge.current.some(isMembership)) return 'member'
+  // One colour per pair. Only the replayed state may be presented as an
+  // actual holding or position. A free-text relation never changes it.
+  if (edge.current.some((r) => r.layer === '位置' || r.layer === '持有')) return 'state'
+  const a = kindOf(edge.from),
+    b = kindOf(edge.to)
+  if (a === b && a === 'character') return 'people'
+  if (a === b && a === 'faction') return 'groups'
+  if ((a === 'faction' && b === 'character') || (a === 'character' && b === 'faction')) return 'contact'
+  for (const kind of ['thread', 'lore', 'object', 'location']) if (a === kind || b === kind) return kind
+  return 'other'
+}
+const rank = (a: Member, b: Member) =>
+  b.confirmed - a.confirmed || b.links.length - a.links.length || a.order - b.order
+
+// One index entry per entity. Each faction gets a pointer to a shared character,
+// never a copy of the dossier. Do not infer a job from a contact or a mention.
+export function overviewIndex(nodes: Network['nodes'], edges: FramePair[]) {
+  const index = new Map<string, Member>(
+    nodes.map((node, order) => [
+      node.ref,
+      { ...node, order, kind: kindOf(node.ref), links: [], confirmed: 0, groups: new Map() }
+    ])
+  )
+  for (const edge of edges) {
+    const a = index.get(edge.from),
+      b = index.get(edge.to)
+    if (!a || !b) continue
+    const affiliation = edge.current.find(isMembership)
+    for (const [entry, other] of [
+      [a, b],
+      [b, a]
+    ]) {
+      const link = { other, edge, affiliation, row: affiliation ?? edge.current[0] }
+      entry.links.push(link)
+      if (!edge.hint) {
+        entry.confirmed++
+        if (other.kind === 'faction') entry.groups.set(other.ref, link)
+      }
+    }
+  }
+  const list = [...index.values()].sort(rank)
+  for (const n of list)
+    n.links.sort(
+      (a, b) =>
+        Number(a.edge.hint) - Number(b.edge.hint) ||
+        Number(!!b.affiliation) - Number(!!a.affiliation) ||
+        b.other.groups.size - a.other.groups.size ||
+        rank(a.other, b.other)
+    )
+  const factions = list.filter((n) => n.kind === 'faction')
+  const people = list
+    .filter((n) => n.kind === 'character')
+    .sort((a, b) => b.groups.size - a.groups.size || rank(a, b))
+  const shared = people.filter((n) => n.groups.size > 1)
+  const multiple = shared.filter(
+    (n) => n.links.filter((l) => l.affiliation && l.other.kind === 'faction').length > 1
+  )
+  return { list, factions, people, shared, multiple }
+}
