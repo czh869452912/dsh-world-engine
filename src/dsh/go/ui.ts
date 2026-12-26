@@ -287,8 +287,7 @@ export function prose(s: Screen, page: Page, text: string): Block[] {
   ]
 }
 
-const width = 600
-export function textSlice(text: string, chunk = 0) {
+export function textSlice(text: string, chunk = 0, width = 600) {
   const pieces = Array.from(text)
   const offset = chunk * width
   if (offset > 0 && offset >= pieces.length) throw Error('选段已变化，请重新选择')
@@ -298,8 +297,14 @@ export function textSlice(text: string, chunk = 0) {
     start: pieces.slice(0, offset).join('').length
   }
 }
-export function replaceSlice(text: string, chunk: number | undefined, value: string, limit: number) {
-  const { start, part } = textSlice(text, chunk)
+export function replaceSlice(
+  text: string,
+  chunk: number | undefined,
+  value: string,
+  limit: number,
+  width = 600
+) {
+  const { start, part } = textSlice(text, chunk, width)
   const next = (text.slice(0, start) + value + text.slice(start + part.length)).trim()
   if (!next || next.length > limit) throw Error('内容须在 1 至 ' + limit + ' 个字符内')
   return next

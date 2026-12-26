@@ -11,6 +11,7 @@ import {
   type FilmCommand
 } from './film.js'
 import { sceneGaps } from '../../project/delivery.js'
+import { shotView, shotAction, type ShotPage, type ShotCommand } from './shot.js'
 import { quoteText, usageEvidence } from '../../project/historyReview.js'
 import { scriptIndex, readableBlocks, matchesPages, unitById, unitSources } from '../../project/script.js'
 import { currentBasis, writingBrief } from '../../project/works.js'
@@ -51,6 +52,7 @@ export type WritePage = { kind: 'write' } & (
   | { step: 'reports'; index?: number }
   | { step: 'item' | 'delete'; index: number }
   | FilmPage
+  | ShotPage
   | TextEdit
 )
 export type WriteCommand = { op: 'write' } & (
@@ -58,6 +60,7 @@ export type WriteCommand = { op: 'write' } & (
   | { step: 'up' | 'down' | 'delete' | 'report'; index: number }
   | { step: 'chapter' }
   | FilmCommand
+  | ShotCommand
   | { step: 'save'; draft: boolean }
   | TextEdit
 )
@@ -138,6 +141,7 @@ export function writeView(s: Screen, p: Extract<Page, { kind: 'write' }>) {
   const comic = work.module === 'comic',
     film = ['screenplay', 'storyboard'].includes(work.module)
   if (p.step === 'film') return filmView(s, p, edit, work, unit)
+  if (p.step === 'shot') return shotView(s, p, edit, work, unit)
   const reports = unitSources(unit, index).reports
   const textLink = (i: number, key: 'text' | 'caption' = 'text', append?: boolean) =>
     s.goto({ kind: 'write', step: 'text', index: i, key, append })
@@ -329,6 +333,7 @@ export function writeAction(f: Flow, c: WriteCommand) {
   const data = source(f, edit)
   const { unit, work } = data
   if (c.step === 'film') return filmAction(f, c, edit, work, unit)
+  if (c.step === 'shot') return shotAction(f, c, edit, work, unit)
   if (c.step === 'save') {
     const issues = review(work, unit, edit)
     if (!c.draft && issues.length) throw Error(issues[0])

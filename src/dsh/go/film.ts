@@ -3,6 +3,7 @@ import { slate, type Unit, type Work } from '../../project/model.js'
 import { lineLabel } from '../../project/film.js'
 import type { WriteEdit } from './write.js'
 import { addRow } from './rows.js'
+import { shotDetail, shotLink, shotOutput } from './shot.js'
 import {
   button,
   buttons,
@@ -47,6 +48,7 @@ const to = (s: Screen, title: string, page: Editor | Display) => button(title, s
 const action = (s: Screen, command: Editor | Change) => s.action({ op: 'write', step: 'film', ...command })
 const done = (s: Screen) => button('回到本场', s.goto(main))
 export function filmTitle(b: Block, i: number) {
+  if (b.seconds) return (b.shot?.id ?? '镜头 ' + (i + 1)) + ' · ' + b.seconds + ' 秒'
   if (b.part?.type === 'heading' || b.part?.type === 'end') return names[b.part.type]
   if (b.part)
     return i + ' · ' + names[b.part.type] + (b.part.type === 'dialogue' ? ' · ' + b.part.speaker : '')
@@ -57,6 +59,7 @@ const headOf = (rows: Blocks) => {
   return part?.type === 'heading' ? part : undefined
 }
 export function filmOutput(work: Work, rows: Blocks) {
+  if (work.module === 'storyboard') return shotOutput(work, rows)
   const head = headOf(rows)
   if (!head || rows.length < 3 || rows.at(-1)?.part?.type !== 'end') throw Error('请补齐场头、正文与收尾')
   const { type, ...meta } = head
@@ -70,6 +73,11 @@ export function filmOutput(work: Work, rows: Blocks) {
 }
 export function filmControl(s: Screen, work: Work, edit: WriteEdit) {
   const { rows } = edit
+  if (work.module === 'storyboard')
+    return buttons(
+      rows.length < 100 && shotLink(s, '添加镜头', { mode: 'new', index: rows.length }),
+      !!rows.length && button('整场预览', s.goto({ kind: 'write', step: 'preview' }))
+    )
   if (!rows.length) return buttons(to(s, '填写场头与收尾', { mode: 'head' }))
   return buttons(
     rows.length < 100 && to(s, '添加表演内容', { mode: 'select' }),
@@ -99,6 +107,25 @@ export function filmTools(
   const rows = edit.rows,
     b = rows[i],
     part = b.part
+  if (work.module === 'storyboard')
+    return frame(
+      s,
+      title,
+      ...shotDetail(s, p, rows, i, unit),
+      buttons(editText(s, i, '镜内动作'), editText(s, i, '声音', 'caption'), covers(s, b, i, unit)),
+      work.moduleVersion !== '1' &&
+        buttons(
+          shotLink(s, b.shot ? '镜头参数' : '补齐镜头参数', {
+            mode: b.shot ? 'parameters' : 'new',
+            index: i
+          }),
+          !!b.shot && shotLink(s, '镜内对白', { mode: 'dialogue', index: i }),
+          !!b.shot && shotLink(s, '关键姿势', { mode: 'poses', index: i })
+        ),
+      work.moduleVersion === '1' && buttons(shotLink(s, '时长', { mode: 'timing', index: i })),
+      move(s, rows, i, 0),
+      buttons(done(s))
+    )
   if (part?.type === 'heading')
     return frame(
       s,
