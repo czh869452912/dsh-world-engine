@@ -90,7 +90,7 @@ try {
 
 只有 `project.extensions[插件ID] = { version, data }` 明确指定的编译器参与推演。插件应校验自己的 JSON 数据，并从输入副本生成带 `插件ID:` 前缀的行动。禁用时间、随机数、网络、模型和数据库依赖。生成的行动与原行动合计最多 5000 条，复用内核的前提、资源冲突、消息、时限和因果处理。编译结果不写回原始行动列表。
 
-源码版 `simulation.compile(data, project)` 的第二个参数收窄为 `SimulationInput`。每个编译器接收独立副本，只含 `world`、`branch`、`horizon`、`domains`、`actions`、`goals`、`rules`、`extensions`、`entities` 和 `relations`。正文、剧本、作品、披露和试样均不作为推演输入。原先从 `project.passages` 或 `project.works` 等字段读取信息的扩展须改为显式世界数据或作者批准的扩展配置。若编译出现 `TypeError`，错误会列出插件 ID、锁定版本和 `SimulationInput` 提示。可从 `@czh869452912/dsh-world-engine/services` 导入这个类型。升级前请用已保存副本核对重放结果和版本兼容性。
+从 Alpha 7 起，`simulation.compile(data, project)` 的第二个参数收窄为 `SimulationInput`。每个编译器接收独立副本，只含 `world`、`branch`、`horizon`、`domains`、`actions`、`goals`、`rules`、`extensions`、`entities` 和 `relations`。正文、剧本、作品、披露和试样均不作为推演输入。原先从 `project.passages` 或 `project.works` 等字段读取信息的扩展须改为显式世界数据或作者批准的扩展配置。若编译出现 `TypeError`，错误会列出插件 ID、锁定版本和 `SimulationInput` 提示。可从 `@czh869452912/dsh-world-engine/services` 导入这个类型。升级前请用已保存副本核对重放结果和版本兼容性。
 
 无扩展的旧工程按原有规则运行。缺少锁定版本时仍可读已保存的正史，重新推演和采纳会失败。禁止直接删掉或更换已有版本锁。采纳时比较事件、等待项、推演时刻和叙事审查结果。版本号依赖开发者遵守语义约定，未保存插件源码快照。
 

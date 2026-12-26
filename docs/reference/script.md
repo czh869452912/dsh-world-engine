@@ -271,13 +271,13 @@ export default domainPlugin({ id: 'harbor-voice', workModules: [harbor] })
 
 在已加载世界服务的宿主上用 `await ctx.plugin(harborPlugin)` 加载上面的默认导出。`world_read({capabilities:["script"]})` 会列出可用模块。初建主手稿时，先于第一次编排调用 `{op:"work.profile",module:"harbor-voice"}`。已有主稿可另建 `{op:"work.profile",work:"alt",title:"听潮版",module:"harbor-voice"}`。单独配置的写稿宿主也要安装对应模块。
 
-`id` 和 `version` 锁定模块。自定义小说模块标记 `prose:true`。`prepare` 收到可见材料的副本，`output` 将输入验证并转成通用块 `{text,caption?,seconds?}[]`。`review` 可返回提示，`export` 把已保存内容转成文本。主手稿的 Markdown 导出保留全书原有的分章结构。源码版另有[内置模块](../../src/plugins/works.ts)与[广播剧测试](../../tests/script-works.test.mjs)。
+`id` 和 `version` 锁定模块。自定义小说模块标记 `prose:true`。`prepare` 收到可见材料的副本，`output` 将输入验证并转成通用块 `{text,caption?,seconds?}[]`。`review` 可返回提示，`export` 把已保存内容转成文本。主手稿的 Markdown 导出保留全书原有的分章结构。源码仓库提供[内置模块](../../src/plugins/works.ts)与[广播剧测试](../../tests/script-works.test.mjs)。
 
 仅注册受信任代码。模块与模拟规则分开加载，卸载后仍可重放、读旧稿和导出保存的文本。模块缺失或版本不符时暂停新写入。宿主负责请求模型。漫画和视频目前输出制作脚本，未接制图或视频渲染服务。
 
 ### 独立写稿会话
 
-源码版要求作者先在「创作 → 剧本与作品」或「审阅 → 任务」核准[本场完整预览](history.md#作者授权和离线试样)。此变更同样适用于旧场次。仅配置宿主不会自动放行。授权可撤销，版本或步骤改变后须重新核对。
+从 Alpha 7 起，作者需要先在「创作 → 剧本与作品」或「审阅 → 任务」核准[本场完整预览](history.md#作者授权和离线试样)。此变更同样适用于旧场次。仅配置宿主不会自动放行。授权可撤销，版本或步骤改变后须重新核对。
 
 日常作者会话可分阶段工作。作者之前见过的秘密仍可能留在聊天或压缩摘要里。需要隔离时由宿主在干净的专用 DSH 上下文中固定插件配置，传入 `database`、`book` 与 `writer:{session,request,work,unit,draft?}`。`request` 必须是该书最新采纳版本，`draft` 可指定 `{task,step}`。书名、编号和路径由可信配置提供。
 

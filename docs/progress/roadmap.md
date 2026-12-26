@@ -2,7 +2,7 @@
 
 ## 工程导入与导出
 
-源码版增加[单个世界的工程包](../overview/native.md#导入和导出工程)。`tests/project-archive.test.mjs` 覆盖跨书库重启、首稿、同基线多提案、分支与草图、素材、试样、创作设置、会话边界和失败回滚。`npm run test:project-file` 使用官方 DSH Web 临时书库验证选包、损坏提示、取消、同名副本、重载和再次下载后的独立恢复。格式见[本机作者工程包](../reference/architecture.md#本机作者工程包)。
+Alpha 7 增加[单个世界的工程包](../overview/native.md#导入和导出工程)。`tests/project-archive.test.mjs` 覆盖跨书库重启、首稿、同基线多提案、分支与草图、素材、试样、创作设置、会话边界和失败回滚。`npm run test:project-file` 使用官方 DSH Web 临时书库验证选包、损坏提示、取消、同名副本、重载和再次下载后的独立恢复。格式见[本机作者工程包](../reference/architecture.md#本机作者工程包)。
 
 ## 草稿预览与独立取材
 

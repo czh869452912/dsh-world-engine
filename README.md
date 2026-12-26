@@ -4,8 +4,8 @@
 
 <p align="center">
   <a href="#快速开始"><strong>快速开始</strong></a>　·　
-  <a href="https://github.com/czh869452912/dsh-world-engine/releases/tag/v0.1.0-alpha.6">下载 Alpha 6</a>　·　
-  <a href="https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.6/dsh-world-engine-atlas-0.1.0-alpha.6.html">试用离线图谱</a>　·　
+  <a href="https://github.com/czh869452912/dsh-world-engine/releases/tag/v0.1.0-alpha.7">下载 Alpha 7</a>　·　
+  <a href="https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.7/dsh-world-engine-atlas-0.1.0-alpha.7.html">试用离线图谱</a>　·　
   <a href="docs/overview/workbench.md">工作台导览</a>　·　
   <a href="docs/overview/native.md">创作指南</a>　·　
   <a href="docs/overview/guide.md">开发文档</a>
@@ -30,19 +30,19 @@
 
 **边写边读。**「剧本与作品」把草稿和正史按剧情顺序排在一起。右上角标有「草稿」的场次可直接展开动作和对白，核对人物感知。在「手稿」也能按卷看独立写作的正文和取材记录。[预览随保存步骤刷新](docs/overview/native.md#跟着草稿看变更)，采纳之前正史保持原样。
 
-**让同一幕有不同读法。** 源码版可以在「创作 → 剧本与作品」要求完整现场。展开一步，核对周叔做了什么、林岚听见什么、哪一段小说或哪一格漫画真正用到了它。可在「创作设置」点「＋ 视角」，给人物、讲述者、外部观察者或全局视角各留一份手稿。单选一份主稿，阅读和续写默认打开它。每个视角可单独开启[独立视角子智能体](docs/reference/script.md#独立视角子智能体)，由 DSH 按场启动子会话，按该视角在当时所知的范围查证和写稿。详见[取信示例与复核步骤](docs/reference/history.md)。
+**让同一幕有不同读法。** 可以在「创作 → 剧本与作品」要求完整现场。展开一步，核对周叔做了什么、林岚听见什么、哪一段小说或哪一格漫画真正用到了它。可在「创作设置」点「＋ 视角」，给人物、讲述者、外部观察者或全局视角各留一份手稿。单选一份主稿，阅读和续写默认打开它。每个视角可单独开启[独立视角子智能体](docs/reference/script.md#独立视角子智能体)，由 DSH 按场启动子会话，按该视角在当时所知的范围查证和写稿。详见[取信示例与复核步骤](docs/reference/history.md)。
 
-**把一场戏写成可排练的剧本。** 在主对话说明要求，在「创作 → 剧本与作品」阅读小说、影视剧本、漫画分格或文字分镜。选到某场或某镜，点「引用到对话」就能接着改。剧本可逐行核对动作与对白，分镜可按镜号核对机位、调度、声音、衔接和帧数。改编沿用同一份剧情依据，一次送审。详见[从空白书开始](docs/reference/script.md)和[影视交付与单镜修订](docs/reference/film.md)。以上为源码版功能，尚未发布到插件市场。
+**把一场戏写成可排练的剧本。** 在主对话说明要求，在「创作 → 剧本与作品」阅读小说、影视剧本、漫画分格或文字分镜。选到某场或某镜，点「引用到对话」就能接着改。剧本可逐行核对动作与对白，分镜可按镜号核对机位、调度、声音、衔接和帧数。改编沿用同一份剧情依据，一次送审。详见[从空白书开始](docs/reference/script.md)和[影视交付与单镜修订](docs/reference/film.md)。
 
 > 影片用虚构样例演示写作和审阅。让同一个世界延伸到多本小说、游戏与影像，是我们的[产品愿景](docs/overview/experience.md)。已实现的能力见[版本进度](docs/progress/roadmap.md)。
 
 ## 快速开始
 
-想先体验故事分岔，可以[下载离线图谱「潮汐来信」](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.6/dsh-world-engine-atlas-0.1.0-alpha.6.html)，用浏览器打开。使用源码时也可以在完成 `npm ci` 后运行 `npm run studio`，访问[本地工作台](http://127.0.0.1:4317)。
+想先体验故事分岔，可以[下载离线图谱「潮汐来信」](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.7/dsh-world-engine-atlas-0.1.0-alpha.7.html)，用浏览器打开。使用源码时也可以在完成 `npm ci` 后运行 `npm run studio`，访问[本地工作台](http://127.0.0.1:4317)。
 
-**v0.1.0-alpha.6** 面向单人在本机试用。已在官方 TypeScript 版 DSH Web **0.3.0-rc.1、rc.2、rc.3** 上验证。首次体验建议从样例开始，升级前请停止写入并备份书库。已有书稿可按需补齐档案。
+**v0.1.0-alpha.7** 面向单人在本机试用。已在官方 TypeScript 版 DSH Web **0.3.0-rc.1、rc.2、rc.3** 上验证。首次体验建议从样例开始，升级前请停止写入并备份书库。已有书稿可按需补齐档案。
 
-**Alpha 6 新增**　从「概览」指定场数，连续写作后统一送审。在[关系图谱](docs/overview/relationships.md)里按人物、势力或物品追查联系，跳到时间线核对原文，再按「‹ 返回」回到原来的位置。[工作台导览与日夜界面](docs/overview/workbench.md) · [交互调整记录](docs/progress/interaction-review.md)
+**Alpha 7 新增**　先写[世界剧本](docs/overview/script-reading.md)，按目标推进剧情，给不同人物各写一份[视角手稿](docs/overview/native.md#添加和切换视角)。在对话里审阅草稿，点[关系图谱](docs/overview/relationships.md)的跨框箭头查看联系。换机时可[导出整个世界](docs/overview/native.md#导入和导出工程)，保留分支、历版手稿和待审稿。
 
 <details>
 <summary>从 Alpha 1 升级</summary>
@@ -53,7 +53,7 @@
 
 ### 已有 DSH
 
-[插件安装包](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.6/dsh-world-engine-0.1.0-alpha.6.tgz) · [离线图谱](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.6/dsh-world-engine-atlas-0.1.0-alpha.6.html) · [Alpha 6 美术包](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.6/dsh-world-engine-artwork-0.1.0-alpha.6.zip) · [校验值](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.6/SHA256SUMS)
+[插件安装包](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.7/dsh-world-engine-0.1.0-alpha.7.tgz) · [离线图谱](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.7/dsh-world-engine-atlas-0.1.0-alpha.7.html) · [Alpha 7 美术包](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.7/dsh-world-engine-artwork-0.1.0-alpha.7.zip) · [校验值](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.7/SHA256SUMS)
 
 在「插件 → 实验性插件」启用「自定义插件索引」，进入「发现 → 添加索引源」，粘贴下方地址。添加后关闭「索引源」弹窗，找到「世界引擎」，核对版本和仓库后确认安装。安装完成后点「立即启用」。
 
@@ -61,10 +61,10 @@
 https://raw.githubusercontent.com/czh869452912/dsh-world-engine/main/market/index.json
 ```
 
-也可以用命令行安装[预编译包](https://github.com/czh869452912/dsh-world-engine/releases/tag/v0.1.0-alpha.6)。两种方式任选一种。若 Web 已运行，请在安装后重启该配置。
+也可以用命令行安装[预编译包](https://github.com/czh869452912/dsh-world-engine/releases/tag/v0.1.0-alpha.7)。两种方式任选一种。若 Web 已运行，请在安装后重启该配置。
 
 ```sh
-dsh plugin --profile web add https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.6/dsh-world-engine-0.1.0-alpha.6.tgz
+dsh plugin --profile web add https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.7/dsh-world-engine-0.1.0-alpha.7.tgz
 dsh web
 ```
 
@@ -92,7 +92,7 @@ npm run dsh
 
 ### 把整个世界带到另一台电脑
 
-源码版在「世界动态」右上角点 **「••• → 导出工程 → 下载工程包」**，保存一个 `.dshworld` 文件。换机后新建「世界创作」会话，点 **「选择世界 → 导入工程」**。核对世界线、版本和草稿数量，点「导入并打开」。每次都会创建独立副本，同名世界也能并存。
+在「世界动态」右上角点 **「••• → 导出工程 → 下载工程包」**，保存一个 `.dshworld` 文件。换机后新建「世界创作」会话，点 **「选择世界 → 导入工程」**。核对世界线、版本和草稿数量，点「导入并打开」。每次都会创建独立副本，同名世界也能并存。
 
 一份工程包含这个世界的全部世界线、剧本与作品、历版手稿、已保存的草稿、审阅记录和本地素材。文件含幕后设定和退稿，请妥善保管。聊天、密钥与写稿授权留在原机。[导入范围与换机检查](docs/overview/native.md#导入和导出工程)
 
