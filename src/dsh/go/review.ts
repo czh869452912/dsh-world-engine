@@ -213,6 +213,8 @@ export function review(s: Screen, page: ReviewPage) {
       '请在网页版「世界」核对本次变化。',
       5
     ),
+    !!item.project.assets.length &&
+      buttons(button('查看书稿素材', s.goto({ kind: 'media', step: 'list', request }))),
     (!!readable || canApprove) &&
       buttons(
         !!readable && button('通读待审稿', s.goto({ kind: 'reader', source: { request } })),

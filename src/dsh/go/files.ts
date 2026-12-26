@@ -15,6 +15,7 @@ import {
 import { stageProject, transferProject } from '../projectFile.js'
 import { archiveLimit } from '../../project/archiveLimits.js'
 import { exportWork } from '../../project/works.js'
+import { mediaCopy, prepareMedia, submitMedia, type MediaCommand, type MediaChoice } from './media.js'
 import {
   button,
   buttons,
@@ -47,6 +48,7 @@ export type FilePage = { kind: 'files' } & (
 type Choice = { step: 'pickProject' }
 export type FileCommand = { op: 'file' } & (
   | Choice
+  | MediaCommand
   | { step: 'open'; params: boolean }
   | { step: 'load'; file: DiskEntry }
   | { step: 'restore'; token: string; title: string }
@@ -230,7 +232,7 @@ export function fileView(s: Screen, p: Extract<Page, { kind: 'files' }>) {
 }
 
 export class FileSelection {
-  private pending?: Choice
+  private pending?: Choice | MediaChoice
   private release?: () => void
   clear() {
     this.pending = undefined
@@ -264,11 +266,26 @@ export class FileSelection {
       return { toast: '未能读取文件，请重新选择' }
     const bytes = Buffer.from(read(file.handle))
     if (bytes.length > 8 * 1024 * 1024 || bytes.length !== file.bytes) throw Error('设备文件过大或不完整')
+    if (pending.step === 'pickMedia') {
+      const { page, release } = prepareMedia(s, pending, bytes, file)
+      open(page)
+      this.release = release
+      return { refresh: true }
+    }
     if (s.book) throw Error('请新建会话后导入工程')
     return this.preview(s, bytes, open)
   }
   invoke(f: Flow, cmd: FileCommand): Effect {
     switch (cmd.step) {
+      case 'pickMedia':
+        this.pending = cmd
+        return { type: cmd.photo ? 'pickImage' : 'pickFile', action: 'selected', maxFiles: 1 }
+      case 'submitMedia':
+        return submitMedia(f, cmd.upload)
+      case 'saveMedia': {
+        const { bytes, extension } = mediaCopy(f, cmd.request, cmd.key)
+        return f.finish('素材副本已保存', save(f, bytes, 'media', extension))
+      }
       case 'pickProject':
         if (f.book) throw Error('请新建会话后导入工程')
         this.pending = cmd

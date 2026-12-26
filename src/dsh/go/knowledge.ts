@@ -95,6 +95,10 @@ export function people(s: Screen, page: Extract<Page, { kind: 'people' }>) {
       button('引用到对话', reference(s, { refs: [current.ref] }, '请用 world_read 核对以下档案和有效关系。')),
       !!current.registered && button('修改档案', s.goto({ kind: 'people', ref: current.ref, edit: true }))
     ),
+    !!current.registered &&
+      buttons(
+        button('档案素材', s.goto({ kind: 'media', step: 'list', ref: current.ref, request: head.request }))
+      ),
     heading('关系记录 · ' + edges.length),
     caption('按时间倒序，包含历史关系。点按可查看对方档案。'),
     ...pages(

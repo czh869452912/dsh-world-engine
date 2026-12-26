@@ -9,7 +9,7 @@ import { pathToFileURL } from 'node:url'
 import { bundle as pkg, cli, node, path } from './dsh.mjs'
 import { project } from './fixture-scale.mjs'
 import { Library } from '../dist/project/store.js'
-import { findAction, manuscript } from '../tests/go-fixture.mjs'
+import { findAction, manuscript, pixel } from '../tests/go-fixture.mjs'
 
 const file = (p) => pathToFileURL(p).href
 const go = process.env.DSH_GO_ROOT
@@ -317,6 +317,16 @@ try {
   assert.notEqual(db.bound(unbound), db.bound(a))
   assert.equal(db.lines(db.bound(unbound)).length, 2)
   console.log('PASS confirmed workspace export, native file picker and independent import')
+  await tap(unbound, '档案与关系')
+  await tap(unbound, '林岚')
+  await tap(unbound, '档案素材')
+  await pick(unbound, '从相册选择', 'lin.png', 'image/png', pixel, 'pickImage')
+  await tap(unbound, '提交素材待审', { name: '立绘', target: '人物配图', credit: '本人绘制' })
+  await tap(unbound, '查看书稿素材')
+  await tap(unbound, '立绘')
+  assert.match(JSON.stringify(await view(unbound)), /本人绘制/)
+  assert.equal(db.head(db.bound(unbound)).project.assets.length, 0)
+  console.log('PASS native image picker and author-only media review')
   const long = opened.params.sessionId
   db.createBound(long, project(1000).project)
   const snapshot = db.head(db.bound(long))

@@ -11,6 +11,11 @@ const sdk = process.env.DSH_GO_ROOT
   ? await import(pathToFileURL(resolve(process.env.DSH_GO_ROOT, 'sdk/plugin-kit/lib/view-check.js')).href)
   : null
 
+export const pixel = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFgAI/ScL2WQAAAABJRU5ErkJggg==',
+  'base64'
+)
+
 // Run the shipped tools against a disposable library, without a model.
 export function compactCalls(db, session, callId = 'go-submit') {
   const tools = new Map()

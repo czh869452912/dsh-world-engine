@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, writeFileSync, linkSync, readdirSync, rmSync
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { project } from '../scripts/fixture-scale.mjs'
-import { fixture, findAction } from './go-fixture.mjs'
+import { fixture, findAction, pixel } from './go-fixture.mjs'
 
 function workspace(t, options = {}) {
   const root = mkdtempSync(join(tmpdir(), 'world-go-files-'))
@@ -15,6 +15,71 @@ function workspace(t, options = {}) {
   const archive = f.db.exportProject('a', book, f.db.head(book).request).file
   return { ...f, root, book, archive }
 }
+
+test('Go native media picks stage checked bytes, then submit a versioned author proposal', (t) => {
+  let file = pixel
+  const { db, root, book, session, view, tap, text, invoke } = workspace(t, { readPickedFile: () => file })
+  const select = (name = 'one.png', mediaType = 'image/png') =>
+    invoke({
+      action: 'selected',
+      value: { status: 'selected', files: [{ bytes: file.length, name, mediaType, handle: 'image' }] }
+    })
+  const open = () => {
+    tap('档案与关系')
+    tap('林岚')
+    tap('档案素材')
+  }
+  open()
+  assert.equal(tap('从相册选择').type, 'pickImage')
+  file = Buffer.from('invalid')
+  assert.match(select().toast, /格式不符/)
+  file = pixel
+  tap('从相册选择')
+  assert.equal(select('../one.png').refresh, true)
+  assert.doesNotMatch(text(), /iVBOR|\.\.\//)
+  assert.match(tap('提交素材待审', {}).toast, /必填/)
+  const submit = findAction(view(), '提交素材待审', { name: '港口立绘', target: '头像', credit: '本人绘制' })
+  assert.match(session('b').invoke(submit).toast, /更新/)
+  assert.equal(db.head(book).project.assets.length, 0)
+  assert.equal(db.submissions(book, 'a').length, 0)
+  assert.match(invoke(submit).toast, /待审/)
+  assert.match(invoke(submit).toast, /更新/)
+  assert.equal(db.head(book).project.assets.length, 0)
+  const [draft] = db.submissions(book, 'a')
+  tap('查看书稿素材')
+  tap('港口立绘')
+  assert.match(text(), /本人绘制/)
+  assert.doesNotMatch(text(), /追加图片版本|iVBOR/)
+  assert.deepEqual(readdirSync(root), [])
+  tap('保存素材副本')
+  const folder = join(root, 'world-exports')
+  const [name] = readdirSync(folder)
+  assert.match(name, /^media-v1-.*\.png$/)
+  assert.deepEqual(readFileSync(join(folder, name)), pixel)
+  tap('创作台')
+  tap(draft.label)
+  tap('采纳本稿')
+  tap('确认采纳')
+  assert.equal(db.head(book).project.assets.length, 1)
+  open()
+  tap('港口立绘')
+  tap('追加文件版本')
+  file = Buffer.from('ID3' + 'a'.repeat(40))
+  assert.match(select('audio.mp3', 'audio/mpeg').toast, /同类/)
+  tap('追加图片版本')
+  file = pixel
+  assert.equal(select().refresh, true)
+  assert.match(text(), /追加到/)
+  tap('提交素材待审', { target: '头像', credit: '本人修订' })
+  tap('采纳本稿')
+  tap('确认采纳')
+  const assets = db.head(book).project.assets
+  assert.deepEqual(
+    assets.map((a) => a.revision),
+    [1, 2]
+  )
+  assert.equal(assets[0].mediaId, assets[1].mediaId)
+})
 
 test('Go only creates files after a dedicated confirmation and restores into a new world', (t) => {
   const { db, root, book, session, tap, view, invoke, text } = workspace(t)

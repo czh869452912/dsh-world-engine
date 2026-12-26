@@ -4,6 +4,7 @@ import type { LinePage, LineCommand } from './lines.js'
 import type { SketchPage, SketchCommand } from './sketch.js'
 import type { AtlasPage, AtlasCommand } from './atlas.js'
 import type { FilePage, FileCommand } from './files.js'
+import type { MediaPage } from './media.js'
 
 // The client sees opaque, per-page actions. It never supplies a session,
 // book, base, approval flag, proposal, entity or tool payload to dispatch.
@@ -15,6 +16,7 @@ export type Page = (
   | SketchPage
   | AtlasPage
   | FilePage
+  | MediaPage
   | { kind: 'home' | 'shelf' | 'modes' | 'queue' | 'lines' | 'compose' }
   | { kind: 'create'; sample: Sample }
   | { kind: 'bind' | 'switch'; target: string; revision: number }

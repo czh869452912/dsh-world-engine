@@ -6,6 +6,7 @@ import { lineView } from './lines.js'
 import { sketchView } from './sketch.js'
 import { atlasView } from './atlas.js'
 import { fileView } from './files.js'
+import { mediaView } from './media.js'
 import {
   button,
   buttons,
@@ -202,6 +203,8 @@ export function workbench(s: Screen, page: Page) {
   if (page.kind === 'files') return fileView(s, page)
   if (!s.book) return library(s, page)
   switch (page.kind) {
+    case 'media':
+      return mediaView(s, page)
     case 'atlas':
       return atlasView(s, page)
     case 'sketch':
