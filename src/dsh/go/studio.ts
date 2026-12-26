@@ -273,7 +273,15 @@ export function studioView(s: Screen, p: Extract<Page, { kind: 'studio' }>) {
           .join('\n')
       )
       .join('\n\n')
-    return frame(s, '取材引文', info, ...prose(s, p, details || '还没有登记引文。'))
+    return frame(
+      s,
+      '取材引文',
+      info,
+      ...prose(s, p, details || '还没有登记引文。'),
+      !!u.result &&
+        !!(u.picks?.length || u.reports?.length || evidence.length) &&
+        buttons(button('核对引文与披露', s.action({ op: 'quotes', step: 'open', ...scene, draft })))
+    )
   }
   const issues = assessDelivery(
     w,

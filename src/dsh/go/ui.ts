@@ -1,5 +1,6 @@
 import type { JournalPage } from './journal.js'
 import type { Library } from '../../project/store.js'
+import type { QuotesPage, QuotesCommand } from './quotes.js'
 import type { ArrangePage, ArrangeCommand } from './arrange.js'
 import type { StagePage, StageCommand } from './stage.js'
 import type { ScriptPage, ScriptCommand } from './script.js'
@@ -31,6 +32,7 @@ export type Sample = boolean | 'tide' | 'campus' | 'pact'
 export type Verdict = 'approve' | 'reject' | 'revise'
 export type Source = { request: string } | { task: string; step: number }
 export type Page = (
+  | QuotesPage
   | ArrangePage
   | StagePage
   | ScriptPage
@@ -67,6 +69,7 @@ export type Page = (
 ) & { offset?: number; part?: number }
 
 export type Command =
+  | QuotesCommand
   | ArrangeCommand
   | StageCommand
   | ScriptCommand
@@ -104,6 +107,7 @@ export type Link = { id: string; args: Record<string, string> }
 export type Node = { type: string; [key: string]: unknown }
 export type Block = Node | undefined | false
 export type SessionEdits = {
+  quotes?: import('./quotes.js').QuotesEdit
   stage?: import('./stage.js').StageEdit
   arrange?: import('./arrange.js').ArrangeEdit
 }
