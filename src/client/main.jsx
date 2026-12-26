@@ -199,7 +199,7 @@ export async function apply(ctx) {
         writing = useRef(false),
         revision = useRef(0)
       const workspace = initialTab === 'activity' && !data?.head ? 'directory' : undefined
-      const run = async (action) => {
+      const run = async (action, onError) => {
         if (writing.current) return false
         writing.current = true
         revision.current++
@@ -218,7 +218,8 @@ export async function apply(ctx) {
           fail('')
           return true
         } catch (e) {
-          fail(String(e))
+          if (typeof onError === 'function') onError(e.message)
+          else fail(String(e))
         } finally {
           writing.current = false
         }
@@ -271,7 +272,9 @@ export async function apply(ctx) {
           {data && !head ? (
             <>
               <RunPanel turn={turn} />
-              {turn?.status !== 'open' && <Library library={data.library} mode={mode} run={run} />}
+              {turn?.status !== 'open' && (
+                <Library library={data.library} mode={mode} run={run} send={(a) => send(sessionId, a)} />
+              )}
             </>
           ) : (
             head && (

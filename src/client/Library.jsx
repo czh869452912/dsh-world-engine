@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
 import { Masthead } from './Observatory.jsx'
+import { FileMark, ProjectFile } from './ProjectFile.jsx'
 
 const starts = [
   [false, '空白世界', '用自己的故事开篇'],
@@ -9,7 +10,8 @@ const starts = [
   ['pact', '雾港同盟', '观察势力之间的谈判与选择']
 ]
 
-export function Library({ library, mode, run }) {
+export function Library({ library, mode, run, send }) {
+  const [importing, open] = useState(false)
   const [name, rename] = useState('')
   const [choice, choose] = useState(0)
   const [query, find] = useState('')
@@ -29,7 +31,13 @@ export function Library({ library, mode, run }) {
   )
   return (
     <div className="dwBody dwLibrary">
-      <Masthead title="开始创作" mode={mode} />
+      <Masthead title="开始创作" mode={mode}>
+        <button className="dwImportButton" onClick={() => open(true)} disabled={busy} aria-haspopup="dialog">
+          <FileMark />
+          导入工程
+        </button>
+      </Masthead>
+      {importing && <ProjectFile {...{ send, run }} close={() => open(false)} />}
       <div className="dwWelcome">
         <h3>有想法，直接在对话里说</h3>
         <p>描述人物、背景或一个场景。写好后，从对话打开审阅，核对改动再采纳。</p>

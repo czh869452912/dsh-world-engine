@@ -22,6 +22,8 @@ function inspectBook(check) {
 import { bundle, cli, node, path } from './dsh.mjs'
 const live = process.argv.includes('--live')
 const workspace = process.argv.includes('--workspace')
+const projectFileTest = process.argv.includes('--project-file')
+const historyTest = process.argv.includes('--history')
 const { WORLD_MODEL_URL: endpoint, WORLD_MODEL: modelId, WORLD_MODEL_KEY: key } = process.env
 if (live) {
   if (!endpoint || !modelId || !key) throw Error('请配置 WORLD_MODEL_URL、WORLD_MODEL 和 WORLD_MODEL_KEY')
@@ -50,6 +52,11 @@ let host,
   installed = false
 try {
   let measure
+  if (projectFileTest) {
+    assert.ok(!live && !workspace)
+    const { seedProjectFile } = await import('./check-project-file.mjs')
+    seedProjectFile(env.DSH_WORLD_DB)
+  }
   if (workspace) {
     assert.ok(!live, 'Only use the isolated local fixture for measurements')
     const { workspaceFixture } = await import('./check-workspace.mjs')
@@ -131,8 +138,11 @@ try {
   const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1480, height: 900 } })
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
-  const historyTest=process.argv.includes('--history')
-  if(historyTest)page.on('console',m=>{if(m.type()==='error')errors.push(m.text().replace(/token=[^\s]+/g,'token=…'))})
+  if (historyTest || projectFileTest) {
+    page.on('console', (m) => {
+      if (m.type() === 'error') errors.push(m.text().replace(/token=[^\s]+/g, 'token=…'))
+    })
+  }
   page.setDefaultTimeout(12000)
   const click = (t) => page.getByText(t, { exact: true }).first().click()
   const wait = (t) => page.getByText(t, { exact: true }).first().waitFor()
@@ -159,7 +169,7 @@ try {
   await wait('选择世界')
   if (!process.argv.includes('--first-story')) {
     await click('选择世界')
-    await click('手动创建世界或从样例开始')
+    if (!projectFileTest) await click('手动创建世界或从样例开始')
   }
   const example = async (name) => {
     await page.getByLabel('创作起点').selectOption({ label: name + '样例' })
@@ -172,6 +182,11 @@ try {
   if (workspace) {
     await measure.check(page)
     assert.deepEqual(errors, [])
+  } else if (projectFileTest) {
+    const { checkProjectFile } = await import('./check-project-file.mjs')
+    await checkProjectFile(page, env.DSH_WORLD_DB)
+    assert.deepEqual(errors, [])
+    console.log('Official DSH Web passed: portable project preview, cancel, import, export and media round trip')
   } else if (process.argv.includes('--backfill')) {
     const { checkBackfill } = await import('./check-backfill.mjs')
     await checkBackfill(page, env.DSH_WORLD_DB)

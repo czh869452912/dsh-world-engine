@@ -54,6 +54,16 @@ export function More({ panels, navigate, tab, preferences }) {
             创作设置
           </button>
         )}
+        <button
+          aria-haspopup="dialog"
+          onClick={() => {
+            ref.current.open = false
+            ref.current.querySelector('summary').focus()
+            navigate('exportProject')
+          }}
+        >
+          导出工程
+        </button>
         {panels
           .filter((p) => p.placement === 'diagnostics')
           .map((p) => (

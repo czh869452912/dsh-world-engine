@@ -15,8 +15,10 @@ import { scriptIndex } from '../project/script.js'
 import { applyBatch } from '../application/operations.js'
 import { productionIssues } from '../project/productionReview.js'
 import { productionSummary } from '../application/production.js'
-import { modeIds, perspectives } from '../project/preferences.js'
+import { authorSettings } from '../project/preferenceSchema.js'
+import { modeIds } from '../project/preferences.js'
 import { importMedia, previewMedia, proposeMedia, readMedia } from './media.js'
+import { confirmProject, projectFile, projectImport, transferProject } from './projectFile.js'
 import { deliveryChanges } from '../project/deliveries.js'
 import { createSketch, sketchInput } from '../application/sketch.js'
 import { trajectory } from '../knowledge/trajectory.js'
@@ -49,48 +51,11 @@ import { blank, id } from '../project/schema.js'
 import { livingHarbor, edition } from '../sample/harbor.js'
 import { harborDossiers, sampleDossiers } from '../sample/dossiers.js'
 const attachment = z.object({ event: id, origin: id, thread: id.optional(), sync: z.boolean() })
-const viewGrant = z
-  .object({
-    ref: z.string().max(240),
-    field: z.string().min(1).max(40).optional(),
-    related: z.literal(true).optional(),
-    from: z.number().int().nonnegative().max(1000000),
-    until: z.number().int().nonnegative().max(1000000).optional(),
-    stamp: z
-      .string()
-      .regex(/^[0-9a-f]{64}$/)
-      .optional()
-  })
-  .strict()
-const followView = z
-  .object({
-    work: id,
-    title: id.optional(),
-    perspective: z.enum(perspectives),
-    actor: id.optional(),
-    isolated: z.boolean().optional(),
-    paused: z.boolean().optional(),
-    includeSide: z.boolean().optional(),
-    voice: z.string().trim().min(1).max(600).optional(),
-    references: z.array(viewGrant).max(256).optional(),
-    range: z.literal('new').optional(),
-    since: z.number().int().nonnegative().optional()
-  })
-  .strict()
 const preferenceRequest = z
   .object({
     book: id,
     base: z.number().int().nonnegative(),
-    settings: z
-      .object({
-        complete: z.boolean().optional(),
-        follow: z.boolean(),
-        perspective: z.enum(perspectives),
-        actor: id.optional(),
-        primary: id.optional(),
-        views: z.array(followView).max(32).optional()
-      })
-      .strict()
+    settings: authorSettings
   })
   .strict()
 const request = z.object({
@@ -103,6 +68,8 @@ const request = z.object({
     .strict()
     .optional(),
   action: z.discriminatedUnion('op', [
+    projectFile,
+    projectImport,
     importMedia,
     previewMedia,
     z.object({ op: z.literal('linePlan'), book: id, recipe, token: z.string().optional() }),
@@ -328,6 +295,7 @@ const request = z.object({
 const observed = new WeakMap<Library, Map<string, { token: string; stamp: string }>>()
 export function dispatch(db: Library, input: unknown) {
   const { session, action: a, knownHead, workspace } = request.parse(input)
+  if (a.op === 'projectFile') return transferProject(db, session, a.transfer)
   if (a.op === 'writingMode') {
     db.setWritingMode(session, a.mode)
     return db.summary(session)
@@ -399,7 +367,9 @@ export function dispatch(db: Library, input: unknown) {
       locks: changedLocks(original.project, item.project).map((a) => a.title + ' · ' + conditionLabel(a))
     }
   }
-  if (a.op === 'create') {
+  if (a.op === 'projectImport') {
+    confirmProject(db, session, a)
+  } else if (a.op === 'create') {
     const p =
       a.sample === 'campus'
         ? campus(a.name)
@@ -810,6 +780,7 @@ export function dispatch(db: Library, input: unknown) {
   const retained = head && db.retainedCount(head.request)
   return {
     stamp,
+    shelfName: book ? db.shelfName(book) : undefined,
     ...(retained ? { retained } : {}),
     // The directory needs counts and the previous version for navigation.
     // Line history and the library are loaded in full when opened.

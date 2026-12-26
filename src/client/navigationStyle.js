@@ -11,6 +11,24 @@ export const navigationStyle = `
 .dwTerminal .dwStations small{font-size:12px}
 .dwTerminal .dwIndex{padding:0;background:var(--card);color:var(--ink);margin:auto;width:min(820px,94vw);max-height:85vh;overflow:auto;border:1px solid var(--edge);border-top:4px solid var(--flare);box-shadow:0 22px 64px #030a1350;overscroll-behavior:contain}
 .dwTerminal .dwIndex::backdrop{background:#111f2890;backdrop-filter:blur(5px)}
+.dwTerminal .dwLibrary .dwImportButton,.dwProjectFile footer button{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:8px 14px}
+.dwTerminal .dwLibrary .dwImportButton{font-weight:600;color:var(--accent);background:var(--card);height:31px;padding:0 9px;gap:6px}
+.dwTerminal .dwLibrary .dwImportButton:hover{background:var(--tint)}
+@container(max-width:315px){.dwTerminal .dwLibrary .dwImportButton svg{display:none}}
+.dwTerminal .dwIndex.dwProjectFile{width:min(480px,94vw);font-size:14px;line-height:1.65}
+.dwProjectFile .dwPackageInfo{background:var(--wash);padding:14px 16px;margin-bottom:14px}
+.dwProjectFile .dwPackageInfo>strong{display:block;font-size:18px}
+.dwProjectFile .dwPackageInfo dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:12px 0 0;border-top:1px solid var(--edge);padding-top:10px}
+.dwProjectFile .dwPackageInfo dt{font-size:12px;color:var(--mute)}
+.dwProjectFile .dwPackageInfo dd{margin:0;font:600 17px/1.4 var(--mono)}
+.dwTerminal .dwProjectFile .dwPickFile{display:grid;width:100%;justify-items:center;align-content:center;padding:24px 10px;gap:5px;border:1px dashed var(--accent);color:var(--accent)}
+.dwProjectFile .dwPickFile svg{width:26px;height:26px}
+.dwTerminal .dwProjectFile label{font-size:13px;font-weight:600;display:grid;gap:6px}
+.dwProjectFile p{margin:12px 0}
+.dwProjectFile footer{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;padding-top:16px}
+.dwProjectFile [role=status],.dwProjectFile [role=alert]{margin:12px 0 0;padding:10px;background:var(--tint);font-size:13px}
+.dwProjectFile [role=alert]{border-left:3px solid var(--flare)}
+.dwProjectFile progress{display:block;width:100%;height:8px;accent-color:var(--accent)}
 .dwIndex>div{padding:16px clamp(14px,2vw,28px) 24px}
 .dwIndex>div>.dwIndexControls{position:sticky;z-index:1;top:0;padding:12px 0 8px;margin-top:-12px;background:var(--card)}
 .dwIndex .dwIndexGrid section{border:none;padding:0}

@@ -9,7 +9,10 @@ import { sceneCueIssues } from './sceneChecks.js'
 import { viewCards } from './preferences.js'
 import { pinSettings } from './settingGrants.js'
 import { digest } from './digest.js'
-import { Registry, type Command } from '../services/registry.js'
+import { insertStep, type TaskSummary } from './taskRows.js'
+import { exportArchive } from './archiveExport.js'
+import { restoreArchive } from './archiveRestore.js'
+import { Registry } from '../services/registry.js'
 import { builtin } from '../plugins/index.js'
 import { DatabaseSync } from 'node:sqlite'
 import { randomUUID } from 'node:crypto'
@@ -34,13 +37,6 @@ export interface LineOrigin {
   note?: string
   transfer?: unknown
   event?: string
-}
-type TaskSummary = {
-  objective: string
-  session?: string
-  passed: boolean
-  project: { horizon?: number }
-  operations: Command[]
 }
 export class Library {
   private db: DatabaseSync
@@ -72,6 +68,7 @@ export class Library {
     CREATE TABLE IF NOT EXISTS world_sessions(session TEXT PRIMARY KEY,book TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS session_writing_mode(session TEXT PRIMARY KEY,mode TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS world_starts(book TEXT PRIMARY KEY,title TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS world_titles(root TEXT PRIMARY KEY,title TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS world_media(
       root TEXT NOT NULL, hash TEXT NOT NULL, mime TEXT NOT NULL, content BLOB NOT NULL,
       PRIMARY KEY(root,hash)
@@ -278,9 +275,9 @@ export class Library {
       )
       .all(book, work, unit, offset) as { id: string; payload: string }[]
   }
-  private tx<T>(fn: () => T) {
+  private tx<T>(fn: () => T, readOnly = false) {
     if (this.db.isTransaction) return fn()
-    this.db.exec('BEGIN IMMEDIATE')
+    this.db.exec(readOnly ? 'BEGIN' : 'BEGIN IMMEDIATE')
     try {
       const r = fn()
       this.db.exec('COMMIT')
@@ -289,6 +286,36 @@ export class Library {
       this.db.exec('ROLLBACK')
       throw e
     }
+  }
+  shelfName(book: string) {
+    return this.db.prepare('SELECT title FROM world_titles WHERE root=?').get(this.family(book))?.title as
+      string | undefined
+  }
+  availableTitle(title: string) {
+    const taken = this.db.prepare(`
+      SELECT title FROM world_titles UNION SELECT title FROM world_starts
+      UNION SELECT COALESCE(c.world,json_extract(e.payload,'$.project.world'))
+      FROM entries e LEFT JOIN entry_catalog c USING(request) WHERE e.status='accepted'
+    `).all()
+    const names = new Set(taken.map((r) => r.title))
+    let name = title
+    for (let i = 1; names.has(name); i++) {
+      const suffix = '（副本' + (i > 1 ? ' ' + i : '') + '）'
+      name = title.slice(0, 200 - suffix.length).replace(/[\ud800-\udbff]$/, '') + suffix
+    }
+    return name
+  }
+  exportProject(session: string, book: string, request: string) {
+    return this.tx(() => exportArchive(this, this.db, session, book, request), true)
+  }
+  importProject(session: string, file: Buffer, title: string) {
+    return this.tx(() => {
+      const name = this.availableTitle(id.parse(title))
+      return restoreArchive(this, this.db, session, file, name, (parent, first, kind) => {
+        this.checkBranch(parent, first.project, kind)
+        if (kind === 'fork') this.checkQuotes(parent, first, first.request)
+      })
+    })
   }
   // Blobs are immutable across the book's branches. Only the references enter
   // proposals and revision history. Rejected proposals remain inspectable.
@@ -512,34 +539,13 @@ export class Library {
       .reverse()
   }
   saveStep<T extends TaskSummary | string>(book: string, task: string, base: number, step: number, data: T) {
-    const payload = typeof data === 'string' ? data : JSON.stringify(data)
     return this.tx(() => {
       const prior = this.taskState(book, task)
       if (this.currentRevision(book) !== base || (prior?.step ?? 0) !== step - 1)
         throw Error('版本已更新，请重新查询任务')
       if (prior?.proposal && this.read(String(prior.proposal)).status !== 'rejected')
         throw Error('任务已送审')
-      this.db
-        .prepare('INSERT INTO creative_tasks(book,task,base,step,payload) VALUES(?,?,?,?,?)')
-        .run(book, task, base, step, payload)
-      // List queries only need these fields. Keep one shape for old payloads
-      // and new summaries so a mixed database needs no backfill.
-      if (typeof data !== 'string') {
-        const { objective, passed, session, project, operations } = data
-        const first =
-          step === 1 &&
-          operations.find((o) => ['chapter.append', 'passage.write', 'work.write'].includes(o.op))
-        const meta = JSON.stringify({
-          objective,
-          passed,
-          session,
-          project: { horizon: project.horizon },
-          operations: first ? [{ op: first.op, chapter: first.chapter }] : []
-        })
-        this.db
-          .prepare('INSERT INTO task_catalog(book,task,step,meta) VALUES(?,?,?,?)')
-          .run(book, task, step, meta)
-      }
+      insertStep(this.db, book, task, base, step, data)
     })
   }
   reviewNotes(request: string) {
@@ -581,9 +587,11 @@ export class Library {
     return this.db
       .prepare(
         `SELECT e.request,e.book,e.base,e.label,e.status,e.created,
-          COALESCE(c.world,json_extract(e.payload,'$.project.world')) world,
+          COALESCE(t.title,c.world,json_extract(e.payload,'$.project.world')) world,
           COALESCE(c.branch,json_extract(e.payload,'$.project.branch')) branch
-         FROM entries e LEFT JOIN entry_catalog c ON c.request=e.request ORDER BY e.rowid DESC`
+         FROM entries e LEFT JOIN entry_catalog c ON c.request=e.request
+         LEFT JOIN world_lines l ON l.book=e.book
+         LEFT JOIN world_titles t ON t.root=COALESCE(l.root,e.book) ORDER BY e.rowid DESC`
       )
       .all()
   }
@@ -746,6 +754,14 @@ export class Library {
       this.record(target, session, '切换世界线')
     })
   }
+  private checkBranch(
+    parent: ReturnType<Library['read']>,
+    project: ReturnType<typeof evaluate>['project'],
+    kind: LineOrigin['kind']
+  ) {
+    if (changedLocks(parent.project, project).length) throw Error('不能在分岔时更改锁定条件')
+    if (kind === 'fork') verifyProductionVersions(parent.project, project)
+  }
   publishLines(
     session: string,
     book: string,
@@ -760,8 +776,7 @@ export class Library {
         const parents = origin.parents.map((request) => this.ancestor(book, request))
         if (!parents.length || (parents[0].book !== book && origin.kind !== 'parallel'))
           throw Error('来源版本不匹配')
-        if (changedLocks(parents[0].project, project).length) throw Error('不能在分岔时更改锁定条件')
-        if (origin.kind === 'fork') verifyProductionVersions(parents[0].project, project)
+        this.checkBranch(parents[0], project, origin.kind)
         const child = randomUUID()
         const first = this.propose(child, 0, name, { ...project, branch: name }, undefined, {
           requireScene: false
@@ -840,12 +855,14 @@ export class Library {
     const count = this.db
       .prepare("SELECT COUNT(*) AS n FROM entries WHERE book=? AND status='pending'")
       .get(book)
+    const title = this.shelfName(book)
     return {
       token: this.changeToken(),
       writingMode,
       book,
       pending: Number(count?.n),
-      ...(row ?? { version: 0, world: this.startingPoint(book)?.project.world, branch: '主线' })
+      ...(row ?? { version: 0, world: this.startingPoint(book)?.project.world, branch: '主线' }),
+      ...(title && { world: title })
     }
   }
   nodeFocus(book: string, session?: string): (NodeFocus & { title: string }) | undefined {

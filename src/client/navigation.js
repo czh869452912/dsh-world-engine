@@ -113,7 +113,8 @@ export function destinations(data) {
       [
         ['review', '提案', '查看差异、采纳或退回'],
         ['tasks', '任务', '恢复草稿、查看校验和送审'],
-        ['history', '记录', '追踪调用、版本与决定']
+        ['history', '记录', '追踪调用、版本与决定'],
+        ['exportProject', '导出工程', '备份全部世界线和草稿，在新会话导入工程']
       ]
     ]
   ]

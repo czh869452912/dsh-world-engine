@@ -6,6 +6,7 @@ import { deskPages, landingPage, networkViews, routeTitle } from './navigation.j
 import { More, WorkspaceNavigation } from './WorkspaceNavigation.jsx'
 import { usePagePosition, reveal } from './usePagePosition.js'
 import { AuthorSettings } from './AuthorSettings.jsx'
+import { ProjectFile } from './ProjectFile.jsx'
 import { useReviewNote } from './useReviewNote.js'
 import { requestRevision, ReviewButtons, ReviewNote, ReviewRecord } from './DraftActions.jsx'
 import { Chronology, Insertion } from './Chronology.jsx'
@@ -611,8 +612,10 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
   const [showSettings, setSettings] = useState(false)
   const preferences = () => (head ? setSettings(true) : expand({ settings: true }))
   const [showIndex, setIndex] = useState(false)
+  const [exporting, setExporting] = useState(false)
   const navigate = (id, term) => {
     setIndex(false)
+    if (id === 'exportProject') return setExporting(true)
     if (deskPages.includes(id)) {
       openDesk({ kind: id === 'desk' ? 'read' : id })
       return
@@ -679,7 +682,7 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
       }}
     >
       <Masthead
-        title={directory?.world ?? p.world}
+        title={data.shelfName ?? directory?.world ?? p.world}
         mode={mode}
         detail={
           <>
@@ -718,6 +721,7 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
           preferences={data.scriptEnabled ? preferences : undefined}
         />
       </Masthead>
+      {exporting && <ProjectFile {...{ data, send }} close={() => setExporting(false)} />}
       {showSettings && head && (
         <AuthorSettings
           key={head.request}
