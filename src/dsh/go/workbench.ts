@@ -1,5 +1,6 @@
 import { journalView } from './journal.js'
 import { modeIds, writingModes } from '../../project/preferences.js'
+import { cluesView } from './clues.js'
 import { storyView } from './story.js'
 import { proofView } from './proof.js'
 import { impactView } from './proposals.js'
@@ -215,6 +216,8 @@ export function workbench(s: Screen, page: Page) {
   if (page.kind === 'files') return fileView(s, page)
   if (!s.book) return library(s, page)
   switch (page.kind) {
+    case 'clues':
+      return cluesView(s, page)
     case 'story':
       return storyView(s, page)
     case 'proof':
@@ -347,6 +350,9 @@ export function workbench(s: Screen, page: Page) {
       row('档案与关系', '查找人物、地点和势力，沿关系浏览', s.goto({ kind: 'people' }), 'team'),
       row('世界图谱', '查看关系、势力、事件与全部资料', s.goto({ kind: 'atlas' }), 'fork'),
       row('故事线与事件', '追踪明暗线与场外进展', s.goto({ kind: 'events' }), 'history'),
+      ...(s.base
+        ? [row('伏笔与引文', '核对铺垫、证据和回收窗口', s.goto({ kind: 'clues', step: 'list' }), 'bookmark')]
+        : []),
       row('世界线与版本', undefined, s.goto({ kind: 'lines' }), 'fork', clip(s.branch, 12)),
       row('导出与迁移', '手稿、作品与整个世界工程', s.goto({ kind: 'files', step: 'exports' }), 'book')
     ])

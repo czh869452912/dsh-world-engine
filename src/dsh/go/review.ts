@@ -1,4 +1,4 @@
-import { promiseChanges } from '../../application/manuscript.js'
+import { inspectWork } from '../../engine/index.js'
 import type { Outcome } from '../../engine/index.js'
 import type { View } from '../../knowledge/graph.js'
 import { assessAnchors, changedLocks, conditionLabel } from '../../project/anchors.js'
@@ -92,6 +92,28 @@ const outcome = (e?: Outcome) =>
     .filter(Boolean)
     .join(' · ')
 
+function clueDetails(view: View) {
+  const p = view.project
+  if (!p.promises.length) return new Map<string, { title: string; text: string }>()
+  const { checks } = inspectWork({ ...p, id: p.world }, { ...view, world: p.world, branch: p.branch })
+  return new Map(
+    p.promises.map((q, i) => {
+      const check = checks[i]
+      const ref = (pos: number, quote?: string) =>
+        pos > 0 ? '第 ' + pos + ' 段　' + quote : pos < 0 ? '原句待复核' : '待补'
+      const text = [
+        q.question + ' · ' + view.review.promises[i].state,
+        '回收窗口　第 ' + q.earliest + ' 至 ' + q.due + ' 段',
+        '铺垫　' + ref(check.seed, q.seed.quote),
+        ...q.evidence.map((e, j) => '证据 ' + (j + 1) + '　' + ref(check.evidence[j], e?.quote)),
+        q.payoff && '回收　' + ref(check.payoff, q.payoff.quote)
+      ]
+        .filter(Boolean)
+        .join('\n')
+      return [q.id ?? '@' + i, { title: q.question, text }]
+    })
+  )
+}
 export function differences(before: View, after: View) {
   const diff = compare(before, after)
   const rows: { kind: string; title: string; text: string }[] = []
@@ -133,7 +155,13 @@ export function differences(before: View, after: View) {
     )
   }
   for (const x of diff.planned) add('未来安排', x.title, undefined, '计划于 T' + x.at + ' 发生，尚未推演。')
-  for (const x of promiseChanges(before, after)) add('伏笔', x.title, x.before, x.state)
+  const oldClues = clueDetails(before),
+    newClues = clueDetails(after)
+  for (const id of new Set([...oldClues.keys(), ...newClues.keys()])) {
+    const prev = oldClues.get(id),
+      next = newClues.get(id)
+    if (prev?.text !== next?.text) add('伏笔', (next ?? prev)!.title, prev?.text, next?.text ?? '移除伏笔')
+  }
   for (const x of deliveryChanges(before, after))
     rows.push({
       kind: '消息' + x.state,

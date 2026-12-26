@@ -144,7 +144,8 @@ export function reader(s: Screen, page: Reading) {
       !source &&
       buttons(
         button('修改段落', s.goto({ kind: 'manuscript', step: 'write', passage: p.passages[item].id })),
-        button('指定选段', s.goto({ kind: 'manuscript', step: 'pin', passage: p.passages[item].id }))
+        button('指定选段', s.goto({ kind: 'manuscript', step: 'pin', passage: p.passages[item].id })),
+        button('埋设伏笔', s.goto({ kind: 'clues', step: 'new', passage: p.passages[item].id }))
       ),
     entries.length > 1 &&
       buttons(
