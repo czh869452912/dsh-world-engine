@@ -1,7 +1,42 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { project } from '../scripts/fixture-scale.mjs'
+import { writingRequest } from '../dist/project/continuation.js'
 import { fixture, findAction, controls } from './go-fixture.mjs'
+
+test('Go stages the shared continuation request without auto-sending, honours the primary volume and refuses stale settings', (t) => {
+  const { tap, db, book, view, invoke, text } = open(t)
+  const start = () => {
+    tap('创作台')
+    tap('继续创作')
+    tap('续写范围')
+  }
+  start()
+  tap('写 5 场')
+  tap('另起新章')
+  const direction = '到港时停笔。'
+  const effect = tap('填入续写要求', { direction })
+  assert.equal(
+    effect.insert,
+    writingRequest({ book, base: 1, through: 12, count: 5, split: 'new', direction })
+  )
+  const stale = findAction(view(), '填入续写要求')
+  db.setAuthorSettings('a', book, 1, {
+    follow: true,
+    perspective: 'external',
+    primary: 'side',
+    views: [{ work: 'side', title: '领航员卷', perspective: 'character', actor: 'lan', isolated: true }]
+  })
+  assert.match(invoke(stale).toast, /设置已变化/)
+  start()
+  tap('按目标推进')
+  assert.match(text(), /领航员卷/)
+  const updated = tap('填入续写要求').insert
+  assert.match(updated, /writeView:true/)
+  assert.match(updated, /work="side"/)
+  assert.doesNotMatch(updated, /checks:/)
+  assert.equal(db.submissions(book, 'a').length, 0)
+})
 
 function open(t, p = project(12).project) {
   const f = fixture(t)

@@ -20,7 +20,7 @@ import {
   adapt,
   visibleOnly
 } from '../scripts/fixture-progression.mjs'
-import { writingRequest } from '../src/client/continuation.js'
+import { writingRequest } from '../dist/project/continuation.js'
 
 const single = { follow: true, perspective: 'character', actor: 'lan' }
 const lan = {

@@ -6,6 +6,7 @@ import type { AtlasPage, AtlasCommand } from './atlas.js'
 import type { FilePage, FileCommand } from './files.js'
 import type { MediaPage } from './media.js'
 import type { ManuscriptPage, ManuscriptCommand } from './manuscript.js'
+import type { ContinuePage, ContinueCommand } from './continue.js'
 
 // The client sees opaque, per-page actions. It never supplies a session,
 // book, base, approval flag, proposal, entity or tool payload to dispatch.
@@ -19,6 +20,7 @@ export type Page = (
   | FilePage
   | MediaPage
   | ManuscriptPage
+  | ContinuePage
   | { kind: 'home' | 'shelf' | 'modes' | 'queue' | 'lines' | 'compose' }
   | { kind: 'create'; sample: Sample }
   | { kind: 'bind' | 'switch'; target: string; revision: number }
@@ -36,6 +38,7 @@ export type Command =
   | AtlasCommand
   | FileCommand
   | ManuscriptCommand
+  | ContinueCommand
   | { op: 'page'; page: Page }
   | { op: 'back' }
   | { op: 'create'; sample: Sample }

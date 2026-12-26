@@ -8,6 +8,7 @@ import { sketchAction } from './sketch.js'
 import { atlasAction } from './atlas.js'
 import { FileSelection } from './files.js'
 import { manuscriptAction } from './manuscript.js'
+import { continueAction } from './continue.js'
 import { proposeProject } from './proposals.js'
 import { revisionText, workbench } from './workbench.js'
 
@@ -136,6 +137,8 @@ export class Navigation {
     }
     const flow: Flow = { ...s, read, run, go, finish }
     switch (cmd.op) {
+      case 'continue':
+        return continueAction(flow, cmd)
       case 'manuscript':
         return manuscriptAction(flow, cmd)
       case 'file':

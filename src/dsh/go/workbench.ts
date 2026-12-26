@@ -8,6 +8,7 @@ import { atlasView } from './atlas.js'
 import { fileView } from './files.js'
 import { mediaView } from './media.js'
 import { manuscriptView } from './manuscript.js'
+import { continueView } from './continue.js'
 import {
   button,
   buttons,
@@ -189,6 +190,7 @@ function compose(s: Screen) {
     s,
     '继续创作',
     caption('点选后会填入对话输入框，可补充要求再发送。'),
+    !!s.base && buttons(button('续写范围', s.goto({ kind: 'continue' }))),
     !!draft &&
       (!draft.proposal || draft.status === 'rejected') &&
       buttons(button('继续修订草稿', s.action({ op: 'resume', task: draft.task, step: draft.step }))),
@@ -208,6 +210,8 @@ export function workbench(s: Screen, page: Page) {
       return mediaView(s, page)
     case 'manuscript':
       return manuscriptView(s, page)
+    case 'continue':
+      return continueView(s, page)
     case 'atlas':
       return atlasView(s, page)
     case 'sketch':
