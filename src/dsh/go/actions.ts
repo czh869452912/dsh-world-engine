@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { directoryAction } from './directory.js'
 import { writeAction } from './write.js'
 import { quotesAction } from './quotes.js'
 import { arrangeAction } from './arrange.js'
@@ -104,7 +105,7 @@ export class Navigation {
           page.kind === 'report' &&
           prior.path === page.path &&
           (prior.frame === undefined) === (page.frame === undefined)) ||
-        ['sketch', 'queue', 'shelf', 'lines', 'versions', 'confirm'].includes(page.kind) ||
+        ['directory', 'sketch', 'queue', 'shelf', 'lines', 'versions', 'confirm'].includes(page.kind) ||
         JSON.stringify({ ...prior, part: undefined, offset: undefined }) ===
           JSON.stringify({ ...page, part: undefined, offset: undefined }))
     if (!replace) this.history = [...this.history.slice(-19), prior]
@@ -186,6 +187,8 @@ export class Navigation {
     }
     const flow: Flow = { ...s, edits: this.edits, read, run, go, finish }
     switch (cmd.op) {
+      case 'directory':
+        return directoryAction(flow, cmd)
       case 'write':
         return writeAction(flow, cmd)
       case 'quotes':

@@ -358,6 +358,10 @@ try {
   db.createBound(long, project(1000).project)
   const snapshot = db.head(db.bound(long))
   const size = db.snapshotBytes(snapshot.request)
+  await tap(long, '功能索引')
+  await tap(long, '查找功能', { query: '分镜' })
+  assert.match(JSON.stringify(await view(long)), /新建作品/)
+  await tap(long, '创作台')
   const suggest = async (sessionId, query) => {
     const response = await api('mentions/query', {
       v: 1,

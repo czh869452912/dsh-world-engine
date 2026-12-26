@@ -1,5 +1,6 @@
 import { journalView } from './journal.js'
 import { modeIds, writingModes } from '../../project/preferences.js'
+import { directoryView, homeSections } from './directory.js'
 import { overviewView } from './overview.js'
 import { writeView } from './write.js'
 import { quotesView } from './quotes.js'
@@ -32,7 +33,6 @@ import {
   button,
   buttons,
   caption,
-  clip,
   field,
   form,
   frame,
@@ -240,6 +240,8 @@ export function workbench(s: Screen, page: Page) {
   if (page.kind === 'files') return fileView(s, page)
   if (!s.book) return library(s, page)
   switch (page.kind) {
+    case 'directory':
+      return directoryView(s, page)
     case 'overview':
       return overviewView(s, page)
     case 'write':
@@ -384,38 +386,11 @@ export function workbench(s: Screen, page: Page) {
           '预览'
         )
       ]),
-    buttons(button('继续创作', s.goto({ kind: 'compose' })), button('阅读作品', s.goto({ kind: 'reader' }))),
-    list([
-      row('创作倾向', undefined, s.goto({ kind: 'modes' }), 'settings', writingModes[s.mode].title),
-      row(
-        '创作设置',
-        '调整主稿、各卷视角与跟随范围',
-        s.goto({ kind: 'settings', step: 'overview' }),
-        'settings'
-      ),
-      row('审阅稿件', undefined, s.goto({ kind: 'queue' }), 'diff', s.pending.length + ' 份'),
-      row('创作记录', '本会话的草稿步骤、送审与反馈', s.goto({ kind: 'journal', step: 'tasks' }), 'history'),
-      ...(s.base
-        ? [row('世界概览', '当前进展、将来安排和专题', s.goto({ kind: 'overview', step: 'main' }), 'history')]
-        : []),
-      ...(s.base
-        ? [
-            row(
-              '剧本与作品',
-              '编排、交付检查与本场授权',
-              s.goto({ kind: 'studio', step: 'library' }),
-              'document'
-            )
-          ]
-        : []),
-      row('档案与关系', '查找人物、地点和势力，沿关系浏览', s.goto({ kind: 'people' }), 'team'),
-      row('世界图谱', '查看关系、势力、事件与全部资料', s.goto({ kind: 'atlas' }), 'fork'),
-      row('故事线与事件', '追踪明暗线与场外进展', s.goto({ kind: 'events' }), 'history'),
-      ...(s.base
-        ? [row('伏笔与引文', '核对铺垫、证据和回收窗口', s.goto({ kind: 'clues', step: 'list' }), 'bookmark')]
-        : []),
-      row('世界线与版本', undefined, s.goto({ kind: 'lines' }), 'fork', clip(s.branch, 12)),
-      row('导出与迁移', '手稿、作品与整个世界工程', s.goto({ kind: 'files', step: 'exports' }), 'book')
-    ])
+    buttons(
+      button('继续创作', s.goto({ kind: 'compose' })),
+      button('阅读作品', s.goto({ kind: 'reader' })),
+      button('功能索引', s.goto({ kind: 'directory' }))
+    ),
+    ...homeSections(s)
   )
 }

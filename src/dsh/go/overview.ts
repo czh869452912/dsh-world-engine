@@ -82,6 +82,11 @@ function trace(s: Screen, p: Extract<Overview, { step: 'trace' }>) {
       )
   )
 }
+export function topics(s: Screen, head: NonNullable<ReturnType<Screen['db']['head']>>) {
+  const context = authorContext(s.db, head, s.session, s.db.sessionTasks(s.book, s.session))
+  return s.db.registry.panels(head, context).filter((x) => x.rows?.length)
+}
+
 export function overviewView(s: Screen, p: Overview) {
   if (p.step === 'trace') return trace(s, p)
   const head = s.db.head(s.book)
@@ -95,8 +100,7 @@ export function overviewView(s: Screen, p: Overview) {
     step: 'main' | 'events' | 'busy' | 'clues' | 'topics' | 'trust' | 'future' | 'waiting' | 'trace'
   ) => s.goto({ kind: 'overview', step })
   if (p.step === 'topics' || p.step === 'topic') {
-    const context = authorContext(s.db, head, s.session, s.db.sessionTasks(s.book, s.session))
-    const panels = s.db.registry.panels(head, context).filter((x) => x.rows?.length)
+    const panels = topics(s, head)
     if (p.step === 'topics')
       return frame(
         s,
