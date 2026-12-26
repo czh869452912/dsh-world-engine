@@ -200,16 +200,16 @@ function project(s: Desk, view: Parameters<typeof graph>[0], filter: Filter) {
   return { at, layer, rows, index, edges, rank, contacts, selected }
 }
 
-function snapshot(s: Desk, origin?: Origin) {
+export function atlasSnapshot(s: Desk, origin?: Origin) {
   if (!s.book) return
   if (!origin) {
     const view = s.db.head(s.book)
-    if (view) return { view, base: view.base + 1, title: '正史 v' + (view.base + 1) }
+    if (view) return { view, book: view.book, base: view.base + 1, title: '正史 v' + (view.base + 1) }
     return
   }
   if ('version' in origin) {
     const view = s.db.ancestor(s.book, origin.version)
-    return { view, base: view.base + 1, title: view.project.branch + ' v' + (view.base + 1) }
+    return { view, book: view.book, base: view.base + 1, title: view.project.branch + ' v' + (view.base + 1) }
   }
   const { source, archive } = origin
   const view = readingSnapshot(s, source, archive)
@@ -223,11 +223,16 @@ function snapshot(s: Desk, origin?: Origin) {
     'task' in row
       ? (archive ? '历史草稿' : '在写草稿') + ' · 第 ' + row.step + ' 步'
       : (archive ? '历史送审稿' : '待审稿') + ' · ' + clip(row.label, 22)
-  return { view, base: row.base, title: title + (row.base ? ' · 基于 v' + row.base : ' · 首稿') }
+  return {
+    view,
+    book: s.book,
+    base: row.base,
+    title: title + (row.base ? ' · 基于 v' + row.base : ' · 首稿')
+  }
 }
 
 export function atlasView(s: Screen, page: Extract<Page, { kind: 'atlas' }>) {
-  const current = snapshot(s, page.origin)
+  const current = atlasSnapshot(s, page.origin)
   if (!current)
     return frame(
       s,
@@ -296,6 +301,10 @@ export function atlasView(s: Screen, page: Extract<Page, { kind: 'atlas' }>) {
     '世界图谱',
     caption(info),
     canvas,
+    buttons(
+      button('关系核对', s.goto({ kind: 'connections', origin: page.origin, at: page.at })),
+      button('关系变化', s.goto({ kind: 'connections', origin: page.origin, at: page.at, mode: 'changes' }))
+    ),
     buttons(button('人物关系', change('relations')), button('势力与任职', change('groups'))),
     buttons(button('事件与因果', change('events')), button('全部资料', change('all'))),
     form(
@@ -352,7 +361,7 @@ const limit = 22
 export function atlasData(s: Desk, filter: Options = {}) {
   const source = filter.source ?? 'canon'
   const origin = selectedOrigin(s, filter)
-  const current = origin || source === 'canon' ? snapshot(s, origin) : undefined
+  const current = origin || source === 'canon' ? atlasSnapshot(s, origin) : undefined
   const ticket = randomUUID()
   const sources: Source[] = []
   if (s.base) sources.push('canon')

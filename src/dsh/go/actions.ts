@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { connectionsAction } from './connections.js'
 import { directoryAction } from './directory.js'
 import { writeAction } from './write.js'
 import { quotesAction } from './quotes.js'
@@ -204,6 +205,8 @@ export class Navigation {
     }
     const flow: Flow = { ...s, edits: this.edits, read, run, go, finish }
     switch (cmd.op) {
+      case 'connections':
+        return connectionsAction(flow, cmd)
       case 'directory':
         return directoryAction(flow, cmd)
       case 'write':

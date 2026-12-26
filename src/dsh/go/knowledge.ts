@@ -42,7 +42,10 @@ export function people(s: Screen, page: Extract<Page, { kind: 'people' }>) {
     return frame(
       s,
       '档案与关系',
-      buttons(button('新建档案', s.goto({ kind: 'dossier', step: 'types' }))),
+      buttons(
+        button('新建档案', s.goto({ kind: 'dossier', step: 'types' })),
+        button('关系核对', s.goto({ kind: 'connections' }))
+      ),
       form(
         s.action({ op: 'search' }),
         '搜索档案',

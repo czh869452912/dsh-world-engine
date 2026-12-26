@@ -1,5 +1,6 @@
 import type { JournalPage } from './journal.js'
 import type { Library } from '../../project/store.js'
+import type { ConnectionsPage, ConnectionsCommand } from './connections.js'
 import type { DirectoryPage, DirectoryCommand } from './directory.js'
 import type { WritePage, WriteCommand } from './write.js'
 import type { QuotesPage, QuotesCommand } from './quotes.js'
@@ -34,6 +35,7 @@ export type Sample = boolean | 'tide' | 'campus' | 'pact'
 export type Verdict = 'approve' | 'reject' | 'revise'
 export type Source = { request: string } | { task: string; step: number }
 export type Page = (
+  | ConnectionsPage
   | DirectoryPage
   | import('./overview.js').OverviewPage
   | WritePage
@@ -74,6 +76,7 @@ export type Page = (
 ) & { offset?: number; part?: number }
 
 export type Command =
+  | ConnectionsCommand
   | DirectoryCommand
   | WriteCommand
   | QuotesCommand
