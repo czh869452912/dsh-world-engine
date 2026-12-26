@@ -542,7 +542,7 @@ export function dispatch(db: Library, input: unknown, returnWorkspace = true) {
     if (a.op === 'network' || a.op === 'threads' || a.op === 'movement' || a.op === 'draftPreview') {
       const head = db.workingHead(book)
       if (!head || head.base + 1 !== a.base) throw Error('版本已变化，请刷新后重试')
-      const draft = db.liveDraft(book, session, a.base)
+      const draft = db.liveDraft(book, session, a.base, 'agent')
       const live = draft && (!draft.status || draft.status === 'pending') ? draft : null
       if (a.op === 'draftPreview') {
         if (!live || live.task !== a.task || live.step !== a.step) return { draft: null }
@@ -775,7 +775,7 @@ export function dispatch(db: Library, input: unknown, returnWorkspace = true) {
   observed.set(db, recent)
   if (a.op === 'state' && a.stamp === stamp) return { unchanged: true }
   const head = book ? db.workingHead(book) : null
-  const latest = head && book && tasks.length ? db.liveDraft(book, session, head.base + 1) : undefined
+  const latest = head && book && tasks.length ? db.liveDraft(book, session, head.base + 1, 'agent') : undefined
   const liveDraft = latest && (!latest.status || latest.status === 'pending') ? latest : undefined
   const reuse = !!head && !!knownHead && knownHead.book === book && knownHead.request === head.request
   const directory = compact && !reuse && head ? workspaceDirectory(head, focus ?? undefined) : undefined

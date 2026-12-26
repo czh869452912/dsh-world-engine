@@ -94,6 +94,7 @@ export class Library {
       call TEXT, request TEXT, base INTEGER, recorded TEXT DEFAULT CURRENT_TIMESTAMP
     );
     CREATE INDEX IF NOT EXISTS trace_book ON world_trace(book,id);
+    CREATE INDEX IF NOT EXISTS trace_thread_revision ON world_trace(book,session,request) WHERE source='修订暗线';
     CREATE TABLE IF NOT EXISTS writing_focus (
       book TEXT PRIMARY KEY, base INTEGER NOT NULL, passage TEXT NOT NULL, actor TEXT, start INTEGER NOT NULL, end INTEGER NOT NULL
     );
@@ -493,17 +494,22 @@ export class Library {
       .get(book, step.task, step.step)
     if (prior) return JSON.parse(String(prior.project)) as ReturnType<typeof blank>
   }
-  liveDraft(book: string, session: string, base: number) {
+  // A panel-authored thread revision belongs in the author's history and
+  // review queue. It must not displace the agent currently followed by Web.
+  liveDraft(book: string, session: string, base: number, scope: 'session' | 'agent' = 'session') {
     return this.db
       .prepare(
         `SELECT t.task,t.step,e.status,t.proposal,json_extract(COALESCE(c.meta,t.payload),'$.passed') passed FROM creative_tasks t
       LEFT JOIN task_catalog c USING(book,task,step)
       LEFT JOIN entries e ON e.request=t.proposal
       WHERE t.book=? AND t.base=? AND json_extract(COALESCE(c.meta,t.payload),'$.session')=?
+      AND (?=0 OR t.proposal IS NULL OR NOT EXISTS (
+        SELECT 1 FROM world_trace r WHERE r.book=t.book AND r.session=? AND r.request=t.proposal AND r.source='修订暗线'
+      ))
       AND t.step=(SELECT MAX(step) FROM creative_tasks WHERE book=t.book AND task=t.task)
       ORDER BY t.rowid DESC LIMIT 1`
       )
-      .get(book, base, session) as
+      .get(book, base, session, Number(scope === 'agent'), session) as
       | {
           task: string
           step: number

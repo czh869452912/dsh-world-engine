@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { fixture, findAction } from './go-fixture.mjs'
 import { blank } from '../dist/project/schema.js'
+import { dispatch } from '../dist/dsh/remote.js'
 
 test('Go creates typed result anchors without scheduling actions and preserves locked edits until confirmation', (t) => {
   const { db, book, tap, text } = scenario(t)
@@ -98,6 +99,10 @@ test('Go attaches several offstage actions to a scene, retimes only the requeste
   assert.equal(draft.project.actions[2].fragment.track, 'secret')
   assert.equal(db.submissions(book, 'b').length, 0)
   assert.equal(db.sessionTasks(book, 'a').length, 1)
+  assert.equal(db.liveDraft(book, 'a', 1).proposal, entry.request)
+  assert.equal(db.liveDraft(book, 'a', 1, 'agent'), undefined)
+  assert.equal(dispatch(db, { session: 'a', action: { op: 'threads', book, base: 1 } }).draft, null)
+  assert.equal(db.sessionTasks(book, 'b').length, 0)
   tap('采纳本稿')
   tap('确认采纳')
   assert.equal(db.head(book).project.actions[1].at, 1)
