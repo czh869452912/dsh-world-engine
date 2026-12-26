@@ -84,6 +84,13 @@ export function bookFields(kind: EntityKind, entities: { kind: EntityKind; profi
   }
   return [...fields.values()].sort((a, b) => b.count - a.count)
 }
+export const relationGuide =
+  '明确任职或隶属才用 membership:true，从人物或下属势力指向上级，label 写职务。合作、监管和供货按事实方向写普通关系。保管和使用不能推定所有权。' +
+  '物品种类、库存概况写 profile，通用规则及适用范围写 lore。只连有独立依据且值得追踪的具体对象，勿按目录给势力挂满物品或逐件连通用规则。'
+
+export const stockGuide =
+  '剧情要交接的唯一实物在 T0 就登记 {op:"stock.put",item:{id:"物品ID",owner:"人物ID"}}，物品和人物用裸 ID，势力持有人用 faction:势力ID。只写“保管”关系不会产生持有状态，已登记持有也勿重复写成静态关系。'
+
 export const profileGuide =
   '实体用 entity.put 的 item {kind,id,name,profile,aliases?,summary?}。profile 逐项填基础字段，' +
   kinds.map((k) => k + ' 用' + templates[k].core.join('、')).join('，') +

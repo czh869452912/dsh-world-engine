@@ -1,3 +1,4 @@
+import { relationGuide, stockGuide } from '../project/dossier.js'
 import { viewpointWriter, ViewpointStop } from './viewpoint.js'
 import { scriptChanges } from './editInput.js'
 import { trackJourney } from './persistence.js'
@@ -6,6 +7,7 @@ import {
   checkScriptInput,
   draftObjective,
   normalizeRecord,
+  relationReview,
   scriptGuide,
   hasScriptExample,
   scriptInputs,
@@ -55,6 +57,10 @@ import { removalPreview, removalsPreview } from '../project/removal.js'
 const str = { type: 'string' } as const,
   num = { type: 'integer' } as const
 const strings = { type: 'array', items: str } as const
+const relatedRefs = {
+  ...strings,
+  description: '一次 1–8 个完整引用，超过 8 个分批。查当前关系与位置，和 refs 分开使用。'
+}
 const objects = { type: 'array', items: { type: 'object', additionalProperties: true } } as const
 const output = {
   schema: { type: 'string' as const },
@@ -72,9 +78,11 @@ function decode(draft: string) {
 // of sending the complete Zod error list back through the conversation.
 function editError(error: unknown, draft?: string, operations?: Record<string, unknown>[]) {
   let reason = error instanceof Error ? error.message : String(error)
+  let rejectedRelation = false
   if (error instanceof z.ZodError) {
     const position = error.issues.find((issue) => issue.path[0] === 'operations')?.path[1]
     const op = typeof position === 'number' && operations?.[position]?.op
+    rejectedRelation = op === 'relation.put' || op === 'relation.batch'
     const key = hasScriptExample(op) ? op : undefined
     reason =
       error.issues
@@ -117,7 +125,11 @@ function editError(error: unknown, draft?: string, operations?: Record<string, u
     hints.push(
       'interruptWhen 需搭配同级 duration 正整数，如 duration:2,interruptWhen:{灯亮:true}。条件值必须在 domain.set 定义。'
     )
-  if (/interruptWhen|Interruption requires|item\.kind|Unrecognized key.*note/.test(reason))
+  if (rejectedRelation && /Unrecognized key/.test(reason))
+    hints.push(
+      '关系用 id、from、to、label，可选 membership、event、ended。勿填 note 等额外字段，说明写在相关档案中。'
+    )
+  else if (/interruptWhen|Interruption requires|item\.kind|Unrecognized key.*note/.test(reason))
     hints.push(
       '描述性规矩请改用 {op:"entity.put",item:{kind:"lore",id:"禁忌",name:"禁忌",profile:{范围:"港内",内容:"禁止鸣笛"}}}。'
     )
@@ -146,7 +158,11 @@ function independentIssue(reason: string) {
     '。独立稿按 validation.follow 核对，无法继续时暂停并报告。'
   )
 }
-function receipt(r: ReturnType<typeof review>, phase: 'read' | 'edit' | 'submit' = 'read', stopped?: string) {
+function receipt(
+  r: ReturnType<typeof review> & { relationReview?: string },
+  phase: 'read' | 'edit' | 'submit' = 'read',
+  stopped?: string
+) {
   const { task, step, next: legacyNext, latestStep, preflight, ...rest } = r
   const { details: _details, ...summary } = preflight ?? {}
   const clock = r.changes
@@ -379,6 +395,7 @@ export function registerCompact(
     const last = agent && stopped.get(agent)
     return last?.book === book && last.draft === draft ? last.reason : undefined
   }
+  const hasStock = db.registry.domains.some((d) => d.commands?.['stock.put'])
   const scriptEnabled = () => db.registry.domains.some((d) => d.id === 'script')
   const visibleCommand = (op: string) => !scriptEnabled() || !['chapter.append', 'thread.step'].includes(op)
   const unbound = (session?: string) => (sessions && session && !db.bound(session) ? session : undefined)
@@ -420,8 +437,8 @@ export function registerCompact(
       description:
         '先用空参读当前版本、剧本、作品和 drafts。预检仅当最新稿 status 为 validated 且回执要求时用 draft 和 preflight:true。script:true 按时间读剧本，可加 thread、query、offset、draft。精读用 beat 和可选 step，原段按 event，补建按 coverage。引用带 line、base 核对版本。draft 查稿件与审阅反馈。scene:{unit,work?} 取作者侧本场写稿预览，可带 draft。' +
         'threads:true 查故事线。actor 用人物 ID 或唯一全名查最近所知，可带 at、draft。人物、版本比较和回看可传 limit(1–20)，续读 offset=nextOffset，沿用原参数；当前版本另带 base。selected:true 读旧选段。passage 读原段。focus、sketch 分别单独读星图或草图引用。查作者原稿用 scene 加 manuscript:true，可传 shot 镜号或 offset。' +
-        '按 refs 数组读对象，related 数组查生效关系，可加 kind、labels、direction、fields、followKinds、query、limit、offset、at、draft。unlinked:true 查孤立档案。removal 或 removals 查删除影响。场次撤销先传 scene 加 removal:"plan"、"unbind" 或 "result"。' +
-        'lines:true 查世界线。since 查版本变化。request、at、cut、mode(reader/author/character) 回看，人物加 actor。request 和 compareTo 比较版本。capabilities:[] 列操作，["script"] 或 ["beat.put"] 等领域或操作名查格式。',
+        '按 refs 数组读对象，另用 related 数组查生效关系，每次 1–8 个引用，可加 kind、labels、direction、fields、followKinds、query、limit、offset、at、draft。unlinked:true 查孤立档案。removal 或 removals 查删除影响。场次撤销先传 scene 加 removal:"plan"、"unbind" 或 "result"。' +
+        'lines:true 查世界线。since 查版本变化。request、at、cut、mode(reader/author/character) 回看，人物加 actor。request 和 compareTo 比较版本。capabilities:[] 列可用操作，active:false 表示该领域未在当前视图激活，列出的操作仍可使用，["script"] 或 ["beat.put"] 等领域或操作名查格式。',
       parameters: {
         removal: str,
         removals: strings,
@@ -468,7 +485,7 @@ export function registerCompact(
         sketch: str,
         base: num,
         refs: strings,
-        related: strings,
+        related: relatedRefs,
         followKinds: strings,
         unlinked: { type: 'boolean' },
         mentions: { type: 'boolean' },
@@ -889,14 +906,14 @@ export function registerCompact(
     defineTool({
       name: 'world_simulate',
       description:
-        '可传 related:[完整引用] 一次查看试演截至 until 时的关系与相关档案，可同 world_read 加 kind、labels、direction、fields、followKinds、query、limit、offset。只作为假设，不与 paths 混用。' +
+        '可传 related:[完整引用] 一次查 1–8 个对象，查看试演截至 until 时的关系与相关档案，可同 world_read 加 kind、labels、direction、fields、followKinds、query、limit、offset。只作为假设，不与 paths 混用。' +
         '只读试演。until 为绝对时刻，默认只找下一次变化。传 assumptions:[] 一次看截至 until 的时间线，不要在试演中用 advance。传 assumptions 操作数组可试演自由行动 event.put（含主观 expects、客观 needs）等假设，与原方案对照。支持草稿。signals 是本次变化涉及的收信人、消息依据和最近行动。多世界线传 paths:[{id,anchors:[锚点ID],changes:[操作]}] 及 shared:[共同锚点ID]。2 至 4 条路径从同一版本独立试演，变化须在分岔后。锚点只验证，不生成行动。blockers 标出受阻的行动与依据。expects 取决于行动时已送达的消息，needs 取决于客观状态。',
       parameters: {
         base: num,
         draft: str,
         until: { ...num, required: true },
         assumptions: objects,
-        related: strings,
+        related: relatedRefs,
         followKinds: strings,
         direction: str,
         labels: strings,
@@ -1047,7 +1064,10 @@ export function registerCompact(
         '原子保存。首次省略 draft，修订用最新 draft 和 changes。自动推进另给 milestones 或 reached。只更新进度、暂停或补写起步可用 changes:[]。' +
         scriptGuide +
         '新行动给 attempt，已有事件用 sources:["event:pass"]，步骤 links:[{ref,role}] 标明对象和道具。普通卷可用 work.write，独立卷仅用 writeView:true。passage.write 只改原段。' +
-        '新档 {op:"entity.put",kind:"character",id:"lin",name:"林岚",profile:{性别:"女",身份:"水手"}}。局部 {op:"entity.patch",ref:"character:lin",profile:{身份:"船长"}}。关系 {op:"relation.put",id,from,to,label}。其他格式见 world_read({capabilities:[]})。',
+        '新档 {op:"entity.put",kind:"character",id:"lin",name:"林岚",profile:{性别:"女",身份:"水手"}}。局部 {op:"entity.patch",ref:"character:lin",profile:{身份:"船长"}}。关系 {op:"relation.put",id,from,to,label}。' +
+        relationGuide +
+        (hasStock ? stockGuide : '') +
+        '其他格式见 world_read({capabilities:[]})。',
       parameters: {
         base: num,
         line: str,
@@ -1271,7 +1291,13 @@ export function registerCompact(
           if (exec.agent)
             db.record(book, exec.agent.session.id, exec.name, exec.callId, undefined, report.base)
           track?.(exec.agent, book, report)
-          return receipt(report, 'edit')
+          return receipt(
+            {
+              ...report,
+              relationReview: relationReview(operations, hasStock && !head.through ? project : undefined)
+            },
+            'edit'
+          )
         }
         const session = unbound(exec.agent?.session.id)
         if (session && !draft && line === undefined && (base === undefined || base === 0))

@@ -4,6 +4,7 @@ import { Tracks } from './Tracks.jsx'
 import { Network } from './Network.jsx'
 import { Futures, futureLayout } from './Futures.jsx'
 import { tip } from './NodePreview.jsx'
+import { useDiagramZoom } from './useDiagramZoom.js'
 import React, { useRef, useState, useEffect, useMemo } from 'react'
 import { names } from './Insights.jsx'
 const label = { trial: '试演', fork: '分岔', meeting: '交汇', parallel: '共同章节' }
@@ -136,6 +137,7 @@ function Braid({ sketch, compact, fold, lines, active, book, choose, locked, com
     drag = useRef(),
     [width, resize] = useState(700),
     [zoom, scale] = useState(1)
+  const restorePinch = useDiagramZoom(canvas, zoom, scale, 0.65, 2)
   useEffect(() => {
     const ro = new ResizeObserver((entries) => resize(entries[0].contentRect.width))
     ro.observe(canvas.current)
@@ -173,10 +175,12 @@ function Braid({ sketch, compact, fold, lines, active, book, choose, locked, com
     const top = (mark?.y ?? origin.y) * zoom - el.clientHeight / 2
     el.scrollTo({ left, top, behavior: future ? 'instant' : 'auto' })
   }
-  useEffect(center, [
+  React.useLayoutEffect(() => {
+    if (!restorePinch()) center()
+  }, [
     active,
     width,
-    zoom,
+    restorePinch,
     lines.length,
     !!sketch,
     sketch?.selected,
@@ -263,6 +267,7 @@ function Braid({ sketch, compact, fold, lines, active, book, choose, locked, com
           data-scale={zoom < 0.9 ? 'far' : zoom > 1.1 ? 'near' : 'normal'}
           tabIndex={0}
           aria-label="拖动浏览版本谱系"
+          title="双指滑动平移，捏合缩放。也可按住 Ctrl 滚动"
           onPointerDown={(e) => {
             if (e.target.closest('[role=button],button') || e.button !== 0 || e.pointerType === 'touch')
               return

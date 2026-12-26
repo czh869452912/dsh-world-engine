@@ -39,6 +39,7 @@ export const lineStyle = `
 .dwe .dwSignalKey em{margin-left:auto}
 .dwe .dwSignalKey .dwTimeKey{color:var(--mute)}
 .dwe .dwMapPort{max-height:58vh;overflow:auto;cursor:grab;scrollbar-color:var(--rule) var(--plot);user-select:none;border-block:1px solid var(--edge);overscroll-behavior:contain;background:linear-gradient(90deg,var(--mesh) 1px,transparent 1px) 0 0/24px 24px,linear-gradient(var(--mesh) 1px,transparent 1px) 0 0/24px 24px,radial-gradient(ellipse at 50% 50%,var(--plot-center),var(--plot-edge))}
+.dwe .dwMapPort{touch-action:pan-x pan-y;overflow-anchor:none}
 .dwe .dwMapPort:active{cursor:grabbing}
 .dwe .dwMapPort svg{display:block;max-width:none;margin:auto}
 .dwe .dwPoint[aria-disabled=false]{cursor:pointer}

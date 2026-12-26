@@ -208,7 +208,10 @@ export async function checkContinuation(page, file) {
     await button('并排明细', frames).click()
     assert.equal(await frames.locator('.dwNetGrid').getAttribute('data-side'), 'true')
     await button('并排明细', frames).click()
+    const display = frames.locator('.dwNetDisplay > summary')
+    await display.click()
     await frames.getByLabel('切换至深色观测').click()
+    assert.deepEqual(await positions(), originalPositions)
     await frames.screenshot({ path: 'dist/dsh-frames-night.png' })
     await frames.getByLabel('切换至浅色档案').click()
     await frames.getByLabel('按原尺寸阅读关系图').click()
@@ -252,11 +255,16 @@ export async function checkContinuation(page, file) {
     assert.ok(await diagram.evaluate(fits), 'narrow full diagram')
     await page.setViewportSize(original)
     await frames.getByLabel('恢复自动缩放').click()
+    await display.click()
     await button('类型框图', frames).click()
+    await display.click()
     await frames.locator('.dwCompound[data-layout=types]').waitFor()
     assert.equal(await frames.locator('.dwFrameWire').count(), 74)
     assert.equal(await frames.locator('.dwFrameRole').count(), 0)
+    assert.equal(await diagram.locator('.dwFrameBox[data-kind=character]').count(), 1)
+    assert.equal(await diagram.locator('.dwFrameBox[data-kind=faction]').count(), 1)
     await frames.screenshot({ path: 'dist/dsh-types.png' })
+    await display.click()
     const layer = frames.getByLabel('关系图层')
     for (const [value, count] of [
       ['people', 17],
@@ -317,9 +325,15 @@ export async function checkContinuation(page, file) {
     await mainWire.press('Enter')
     await desk.locator('.dwNetDetail b').filter({ hasText: '同船' }).first().waitFor()
     await button('收起', desk).click()
-    await button('高亮设定联系 3 对', desk).click()
-    assert.equal(await desk.locator('.dwFreeWire[data-emphasis=true]').count(), 3)
-    await button('高亮设定联系 3 对', desk).click()
+    for (const [name, total] of [
+      ['世界观联系', 2],
+      ['物品联系', 1]
+    ]) {
+      const key = button('高亮' + name + ' ' + total + ' 对', desk)
+      await key.click()
+      assert.equal(await desk.locator('.dwFreeWire[data-emphasis=true]').count(), total)
+      await key.click()
+    }
     assert.deepEqual(await spots(), firstFree)
     await desk.getByLabel('适配关系图').click()
     assert.ok(await desk.locator('.dwNetField').evaluate(fits))

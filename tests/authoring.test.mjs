@@ -461,3 +461,104 @@ test('the published scene example can be adopted with only one thread, with a re
   assert.equal(head.project.beats[0].history.steps.length, 5)
   assert.deepEqual(head.project.beats[0].threads, ['正文'])
 })
+
+test('setting guidance separates affiliations and inventory, with optional feedback after a broad edit', async (t) => {
+  const { tools, read, edit, submit } = fixture(t)
+  const starter = await read()
+  for (const guide of [starter.next, tools.get('world_edit').description]) {
+    assert.match(guide, /membership:true/)
+    assert.match(guide, /profile.*lore/)
+    assert.match(guide, /目录/)
+  }
+  const inventory = Array.from({ length: 7 }, (_, i) => ({
+    op: 'entity.put',
+    kind: 'object',
+    id: 'o' + i,
+    name: '信号灯' + i
+  }))
+  const items = inventory.map((o) => 'object:' + o.id)
+  const first = await edit([
+    { op: 'entity.put', kind: 'faction', id: 'f', name: '巡航局' },
+    { op: 'entity.put', kind: 'lore', id: 'l', name: '发光限制' },
+    ...inventory,
+    { op: 'relation.batch', id: 'checks', from: 'faction:f', to: items, label: '检验' }
+  ])
+  assert.match(first.relationReview, /faction:f.*7 件.*stock.put.*不影响送审/)
+  assert.equal(first.status, 'validated')
+  const next = await edit(
+    items.map((id, i) => ({ op: 'relation.put', id: 'law' + i, from: id, to: 'lore:l', label: '例外' })),
+    { draft: first.draft }
+  )
+  assert.match(next.relationReview, /lore:l.*7 件.*范围/)
+  const last = await edit(
+    [
+      person,
+      { op: 'relation.put', id: 'r', from: 'character:lin', to: 'faction:f', membership: true, label: '值守' }
+    ],
+    { draft: next.draft }
+  )
+  assert.equal(last.relationReview, undefined)
+  assert.equal((await submit(last.draft)).status, 'pending')
+})
+
+test('a custody label is not an initial holding, and explicit stock is usable before the first scene', async (t) => {
+  const { edit, read, submit, db, book } = fixture(t)
+  const start = await edit([
+    person,
+    { op: 'entity.put', id: 'bell', kind: 'object', name: '铃' },
+    { op: 'relation.put', id: 'holder', from: 'character:lin', to: 'object:bell', label: '保管' }
+  ])
+  assert.match(start.relationReview, /stock.put/)
+  const resources = await read({ capabilities: [], draft: start.draft })
+  assert.equal(resources.find((d) => d.id === 'diplomacy').active, false)
+  const next = await edit([{ op: 'stock.put', item: { id: 'bell', owner: 'lin' } }], { draft: start.draft })
+  assert.equal(next.relationReview, undefined)
+  const last = await edit(
+    [{ op: 'relation.put', id: 'holder', from: 'character:lin', to: 'object:bell', label: '代管' }],
+    { draft: next.draft }
+  )
+  assert.equal(last.relationReview, undefined)
+  const sent = await submit(last.draft)
+  assert.equal(sent.status, 'pending')
+  const entry = db.read(db.list().find((r) => r.book === book() && r.status === 'pending').request)
+  assert.equal(entry.through, 0)
+  assert.ok(entry.events.some((e) => e.at === 0 && e.sets['持有/bell'] === 'lin'))
+})
+
+test('relation corrections explain supported fields and the lookup batch size', async (t) => {
+  const { edit, read } = fixture(t)
+  const start = await edit([person, { op: 'entity.put', kind: 'faction', id: 'pier', name: '渡社' }])
+  await assert.rejects(
+    edit(
+      [
+        {
+          op: 'relation.put',
+          id: 'link',
+          from: 'character:lin',
+          to: 'faction:pier',
+          label: '轮班',
+          note: '值夜'
+        }
+      ],
+      { draft: start.draft }
+    ),
+    (error) => {
+      assert.match(error.message, /关系用.*membership.*note/)
+      assert.doesNotMatch(error.message, /描述性规矩/)
+      return true
+    }
+  )
+  const rel = { from: 'character:lin', to: 'faction:pier', label: '轮班' }
+  await assert.rejects(
+    edit([{ op: 'relation.put', id: 'one', item: { ...rel, id: 'another' } }], { draft: start.draft }),
+    /id.*item.id.*不一致/
+  )
+  const repaired = await edit([{ op: 'relation.put', id: 'one', item: { ...rel, id: 'one' } }], {
+    draft: start.draft
+  })
+  assert.equal(repaired.status, 'validated')
+  await assert.rejects(
+    read({ draft: repaired.draft, related: Array.from({ length: 9 }, (_, i) => 'character:' + i) }),
+    /related.*8.*分批/
+  )
+})

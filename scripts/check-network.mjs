@@ -3,6 +3,93 @@ import { Library } from '../dist/project/store.js'
 import { editTask, preflightTask, submit } from '../dist/application/tasks.js'
 import { dispatch } from '../dist/dsh/remote.js'
 
+// Exercise Chromium's native Ctrl+wheel path used by precision trackpads.
+// Native panning is tested separately at a scale where both axes overflow.
+async function zoomPlot(page, plot, checkPan = false) {
+  await plot.scrollIntoViewIfNeeded()
+  const bounds = await plot.boundingBox()
+  const x = Math.round(bounds.x + bounds.width * 0.43)
+  const y = Math.round(bounds.y + bounds.height * 0.48)
+  await page.mouse.move(x, y)
+  const measure = () =>
+    plot.evaluate((el) => {
+      const box = el.querySelector('svg').getBoundingClientRect()
+      return {
+        left: box.left,
+        top: box.top,
+        w: box.width,
+        scrollX: el.scrollLeft,
+        scrollY: el.scrollTop,
+        pageScale: window.visualViewport.scale,
+        outer: window.innerWidth
+      }
+    })
+  const before = await measure()
+  const zoom = async (dy) => {
+    await page.keyboard.down('Control')
+    try {
+      await page.mouse.wheel(0, dy)
+    } finally {
+      await page.keyboard.up('Control')
+    }
+  }
+  const svg = await plot.locator('svg').first().elementHandle()
+  await zoom(-48)
+  await page.waitForFunction(({ svg, w }) => svg.getBoundingClientRect().width > 1.2 * w, {
+    svg,
+    w: before.w
+  })
+  const after = await measure()
+  assert.equal(before.pageScale, after.pageScale)
+  assert.equal(before.outer, after.outer)
+  if (checkPan) {
+    const ratio = after.w / before.w
+    assert.ok(Math.abs(after.left + (x - before.left) * ratio - x) < 2, 'pinch anchor x')
+    assert.ok(Math.abs(after.top + (y - before.top) * ratio - y) < 2, 'pinch anchor y')
+    await page.mouse.wheel(34, 38)
+    await page.waitForFunction(
+      ({ svg, after }) =>
+        svg.parentElement.scrollLeft > after.scrollX + 20 && svg.parentElement.scrollTop > after.scrollY + 20,
+      { svg, after }
+    )
+  }
+  await zoom(48)
+  await page.waitForFunction(({ svg, w }) => Math.abs(svg.getBoundingClientRect().width - w) < 2, {
+    svg,
+    w: before.w
+  })
+  if (!checkPan) return
+  // A pinch can deliver more packets than React can commit in one frame.
+  const start = await measure()
+  const factor = await plot.evaluate(
+    async (el, { x, y }) => {
+      for (let i = 0; i < 12; i++) {
+        for (let n = 0; n < 3; n++) {
+          const event = new WheelEvent('wheel', {
+            ctrlKey: true,
+            clientX: x,
+            clientY: y,
+            deltaY: -1,
+            cancelable: true,
+            bubbles: true
+          })
+          if (el.dispatchEvent(event)) throw Error('diagram did not handle pinch')
+        }
+        await new Promise(requestAnimationFrame)
+      }
+      return Math.exp(36 * 0.009)
+    },
+    { x, y }
+  )
+  await page.waitForFunction(({ svg, w }) => Math.abs(svg.getBoundingClientRect().width - w) < 2, {
+    svg,
+    w: start.w * factor
+  })
+  const end = await measure()
+  assert.ok(Math.abs(end.left + (x - start.left) * factor - x) < 2, 'continuous pinch x')
+  assert.ok(Math.abs(end.top + (y - start.top) * factor - y) < 2, 'continuous pinch y')
+}
+
 export async function checkNetwork(page, file) {
   await page.getByLabel('世界名称').fill('雾中信')
   await page.getByText('创建空白世界', { exact: true }).click()
@@ -146,6 +233,8 @@ export async function checkNetwork(page, file) {
     await desk.locator('.dwNetNode').nth(3).waitFor()
     assert.equal(await desk.locator('.dwMapPort .dwPoint[data-current]').count(), 0)
     assert.equal(await desk.locator('.dwNetNode').count(), 6)
+    await zoomPlot(page, desk.locator('.dwNetField'))
+    await desk.getByLabel('适配关系图').click()
     await desk.getByText('固定对照').click()
     await desk.getByLabel('起点版本').selectOption({ index: 1 })
     await desk.getByText(/尚无实体/).waitFor()
@@ -361,6 +450,7 @@ export async function checkNetwork(page, file) {
         getComputedStyle(el.querySelector('.dwNetNode text')).fill
       ])
     const paper = await palette()
+    await zoomPlot(page, desk.locator('.dwMapPort'))
     await desk.getByLabel('切换至深色观测').click()
     await desk.getByLabel('切换至浅色档案').waitFor()
     const night = await palette()
@@ -464,11 +554,15 @@ export async function checkNetwork(page, file) {
     assert.equal(await table.locator('.dwNetRows button').count(), 70)
     await table.locator('.dwNetRows').getByText(/何弦.*夜航.*参与过/).waitFor()
     await table.screenshot({ path: 'dist/dsh-network-wide.png' })
+    await zoomPlot(page, table.locator('.dwNetField'))
+    await table.getByLabel('恢复自动缩放').click()
     await table.getByLabel('切换至深色观测').click()
     await table.screenshot({ path: 'dist/dsh-network-wide-night.png' })
     await table.getByLabel('聚焦流萤会', { exact: true }).click()
     assert.equal(await table.locator('.dwNetNode').count(), 11)
     await table.screenshot({ path: 'dist/dsh-network-local.png' })
+    await zoomPlot(page, table.locator('.dwNetField'))
+    await table.getByLabel('适配关系图').click()
     await table.press('Escape')
     assert.equal(await actor.inputValue(), 'faction:流萤会')
     await net.getByText('返回全局').click()
@@ -582,6 +676,138 @@ export async function checkNetwork(page, file) {
     await net.locator('.dwNetDetail').getByText(/持有\/雾灯 = faction:照影会/).waitFor()
     assert.equal(db.head(book).base, 3)
     assert.equal(inventory.step, 1)
+
+    // One faction, distinct membership, custody and contact areas, and one real header.
+    await actor.selectOption('')
+    const harbor = '海上联合观测总局'
+    const contacts = edit('来往登记', [
+      entity(harbor, 'faction'),
+      entity('备用船钟', 'object'),
+      entity('港务年鉴', 'object'),
+      ...crowd.map((name) => entity(name))
+    ])
+    edit(
+      '来往登记',
+      [
+        ...crowd.map((name, i) => ({
+          op: 'relation.put',
+          item: {
+            id: 'courier-' + i,
+            from: 'character:' + name,
+            to: 'faction:' + harbor,
+            label: i < 12 ? '巡查员' : '递交回执',
+            membership: i < 12
+          }
+        })),
+        { op: 'stock.put', item: { id: '备用船钟', owner: 'faction:' + harbor } },
+        {
+          op: 'relation.put',
+          item: { id: 'yearbook', from: 'faction:' + harbor, to: 'object:港务年鉴', label: '编订' }
+        }
+      ],
+      contacts.step
+    )
+    await net.getByText(/草稿 · 第 2 步/).waitFor()
+    await net.getByText('展开沙盘').click()
+    const options = table.locator('.dwNetDisplay')
+    if (!(await options.evaluate((el) => el.open))) await options.locator('summary').click()
+    await options.getByText('势力框图', { exact: true }).click()
+    const field = table.locator('.dwCompound')
+    await field.locator('.dwFrameArea[data-kind=held]').waitFor()
+    assert.equal(await field.locator('.dwFrameArea[data-kind=member]').count(), 1)
+    const frameCount = await field.locator('.dwFrameBox[data-kind=faction]').count()
+    assert.equal(frameCount, await field.locator('.dwFrameBadge[data-header=true]').count())
+    assert.equal(await field.locator('.dwFrameRole[data-member=true]').count(), 12)
+    assert.equal(await field.getByLabel('聚焦' + harbor, { exact: true }).count(), 1)
+    const contact = field.getByRole('button', { name: crowd.at(-1) + ' · 联系 · 递交回执', exact: true })
+    await contact.press('Enter')
+    await table.locator('.dwNetDetail').getByText(harbor, { exact: true }).waitFor()
+    await table.locator('.dwNetDetail').getByText(crowd.at(-1), { exact: true }).waitFor()
+    assert.equal(await field.locator('.dwFrameWire[aria-pressed=true]').count(), 1)
+    await table.locator('.dwNetDetail').getByText('收起').click()
+    await field.getByLabel('查看档案 · ' + crowd.at(-1), { exact: true }).click()
+    await snapshot.getByRole('heading', { name: crowd.at(-1), exact: true }).waitFor()
+    await snapshot.press('Escape')
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.waitForFunction(() => {
+      const el = document.querySelector('dialog.dwNetDesk .dwCompound')
+      return el && el.clientWidth < 390 && el.scrollWidth <= el.clientWidth + 1
+    })
+    assert.equal(await field.locator('.dwFrameBox[data-kind=faction]').count(), frameCount)
+    await field.screenshot({ path: 'dist/dsh-frame-columns.png' })
+    await zoomPlot(page, field, true)
+    await table.getByLabel('恢复自动缩放').click()
+    const wires = await field.locator('.dwFrameWire').count()
+    await options.getByText('仅按隶属分组').click()
+    await table.locator('.dwCompound[data-layout=strict]').waitFor()
+    assert.equal(await field.locator('.dwFrameArea:not([data-kind=member])').count(), 0)
+    assert.equal(await field.locator('.dwFrameArea[data-kind=member]').count(), 1)
+    assert.equal(await field.locator('.dwFrameWire').count(), wires)
+    await table.getByLabel('关系图层').selectOption('kind:member')
+    assert.equal(await field.locator('.dwFrameWire').count(), 12)
+    assert.equal(await field.locator('.dwFrameWire:not([data-kind=member])').count(), 0)
+    await table.getByLabel('关系图层').selectOption('kind:state')
+    assert.equal(await field.locator('.dwFrameWire').count(), 1)
+    await table.getByLabel('关系图层').selectOption('all')
+    await page.setViewportSize(viewport)
+    await table.press('Escape')
+    assert.equal(db.head(book).base, 3)
+
+    // Once the draft is accepted the settings are unchanged at the prior tick.
+    // All 120 cross-frame pairs can be read individually from one summary.
+    const rules = Array.from({ length: 10 }, (_, i) => '航行规则' + i)
+    const boats = Array.from({ length: 12 }, (_, i) => '信号艇' + i)
+    const fleet = edit('船队登记', [
+      ...rules.map((name) => entity(name, 'lore')),
+      ...boats.map((name) => entity(name, 'object')),
+      ...rules.map((name, i) => ({
+        op: 'relation.batch',
+        id: 'ship-rule-' + i,
+        from: 'lore:' + name,
+        to: boats.map((b) => 'object:' + b),
+        label: '限制'
+      }))
+    ])
+    accept(fleet)
+    await net.getByText('正史 v5', { exact: true }).waitFor()
+    await net.getByText('展开沙盘').click()
+    if (!(await options.evaluate((el) => el.open))) await options.locator('summary').click()
+    await options.getByText('势力框图', { exact: true }).click()
+    const strictToggle = options.getByText('仅按隶属分组')
+    if ((await strictToggle.getAttribute('aria-pressed')) === 'true') await strictToggle.click()
+    await options.locator('summary').click()
+    const arrow = field.locator('.dwFrameBridge[data-count="120"]')
+    await arrow.waitFor()
+    const visible = await field.locator('.dwFrameWire').count()
+    const positions = () =>
+      field.locator('.dwFrameBadge').evaluateAll((els) => els.map((el) => el.getAttribute('transform')))
+    const beforePositions = await positions()
+    await arrow.press('Enter')
+    const choices = table.getByRole('region', { name: '框间联系明细' })
+    await choices.getByRole('searchbox').fill('航行规则8')
+    const rows = choices.locator('.dwBridgeRows button')
+    assert.equal(await rows.count(), 12)
+    await rows.first().focus()
+    assert.equal(await field.locator('.dwFrameWire[data-emphasis=true]').count(), 1)
+    await rows.first().press('Escape')
+    await choices.getByRole('button', { name: '关闭框间联系明细' }).click()
+    assert.deepEqual(await positions(), beforePositions)
+    const showAll = table.getByRole('button', { name: '显示全部联系', exact: true })
+    assert.equal(await showAll.getAttribute('aria-expanded'), 'false')
+    await showAll.click()
+    assert.equal(await field.locator('.dwFrameBridge').count(), 0)
+    assert.equal(await field.locator('.dwFrameWire').count(), visible + 120)
+    assert.deepEqual(await positions(), beforePositions)
+    const summarize = table.getByRole('button', { name: '恢复汇总显示', exact: true })
+    assert.equal(await summarize.getAttribute('aria-expanded'), 'true')
+    await summarize.press('Enter')
+    await showAll.waitFor()
+    assert.deepEqual(await positions(), beforePositions)
+    await arrow.locator('text').click()
+    await rows.first().click()
+    await table.locator('.dwNetDetail b').filter({ hasText: /限制/ }).first().waitFor()
+    await table.locator('.dwNetDetail').getByText('收起').click()
+    await table.press('Escape')
   } finally {
     db.close()
   }

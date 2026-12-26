@@ -2,6 +2,9 @@ import React, { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { templates } from '../project/dossier.ts'
 import { compoundLayout, frameViewport, minFrameScale } from './compound.js'
 import { compoundRoutes, routeLabels } from './compoundRoutes.js'
+import { frameOverview } from './frameBridges.js'
+import { Bridge, BridgeList, bridgeTitle } from './FrameBridge.jsx'
+import { useDiagramZoom } from './useDiagramZoom.js'
 import { symbols, tones, short, activate } from './networkMarks.js'
 
 import { WireKey, ink, kinds, titleOf, toneOf } from './WireKey.jsx'
@@ -13,7 +16,7 @@ function arrow([x, y], [other]) {
   const length = dir * Math.min(6, Math.abs(x - other))
   return 'M' + x + ' ' + y + 'l' + length + ' -3.2v6.4Z'
 }
-function Wire({ w, active, muted, pick, selected, hot, trace }) {
+const Wire = React.memo(function Wire({ w, active, muted, pick, selected, hot, trace }) {
   const { edge, points, d, back, forward, kind } = w
   const color = toneOf(kind)
   const title = titleOf(w)
@@ -30,7 +33,7 @@ function Wire({ w, active, muted, pick, selected, hot, trace }) {
       {...activate(() => pick(edge.key))}
       aria-label={title}
       aria-pressed={selected}
-      opacity={active ? 1 : muted ? 0.12 : edge.hint ? 0.45 : 0.88}
+      opacity={active ? 1 : muted ? (w.internal ? 0.05 : 0.12) : edge.hint ? 0.45 : 0.88}
     >
       <path d={d} fill="none" stroke="transparent" strokeWidth={6} />
       <path
@@ -45,35 +48,73 @@ function Wire({ w, active, muted, pick, selected, hot, trace }) {
       {back && <path d={arrow(points[0], points[1])} fill={color} />}
     </g>
   )
+})
+
+// Retain the distinguishing suffix of a branch, district or numbered name.
+function fitName(name, capacity) {
+  const letters = Array.from(name)
+  if (letters.length > capacity && capacity >= 4)
+    return letters.slice(0, capacity - 3).join('') + '…' + letters.slice(-2).join('')
+  return short(name, Math.max(1, capacity))
 }
 
-function FrameBox({ box }) {
-  const { x, y, w, h, kind, total, offset, count } = box
+function FrameBox({ box, strict }) {
+  const { x, y, w, h, kind, count, ref, span } = box
   const color = ink(tones[kind])
+  const counts = ref
+    ? '隶属 ' + box.affiliated + (!strict && box.contacts ? '　关联 ' + box.contacts : '')
+    : ''
+  const size = box.cell < 130 ? 11 : 12
+  const condensed =
+    counts.replace(/[0-9 ]/g, '').length * size + (counts.match(/[0-9 ]/g)?.length ?? 0) * size * 0.58 >
+    box.cell - 22
   return (
     <g
       className="dwFrameBox"
       data-depth={box.depth}
+      data-kind={kind}
+      data-span={span}
       transform={'translate(' + x + ' ' + y + ')'}
       pointerEvents="none"
     >
       <rect
         width={w}
         height={h}
-        rx={8}
+        rx={9}
         fill="var(--card)"
         stroke={color}
-        strokeOpacity=".54"
-        strokeDasharray={box.ref ? undefined : '4 3'}
+        strokeWidth={ref ? 1.65 : 1}
+        strokeOpacity={ref ? 0.77 : 0.53}
+        strokeDasharray={ref ? undefined : '4 3'}
       />
-      <rect width={w} height={h} rx={8} fill={color} fillOpacity={box.depth ? 0.09 : 0.055} />
-      {!box.ref && (
+      <rect width={w} height={h} rx={9} fill={color} fillOpacity={ref ? 0.042 : 0.023} />
+      {ref ? (
+        <>
+          <rect x={1} y={1} width={w - 2} height={34} rx={7} fill={color} fillOpacity={0.065} />
+          {span > 1 && (
+            <text
+              x={w - 12}
+              y={22.5}
+              textAnchor="end"
+              fill={color}
+              pointerEvents="visiblePainted"
+              fontSize={size}
+              fontWeight={600}
+              lengthAdjust="spacingAndGlyphs"
+              textLength={condensed ? box.cell - 22 : undefined}
+            >
+              <title>直接隶属含成员与下属势力，多重归属只排一次。关联数含其他直接关联的人物与设定。</title>
+              {counts}
+            </text>
+          )}
+        </>
+      ) : (
         <>
           <text x={13} y={23} fontSize={14} fontWeight={650} fill={color}>
             {templates[kind].title}
           </text>
           <text x={w - 12} y={23} textAnchor="end" fill="var(--mute)" fontSize={12}>
-            {count === total ? count : offset + 1 + '–' + (offset + count) + ' / ' + total}
+            {count}
           </text>
         </>
       )}
@@ -81,11 +122,64 @@ function FrameBox({ box }) {
   )
 }
 
-function Badge({ n, hot, dim, active, select, card, pick, highlight, edge }) {
+const areaLabels = {
+  member: '明确成员',
+  held: '实际持有',
+  related: '其他联系',
+  character: '关联人物',
+  location: '关联地点',
+  object: '关联物品',
+  lore: '关联世界观',
+  thread: '关联故事线'
+}
+
+function FrameArea({ area }) {
+  const { x, y, w, h, kind, count, span } = area
+  const member = kind === 'member'
+  const color = member
+    ? toneOf('member')
+    : kind === 'held'
+      ? toneOf('state')
+      : kind === 'related'
+        ? 'var(--mute)'
+        : kind === 'character'
+          ? toneOf('contact')
+          : toneOf(kind)
+  return (
+    <g
+      className="dwFrameArea"
+      transform={'translate(' + x + ' ' + y + ')'}
+      data-kind={kind}
+      data-span={span}
+      pointerEvents="none"
+    >
+      <rect
+        x={9}
+        y={1}
+        width={w - 15}
+        height={h - 1}
+        rx={6}
+        stroke={color}
+        fill={color}
+        strokeDasharray={member ? undefined : '3 3'}
+        fillOpacity={member ? 0.075 : 0.025}
+        strokeOpacity={member ? 0.63 : 0.32}
+      />
+      <text x={17} y={17} fontSize={12} fontWeight={650} fill={color}>
+        {areaLabels[kind]}
+      </text>
+      <text x={w - 14} y={17} fontSize={11} textAnchor="end" fill={color}>
+        {count}
+      </text>
+    </g>
+  )
+}
+
+const Badge = React.memo(function Badge({ n, hot, dim, active, select, card, pick, highlight, edge, extra }) {
   const { name, kind, ref, role, w, h, header } = n
   const color = ink(tones[kind])
   const middle = h / 2
-  const linkColor = role?.member ? toneOf('member') : toneOf('other')
+  const linkColor = role && toneOf(role.kind)
   const end = w - 22
   const mini = w < 127
   const multiple = n.affiliations > 1
@@ -93,23 +187,31 @@ function Badge({ n, hot, dim, active, select, card, pick, highlight, edge }) {
     ? mini
       ? role.member && !multiple
         ? 19
-        : 30
+        : 28
       : Math.min(w < 150 ? 43 : 57, 14 + Number(role.member) * 11 + Array.from(role.label).length * 11)
     : 0
   const nameEnd = end - tagWidth
-  const nameStart = nameEnd < 72 ? 6 : 21
   const count = multiple && !(mini && role)
+  const note = count ? '×' + n.affiliations : !role && extra ? '↔' + extra : ''
+  const remaining = nameEnd - (note ? 8 + note.length * 7 : 0)
+  const nameStart = remaining < 72 ? 6 : 21
+  const font = mini ? (header ? 13 : 12) : header ? 14 : 13
+  const capacity = Math.max(1, Math.floor((remaining - nameStart - 1) / font))
+  const label = fitName(name, capacity)
   const roleText = !role
     ? ''
     : mini
       ? role.member
         ? '◆' + (multiple ? n.affiliations : '')
-        : '关联'
+        : role.kind === 'state'
+          ? role.label
+          : '关联'
       : (role.member ? '◆' : '') + short(role.label, Math.floor((tagWidth - 6) / 11) - Number(role.member))
   const title =
     name +
     (role ? ' · ' + (role.member ? '隶属 · ' : '联系 · ') + role.label : '') +
-    (multiple ? ' · ' + n.affiliations + ' 个隶属势力' : '')
+    (multiple ? ' · ' + n.affiliations + ' 个隶属势力' : '') +
+    (extra ? ' · ' + extra + ' 对设定联系按需显示' : '')
   return (
     <g
       className="dwFrameBadge"
@@ -143,17 +245,20 @@ function Badge({ n, hot, dim, active, select, card, pick, highlight, edge }) {
           x={nameStart}
           y={middle + 4.5}
           fontWeight={header ? 700 : 550}
-          fontSize={header ? 14 : 13}
+          fontSize={font}
           fill={header ? color : 'var(--ink)'}
         >
-          {short(
-            name,
-            Math.max(1, Math.floor((nameEnd - nameStart - 1 - (count ? 19 : 0)) / (header ? 14 : 13)))
-          )}
+          {label}
         </text>
-        {count && (
-          <text x={nameEnd - 4} y={middle + 4} textAnchor="end" fontSize={11} fill={toneOf('member')}>
-            ×{n.affiliations}
+        {note && (
+          <text
+            x={nameEnd - 4}
+            y={middle + 4}
+            textAnchor="end"
+            fontSize={11}
+            fill={count ? toneOf('member') : 'var(--mute)'}
+          >
+            {note}
           </text>
         )}
       </g>
@@ -189,7 +294,7 @@ function Badge({ n, hot, dim, active, select, card, pick, highlight, edge }) {
       </g>
     </g>
   )
-}
+})
 
 export function FrameZoom({ zoom, scale, free = false }) {
   const drawing = (el) => el.closest('.dwNetwork').querySelector(free ? '.dwNetField svg' : '.dwCompound svg')
@@ -199,7 +304,7 @@ export function FrameZoom({ zoom, scale, free = false }) {
     scale(Math.max(0.12, Math.min(6, ratio * factor)))
   }
   return (
-    <div className="dwFrameZoom">
+    <div className="dwFrameZoom" title="在图上双指滑动平移，捏合缩放。也可按住 Ctrl 滚动">
       <button disabled={zoom === 0.12} aria-label="缩小关系图" onClick={(e) => step(e, 0.8)}>
         −
       </button>
@@ -241,8 +346,10 @@ export function CompoundField({
   actual,
   edges,
   byType,
+  overview,
   strict,
   zoom,
+  scale,
   edge,
   pick,
   delta,
@@ -252,20 +359,31 @@ export function CompoundField({
 }) {
   const port = useRef(null),
     drag = useRef(null)
+  const restorePinch = useDiagramZoom(port, zoom, scale)
   const [size, setSize] = useState(() => frameViewport(980)),
     [hover, highlight] = useState('')
   const cache = useRef(memory?.frames ?? new Map())
   const [accent, emphasize] = useState(memory?.frameAccent ?? '')
   const [probe, trace] = useState('')
+  const [expanded, expand] = useState(memory?.expandWires ?? false)
+  const [bridgeKey, glance] = useState('')
+  const [panel, setPanel] = useState(null)
+  const [peekKey, peek] = useState('')
   const style = byType ? 'types' : strict ? 'strict' : 'factions'
-  const key = style + (size.slim ? '-slim' : size.wide ? '-wide' : '-') + size.maxColumns
+  const key =
+    style + (size.slim ? '-slim' : size.wide ? '-wide' : '-') + size.maxColumns + ':' + size.preferred
   useLayoutEffect(() => {
     const el = port.current
     const resize = () => {
       if (!el.clientWidth) return
       const next = frameViewport(el.clientWidth)
       setSize((old) =>
-        old.maxColumns === next.maxColumns && old.slim === next.slim && old.wide === next.wide ? old : next
+        old.maxColumns === next.maxColumns &&
+        old.preferred === next.preferred &&
+        old.slim === next.slim &&
+        old.wide === next.wide
+          ? old
+          : next
       )
     }
     resize()
@@ -284,65 +402,166 @@ export function CompoundField({
     [nodes, edges, byType, strict, size, key]
   )
   const wires = useMemo(() => compoundRoutes(layout, edges), [layout, edges])
-  const labels = useMemo(() => routeLabels(layout, wires), [layout, wires])
+  const { deferred, bridges, reserved } = useMemo(
+    () =>
+      overview
+        ? frameOverview(layout, wires, delta.changed)
+        : { deferred: new Set(), bridges: [], reserved: [] },
+    [wires, layout, overview, delta.changed]
+  )
+  const simple = deferred.size > 0 && !expanded
+  const grouped = bridges.reduce((n, b) => n + b.wires.length, 0)
+  const opened = simple ? bridges.find((b) => b.key === panel?.key) : null
+  const summary = simple && (bridges.find((b) => b.key === bridgeKey) ?? opened)
+  const closePanel = (restore) => {
+    setPanel(null)
+    peek('')
+    if (restore) panel?.trigger.focus({ preventScroll: true })
+  }
+  const openPanel = (e, group) => {
+    if (opened === group) return closePanel(true)
+    const trigger = e.currentTarget
+    const stage = port.current.getBoundingClientRect()
+    const rect = trigger.querySelector('text').getBoundingClientRect()
+    const side = rect.left + rect.width / 2 < stage.left + stage.width / 2 ? 'right' : 'left'
+    if (edge) pick('')
+    trace('')
+    highlight('')
+    emphasize('')
+    if (memory) memory.frameAccent = ''
+    setPanel({ key: group.key, side, trigger })
+  }
+  const extra = useMemo(() => {
+    const counts = new Map()
+    if (simple)
+      for (const { a, b } of deferred) for (const n of [a, b]) counts.set(n, (counts.get(n) ?? 0) + 1)
+    return counts
+  }, [simple, deferred])
+  const primary = useMemo(
+    () => (simple ? wires.filter((w) => !deferred.has(w)) : wires),
+    [simple, wires, deferred]
+  )
+  const labels = useMemo(
+    () => routeLabels(layout, primary, false, simple ? reserved : undefined),
+    [layout, primary, simple, reserved]
+  )
   const { w, h } = layout
+  const dense = primary.length > 2 * nodes.length && primary.length > 80
   useLayoutEffect(() => {
     const el = port.current
     const cell = cache.current.get(key) ?? {}
     cell.order = layout.order
     cache.current.set(key, cell)
     if (memory) memory.frames = cache.current
+    if (restorePinch()) return
     const cx = cell.cx ?? 0.5,
       cy = cell.cy
     el.scrollLeft = el.scrollWidth * cx - el.clientWidth / 2
     el.scrollTop = cy == null ? 0 : el.scrollHeight * cy - el.clientHeight / 2
-  }, [layout, zoom, key, memory])
+  }, [layout, restorePinch, key, memory])
   const selection = wires.find((w) => w.edge.key === edge)
+  const previewWire = opened?.wires.find((w) => w.edge.key === peekKey)
   const light = layout.nodes.has(hover) ? hover : ''
   const category = useMemo(() => wires.filter((w) => w.kind === accent), [wires, accent])
   const marked = !selection && category.length > 0
   const related = useMemo(() => {
+    if (previewWire) return [previewWire]
     if (light) return (marked ? category : wires).filter((w) => w.a.ref === light || w.b.ref === light)
     return selection ? [selection] : category
-  }, [wires, category, selection, light, marked])
+  }, [wires, category, selection, light, marked, previewWire])
   // Do not reposition the label under the cursor when inspecting a wire.
   const shown = useMemo(
-    () => (light || related.length ? routeLabels(layout, related, true) : labels),
-    [layout, light, related, labels]
+    () =>
+      light || related.length ? routeLabels(layout, related, true, simple ? reserved : undefined) : labels,
+    [layout, light, related, labels, simple, reserved]
   )
   const reading = !light && wires.find((w) => w.edge.key === probe)
   const focused = reading ? [reading] : related
   const active = new Set(focused)
   const lit = new Set(focused.flatMap((w) => [w.a.ref, w.b.ref]))
   if (light) lit.add(light)
+  if (summary && !lit.size)
+    for (const w of summary.wires) {
+      lit.add(w.a.ref)
+      lit.add(w.b.ref)
+    }
   const front = useMemo(() => {
     const bright = new Set(related)
-    return [...wires].reverse().sort((a, b) => Number(bright.has(a)) - Number(bright.has(b)))
-  }, [wires, related])
+    const visible = simple ? wires.filter((w) => !deferred.has(w) || bright.has(w)) : wires
+    return [...visible].reverse().sort((a, b) => Number(bright.has(a)) - Number(bright.has(b)))
+  }, [wires, related, deferred, simple])
   const preview = layout.nodes.get(light)
-  const info = reading
-    ? titleOf(reading)
-    : preview
-      ? preview.name +
-        ' · ' +
-        (marked ? kinds[accent][0] : '直接联系') +
-        ' ' +
-        related.length +
-        ' 对' +
-        (preview.role
-          ? '　' +
-            (preview.role.member ? '隶属' : '关联') +
-            ' ' +
-            layout.nodes.get(preview.role.parent).name +
+  const info =
+    summary && !opened && !light
+      ? bridgeTitle(summary, layout.nodes)
+      : reading
+        ? titleOf(reading)
+        : preview
+          ? preview.name +
             ' · ' +
-            preview.role.label
-          : '')
-      : ''
+            (marked ? kinds[accent][0] : '直接联系') +
+            ' ' +
+            related.length +
+            ' 对' +
+            (preview.role
+              ? '　' +
+                (preview.role.member ? '隶属' : '关联') +
+                ' ' +
+                layout.nodes.get(preview.role.parent).name +
+                ' · ' +
+                preview.role.label
+              : '')
+          : ''
   return (
     <>
       <WireKey
         count={nodes.length}
         selected={marked ? accent : ''}
+        controls={
+          deferred.size > 0 && (
+            <button
+              className="dwSettingWires"
+              aria-expanded={expanded}
+              title={
+                expanded
+                  ? '恢复按需显示，保留当前布局'
+                  : '显示当前图中全部 ' +
+                    wires.length +
+                    ' 对联系，含' +
+                    [
+                      grouped && grouped + ' 对框间汇总',
+                      deferred.size > grouped && deferred.size - grouped + ' 对框内按需联系'
+                    ]
+                      .filter(Boolean)
+                      .join('、')
+              }
+              onClick={() => {
+                closePanel(false)
+                glance('')
+                highlight('')
+                trace('')
+                emphasize('')
+                if (edge) pick('')
+                if (memory) Object.assign(memory, { expandWires: !expanded, frameAccent: '' })
+                expand(!expanded)
+              }}
+            >
+              <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="currentColor">
+                <path
+                  d="M3 8 13 2.5M3 8H13M3 8 13 13.5"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.4"
+                />
+                <circle cx="3" cy="8" r="2.2" />
+                <circle cx="13" cy="2.5" r="1.7" />
+                <circle cx="13" cy="8" r="1.7" />
+                <circle cx="13" cy="13.5" r="1.7" />
+              </svg>
+              {expanded ? (grouped ? '恢复汇总显示' : '恢复简化显示') : '显示全部联系'}
+            </button>
+          )
+        }
         {...{ actual, wires }}
         mark={(value) => {
           if (memory) memory.frameAccent = value
@@ -350,14 +569,20 @@ export function CompoundField({
           if (edge) pick('')
         }}
       >
-        {byType ? '按类型分组' : strict ? '仅明确隶属放入势力框' : '按联系就近排布 · 金色表示隶属'}
-        {'　'}点图例高亮 · 点线看沿革 · ↗ 档案
+        {byType ? '按类型分组' : strict ? '仅明确隶属放入势力框' : '◆ 隶属 · 虚线区为关联'}
+        {simple
+          ? bridges.length
+            ? ' · 点框间数字查明细 · ↔ 按需联系数'
+            : ' · ↔ 按需联系数 · 悬停查看'
+          : ' · 点图例高亮 · 点线看沿革'}{' '}
+        · ↗ 档案
       </WireKey>
       <div className="dwFrameStage">
         <div
           ref={port}
           className="dwCompound"
           data-layout={style}
+          data-total={wires.length}
           onScroll={({ currentTarget: el }) => {
             const cell = cache.current.get(key)
             if (!cell) return
@@ -395,20 +620,40 @@ export function CompoundField({
             }}
           >
             {layout.boxes.map((box) => (
-              <FrameBox key={box.key} box={box} />
+              <FrameBox key={box.key} box={box} strict={strict} />
             ))}
-            {front.map((w) => (
-              <Wire
-                key={w.edge.key}
-                w={w}
-                pick={pick}
-                trace={trace}
-                active={active.has(w)}
-                selected={edge === w.edge.key}
-                hot={delta.changed.has(w.edge.key)}
-                muted={!!lit.size}
-              />
+            {layout.areas.map((area) => (
+              <FrameArea key={area.key} area={area} />
             ))}
+            {/* Composite dense wiring once so overlapping paths don't form
+                solid bands of ink. Keep the full contrast when inspecting. */}
+            <g opacity={dense && !lit.size ? 0.5 : 1}>
+              {front.map((w) => (
+                <Wire
+                  key={w.edge.key}
+                  w={w}
+                  pick={pick}
+                  trace={trace}
+                  active={active.has(w)}
+                  selected={edge === w.edge.key}
+                  hot={delta.changed.has(w.edge.key)}
+                  muted={!!lit.size}
+                />
+              ))}
+            </g>
+            {simple &&
+              bridges.map((group) => (
+                <Bridge
+                  key={group.key}
+                  group={group}
+                  nodes={layout.nodes}
+                  selected={opened === group}
+                  active={summary === group}
+                  dim={!!lit.size && summary !== group}
+                  glance={glance}
+                  open={openPanel}
+                />
+              ))}
             {wires.map((w) => {
               const item = shown.get(w.edge.key)
               if (!item) return null
@@ -445,13 +690,29 @@ export function CompoundField({
                 key={n.ref}
                 n={n}
                 {...{ highlight, select, card, pick, edge }}
+                extra={extra.get(n)}
                 hot={delta.added.has(n.ref) || delta.touched.has(n.ref)}
                 active={lit.has(n.ref)}
-                dim={!!lit.size && !lit.has(n.ref)}
+                dim={
+                  !!lit.size &&
+                  !lit.has(n.ref) &&
+                  !(summary && (n.ref === summary.start.ref || n.ref === summary.end.ref))
+                }
               />
             ))}
           </svg>
         </div>
+        {opened && (
+          <BridgeList
+            key={opened.key}
+            group={opened}
+            nodes={layout.nodes}
+            panel={panel}
+            peek={peek}
+            close={closePanel}
+            pick={pick}
+          />
+        )}
         {info && (
           <div className="dwFrameTip" aria-hidden="true">
             <span>{info}</span>

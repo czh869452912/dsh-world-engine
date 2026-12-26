@@ -10,7 +10,11 @@ const ref = z.string().max(210).regex(entityRef)
 const entityKind = z.enum(kinds as [EntityKind, ...EntityKind[]])
 const input = z
   .object({
-    related: z.array(ref).min(1).max(8).optional(),
+    related: z
+      .array(ref)
+      .min(1)
+      .max(8, 'related 一次最多 8 个完整引用，请分批查询，保留原 draft 和筛选条件。')
+      .optional(),
     unlinked: z.boolean().optional(),
     mentions: z.boolean().optional(),
     kind: entityKind.optional(),

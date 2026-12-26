@@ -125,6 +125,7 @@ export const networkStyle = `
 .dwe.dwTerminal .dwNetwork .dwNetMatrix td>button:is(:hover,[aria-pressed=true]){background:var(--accent);color:var(--card)}
 .dwNetInspect .dwNetDetail{scroll-margin-block:110px 20px}
 .dwNetField[data-zoom=true]{cursor:grab}
+.dwCompound,.dwNetField{touch-action:pan-x pan-y;overflow-anchor:none}
 .dwFreeStage{position:relative;min-width:0}
 .dwFreeStage .dwFrameTip span{overflow-wrap:anywhere}
 .dwFreeStage .dwNetField svg{height:auto}
@@ -150,15 +151,38 @@ export const networkStyle = `
 .dwNetGrid[data-compound=true][data-side=false] .dwNetInspect{contain:none;min-height:0;display:block;border-left:0}
 .dwNetGrid[data-compound=true][data-side=false] .dwNetRows{max-height:230px;overflow:auto}
 .dwFrameZoom{display:flex;gap:4px;flex-wrap:wrap;align-items:center;margin-left:auto}
+.dwNetwork{--item-ink:#97520a;--site-ink:#425ba0;--state-ink:#00704e}
+[data-mode=night] .dwNetwork{--item-ink:#f5b986;--site-ink:#afbaff;--state-ink:#78d7ad}
 .dwFrameKey{display:flex;align-items:center;flex-wrap:wrap;gap:2px 5px;padding:5px 12px;font-size:12px;border-top:1px solid var(--edge)}
 .dwFrameKey b{color:var(--mute);font-weight:500}
 .dwe.dwTerminal .dwNetwork .dwFrameKey button{display:flex;align-items:center;gap:5px;font-weight:600;font-size:12px;
   border:1px solid transparent;padding:2px 5px;min-height:24px;border-radius:2px}
 .dwe.dwTerminal .dwNetwork .dwFrameKey button:is(:hover,[aria-pressed=true]){border-color:currentColor;background:color-mix(in srgb,currentColor 9%,var(--card))}
-.dwFrameKey button:before{content:'';width:16px;border-bottom:2px solid currentColor}
+.dwe.dwTerminal .dwNetwork .dwFrameKey button.dwSettingWires{border-color:var(--accent);color:var(--card);background:var(--accent);
+  padding:4px 10px;min-height:30px;font-size:13px;gap:6px;white-space:nowrap;border-radius:5px;margin-right:3px}
+.dwe.dwTerminal .dwNetwork .dwFrameKey button.dwSettingWires[aria-expanded=true]{color:var(--accent);background:var(--tint)}
+.dwSettingWires[aria-expanded=true] svg{transform:scaleX(-1)}
+.dwe.dwTerminal .dwNetwork .dwFrameKey button.dwSettingWires:is(:hover,:focus-visible){outline:2px solid var(--accent);outline-offset:1px}
+.dwFrameKey button[data-kind]:before{content:'';width:16px;border-bottom:2px solid currentColor}
 .dwFrameKey button[data-kind=hint]:before{border-bottom-style:dashed}
 .dwFrameKey small{margin-left:auto;color:var(--mute);font:12px/1.55 system-ui}
 .dwFrameStage{position:relative;min-width:0}
+.dwFrameBridge{color:#275972}
+[data-mode=night] .dwFrameBridge{color:#9dd8eb}
+.dwFrameBridge:is(:hover,:focus-visible,[data-active=true]),[data-mode=night] .dwFrameBridge[data-active=true]{color:var(--accent);opacity:1}
+.dwFrameBridge text{font-variant-numeric:tabular-nums}
+.dwBridgeList{position:absolute;top:8px;max-height:calc(100% - 16px);display:flex;flex-direction:column;gap:6px;
+  width:min(360px,calc(100% - 16px));box-sizing:border-box;border-radius:6px;background:var(--card);color:var(--ink);padding:10px;
+  border:1px solid var(--edge);box-shadow:0 6px 24px #12233630;font-size:13px;overflow:auto;overscroll-behavior:contain}
+.dwBridgeList[data-side=right]{right:8px}
+.dwBridgeList[data-side=left]{left:8px}
+.dwBridgeList>div:first-child{display:flex;align-items:center;justify-content:space-between;gap:8px;overflow-wrap:anywhere}
+.dwBridgeList small{color:var(--mute);font-size:12px}
+.dwe.dwTerminal .dwNetwork .dwBridgeList input{box-sizing:border-box;width:100%;min-height:30px;font-size:13px;padding:4px 8px}
+.dwBridgeRows{max-height:clamp(145px,28vh,300px);overflow:auto;overscroll-behavior:contain;min-height:46px}
+.dwe.dwTerminal .dwNetwork .dwBridgeRows button{display:block;width:100%;text-align:left;border:0;border-top:1px solid var(--edge);
+  padding:7px 5px;font-size:13px;line-height:1.45;overflow-wrap:anywhere;white-space:normal;background:var(--card)}
+.dwe.dwTerminal .dwNetwork .dwBridgeRows button:is(:hover,:focus-visible){background:var(--focus-fill);color:var(--accent)}
 .dwFrameTip{position:absolute;bottom:6px;inset-inline:10px;pointer-events:none;text-align:center}
 .dwFrameTip span{display:inline-block;max-width:min(100%,780px);padding:5px 12px;background:var(--card);color:var(--ink);
   border:1px solid var(--edge);border-radius:2px;box-shadow:0 2px 12px #12233623;font-size:13px;overflow-wrap:anywhere}

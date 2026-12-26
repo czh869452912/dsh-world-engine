@@ -288,7 +288,7 @@ export const diplomacy: Domain = {
   commands: {
     'stock.put': operation(
       z.object({ op: z.literal('stock.put'), item: stock }).strict(),
-      'stock.put(item:{id,owner}) 唯一资源初始归属，组织用 faction:势力名',
+      'stock.put(item:{id,owner}) T0 登记后续会交接的唯一实物。id 为物品档案的裸 ID，owner 为人物裸 ID 或 faction:势力ID。此处记录实际持有人，所有权需另有依据。',
       (p, c) => edit(p, (d) => put(d.stocks, c.item, byId))
     ),
     'deal.put': operation(

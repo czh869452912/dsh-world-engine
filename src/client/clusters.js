@@ -4,11 +4,15 @@ export const isMembership = (row) =>
 export function relationKind(edge) {
   if (edge.hint) return 'hint'
   if (edge.current.some(isMembership)) return 'member'
+  // One colour per pair. Only the replayed state may be presented as an
+  // actual holding or position. A free-text relation never changes it.
+  if (edge.current.some((r) => r.layer === '位置' || r.layer === '持有')) return 'state'
   const a = kindOf(edge.from),
     b = kindOf(edge.to)
   if (a === b && a === 'character') return 'people'
   if (a === b && a === 'faction') return 'groups'
   if ((a === 'faction' && b === 'character') || (a === 'character' && b === 'faction')) return 'contact'
+  for (const kind of ['thread', 'lore', 'object', 'location']) if (a === kind || b === kind) return kind
   return 'other'
 }
 const rank = (a, b) => b.confirmed - a.confirmed || b.links.length - a.links.length || a.order - b.order
