@@ -32,6 +32,7 @@ import { mediaView } from './media.js'
 import { manuscriptView } from './manuscript.js'
 import { continueView } from './continue.js'
 import {
+  atlasButton,
   button,
   buttons,
   caption,
@@ -180,7 +181,11 @@ function lines(s: Screen, page: Page) {
   return frame(
     s,
     '世界线与版本',
-    s.base > 0 && buttons(button('规划推演', s.goto({ kind: 'sketch', nodes: [] }))),
+    s.base > 0 &&
+      buttons(
+        button('规划推演', s.goto({ kind: 'sketch', nodes: [] }), 'plan'),
+        atlasButton(s, '版本谱系', { lineage: true })
+      ),
     ...pages(
       s,
       page,
@@ -393,9 +398,12 @@ export function workbench(s: Screen, page: Page) {
         )
       ]),
     buttons(
-      button('继续创作', s.goto({ kind: 'compose' })),
-      button('阅读作品', s.goto({ kind: 'reader' })),
-      button('功能索引', s.goto({ kind: 'directory' }))
+      button('继续创作', s.goto({ kind: 'compose' }), 'write'),
+      button('阅读作品', s.goto({ kind: 'reader' }), 'book')
+    ),
+    buttons(
+      button('功能索引', s.goto({ kind: 'directory' }), 'search'),
+      s.base > 0 && atlasButton(s, '关系图谱', { layer: 'relations' })
     ),
     ...homeSections(s)
   )

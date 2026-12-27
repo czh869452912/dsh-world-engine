@@ -7,6 +7,7 @@ import { publishedPages, publishedUnits } from '../../project/publication.js'
 import { assessAnchors, conditionLabel } from '../../project/anchors.js'
 import { differences } from './review.js'
 import {
+  atlasButton,
   button,
   buttons,
   caption,
@@ -124,8 +125,11 @@ function versionPage(s: Screen, page: Extract<Page, { kind: 'version' }>, v: Vie
     ),
     buttons(
       button('回看时刻', s.goto({ kind: 'observe', source })),
-      button('对照版本', s.goto({ kind: 'compare', source })),
-      button('本版图谱', s.goto({ kind: 'atlas', origin: { version: source } }))
+      button('对照版本', s.goto({ kind: 'compare', source }))
+    ),
+    buttons(
+      button('本版图谱', s.goto({ kind: 'atlas', origin: { version: source } })),
+      atlasButton(s, '关系快照', { origin: { version: source } })
     ),
     list([
       ...(v.base > 0 || s.db.startingPoint(v.book)

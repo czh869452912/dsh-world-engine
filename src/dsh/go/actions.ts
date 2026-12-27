@@ -25,7 +25,7 @@ import { submission } from './review.js'
 import { clip, home, type Command, type Desk, type Page, type Screen, type Flow, type Effect } from './ui.js'
 import { lineAction } from './lines.js'
 import { sketchAction } from './sketch.js'
-import { atlasAction, type AtlasFeed } from './atlas.js'
+import { atlasAction, type AtlasFeed, type AtlasPage } from './atlas.js'
 import { takeDefaults, type FormData } from './forms.js'
 import { FileSelection } from './files.js'
 import { mediaPreview } from './media.js'
@@ -53,7 +53,7 @@ export class Navigation {
   private form = ''
   private values: FormData = {}
   private version = ''
-  private atlasUntil = 0
+  private launch?: { target: AtlasPage; until: number }
   // Go keeps the opener busy until its route is dismissed. When a canvas
   // opens a sheet, that sheet can reposition the live canvas underneath it.
   private underlay?: AtlasFeed
@@ -66,7 +66,7 @@ export class Navigation {
   private path = (name: string) => 'data.form.' + this.form + '_' + name
 
   private reset() {
-    this.atlasUntil = 0
+    this.launch = undefined
     this.values = {}
     if (!isEditor(this.page)) this.edits = {}
     if (this.page.kind !== 'settings') this.editor = undefined
@@ -154,12 +154,8 @@ export class Navigation {
   // Go opens a canvas by ID, without navigation parameters. Keep the
   // originating page server-side only for the short subscription handshake.
   atlasStart(s: Desk) {
-    if (
-      this.page.kind === 'atlas' &&
-      Date.now() < this.atlasUntil &&
-      this.version === JSON.stringify([s.book, s.base])
-    )
-      return this.page
+    if (this.launch && Date.now() < this.launch.until && this.version === JSON.stringify([s.book, s.base]))
+      return this.launch.target
   }
   follow(s: Desk, page: Page, feed: AtlasFeed) {
     this.sync(s)
@@ -167,7 +163,7 @@ export class Navigation {
     this.move(page)
   }
   private onMap() {
-    return ['atlas', 'movement', 'connections'].includes(this.page.kind)
+    return ['atlas', 'movement', 'connections', 'home', 'version', 'lines', 'review'].includes(this.page.kind)
   }
   detach(feed: AtlasFeed) {
     if (this.underlay !== feed) return false
@@ -302,10 +298,11 @@ export class Navigation {
         return this.selection.invoke(flow, cmd)
       case 'atlas':
         if (cmd.step === 'canvas') {
-          if (this.page.kind !== 'atlas') return stale
+          const target = cmd.target ?? (this.page.kind === 'atlas' ? this.page : undefined)
+          if (!target) return stale
           if (this.underlay)
-            return this.underlay.enter(s, this.page) ? { toast: '图谱已定位，关闭面板即可查看' } : stale
-          this.atlasUntil = Date.now() + 30000
+            return this.underlay.enter(s, target) ? { toast: '图谱已定位，关闭面板即可查看' } : stale
+          this.launch = { target, until: Date.now() + 30000 }
         }
         return atlasAction(flow, cmd)
       case 'line':

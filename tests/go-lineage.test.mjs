@@ -4,7 +4,53 @@ import { blank } from '../dist/project/schema.js'
 import { pact } from '../dist/sample/pact.js'
 import { desk } from '../dist/dsh/go/desk.js'
 import { AtlasFeed } from '../dist/dsh/go/atlas.js'
-import { fixture } from './go-fixture.mjs'
+import { fixture, findAction } from './go-fixture.mjs'
+
+test('Go direct shortcuts are scoped to their page and can return to a snapshot on the same live canvas', (t) => {
+  const { db, handlers, tap, scope, invoke, view } = fixture(t, ['canvas'])
+  db.createBound('a', pact('渡口'))
+  const book = db.bound('a')
+  const head = db.head(book)
+  db.publishLines('a', book, [
+    { name: '雨后', project: head.project, origin: { kind: 'fork', parents: [head.request] } }
+  ])
+  const launch = findAction(view(), '关系图谱')
+  assert.deepEqual(Object.keys(launch.value), ['ticket'])
+  assert.equal(
+    invoke({ ...launch, value: { ...launch.value, target: { lineage: true } } }).open,
+    'canvas:world-atlas'
+  )
+  let data
+  const canvas = handlers.get('world-atlas')
+  const close = canvas.data(scope, (d) => (data = d))
+  assert.equal(data.layer, 'relations')
+  close()
+  tap('世界线与版本')
+  assert.match(invoke(launch).toast, /更新/)
+  assert.equal(tap('版本谱系').open, 'canvas:world-atlas')
+  const stop = canvas.data(scope, (d) => (data = d))
+  assert.equal(data.layer, 'lines')
+  assert.equal(
+    canvas.actions.explore(scope, { value: { ticket: data.ticket, op: 'open', index: 1 } }).open,
+    'panel:world'
+  )
+  assert.match(tap('关系快照').toast, /已定位/)
+  assert.equal(data.layer, 'relations')
+  assert.equal(data.branch, '雨后')
+  assert.equal(data.readOnly, true)
+  stop()
+  assert.equal(tap('关系快照').open, 'canvas:world-atlas')
+  assert.equal(db.bound('a'), book)
+})
+
+test('Go keeps the atlas directory when the device offers no interactive canvas', (t) => {
+  const { db, tap, text } = fixture(t)
+  db.createBound('a', pact('潮声'))
+  assert.doesNotMatch(text(), /show-atlas/)
+  tap('世界图谱')
+  assert.doesNotMatch(text(), /打开交互图谱|show-atlas/)
+  assert.match(text(), /事件与因果/)
+})
 
 function history(t, project) {
   const { db } = fixture(t)

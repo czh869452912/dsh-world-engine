@@ -48,6 +48,7 @@ export type AtlasPage = { kind: 'atlas'; origin?: Origin; lineage?: boolean } & 
 export type AtlasCommand = {
   op: 'atlas'
   step: 'filter' | 'canvas'
+  target?: AtlasPage
   layer?: Layer
   through?: number
   origin?: Origin
@@ -384,7 +385,13 @@ export function atlasView(s: Screen, page: Extract<Page, { kind: 'atlas' }>) {
     current.title + '　T' + at + ' / ' + view.through + '　作者视角' + (page.origin ? ' · 只读' : '')
   const canvas =
     s.features.includes('canvas') &&
-    buttons(button(s.atlasOpen ? '在图谱中定位' : '打开交互图谱', s.action({ op: 'atlas', step: 'canvas' })))
+    buttons(
+      button(
+        s.atlasOpen ? '在图谱中定位' : '打开交互图谱',
+        s.action({ op: 'atlas', step: 'canvas' }),
+        'diagram'
+      )
+    )
   if (n) {
     const latest = at === view.through
     const related = contacts(n.ref)

@@ -218,7 +218,20 @@ export const row = (title: string, subtitle?: string, action?: Link, icon?: stri
   ...(icon && { icon }),
   ...(action && { action })
 })
-export const button = (label: string, action: Link) => ({ label, action })
+export const button = (label: string, action: Link, icon?: string) => ({
+  label,
+  action,
+  ...(icon && { icon })
+})
+// Descriptors stay in the navigation ticket map. A canvas is opened only
+// after a native button tap, with no document identifiers in the payload.
+export const atlasButton = (s: Screen, label: string, page: Omit<AtlasPage, 'kind'>) =>
+  s.features.includes('canvas') &&
+  button(
+    label,
+    s.action({ op: 'atlas', step: 'canvas', target: { kind: 'atlas', ...page } }),
+    page.lineage ? 'fork' : 'diagram'
+  )
 export const buttons = (...items: (ReturnType<typeof button> | false | undefined)[]): Node => ({
   type: 'actions',
   items: items.filter(Boolean)
