@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto'
 import { copyFileSync, renameSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { gunzipSync } from 'node:zlib'
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
 const head = git('rev-parse', 'HEAD')
@@ -41,12 +42,26 @@ writeFileSync(manifest, JSON.stringify(pkg, null, 2) + '\n')
 npm('pack', '--ignore-scripts', '--silent', '--pack-destination', output)
 const packed = name.replace(/^@/, '').replace('/', '-') + '-' + version + '.tgz'
 if (packed !== tarball) renameSync(join(output, packed), join(output, tarball))
+// DSH Go 2.3.3 LocalPluginArchive limits the gzip, the entire tar (including
+// headers and padding), and the manifest independently on Android.
+const archiveBytes = readFileSync(join(output, tarball))
+if (archiveBytes.length > 32 * 1024 * 1024) throw Error('Go plugin exceeds 32 MiB compressed')
+const expanded = gunzipSync(archiveBytes, { maxOutputLength: 128 * 1024 * 1024 }).length
+console.log('Go plugin bytes', { compressed: archiveBytes.length, expanded })
 execFileSync('tar', ['-xzf', join(output, tarball), '--strip-components=1', '-C', runtime])
+const metadata = readFileSync(join(runtime, 'package.json'))
+if (metadata.length > 128 * 1024) throw Error('Go plugin manifest exceeds 128 KiB')
+const packaged = JSON.parse(metadata.toString('utf8'))
+if (!packaged.dsh?.bundle?.patch || packaged.dshGo?.v !== 1)
+  throw Error('Missing DSH bundle or Go declarations')
 for (const path of [
   pkg.main,
   pkg.exports['./client'],
   pkg.dsh.bundle.patch,
   pkg.icon,
+  'dist/dsh/go/index.js',
+  'dist/dsh/go/thumbnailWorker.js',
+  'docs/overview/dsh-go.md',
   'go-atlas/index.html',
   'go-atlas/atlas.css',
   'go-atlas/atlas.js',
