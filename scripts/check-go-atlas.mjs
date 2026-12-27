@@ -97,6 +97,33 @@ try {
   await page.locator('#source').selectOption('canon')
   assert.equal(data.source, 'canon')
   await shot('atlas-light')
+  const screenHeight = async () => (await page.locator('#chart').boundingBox()).height
+  const compactHeight = await screenHeight()
+  await page.locator('#expand').tap()
+  await shot('atlas-enlarged')
+  assert.ok((await screenHeight()) > compactHeight + 90)
+  assert.equal(await page.locator('#clock').isVisible(), false)
+  await page.locator('#reset').tap()
+  await page.locator('#expand').tap()
+  assert.equal(await screenHeight(), compactHeight)
+  const cdp = await page.context().newCDPSession(page)
+  const pinch = (type, span) =>
+    cdp.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: span
+        ? [
+            { id: 1, x: 190 - span, y: 371 },
+            { id: 2, x: 190 + span, y: 371 }
+          ]
+        : []
+    })
+  await pinch('touchStart', 42)
+  for (const span of [47, 54, 63, 74]) await pinch('touchMove', span)
+  await pinch('touchEnd')
+  await page.waitForFunction(() => document.getElementById('fit').textContent.endsWith('%'))
+  assert.equal(await page.locator('#detail').isVisible(), false)
+  await page.locator('#fit').tap()
+  await cdp.detach()
   const style = () => page.evaluate(() => getComputedStyle(document.body).getPropertyValue('--flare').trim())
   assert.equal(await style(), '#fb5814')
   await page.locator('#theme').tap()
@@ -160,8 +187,12 @@ try {
   await page.locator('#source').selectOption('canon')
   await page.waitForSelector('#review[hidden]', { state: 'attached' })
   await page.waitForSelector('[data-layer="relations"][aria-pressed=true]')
+  const beforeTap = last
   await node.tap()
   await page.locator('#detail').waitFor()
+  await node.dispatchEvent('click', { detail: 0 })
+  await page.waitForTimeout(60)
+  assert.equal(last, beforeTap, 'an accessibility click after the same tap must not open a second sheet')
   assert.equal(await page.locator('#name').textContent(), data.nodes[0].name)
   await checkInset()
   await shot('atlas-detail')
@@ -183,6 +214,12 @@ try {
     document.querySelector('[data-part=hub]')?.textContent.includes('滩头升起求救旗')
   )
   await shot('atlas-cause')
+  await page.locator('#earlier').tap()
+  await page.waitForFunction(() => document.getElementById('now').textContent === 'T4')
+  assert.match(await hub.textContent(), /滩头升起求救旗/)
+  await page.locator('#latest').tap()
+  await page.waitForFunction(() => document.getElementById('now').textContent === 'T5')
+  assert.match(await hub.textContent(), /滩头升起求救旗/)
   await page.locator('[aria-label="下个事件"]').tap()
   await page.waitForFunction(() =>
     document.querySelector('[data-part=hub]')?.textContent.includes('沈澄放下救生筏')
@@ -243,6 +280,9 @@ try {
   assert.equal(data.query, '沈澄')
   await page.setViewportSize({ width: 320, height: 550 })
   await shot('atlas-small')
+  await page.locator('#expand').tap()
+  await shot('atlas-small-enlarged')
+  await page.locator('#expand').tap()
   await node.tap()
   await page.locator('#detail').waitFor()
   await checkInset()
@@ -263,6 +303,16 @@ try {
   assert.ok(diagram.width <= viewport.width + 1 && diagram.height <= viewport.height + 1)
   await page.locator('[data-layer="events"]').tap()
   await page.waitForSelector('[data-layer="events"][aria-pressed=true]')
+  await page.setViewportSize({ width: 780, height: 360 })
+  await shot('atlas-landscape')
+  await page.locator('#expand').tap()
+  await shot('atlas-landscape-immersive')
+  await hub.tap()
+  await page.locator('#detail').waitFor()
+  await shot('atlas-landscape-focus')
+  await checkInset()
+  await page.locator('#close').tap()
+  await page.locator('#expand').tap()
   await page.setViewportSize({ width: 1030, height: 760 })
   await node.click()
   await page.locator('#detail').waitFor()
@@ -312,6 +362,17 @@ try {
     true,
     'all five worldline names and editions fit beside the opened inspector'
   )
+  await page.setViewportSize({ width: 320, height: 550 })
+  await page.locator('#fit').tap()
+  const fitWidth = async () => page.locator('#chart > g').evaluate((el) => el.getCTM().a)
+  await shot('atlas-lines-small')
+  const beforeClose = await fitWidth()
+  await page.locator('#close').tap()
+  await meeting.tap()
+  await page.locator('#detail').waitFor()
+  await shot('atlas-lines-reopened')
+  assert.equal(await fitWidth(), beforeClose)
+  await page.setViewportSize({ width: 390, height: 754 })
   await page.locator('#contacts button').filter({ hasText: '直说' }).tap()
   await page.waitForFunction(() => document.getElementById('name').textContent.startsWith('直说 v'))
   await page.locator('#open').tap()
@@ -319,7 +380,7 @@ try {
   assert.equal(last.source, parents[1])
   await page.locator('#focus').tap()
   await page.waitForSelector('[data-layer=relations][aria-pressed=true]')
-  assert.match(await page.locator('#version').textContent(), /直说.*只读/)
+  assert.equal(await page.locator('#version').textContent(), '直说 · v1 · 只读')
   assert.equal(db.bound('author'), book)
   assert.deepEqual(errors, [])
   console.log(

@@ -171,9 +171,25 @@ header {
   font-size: 13px;
 }
 #theme,
+#expand,
 #searchToggle {
   border-color: transparent;
   background: none;
+}
+#expand[aria-pressed='false'] .shrink,
+#expand[aria-pressed='true'] .enlarge,
+[data-expanded] :is(nav, #tools, #clock, #review, #guide, #source, #theme, #searchToggle) {
+  display: none;
+}
+[data-expanded] #legend {
+  display: flex;
+}
+[data-expanded] header {
+  padding-block: 3px;
+  border-bottom: 1px solid var(--edge);
+}
+[data-expanded] #reset {
+  color: var(--accent);
 }
 #theme svg {
   width: 18px;
@@ -610,6 +626,7 @@ dialog .line {
   }
   #source {
     font-size: 12px;
+    max-width: 26%;
   }
   .title strong {
     font-size: 16px;
@@ -658,7 +675,7 @@ dialog .line {
     display: none;
   }
 }
-@media (min-width: 800px) {
+@media (min-width: 800px), (min-width: 640px) and (max-height: 520px) {
   :root {
     --side: 18px;
   }
@@ -715,5 +732,51 @@ dialog .line {
   #name {
     white-space: normal;
     overflow-wrap: anywhere;
+  }
+}
+@media (min-width: 640px) and (max-height: 520px) {
+  :root {
+    --side: 9px;
+    --inspector: clamp(226px, 32vw, 300px);
+  }
+  header {
+    padding-block: 2px;
+  }
+  .title strong {
+    font-size: 14px;
+  }
+  #tools button:not(#mode) {
+    min-width: 40px;
+  }
+  nav button {
+    height: 34px;
+  }
+  #stage {
+    min-height: 100px;
+  }
+  #source {
+    min-width: 0;
+  }
+  #display {
+    width: 94px;
+  }
+  main:has(#detail:not([hidden])) {
+    padding-right: var(--inspector);
+  }
+  #detail:not([hidden]) {
+    width: var(--inspector);
+    padding-top: 3px;
+  }
+  #detail #contacts {
+    margin-bottom: 7px;
+  }
+  #contacts button {
+    min-height: 38px;
+  }
+  #actions button {
+    padding-inline: 4px;
+  }
+  footer {
+    padding-bottom: max(7px, env(safe-area-inset-bottom));
   }
 }

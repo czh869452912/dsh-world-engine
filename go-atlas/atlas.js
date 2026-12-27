@@ -285,6 +285,7 @@ function draw(same = false) {
 function show(frame) {
   const prior = data
   const old = model.nodes[selected]
+  const subject = model.nodes[model.hub]
   const next = { nodes: [], edges: [], ...frame?.data }
   const same =
     prior.layer === next.layer &&
@@ -297,6 +298,10 @@ function show(frame) {
     !['focus', 'overview', 'source', 'layer'].includes(lastOp)
   data = next
   model = networkModel(data)
+  if (same && model.events && subject) {
+    const i = model.nodes.findIndex((n) => n.ref === subject.ref)
+    if (i >= 0) model.hub = i
+  }
   const ok = model.nodes.length > 0
   if ($('menu').open) $('menu').close()
   if (!same) {
@@ -306,6 +311,9 @@ function show(frame) {
   picked = undefined
   accent = ''
   selected = data.focus && ok ? 0 : same && old ? model.nodes.findIndex((n) => n.ref === old.ref) : -1
+  if (onDial() && selected >= 0) model.hub = selected
+  $('reset').disabled = !ok
+  if (!ok && root.hasAttribute('data-expanded')) enlarge(false)
   $('empty').hidden = ok
   $('empty').textContent =
     data.empty ||
@@ -320,7 +328,9 @@ function show(frame) {
   const edition =
     data.comparison && data.readOnly && data.sourceTitle?.includes('基于')
       ? '基于 v' + data.comparison.base
-      : data.sourceTitle || sources[data.source]
+      : data.branch && data.sourceTitle?.startsWith(data.branch + ' v')
+        ? data.sourceTitle.slice(data.branch.length + 1)
+        : data.sourceTitle || sources[data.source]
   $('version').textContent = data.branch
     ? [data.branch, edition, data.readOnly ? '只读' : '作者视角'].join(' · ')
     : '只读'
@@ -453,12 +463,26 @@ $('more').onclick = () => {
       }
     }
   }
-  section([data.branch, data.sourceTitle, 'T' + data.at + ' / ' + data.through].filter(Boolean).join(' · '))
+  section($('version').textContent + ' · T' + data.at + ' / ' + data.through)
   option(depth ? '拖动旋转 · 双指缩放 · 复位星图' : '拖动平移 · 双指缩放 · 复位图谱', () => $('fit').click())
   if (data.pinned) option('回到最新时刻 T' + data.through, () => send('latest'))
   open()
 }
 $('dismiss').onclick = () => $('menu').close()
+function enlarge(expanded) {
+  play(false)
+  search(false)
+  root.toggleAttribute('data-expanded', expanded)
+  $('expand').setAttribute('aria-pressed', String(expanded))
+  $('expand').setAttribute('aria-label', expanded ? '退出大图' : '展开大图')
+  $('reset').hidden = !expanded
+  $('reset').disabled = !model.nodes.length
+}
+$('expand').onclick = () => enlarge(!root.hasAttribute('data-expanded'))
+$('reset').onclick = () => stage.fit()
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !$('menu').open && root.hasAttribute('data-expanded')) enlarge(false)
+})
 $('menu').onclick = (e) => {
   if (e.target === $('menu') && e.clientY < $('menu').getBoundingClientRect().top) $('menu').close()
 }

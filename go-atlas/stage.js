@@ -35,6 +35,7 @@ export function makeStage($, visit) {
     x = 0,
     y = 0
   let auto = true,
+    fitAll = false,
     pending,
     dirty = false,
     reveal = false,
@@ -84,12 +85,13 @@ export function makeStage($, visit) {
     width = w
     height = h
     if (changed && !depth) build()
-    if (auto) reset()
+    if (auto) reset(fitAll)
     reveal = true
     schedule()
   }
   function reset(entire = false) {
     auto = true
+    fitAll = entire
     x = y = yaw = 0
     pitch = height > width * 0.94 ? 0.83 : 0.44
     const b = !depth && layout?.bounds
@@ -131,8 +133,9 @@ export function makeStage($, visit) {
       }
       const boundX = Math.max(0, (field.w * scale - width) / 2 + 12)
       const boundY = Math.max(0, (field.h * scale - height) / 2 + 12)
-      if (reveal && (selected >= 0 || (auto && (model.query || model.lines)))) {
-        const n = field.nodes.get(model.nodes[model.lines ? layout.active : Math.max(0, selected)].ref)
+      const index = model.lines ? layout.active : display === 'dial' ? model.hub : Math.max(0, selected)
+      const n = field.nodes.get(model.nodes[index]?.ref)
+      if (n && reveal && (selected >= 0 || (auto && (model.query || model.lines)))) {
         const cx = (n.x + (n.w || 0) / 2 - field.w / 2) * scale
         const cy = (n.y + (n.h || 0) / 2 - field.h / 2) * scale
         const dx = Math.max(0, width / 2 - ((n.w || 96) * scale) / 2 - 8)
@@ -228,13 +231,29 @@ export function makeStage($, visit) {
   })
   const release = (e) => {
     if (!pointers.delete(e.pointerId)) return
+    if (e.type !== 'pointerup' || distance(origin, point(e)) > 8) dragged = true
     if (pointers.size === 1) last = pointers.values().next().value
-    if (!pointers.size && !dragged && e.type === 'pointerup') visit(hit)
+    if (!pointers.size && !dragged && e.type === 'pointerup') {
+      recent = { hit, time: e.timeStamp }
+      visit(hit)
+    }
   }
+  let recent
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'])
     chart.addEventListener(type, release)
   chart.addEventListener('click', (e) => {
-    if (e.detail === 0 && target(e)) visit(target(e))
+    // Android accessibility can synthesize a zero-count click after a
+    // pointer tap. Keep stand-alone accessible clicks, never double-open.
+    const item = target(e)
+    if (e.detail !== 0 || !item) return
+    if (
+      recent?.hit &&
+      e.timeStamp - recent.time < 350 &&
+      recent.hit.node === item.node &&
+      recent.hit.wire === item.wire
+    )
+      return
+    visit(item)
   })
   chart.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' || e.key === ' ') visit(target(e))
@@ -279,7 +298,7 @@ export function makeStage($, visit) {
         scene.removeAttribute('transform')
       } else build(continuing)
       $('stage').dataset.view = depth ? 'sky' : layout?.view || 'graph'
-      if (!continuing || auto) reset()
+      if (!continuing || auto) reset(continuing && fitAll)
       schedule()
     },
     select(node, edge, kind) {
@@ -291,6 +310,7 @@ export function makeStage($, visit) {
       schedule()
     },
     locate: () => reset(),
+    fit: () => reset(true),
     quiet(value) {
       quiet = value
       if (quiet) pointers.clear()
