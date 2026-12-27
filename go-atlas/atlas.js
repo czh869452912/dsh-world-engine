@@ -82,9 +82,16 @@ async function send(op, extra = {}, tick = false) {
   lastOp = op
   try {
     await host.invoke('explore', { op, ticket: data.ticket, ...extra })
-  } catch {
+  } catch (error) {
     play(false)
-    inform('连接未就绪，请稍后重试')
+    if (error?.message === 'gesture-required') {
+      if (op === 'time') return stageTime(extra.at)
+      if (op === 'search') {
+        $('searchbar').hidden = false
+        $('searchToggle').setAttribute('aria-expanded', 'true')
+      }
+      inform(op === 'search' ? '请点「查找」查看结果' : '请再点一次以确认操作')
+    } else inform('连接未就绪，请稍后重试')
   } finally {
     pending = false
   }
@@ -322,6 +329,7 @@ function draw(same = false) {
   inspect()
 }
 function show(frame) {
+  $('error').hidden = true
   const prior = data
   const old = model.nodes[selected]
   const subject = model.nodes[model.hub]
@@ -377,9 +385,8 @@ function show(frame) {
     ? [data.branch, edition, data.readOnly ? '只读' : '作者视角'].join(' · ')
     : '只读'
   $('version').title = data.sourceTitle || ''
-  $('source').replaceChildren(
-    ...(data.sources || []).map((s) => new Option(sources[s], s, false, s === data.source))
-  )
+  $('source').textContent = sources[data.source] || '选择稿件'
+  $('source').value = data.source || ''
   $('source').hidden = !!model.lines || ((data.sources?.length ?? 0) < 2 && !data.empty)
   for (const b of document.querySelectorAll('[data-layer]'))
     b.setAttribute('aria-pressed', String(b.dataset.layer === data.layer))
@@ -391,6 +398,8 @@ function show(frame) {
   $('earlier').disabled = !at
   $('later').disabled = at >= (data.through ?? 0)
   $('latest').disabled = !data.pinned
+  $('latest').removeAttribute('data-staged')
+  $('latest').setAttribute('aria-label', '回到最新时刻')
   $('latest').title = data.pinned ? '回到最新 T' + data.through : '当前时刻'
   $('term').value = data.query || ''
   $('term').placeholder = model.lines ? '查找世界线、版本号或标题' : '查找名字、类别或关键词'
@@ -482,18 +491,18 @@ $('more').onclick = () => {
   const { option, section, open } = menu('显示设置')
   if (model.entities) {
     const pin = data.comparison?.pin
-    if (data.subsets) {
-      section('筛选关系 · 全部页面')
-      const select = document.createElement('select')
-      select.setAttribute('aria-label', '筛选关系')
-      for (const id of data.subsets)
-        select.add(new Option(subsetTitle(id), id, false, id === (data.subset || 'all')))
-      select.onchange = () => {
-        $('menu').close()
-        send('subset', { subset: select.value })
-      }
-      $('choices').append(select)
-    }
+    if (data.subsets)
+      option('筛选关系 · ' + subsetTitle(data.subset || 'all') + '　›', () => {
+        const list = menu('筛选关系')
+        list.section('按当前稿件和时刻筛选全部页面')
+        for (const subset of data.subsets)
+          list.option(
+            subsetTitle(subset),
+            () => send('subset', { subset }),
+            subset === (data.subset || 'all')
+          )
+        list.open()
+      })
     if (pin || model.nodes.length)
       option(
         pin ? '取消固定对照 · ' + pin.title + ' · T' + pin.at : '固定对照 · 当前 T' + data.at,
@@ -586,13 +595,40 @@ $('open').onclick = () =>
   picked && model.entities
     ? send('wire', { index: picked.i })
     : send('open', { index: picked?.b.i ?? selected })
-$('source').onchange = (e) => send('source', { source: e.target.value })
-for (const id of ['prev', 'next', 'overview', 'changes', 'compare', 'latest']) $(id).onclick = () => send(id)
+// A system select popup does not forward touches to the Go WebView.
+// For host actions a direct tap in the document must confirm the choice.
+$('source').onclick = () => {
+  const list = menu('查看稿件')
+  for (const source of data.sources || [])
+    list.option(sources[source], () => send('source', { source }), source === data.source)
+  list.open()
+}
+for (const id of ['prev', 'next', 'overview', 'changes', 'compare']) $(id).onclick = () => send(id)
+let sliderDown
+function stageTime(at) {
+  $('latest').dataset.staged = at
+  $('latest').disabled = false
+  $('latest').setAttribute('aria-label', '查看 T' + at)
+  $('latest').title = '查看 T' + at
+  $('now').textContent = '查看 T' + at
+}
+$('latest').onclick = () => {
+  const pendingAt = $('latest').dataset.staged
+  if (pendingAt != null) send('time', { at: Number(pendingAt) })
+  else send('latest')
+}
+$('time').onpointerdown = () => (sliderDown = performance.now())
 $('time').oninput = (e) => {
   play(false)
   $('now').textContent = 'T' + e.target.value
 }
-$('time').onchange = (e) => send('time', { at: Number(e.target.value) })
+$('time').onchange = (e) => {
+  const at = Number(e.target.value)
+  // DSH Go's 1500 ms gesture window starts on pointer down, not release.
+  if (sliderDown == null || performance.now() - sliderDown > 1350) stageTime(at)
+  else send('time', { at })
+  sliderDown = undefined
+}
 $('earlier').onclick = () => send('time', { at: data.at - 1 })
 $('later').onclick = () => send('time', { at: data.at + 1 })
 $('play').onclick = () => play(!playing)

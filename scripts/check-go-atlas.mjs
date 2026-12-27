@@ -92,6 +92,8 @@ try {
   })
   await page.addInitScript((initial) => {
     let init, patch
+    let down = -Infinity
+    document.addEventListener('pointerdown', () => (down = performance.now()), true)
     window.dshCanvas = {
       ready() {
         init({ data: initial })
@@ -107,6 +109,7 @@ try {
         f({ hidden: false })
       },
       async invoke(action, value) {
+        if (performance.now() - down > 1500) throw Error('gesture-required')
         if (action !== 'explore') throw Error('unexpected map handler')
         const result = await window.mapTap(value)
         if (result.update) patch({ data: result.data })
@@ -131,13 +134,28 @@ try {
     const box = await page.locator('#open').boundingBox()
     assert.ok(box && box.y + box.height + 20 <= page.viewportSize().height, 'keep gesture bar clear')
   }
+  const selectSource = async (source) => {
+    const labels = { follow: '跟随创作', canon: '正史', pending: '最新待审稿' }
+    await page.locator('#source').tap()
+    if (source === 'follow') await page.waitForTimeout(1650)
+    await page.locator('#choices').getByRole('button', { name: labels[source], exact: true }).tap()
+    await page.waitForFunction((value) => document.getElementById('source').value === value, source)
+  }
   await node.waitFor()
-  await page.locator('#source').selectOption('follow')
-  await page.waitForFunction(() => document.getElementById('source').value === 'follow')
+  await selectSource('follow')
   assert.equal(data.source, 'follow')
-  await page.locator('#source').selectOption('canon')
+  await selectSource('canon')
   assert.equal(data.source, 'canon')
   await shot('atlas-light')
+  const bar = page.locator('#time')
+  await bar.press('ArrowLeft')
+  await page.locator('#latest[data-staged]').waitFor()
+  assert.equal(data.at, 5)
+  await page.locator('#latest').tap()
+  await page.waitForFunction(() => document.getElementById('now').textContent === 'T4')
+  assert.equal(data.at, 4)
+  await page.locator('#latest').tap()
+  await page.waitForFunction(() => document.getElementById('now').textContent === 'T5')
   const screenHeight = async () => (await page.locator('#chart').boundingBox()).height
   const compactHeight = await screenHeight()
   await page.locator('#expand').tap()
@@ -236,7 +254,7 @@ try {
   assert.equal(last.mode, 'matrix')
   await page.locator('[data-layer="relations"]').tap()
   await page.waitForSelector('[data-layer="relations"][aria-pressed=true]')
-  await page.locator('#source').selectOption('pending')
+  await selectSource('pending')
   await page.locator('#review').waitFor()
   assert.match(await page.locator('#against').textContent(), /v1 · 2 项/)
   assert.equal(await page.locator('#chart .amended').count(), 1)
@@ -276,7 +294,7 @@ try {
   await page.locator('#compare').tap()
   await page.waitForTimeout(150)
   assert.equal(last.kind, 'movement')
-  await page.locator('#source').selectOption('canon')
+  await selectSource('canon')
   await page.waitForSelector('#review[hidden]', { state: 'attached' })
   await page.waitForSelector('[data-layer="relations"][aria-pressed=true]')
   const beforeTap = last
@@ -367,6 +385,12 @@ try {
   await page.waitForFunction(() => document.getElementById('range').textContent.includes('23–'))
   await page.locator('#searchToggle').tap()
   await page.locator('#term').fill('沈澄')
+  // The software keyboard can submit without a new native touch.
+  await page.waitForTimeout(1600)
+  await page.locator('#term').press('Enter')
+  await page.getByText('请点「查找」查看结果').waitFor()
+  assert.equal(await page.locator('#term').inputValue(), '沈澄')
+  assert.equal(data.query, '')
   await page.locator('#search').tap()
   await page.locator('#overview').waitFor()
   assert.equal(data.query, '沈澄')
@@ -554,7 +578,18 @@ try {
   assert.equal(await page.locator('.dwBranchLabel').count(), 2)
   const subset = async (id, name) => {
     await page.locator('#more').tap()
-    await page.getByLabel('筛选关系').selectOption(id)
+    await page.getByRole('button', { name: /^筛选关系/ }).tap()
+    const label = {
+      people: '人物间',
+      'kind:contact': '人物与势力往来',
+      'kind:location': '地点联系',
+      'kind:member': '明确隶属'
+    }[id]
+    if (id === 'people') {
+      await shot('atlas-filter')
+      await page.waitForTimeout(1600)
+    }
+    await page.locator('#choices').getByRole('button', { name: label, exact: true }).tap()
     await page.waitForFunction((name) => document.getElementById('range').textContent.includes(name), name)
   }
   await subset('people', '人物间')
