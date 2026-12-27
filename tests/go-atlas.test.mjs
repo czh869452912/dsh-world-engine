@@ -235,6 +235,68 @@ test('Go diagrams retain membership and direction, and open only a visible pair 
   assert.doesNotMatch(JSON.stringify(data), /character:a|faction:f|"request"/)
 })
 
+test('Go applies the DSH relationship layers before pagination and can recover from an empty layer', (t) => {
+  const { db } = fixture(t)
+  const p = blank('人海')
+  p.entities = [
+    { id: 'f', kind: 'faction', name: '商会' },
+    ...Array.from({ length: 39 }, (_, i) => ({ id: 'p' + i, kind: 'character', name: '旅客' + i })),
+    { id: 'a', name: '周宁', kind: 'character', summary: '我见过顾迟。' },
+    { id: 'b', name: '许川', kind: 'character' },
+    { id: 'c', name: '顾迟', kind: 'character' }
+  ]
+  p.relations = Array.from({ length: 39 }, (_, i) => ({
+    id: 'm' + i,
+    from: 'character:p' + i,
+    to: 'faction:f',
+    label: '轮值',
+    membership: true
+  }))
+  p.relations.push({ id: 'pair', from: 'character:a', to: 'character:b', label: '接应' })
+  db.createBound('a', p)
+  let data
+  const feed = new AtlasFeed((d) => (data = d))
+  feed.update('a', db)
+  const act = (op, rest) => feed.handle(desk(db, 'a'), { ticket: data.ticket, op, ...rest })
+  const select = (subset) => act('subset', { subset })
+  assert.equal(data.total, 43)
+  assert.ok(data.total > data.limit)
+  select('kind:member')
+  assert.equal(data.total, 40)
+  assert.ok(data.edges.every((e) => e.membership))
+  act('next')
+  assert.ok(data.offset > 0)
+  select('people')
+  assert.equal(data.offset, 0)
+  assert.deepEqual(data.nodes.map((n) => n.name).sort(), ['周宁', '许川'].sort())
+  assert.equal(data.edges[0].label, '接应')
+  const ticket = data.ticket
+  select('constructor')
+  assert.equal(data.ticket, ticket)
+  select('hints')
+  assert.equal(data.mentions, true)
+  assert.equal(data.edges.length, 1)
+  assert.equal(data.edges[0].layer, '提及')
+  act('mentions')
+  assert.equal(data.mentions, false)
+  assert.equal(data.subset, undefined)
+  select('linked')
+  assert.equal(data.total, 42)
+  select('kind:contact')
+  assert.equal(data.total, 0)
+  assert.ok(data.subsets.includes('people'))
+  act('overview')
+  assert.equal(data.total, 43)
+  assert.equal(data.subset, undefined)
+  select('people')
+  act('layer', { layer: 'groups' })
+  assert.equal(data.subset, undefined)
+  assert.equal(data.total, 40)
+  assert.ok(!data.subsets.includes('people'))
+  act('layer', { layer: 'events' })
+  assert.equal(data.subsets, undefined)
+})
+
 test('Go sheets above a canvas reposition the existing map and release its controls on close', (t) => {
   const refreshes = []
   const { db, handlers, tap, view, text, invoke, scope, session } = fixture(t, ['canvas'], {

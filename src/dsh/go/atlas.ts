@@ -4,7 +4,7 @@ import { reviewMoments } from '../../knowledge/reviewMap.js'
 import { network } from '../../knowledge/network.js'
 import { visibleEntries } from '../../knowledge/selection.js'
 import { neighborhood, nodeFor, nodeRef } from '../../knowledge/neighborhood.js'
-import { frame as relationshipFrame, networkDiff, pairKey } from '../../knowledge/frame.js'
+import { frame as relationshipFrame, networkDiff, networkLayer, pairKey } from '../../knowledge/frame.js'
 import { isEntityKind, templates } from '../../project/dossier.js'
 import type { Library } from '../../project/store.js'
 import { readingSnapshot, reference } from './reader.js'
@@ -34,8 +34,14 @@ import { desk } from './desk.js'
 import { lineageData } from './lineage.js'
 
 const layers = { relations: '关系', groups: '势力', events: '事件', all: '全部' }
+const subsets = ['all', 'linked', 'groups', 'members', 'kind:member', 'kind:contact', 'settings', 'hints']
+const availableSubsets = (layer?: Layer) =>
+  layer === 'groups'
+    ? subsets
+    : [...subsets, 'people', 'kind:state', 'kind:thread', 'kind:lore', 'kind:object', 'kind:location']
 type Layer = keyof typeof layers
 type Filter = {
+  subset?: string
   layer?: Layer
   at?: number
   query?: string
@@ -201,20 +207,24 @@ function project(s: Desk, view: View, filter: Filter, before?: View, pinnedAt?: 
   let nextAt = view.through
   let nodes: Person[], edges: Link[]
   if (layer === 'relations' || layer === 'groups') {
-    const info = network(view, !!filter.mentions)
+    const subset = filter.subset ?? 'all'
+    const mentions = subset === 'hints' || (subset !== 'linked' && !!filter.mentions)
+    const info = network(view, mentions)
     nextAt = info.times.find((time) => time > at) ?? view.through
-    const now = relationshipFrame(info, at, !!filter.mentions)
-    if (before && earlier !== undefined) {
-      const previous = relationshipFrame(network(before, false), earlier, false)
+    const now = relationshipFrame(info, at, mentions)
+    const previous =
+      before && earlier !== undefined ? relationshipFrame(network(before, false), earlier, false) : undefined
+    const delta = networkDiff(previous && mentions ? relationshipFrame(info, at, false) : now, previous)
+    const visible = networkLayer(now, delta, '', subset)
+    if (previous) {
       // A dotted textual mention is evidence to check, never a change of fact.
-      const delta = networkDiff(filter.mentions ? relationshipFrame(info, at, false) : now, previous)
       for (const ref of delta.added) marks.set(ref, '新增')
       for (const ref of delta.touched)
         if (!marks.has(ref)) marks.set(ref, delta.edited.has(ref) ? '变更' : '联系变动')
       for (const [key, mark] of delta.changed) links.set(key, mark)
-      removed = delta.missing.length + delta.removed.length
+      removed = (subset === 'all' ? delta.missing.length : 0) + visible.removed.length
     }
-    const active = [...now.edges.values()]
+    const active = visible.edges
       .flatMap((pair) => pair.current)
       .filter(
         (r) =>
@@ -225,7 +235,10 @@ function project(s: Desk, view: View, filter: Filter, before?: View, pinnedAt?: 
           r.to.startsWith('faction:')
       )
     const parties = new Set(active.flatMap((r) => [r.from, r.to]))
-    nodes = info.nodes
+    // On a small screen keep the endpoints of the chosen connections.
+    // Unfiltered pages still include every independent dossier.
+    nodes = visible.nodes
+      .filter((n) => subset === 'all' || parties.has(n.ref))
       .filter(
         (n) => n.at <= at && (layer === 'relations' || n.ref.startsWith('faction:') || parties.has(n.ref))
       )
@@ -657,7 +670,10 @@ export function atlasData(s: Desk, filter: Options = {}) {
     source,
     sources,
     layer,
-    mentions: !!filter.mentions,
+    ...(layer === 'relations' || layer === 'groups'
+      ? { subsets: availableSubsets(layer), subset: filter.subset }
+      : {}),
+    mentions: filter.subset === 'hints' || (filter.subset !== 'linked' && !!filter.mentions),
     at,
     nextAt,
     pinned: filter.at !== undefined,
@@ -816,6 +832,7 @@ export class AtlasFeed {
       delete this.options.query
       delete this.options.changes
       delete this.options.mentions
+      delete this.options.subset
     } else if (this.options.lineage && (op === 'open' || op === 'snapshot')) {
       if (typeof index !== 'number' || !Number.isSafeInteger(index) || !this.refs[index]) return
       const version = this.refs[index]
@@ -840,9 +857,22 @@ export class AtlasFeed {
       }
       delete this.options.changes
       this.options.offset = 0
+    } else if (
+      op === 'subset' &&
+      relations &&
+      typeof value.subset === 'string' &&
+      availableSubsets(this.options.layer).includes(value.subset)
+    ) {
+      reset()
+      delete this.options.changes
+      this.options.subset = value.subset === 'all' ? undefined : value.subset
     } else if (op === 'mentions' && relations) {
       reset()
       delete this.options.changes
+      if (this.options.subset === 'hints' || this.options.subset === 'linked') {
+        this.options.mentions = this.options.subset === 'hints'
+        delete this.options.subset
+      }
       this.options.mentions = !this.options.mentions
     } else if (
       op === 'wire' &&
@@ -917,6 +947,7 @@ export class AtlasFeed {
     } else if (op === 'overview') {
       reset()
       if (this.options.lineage) delete this.options.offset
+      delete this.options.subset
       delete this.options.query
       delete this.options.changes
     } else if (

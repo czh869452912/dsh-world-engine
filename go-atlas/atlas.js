@@ -15,6 +15,18 @@ const sources = {
   follow: '跟随创作'
 }
 const layouts = Object.fromEntries(networkViews)
+function subsetTitle(id) {
+  if (id.startsWith('kind:')) return kinds[id.slice(5)][0]
+  return {
+    all: '全部关系',
+    linked: '仅正式连线',
+    people: '人物间',
+    groups: '势力间',
+    members: '人物与势力',
+    settings: '物品、地点、故事线与世界观',
+    hints: '待核实提及'
+  }[id]
+}
 const table = () => !depth && (display === 'overview' || display === 'matrix')
 const onDial = () => model.events && !depth && display !== 'graph'
 const stage = makeStage($, visit)
@@ -300,7 +312,7 @@ function draw(same = false) {
   $('mode').textContent = depth ? '2D' : '3D 星图'
   $('mode').setAttribute('aria-pressed', String(depth))
   for (const id of ['mode', 'fit', 'minus', 'plus', 'more']) $(id).disabled = !model.nodes.length
-  if (data.comparison?.pin) $('more').disabled = false
+  if (data.comparison?.pin || data.subset) $('more').disabled = false
   legend()
   stage.show(model, view, depth, same)
   inspect()
@@ -314,6 +326,7 @@ function show(frame) {
     prior.layer === next.layer &&
     prior.source === next.source &&
     prior.query === next.query &&
+    prior.subset === next.subset &&
     prior.focus === next.focus &&
     prior.offset === next.offset &&
     prior.comparison?.only === next.comparison?.only &&
@@ -344,9 +357,11 @@ function show(frame) {
       ? '等待世界创作会话…'
       : data.comparison?.only
         ? '当前范围没有可标出的变化。已移除的记录可在下方核对。'
-        : data.layer === 'groups'
-          ? '还没有势力或任职记录。'
-          : '当前范围没有对象。请切换图层、时刻或关键词。')
+        : data.subset
+          ? '当前范围没有这类联系。可在显示设置里重新筛选，或返回全图。'
+          : data.layer === 'groups'
+            ? '还没有势力或任职记录。'
+            : '当前范围没有对象。请切换图层、时刻或关键词。')
   $('book').textContent = data.title || '世界图谱'
   const edition =
     data.comparison && data.readOnly && data.sourceTitle?.includes('基于')
@@ -391,12 +406,13 @@ function show(frame) {
     $('changes').setAttribute('aria-pressed', String(!!review.only))
     $('compare').textContent = data.layer === 'events' ? '剧情演进' : '关系变化'
   }
-  $('overview').hidden = !(data.focus || data.query)
+  $('overview').hidden = !(data.focus || data.query || data.subset)
   $('prev').hidden = $('next').hidden = !(data.total > data.limit)
   $('browse').hidden = $('prev').hidden && $('overview').hidden
   $('prev').disabled = !data.offset
   $('next').disabled = data.offset + data.limit >= data.total
   $('range').textContent =
+    (data.subset ? short(subsetTitle(data.subset), 7) + ' · ' : '') +
     (data.focus ? '邻居 · ' : data.query ? short(data.query, 7) + ' · ' : '') +
     (data.total > data.limit
       ? data.offset + 1 + '–' + Math.min(data.offset + data.limit, data.total) + ' / ' + data.total
@@ -462,11 +478,24 @@ $('more').onclick = () => {
   const { option, section, open } = menu('显示设置')
   if (model.entities) {
     const pin = data.comparison?.pin
-    option(
-      pin ? '取消固定对照 · ' + pin.title + ' · T' + pin.at : '固定对照 · 当前 T' + data.at,
-      () => send('pin'),
-      !!pin
-    )
+    if (data.subsets) {
+      section('筛选关系 · 全部页面')
+      const select = document.createElement('select')
+      select.setAttribute('aria-label', '筛选关系')
+      for (const id of data.subsets)
+        select.add(new Option(subsetTitle(id), id, false, id === (data.subset || 'all')))
+      select.onchange = () => {
+        $('menu').close()
+        send('subset', { subset: select.value })
+      }
+      $('choices').append(select)
+    }
+    if (pin || model.nodes.length)
+      option(
+        pin ? '取消固定对照 · ' + pin.title + ' · T' + pin.at : '固定对照 · 当前 T' + data.at,
+        () => send('pin'),
+        !!pin
+      )
     if (!model.nodes.length) return open()
     if (display !== 'matrix') option('虚线提及 · 待核实', () => send('mentions'), !!data.mentions)
     section('查看原生列表')

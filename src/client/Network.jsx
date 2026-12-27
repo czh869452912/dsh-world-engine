@@ -2,10 +2,10 @@ import { ReferenceButton } from './ReferenceButton.jsx'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useProjection } from './useProjection.js'
 import { RelationForm, StagedRelations, stageRelation } from './RelationForm.jsx'
-import { frame, networkDiff, connectionIndex } from './network.js'
+import { frame, networkDiff, connectionIndex, networkLayer } from './network.js'
 import { Independent } from './Independent.jsx'
 import { Field } from './FreeField.jsx'
-import { neighborhoods, overviewIndex, kindOf, isMembership, relationKind } from './clusters.js'
+import { neighborhoods, overviewIndex, kindOf, isMembership } from './clusters.js'
 import { kinds as wireKinds } from './WireKey.jsx'
 import { NetworkOverview } from './NetworkOverview.jsx'
 import { CompoundField, FrameZoom } from './CompoundField.jsx'
@@ -160,51 +160,10 @@ export function Network({
   }, [])
   const activeLayer = layer === 'changes' && !before ? 'all' : layer
   const category = activeLayer.startsWith('kind:') ? activeLayer.slice(5) : ''
-  const { nodes, edges, removed } = useMemo(() => {
-    const near = new Set([center])
-    const matches = (e) => {
-      if (center && e.from !== center && e.to !== center) return false
-      if (category) return relationKind(e) === category
-      const a = faction(e.from),
-        b = faction(e.to)
-      if (activeLayer === 'members') return (a && person(e.to)) || (b && person(e.from))
-      if (activeLayer === 'people') return person(e.from) && person(e.to)
-      if (activeLayer === 'groups') return a && b
-      if (activeLayer === 'settings') return settings(e.from) || settings(e.to)
-      return true
-    }
-    const eligible = [...now.edges.values()].filter(
-      (e) =>
-        matches(e) &&
-        (activeLayer !== 'changes' || delta.changed.has(e.key)) &&
-        (activeLayer !== 'hints' || e.hint)
-    )
-    for (const e of eligible)
-      if (
-        e.from === center ||
-        e.to === center ||
-        (!center && (category || ['members', 'hints', 'settings'].includes(activeLayer)))
-      ) {
-        near.add(e.from)
-        near.add(e.to)
-      }
-    const nodes = [...now.nodes.values()].filter(
-      (n) =>
-        (!center || near.has(n.ref)) &&
-        (activeLayer === 'all' ||
-          (activeLayer === 'changes' && (delta.touched.has(n.ref) || delta.added.has(n.ref))) ||
-          (activeLayer === 'people' && person(n.ref)) ||
-          (activeLayer === 'settings' && (settings(n.ref) || near.has(n.ref))) ||
-          (activeLayer === 'groups' && faction(n.ref)) ||
-          ((category || ['members', 'hints'].includes(activeLayer)) && near.has(n.ref)) ||
-          n.ref === center)
-    )
-    return {
-      nodes,
-      edges: eligible,
-      removed: delta.removed.filter((e) => matches(e) && (activeLayer !== 'hints' || e.hint))
-    }
-  }, [now, activeLayer, category, center, delta])
+  const { nodes, edges, removed } = useMemo(
+    () => networkLayer(now, delta, center, activeLayer),
+    [now, activeLayer, center, delta]
+  )
   const lost = removed.find((e) => e.key === edge)
   const current = edges.find((e) => e.key === edge) ?? lost
   const priorEdge = before?.edges.get(edge)

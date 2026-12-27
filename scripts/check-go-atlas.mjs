@@ -516,6 +516,26 @@ try {
   await page.locator('#scope').selectOption('multiple')
   assert.equal(await page.locator('.dwNetBranch').count(), 1)
   assert.equal(await page.locator('.dwBranchLabel').count(), 2)
+  const subset = async (id, name) => {
+    await page.locator('#more').tap()
+    await page.getByLabel('筛选关系').selectOption(id)
+    await page.waitForFunction((name) => document.getElementById('range').textContent.includes(name), name)
+  }
+  await subset('people', '人物间')
+  assert.deepEqual(data.nodes.map((n) => n.name).sort(), ['罗岚', '沈澄'].sort())
+  await shot('atlas-pair')
+  await subset('kind:contact', '人物与势力')
+  assert.equal(data.edges.length, 1)
+  assert.equal(data.edges[0].label, '供应')
+  await subset('kind:location', '地点联系')
+  assert.equal(data.nodes.length, 0)
+  assert.ok(await page.locator('#more').isEnabled())
+  await subset('kind:member', '明确隶属')
+  assert.equal(data.edges.length, 15)
+  await page.locator('#overview').tap()
+  await page.locator('#overview').waitFor({ state: 'hidden' })
+  assert.equal(data.subset, undefined)
+  assert.equal(data.edges.length, 17)
   assert.deepEqual(errors, [])
   console.log(
     'PASS offline atlas, node drill-down, layout, rotation, time, paging, search, worldlines and faction matrices',

@@ -233,3 +233,61 @@ export function overviewIndex(nodes: Network['nodes'], edges: FramePair[]) {
   )
   return { list, factions, people, shared, multiple }
 }
+
+// Both DSH clients filter the complete effective frame before they apply
+// their respective drawing and pagination limits.
+export function networkLayer(
+  now: ReturnType<typeof frame>,
+  delta: ReturnType<typeof networkDiff>,
+  center: string,
+  activeLayer: string
+) {
+  const faction = (ref: string) => ref.startsWith('faction:')
+  const person = (ref: string) => ref.startsWith('character:')
+  const settings = (ref: string) => !person(ref) && !faction(ref)
+  const category = activeLayer.startsWith('kind:') ? activeLayer.slice(5) : ''
+  const near = new Set([center])
+  const matches = (e: FramePair) => {
+    if (center && e.from !== center && e.to !== center) return false
+    if (category) return relationKind(e) === category
+    const a = faction(e.from),
+      b = faction(e.to)
+    if (activeLayer === 'members') return (a && person(e.to)) || (b && person(e.from))
+    if (activeLayer === 'people') return person(e.from) && person(e.to)
+    if (activeLayer === 'groups') return a && b
+    if (activeLayer === 'settings') return settings(e.from) || settings(e.to)
+    return true
+  }
+  const eligible = [...now.edges.values()].filter(
+    (e) =>
+      matches(e) &&
+      (activeLayer !== 'changes' || delta.changed.has(e.key)) &&
+      (activeLayer !== 'linked' || !e.hint) &&
+      (activeLayer !== 'hints' || e.hint)
+  )
+  for (const e of eligible)
+    if (
+      e.from === center ||
+      e.to === center ||
+      (!center && (category || ['linked', 'members', 'hints', 'settings'].includes(activeLayer)))
+    ) {
+      near.add(e.from)
+      near.add(e.to)
+    }
+  const nodes = [...now.nodes.values()].filter(
+    (n) =>
+      (!center || near.has(n.ref)) &&
+      (activeLayer === 'all' ||
+        (activeLayer === 'changes' && (delta.touched.has(n.ref) || delta.added.has(n.ref))) ||
+        (activeLayer === 'people' && person(n.ref)) ||
+        (activeLayer === 'settings' && (settings(n.ref) || near.has(n.ref))) ||
+        (activeLayer === 'groups' && faction(n.ref)) ||
+        ((category || ['linked', 'members', 'hints'].includes(activeLayer)) && near.has(n.ref)) ||
+        n.ref === center)
+  )
+  return {
+    nodes,
+    edges: eligible,
+    removed: delta.removed.filter((e) => matches(e) && (activeLayer !== 'hints' || e.hint))
+  }
+}
