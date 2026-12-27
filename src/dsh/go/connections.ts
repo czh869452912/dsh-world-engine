@@ -328,7 +328,7 @@ export function connectionsView(s: Screen, p: Extract<Page, ConnectionsPage>) {
         .map((e) => () => pairRow(e, diff.changed.get(e.key))),
       ...diff.removed.filter(hit).map((e) => () => pairRow(e, '已解除'))
     ]
-    const refs = new Set([...diff.added, ...diff.missing.map((x) => x.ref), ...diff.touched])
+    const refs = new Set([...diff.added, ...diff.missing.map((x) => x.ref), ...diff.edited])
     for (const ref of refs) {
       const n = now.nodes.get(ref),
         old = before.nodes.get(ref)

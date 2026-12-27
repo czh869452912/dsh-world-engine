@@ -371,9 +371,20 @@ try {
     () => received.find((m) => m.sub === 'map' && m.data?.source === 'picked')?.data
   )
   assert.match(proposalMap.nodes[0].detail, /熟悉进港航线/)
+  assert.equal(proposalMap.nodes[0].mark, '变更')
+  assert.equal(proposalMap.comparison.base, 1)
+  const mapAction = (op, ticket) =>
+    invoke(a, { action: 'explore', value: { op, ticket }, stream: welcome.conn }, 'world-atlas', 'canvas')
+  assert.deepEqual(await mapAction('changes', proposalMap.ticket), [])
+  const changedMap = await waitFor(
+    () => received.find((m) => m.sub === 'map' && m.data?.comparison?.only)?.data
+  )
+  assert.equal(changedMap.total, 1)
+  assert.equal((await mapAction('compare', changedMap.ticket))[0].page, 'panel:world')
+  assert.match(JSON.stringify(await view(a)), /资料变更/)
   await invoke(
     a,
-    { action: 'explore', value: { op: 'open', ticket: proposalMap.ticket, index: 0 }, stream: welcome.conn },
+    { action: 'explore', value: { op: 'open', ticket: changedMap.ticket, index: 0 }, stream: welcome.conn },
     'world-atlas',
     'canvas'
   )

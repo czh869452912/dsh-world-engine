@@ -18,6 +18,17 @@ const browser = await chromium.launch({ channel: process.env.CHANNEL || 'chrome'
 const db = new Library(':memory:')
 try {
   db.createBound('author', pact('雾港同盟'))
+  const book = db.bound('author')
+  const p = db.head(book).project
+  p.entities = [
+    { id: '沈澄', name: '沈澄', kind: 'character', summary: '本夜当值的渡船会代表。' },
+    { id: 'keeper', name: '顾迟', kind: 'character' }
+  ]
+  p.relations = [{ id: 's', from: 'character:keeper', to: 'character:沈澄', label: '接应' }]
+  p.passages[0].text += '雾越来越浓。'
+  p.passages[0].version = 'new'
+  const { request } = db.propose(book, 1, '补充守夜人', p)
+  db.record(book, 'author', '面板送审', undefined, request)
   const page = await browser.newPage({
     viewport: { width: 390, height: 754 },
     hasTouch: true,
@@ -86,6 +97,37 @@ try {
   await page.locator('#source').selectOption('canon')
   assert.equal(data.source, 'canon')
   await shot('atlas-light')
+  await page.locator('#source').selectOption('pending')
+  await page.locator('#review').waitFor()
+  assert.match(await page.locator('#against').textContent(), /v1 · 2 项/)
+  assert.equal(await page.locator('#chart .amended').count(), 1)
+  await shot('atlas-review')
+  await page.locator('#changes').tap()
+  await page.waitForSelector('#changes[aria-pressed=true]')
+  assert.equal(data.nodes.length, 2)
+  await page.getByRole('button', { name: '顾迟，人物，新增' }).tap()
+  await page.locator('#detail').waitFor()
+  assert.match(await page.locator('#type').textContent(), /新增/)
+  await checkInset()
+  await shot('atlas-changes')
+  await page.locator('#compare').tap()
+  await page.waitForTimeout(150)
+  assert.equal(last.kind, 'connections')
+  assert.equal(last.origin.source.request, request)
+  await page.locator('[data-layer="events"]').tap()
+  await page.waitForSelector('[data-layer="events"][aria-pressed=true]')
+  await page.locator('#changes').tap()
+  await page.waitForSelector('#changes[aria-pressed=true]')
+  assert.deepEqual(
+    data.nodes.map((n) => n.mark),
+    ['正文']
+  )
+  await page.locator('#compare').tap()
+  await page.waitForTimeout(150)
+  assert.equal(last.kind, 'movement')
+  await page.locator('#source').selectOption('canon')
+  await page.waitForSelector('#review[hidden]', { state: 'attached' })
+  await page.waitForSelector('[data-layer="relations"][aria-pressed=true]')
   await node.tap()
   await page.locator('#detail').waitFor()
   assert.equal(await page.locator('#name').textContent(), data.nodes[0].name)

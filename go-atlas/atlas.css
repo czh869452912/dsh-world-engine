@@ -310,6 +310,37 @@ nav [aria-pressed='true'] {
 #range {
   font-variant-numeric: tabular-nums;
 }
+#review {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 12px;
+  font-size: 13px;
+  color: var(--muted);
+  border-top: 1px solid var(--line);
+}
+#review[hidden] {
+  display: none;
+}
+#against {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+}
+#review button {
+  padding-inline: 8px;
+  color: var(--accent);
+  font-weight: 550;
+  min-height: 36px;
+}
+#review button[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--dsh-on-primary, white);
+}
+#chart .amended {
+  stroke-width: 2.3;
+  opacity: 1;
+}
 #clock {
   padding: 5px 15px;
   border-top: 1px solid var(--line);
@@ -432,6 +463,9 @@ footer {
   #detail {
     overflow: auto;
     max-height: calc(100vh - 238px);
+  }
+  #review:not([hidden]) ~ #detail {
+    max-height: calc(100vh - 288px);
   }
 }
 @media (max-height: 575px) {

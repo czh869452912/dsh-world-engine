@@ -22,6 +22,7 @@
     follow: '跟随创作'
   }
   const color = (type) => 'var(--' + (Object.hasOwn(palette, type) ? palette[type] : 'muted') + ')'
+  const changeColor = (mark) => (mark === '新增' ? 'var(--teal)' : 'var(--rust)')
   const svg = (type, props, content) => {
     const n = document.createElementNS('http://www.w3.org/2000/svg', type)
     for (const [key, value] of Object.entries(props)) n.setAttribute(key, String(value))
@@ -218,7 +219,7 @@
       }
       const captions = []
       const used = new Set()
-      for (const { a, b, label: text } of data.edges) {
+      for (const { a, b, label: text, mark } of data.edges) {
         const near = a === selected || b === selected
         if (near) {
           linked.add(a)
@@ -237,15 +238,16 @@
         const group = svg('g', { opacity: selected >= 0 && !near ? 0.22 : 1 })
         group.append(
           svg('path', {
-            class: near ? 'edge highlight' : 'edge',
+            class: mark ? 'edge amended' : near ? 'edge highlight' : 'edge',
+            ...(mark && { style: 'stroke:' + changeColor(mark) }),
             d: 'M' + p.x + ' ' + p.y + ' L' + x + ' ' + y
           })
         )
         if (l > 40)
           group.append(
             svg('path', {
-              fill: near ? 'var(--accent)' : 'var(--muted)',
-              opacity: near ? 1 : 0.54,
+              fill: mark ? changeColor(mark) : near ? 'var(--accent)' : 'var(--muted)',
+              opacity: near || mark ? 1 : 0.54,
               d:
                 'M' +
                 x +
@@ -275,7 +277,7 @@
           'data-node': p.i,
           role: 'button',
           tabindex: 0,
-          'aria-label': item.name + '，' + item.type,
+          'aria-label': [item.name, item.type, item.mark].filter(Boolean).join('，'),
           'aria-pressed': active,
           transform: 'translate(' + p.x + ' ' + p.y + ')',
           opacity: selected >= 0 && !linked.has(p.i) ? 0.38 : clamp(p.k, 0.65, 1)
@@ -284,6 +286,29 @@
         if (active) group.append(svg('circle', { r: p.r + 8, fill: shade, opacity: 0.18 }))
         group.append(svg('circle', { class: 'halo', r: p.r + 2, stroke: shade }))
         group.append(svg('circle', { r: p.r - 1, fill: shade, opacity: active ? 1 : 0.87 }))
+        if (item.mark) {
+          const x = p.r * 0.82,
+            y = -x
+          group.append(
+            svg('circle', {
+              cx: x,
+              cy: y,
+              r: 6.2,
+              fill: changeColor(item.mark),
+              stroke: 'var(--paper)',
+              'stroke-width': 1.5
+            })
+          )
+          group.append(
+            svg('path', {
+              d: 'M' + (x - 2.6) + ' ' + y + 'h5.2' + (item.mark === '新增' ? 'm-2.6 -2.6v5.2' : ''),
+              transform: item.mark === '新增' ? '' : 'rotate(-45 ' + x + ' ' + y + ')',
+              stroke: 'var(--paper)',
+              'stroke-width': 1.6,
+              'stroke-linecap': 'round'
+            })
+          )
+        }
         frag.append(group)
       }
       projected.sort(
@@ -318,7 +343,7 @@
     $('guide').hidden = i >= 0
     if (i >= 0) {
       const n = data.nodes[i]
-      $('type').textContent = n.type
+      $('type').textContent = [n.type, n.mark].filter(Boolean).join(' · ')
       $('type').style.setProperty('--swatch', color(n.type))
       $('name').textContent = n.name
       $('summary').textContent = [n.at != null ? 'T' + n.at : '', n.degree + ' 条联系', n.detail]
@@ -335,6 +360,7 @@
           short(data.nodes[target].name, 10) +
           ' · ' +
           short(edge.label, 10) +
+          (edge.mark ? ' · ' + edge.mark : '') +
           (edge.at != null ? ' · T' + edge.at : '')
         el.onclick = () => choose(target)
         contacts.append(el)
@@ -354,9 +380,11 @@
       data.empty ||
       (!data.ticket
         ? '等待世界创作会话…'
-        : data.layer === 'groups'
-          ? '还没有势力或任职记录。'
-          : '当前范围没有对象。请切换图层、时刻或关键词。')
+        : data.comparison?.only
+          ? '当前范围没有可标出的变化。已移除的记录可在下方核对。'
+          : data.layer === 'groups'
+            ? '还没有势力或任职记录。'
+            : '当前范围没有对象。请切换图层、时刻或关键词。')
     $('book').textContent = data.title || '世界图谱'
     $('version').textContent = data.branch
       ? [data.branch, data.sourceTitle || sources[data.source], '作者视角'].join(' · ')
@@ -384,6 +412,19 @@
     $('earlier').disabled = !at
     $('later').disabled = at >= (data.through ?? 0)
     $('term').value = data.query || ''
+    const review = data.comparison
+    $('review').hidden = !review
+    if (review) {
+      $('against').textContent =
+        '对照' +
+        (review.base ? ' v' + review.base : '起点') +
+        ' · ' +
+        review.count +
+        ' 项' +
+        (review.removed ? ' · 移除 ' + review.removed : '')
+      $('changes').setAttribute('aria-pressed', String(!!review.only))
+      $('compare').textContent = data.layer === 'events' ? '剧情演进' : '关系变化'
+    }
     $('overview').hidden = !(data.focus || data.query)
     $('prev').hidden = $('next').hidden = !(data.total > data.limit)
     $('prev').disabled = !data.offset
@@ -484,6 +525,8 @@
   $('prev').onclick = () => send('prev')
   $('next').onclick = () => send('next')
   $('overview').onclick = () => send('overview')
+  $('changes').onclick = () => send('changes')
+  $('compare').onclick = () => send('compare')
   $('time').oninput = (e) => ($('now').textContent = 'T' + e.target.value)
   $('time').onchange = (e) => send('time', { at: Number(e.target.value) })
   $('earlier').onclick = () => send('time', { at: data.at - 1 })

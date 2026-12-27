@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
-import { graph } from '../../knowledge/graph.js'
+import { graph, type View } from '../../knowledge/graph.js'
+import { reviewMoments } from '../../knowledge/reviewMap.js'
 import { network } from '../../knowledge/network.js'
-import { frame as relationshipFrame } from '../../knowledge/frame.js'
+import { frame as relationshipFrame, networkDiff, pairKey } from '../../knowledge/frame.js'
 import { isEntityKind, templates } from '../../project/dossier.js'
 import type { Library } from '../../project/store.js'
 import { readingSnapshot, reference } from './reader.js'
@@ -106,14 +107,31 @@ const labels: Record<string, string> = {
   related: '关联',
   requires: '需要'
 }
-function project(s: Desk, view: Parameters<typeof graph>[0], filter: Filter) {
+type Mark = '新增' | '变更' | '正文' | '联系变动'
+function project(s: Desk, view: View, filter: Filter, before?: View) {
   const at = Math.min(filter.at ?? view.through, view.through)
   const layer = filter.layer ?? 'relations'
   const query = filter.query?.toLowerCase()
+  const marks = new Map<string, Mark>()
+  const links = new Map<string, Mark>()
+  // A missing time means each version's own endpoint. A manually chosen
+  // time compares both versions at the same tick, capped by their horizons.
+  const earlier = before && (filter.at === undefined ? before.through : Math.min(at, before.through))
+  let removed = 0
   let nodes: Person[], edges: Link[]
   if (layer === 'relations' || layer === 'groups') {
     const info = network(view, false)
-    const active = [...relationshipFrame(info, at, false).edges.values()]
+    const now = relationshipFrame(info, at, false)
+    if (before && earlier !== undefined) {
+      const previous = relationshipFrame(network(before, false), earlier, false)
+      const delta = networkDiff(now, previous)
+      for (const ref of delta.added) marks.set(ref, '新增')
+      for (const ref of delta.touched)
+        if (!marks.has(ref)) marks.set(ref, delta.edited.has(ref) ? '变更' : '联系变动')
+      for (const [key, mark] of delta.changed) links.set(key, mark)
+      removed = delta.missing.length + delta.removed.length
+    }
+    const active = [...now.edges.values()]
       .flatMap((pair) => pair.current)
       .filter(
         (r) =>
@@ -144,6 +162,14 @@ function project(s: Desk, view: Parameters<typeof graph>[0], filter: Filter) {
       detail: r.detail || r.layer
     }))
   } else {
+    if (layer === 'events' && before && earlier !== undefined) {
+      for (const moment of reviewMoments(before, view)) {
+        const old = moment.before && moment.before.at <= earlier
+        if (moment.after && moment.after.at <= at) {
+          marks.set('event:' + moment.id, !old ? '新增' : moment.event ? '变更' : '正文')
+        } else if (old) removed++
+      }
+    }
     const g = graph(view, at, s.db.registry)
     const eventNames = new Map(
       view.events
@@ -197,7 +223,7 @@ function project(s: Desk, view: Parameters<typeof graph>[0], filter: Filter) {
         : rank(b) - rank(a)
     )
   const contacts = (ref: string) => edges.filter((e) => e.from === ref || e.to === ref).reverse()
-  return { at, layer, rows, index, edges, rank, contacts, selected }
+  return { at, layer, rows, index, edges, rank, contacts, selected, marks, links, removed }
 }
 
 export function atlasSnapshot(s: Desk, origin?: Origin) {
@@ -351,7 +377,7 @@ export function atlasAction(f: Flow, cmd: AtlasCommand): Effect {
   })
 }
 type Source = 'canon' | 'pending' | 'draft' | 'picked' | 'follow'
-type Options = Filter & { source?: Source; origin?: Origin }
+type Options = Filter & { source?: Source; origin?: Origin; changes?: boolean }
 function selectedOrigin(s: Desk, { source, origin }: Options): Origin | undefined {
   if (source === 'follow') {
     // Invalid edits and rejected steps are not live snapshots.
@@ -383,8 +409,26 @@ export function atlasData(s: Desk, filter: Options = {}) {
       refs: [] as string[]
     }
   const { view } = current
-  const { at, layer, rows, index, edges, rank, contacts, selected } = project(s, view, filter)
+  const base = origin && 'source' in origin ? current.base : current.base - 1
+  const before =
+    filter.layer !== 'all' && (base > 0 || (base === 0 && s.db.startingPoint(current.book)))
+      ? s.db.baseline({ book: current.book, base })
+      : undefined
+  const {
+    at,
+    layer,
+    rows,
+    index,
+    edges,
+    rank,
+    contacts,
+    selected,
+    marks,
+    links: changed,
+    removed
+  } = project(s, view, filter, before)
   const focus = selected || undefined
+  const only = !!(before && filter.changes && !focus)
   const near = focus
     ? new Set(
         contacts(focus.ref)
@@ -392,7 +436,11 @@ export function atlasData(s: Desk, filter: Options = {}) {
           .filter((ref) => ref !== focus.ref)
       )
     : null
-  const candidates = near ? Array.from(near, (ref) => index.get(ref)!) : rows
+  const candidates = near
+    ? Array.from(near, (ref) => index.get(ref)!)
+    : only
+      ? rows.filter((n) => marks.has(n.ref))
+      : rows
   const offset = Math.max(
     0,
     Math.min(filter.offset ?? 0, Math.floor(Math.max(0, candidates.length - 1) / limit) * limit)
@@ -401,6 +449,7 @@ export function atlasData(s: Desk, filter: Options = {}) {
   const shown = new Set(focus ? [focus, ...slice] : slice)
   // Keep neighbours beside the matching names when filtering or paging.
   for (const n of slice) {
+    if (only) break
     if (shown.size >= limit + 6) break
     for (const e of contacts(n.ref)) {
       if (shown.size >= limit + 6) break
@@ -411,21 +460,29 @@ export function atlasData(s: Desk, filter: Options = {}) {
   const indices = new Map(refs.map((r, i) => [r, i]))
   const nodes = Array.from(shown, (n) => ({
     name: clip(n.title, 42),
+    mark: marks.get(n.ref),
     type: clip(kind(n.type), 10),
     detail: clip(n.detail, 86),
     at: n.at,
     degree: rank(n)
   }))
-  const links = edges.filter((e) => indices.has(e.from) && indices.has(e.to)).reverse()
+  const links = edges
+    .filter(
+      (e) =>
+        indices.has(e.from) &&
+        indices.has(e.to) &&
+        (!only || layer === 'events' || changed.has(pairKey(e.from, e.to)))
+    )
+    .reverse()
   const linksSeen = new Set<string>()
-  const paths: { a: number; b: number; label: string; at?: number }[] = []
+  const paths: { a: number; b: number; label: string; at?: number; mark?: Mark }[] = []
   for (const e of links) {
     const a = indices.get(e.from)!,
       b = indices.get(e.to)!
     const key = a + '-' + b + '-' + e.label
     if (linksSeen.has(key)) continue
     linksSeen.add(key)
-    paths.push({ a, b, label: clip(e.label, 24), at: e.at })
+    paths.push({ a, b, label: clip(e.label, 24), at: e.at, mark: changed.get(pairKey(e.from, e.to)) })
     if (paths.length >= 70) break
   }
   const data = {
@@ -440,6 +497,9 @@ export function atlasData(s: Desk, filter: Options = {}) {
     layer,
     at,
     through: view.through,
+    comparison: before
+      ? { base, only, removed, count: rows.filter((n) => marks.has(n.ref)).length }
+      : undefined,
     query: clip(filter.query || '', 60),
     offset,
     total: candidates.length,
@@ -469,6 +529,7 @@ export class AtlasFeed {
   private refs: string[] = []
   private options: Options = {}
   private through = 0
+  private comparable = false
   constructor(private emit: (data: object | null) => void) {}
   clear() {
     this.id = undefined
@@ -484,6 +545,7 @@ export class AtlasFeed {
   private render(s: Desk) {
     const { data, refs } = atlasData(s, this.options)
     this.ticket = data.ticket
+    this.comparable = 'comparison' in data && !!data.comparison
     this.refs = refs
     this.through = 'through' in data ? (data.through ?? 0) : 0
     this.emit(data)
@@ -542,6 +604,14 @@ export class AtlasFeed {
       reset()
       this.options.layer = layer as Layer
       delete this.options.query
+      delete this.options.changes
+    } else if (op === 'changes' && this.comparable) {
+      reset()
+      this.options.changes = !this.options.changes
+    } else if (op === 'compare' && this.comparable) {
+      const origin = selectedOrigin(s, this.options)
+      if (this.options.layer === 'events') return { kind: 'movement', origin }
+      return { kind: 'connections', mode: 'changes', origin, at: this.options.at }
     } else if (
       op === 'time' &&
       typeof at === 'number' &&
@@ -568,6 +638,7 @@ export class AtlasFeed {
     } else if (op === 'overview') {
       reset()
       delete this.options.query
+      delete this.options.changes
     } else if (
       (op === 'open' || op === 'focus') &&
       typeof index === 'number' &&
@@ -589,6 +660,7 @@ export class AtlasFeed {
         }
       }
       reset()
+      delete this.options.changes
       this.options.ref = ref
     } else return { toast: '请重新选择图中对象' }
     this.render(s)

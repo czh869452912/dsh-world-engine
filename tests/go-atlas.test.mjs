@@ -233,3 +233,96 @@ test('Go follows only this author’s saved steps, keeps a canon view pinned and
   assert.equal(live.read().readOnly, false)
   assert.equal(live.run('open', { index: 0 }).origin, undefined)
 })
+
+test('Go atlas distinguishes new, modified and prose-only items and opens the selected change log', (t) => {
+  const { db, tap, text, handlers, scope, session } = fixture(t, ['canvas'])
+  db.createBound('a', pact('雾港同盟', db.registry))
+  const book = db.bound('a')
+  const p = db.head(book).project
+  p.entities = [
+    { id: '沈澄', name: '沈澄', kind: 'character', summary: '本夜当值的渡船会代表。' },
+    { id: 'keeper', name: '顾迟', kind: 'character' }
+  ]
+  p.relations = [{ id: 's', from: 'character:keeper', to: 'character:沈澄', label: '接应' }]
+  p.passages[0].text += '雾越来越浓。'
+  p.passages[0].version = 'new'
+  const { request } = db.propose(book, 1, '补充守夜人', p)
+  db.record(book, 'a', '面板送审', undefined, request)
+  db.bind('b', book)
+  tap('补充守夜人')
+  tap('待审稿图谱')
+  tap('打开交互图谱')
+  const canvas = handlers.get('world-atlas')
+  let data
+  t.after(canvas.data(scope, (d) => (data = d)))
+  const act = (op, extra = {}, target = scope) =>
+    canvas.actions.explore(target, { value: { ticket: data.ticket, op, ...extra } })
+  assert.deepEqual(data.comparison, { base: 1, only: false, removed: 0, count: 2 })
+  assert.deepEqual(
+    data.nodes.filter((n) => n.mark).map((n) => n.mark),
+    ['变更', '新增']
+  )
+  assert.equal(data.edges.find((e) => e.label === '接应').mark, '新增')
+  const original = data.ticket
+  act('changes')
+  assert.equal(data.nodes.length, 2)
+  assert.equal(data.edges.length, 1)
+  assert.equal(act('compare', { ticket: original }).open, undefined)
+  assert.equal(act('compare', {}, session('b').scope).open, undefined)
+  assert.equal(act('compare').open, 'panel:world')
+  assert.match(text(), /顾迟/)
+  assert.match(text(), /待审稿/)
+  act('layer', { layer: 'events' })
+  assert.equal(data.comparison.only, false)
+  act('changes')
+  assert.deepEqual(
+    data.nodes.map((n) => n.mark),
+    ['正文']
+  )
+  act('time', { at: 3 })
+  assert.equal(data.nodes.length, 0)
+  act('time', { at: 4 })
+  assert.equal(data.nodes[0].name, '滩头升起求救旗')
+  assert.equal(act('compare').open, 'panel:world')
+  assert.match(text(), /仅正文/)
+  assert.match(text(), /剧情演进/)
+  act('source', { source: 'canon' })
+  assert.equal(data.comparison, undefined)
+  assert.equal(act('compare').open, undefined)
+  assert.doesNotMatch(JSON.stringify(data), /顾迟|补充守夜人/)
+  db.decide(request, false)
+  assert.equal(act('compare').open, undefined)
+})
+test('Go keeps ended links out of the active graph and in the native change list', (t) => {
+  const { db, handlers, scope, text } = fixture(t, ['canvas'])
+  const p = blank('故人')
+  p.entities = ['云深', '柳明', '雨晴'].map((id) => ({ id, name: id, kind: 'character' }))
+  p.relations = [{ id: 'friends', from: 'character:云深', to: 'character:柳明', label: '知己' }]
+  p.horizon = 2
+  p.actions = [{ id: 'cut', at: 2 }]
+  db.createBound('a', p)
+  const book = db.bound('a')
+  const q = db.head(book).project
+  q.relations.push({ ...q.relations[0], id: 'break', event: 'cut', ended: true })
+  const { request } = db.propose(book, 1, '反目', q)
+  db.decide(request, true)
+  const canvas = handlers.get('world-atlas')
+  let data
+  t.after(canvas.data(scope, (d) => (data = d)))
+  const act = (op, extra = {}) =>
+    canvas.actions.explore(scope, { value: { ticket: data.ticket, op, ...extra } })
+  assert.equal(data.comparison.removed, 1)
+  act('changes')
+  assert.deepEqual(
+    data.nodes.map((n) => n.mark),
+    ['联系变动', '联系变动']
+  )
+  assert.equal(data.edges.length, 0)
+  act('compare')
+  assert.match(text(), /已解除/)
+  act('time', { at: 1 })
+  assert.equal(data.comparison.removed, 0)
+  assert.equal(data.nodes.length, 0)
+  act('layer', { layer: 'all' })
+  assert.equal(data.comparison, undefined)
+})

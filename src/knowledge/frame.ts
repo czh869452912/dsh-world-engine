@@ -125,6 +125,7 @@ export function connectionIndex({ nodes, edges }: ReturnType<typeof frame>) {
 export function networkDiff(now: ReturnType<typeof frame>, before?: ReturnType<typeof frame>) {
   const added = new Set<string>(),
     touched = new Set<string>(),
+    edited = new Set<string>(),
     changed = new Map<string, '变更' | '新增'>(),
     removed: FramePair[] = [],
     missing: Network['nodes'] = []
@@ -137,8 +138,10 @@ export function networkDiff(now: ReturnType<typeof frame>, before?: ReturnType<t
         prior.summary !== node.summary ||
         JSON.stringify(prior.profile) !== JSON.stringify(node.profile) ||
         JSON.stringify(prior.aliases) !== JSON.stringify(node.aliases)
-      )
+      ) {
+        edited.add(key)
         touched.add(key)
+      }
     }
     for (const [key, node] of before.nodes) if (!now.nodes.has(key)) missing.push(node)
     for (const [key, e] of before.edges)
@@ -155,7 +158,7 @@ export function networkDiff(now: ReturnType<typeof frame>, before?: ReturnType<t
       touched.add(e.to)
     }
   }
-  return { added, touched, changed, removed, missing }
+  return { added, edited, touched, changed, removed, missing }
 }
 type Member = Network['nodes'][number] & {
   order: number
