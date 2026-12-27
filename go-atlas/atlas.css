@@ -284,6 +284,45 @@ nav button[aria-pressed='true']:enabled {
     radial-gradient(var(--mesh) 0.85px, transparent 1px) 0 0/18px 18px,
     radial-gradient(ellipse at center, var(--plot-center), var(--plot-edge));
 }
+#stage[data-view='dial'] {
+  background-color: var(--plot);
+  background-image:
+    radial-gradient(circle at center, var(--wash), transparent 65%),
+    linear-gradient(var(--mesh) 1px, transparent 1px),
+    linear-gradient(90deg, var(--mesh) 1px, transparent 1px),
+    radial-gradient(var(--mesh) 1px, transparent 1px);
+  background-size:
+    auto,
+    24px 24px,
+    24px 24px,
+    24px 24px;
+  background-position: center;
+}
+#dial {
+  position: absolute;
+  height: auto;
+  transform: translate(-50%, -50%);
+}
+#chart [data-part='hub'] .badge {
+  filter: drop-shadow(0 4px 7px #0002);
+}
+#key:has(.subject) {
+  gap: 1px;
+}
+#key button {
+  height: 38px;
+  border: 0;
+  background: none;
+  font-size: 20px;
+}
+#key button.subject {
+  flex: auto;
+  min-width: 0;
+  padding: 0 3px;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
 #stage[data-view='sky'] {
   background: radial-gradient(ellipse at center, var(--plot-center), var(--plot) 65%, var(--plot-edge));
 }

@@ -22,7 +22,7 @@ export function skyFor(model) {
           : n.kind === 'event'
             ? 'event'
             : 'entity'
-    const track = story.get(n.i) ?? -1
+    const track = n.track ?? story.get(n.i) ?? -1
     if (kind === 'event' && !positions.has(track)) positions.set(track, positions.size % 6)
     const band = kind === 'event' ? positions.get(track) : kind === 'person' ? 6 : kind === 'place' ? 7 : 8
     const i = counts.get(band) || 0
@@ -50,7 +50,7 @@ const cache = new WeakMap()
 export function paintConstellation(canvas, scene, model, lens, selected, picked) {
   if (!cache.has(model)) cache.set(model, skyFor(model))
   const sky = cache.get(model)
-  sky.active = sky.stars[selected] ?? sky.stars[picked?.a.i] ?? sky.stars[0]
+  sky.active = sky.stars[selected] ?? sky.stars[picked?.a.i] ?? sky.stars[model.hub]
   const { positions, cx, cy, w, h, colors, hot, active } = paintSky(canvas, sky, lens)
   const order = sky.stars.slice().sort((a, b) => positions.get(b).depth - positions.get(a).depth)
   const nearby = new Set()

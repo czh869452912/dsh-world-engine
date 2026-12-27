@@ -13,6 +13,7 @@ const sources = {
   follow: '跟随创作'
 }
 const layouts = { graph: '连线图', factions: '势力框图', types: '类型框图' }
+const onDial = () => model.events && !depth && display !== 'graph'
 const stage = makeStage($, visit)
 let data = { nodes: [], edges: [] },
   model = networkModel(data)
@@ -56,7 +57,7 @@ function play(yes) {
     playTimer = setTimeout(() => {
       if (!playing) return
       if (pending) return play(true)
-      send('time', { at: data.at < data.through ? data.at + 1 : 0 }, true)
+      send('time', { at: data.at < data.through ? data.nextAt : 0 }, true)
     }, 920)
 }
 async function send(op, extra = {}, tick = false) {
@@ -99,9 +100,11 @@ function inspect() {
   $('guide').hidden = shown
   $('guide').textContent = depth
     ? '拖动旋转 · 双指缩放 · 点星标查看详情'
-    : model.entities
-      ? '点卡片看联系，点连线查沿革'
-      : '点卡片查看详情，双指缩放'
+    : onDial()
+      ? '点周围卡片追溯，点中心查看详情'
+      : model.entities
+        ? '点卡片看联系，点连线查沿革'
+        : '点卡片查看详情，双指缩放'
   stage.select(selected, picked, accent)
   if (!shown) return
   const contacts = $('contacts')
@@ -142,10 +145,18 @@ function inspect() {
 }
 function choose(i = -1, edge) {
   play(false)
+  if (onDial() && i >= 0 && model.hub !== i) return observe(i)
   selected = i
   picked = edge
   accent = ''
   inspect()
+}
+function observe(i) {
+  play(false)
+  model.hub = i
+  selected = -1
+  picked = undefined
+  draw()
 }
 function visit(hit) {
   if (hit?.node != null) {
@@ -195,27 +206,45 @@ function legend() {
     ' 对' +
     (hints ? ' · 虚线 ' + hints : '')
   $('objects').disabled = !model.nodes.length
+  if (onDial() && model.nodes.length) {
+    key.replaceChildren()
+    const events = model.nodes.filter((n) => n.kind === 'event')
+    const position = events.findIndex((n) => n.i === model.hub)
+    const earlier = button('‹', () => observe(events[position + 1].i))
+    earlier.setAttribute('aria-label', '上个事件')
+    earlier.disabled = position + 1 >= events.length
+    const later = button('›', () => observe(events[position - 1].i))
+    later.setAttribute('aria-label', '下个事件')
+    later.disabled = position <= 0
+    const n = model.nodes[model.hub]
+    const label = button(position < 0 ? n.name : 'T' + n.at + ' · ' + n.name, () => choose(n.i))
+    label.className = 'subject'
+    key.append(earlier, label, later)
+    $('count').textContent = '本页 ' + model.nodes.length + ' 项'
+  }
 }
 function draw(same = false) {
   const view = display === 'auto' ? model.auto : display
   const layoutsShown = model.entities && !model.center
   $('display').replaceChildren(
-    ...(layoutsShown
-      ? [
-          new Option('自动布局', 'auto'),
-          ...Object.entries(layouts).map(([id, title]) => new Option(title, id))
-        ]
-      : [new Option(model.center ? '局部联系' : '连线图', 'graph')])
+    ...(model.events
+      ? [new Option('局部关联', 'dial'), new Option('连线图', 'graph')]
+      : layoutsShown
+        ? [
+            new Option('自动布局', 'auto'),
+            ...Object.entries(layouts).map(([id, title]) => new Option(title, id))
+          ]
+        : [new Option(model.center ? '局部联系' : '连线图', 'graph')])
   )
   if (depth) $('display').prepend(new Option('三维星图', 'sky'))
-  $('display').value = depth ? 'sky' : layoutsShown ? view : 'graph'
-  $('display').disabled = !layoutsShown && !depth
+  $('display').value = depth ? 'sky' : layoutsShown || model.events ? view : 'graph'
+  $('display').disabled = !layoutsShown && !model.events && !depth
   if (layoutsShown && !depth) $('display').setAttribute('title', layouts[view])
   $('mode').textContent = depth ? '2D' : '3D 星图'
   $('mode').setAttribute('aria-pressed', String(depth))
   for (const id of ['mode', 'fit', 'minus', 'plus', 'more']) $(id).disabled = !model.nodes.length
   legend()
-  stage.show(model, display, depth, same)
+  stage.show(model, view, depth, same)
   inspect()
 }
 function show(frame) {
@@ -342,7 +371,7 @@ $('objects').onclick = () => {
       selected === n.i,
       color(n)
     )
-  if (model.edges.length && !depth) {
+  if (model.edges.length && !depth && !onDial()) {
     section('本页联系')
     for (const e of model.edges) option(wireName(e), () => choose(-1, e), picked === e)
   }
@@ -390,6 +419,7 @@ $('menu').onclick = (e) => {
 }
 $('mode').onclick = () => {
   depth = !depth
+  if (model.events && selected >= 0) model.hub = selected
   if (picked) selected = picked.a.i
   picked = undefined
   accent = ''
@@ -399,6 +429,10 @@ $('display').onchange = (e) => {
   if (e.target.value === 'sky') return
   display = e.target.value
   depth = false
+  if (onDial()) {
+    if (selected >= 0) model.hub = selected
+    picked = undefined
+  }
   draw()
 }
 $('close').onclick = () => choose()

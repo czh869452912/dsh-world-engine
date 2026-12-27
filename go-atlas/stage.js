@@ -1,5 +1,6 @@
 import { clamp, svg, layoutMap, renderMap } from './diagram.js'
 import { paintConstellation } from './stars.js'
+import { observation, renderObservation } from './observatory.js'
 
 const point = (e) => ({ x: e.clientX, y: e.clientY })
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y)
@@ -58,6 +59,11 @@ export function makeStage($, visit) {
   }
   function build(same = false) {
     if (!model?.nodes.length) return
+    if (display === 'dial') {
+      layout = observation(model, width)
+      dirty = true
+      return
+    }
     const anchors =
       same && layout?.view === 'graph' && !layout.field.frames
         ? new Map(
@@ -86,7 +92,7 @@ export function makeStage($, visit) {
     x = y = yaw = 0
     pitch = height > width * 0.94 ? 0.83 : 0.44
     fit = !depth && layout ? Math.min((width - 8) / layout.field.w, (height - 8) / layout.field.h, 1.65) : 1
-    scale = depth ? 1 : entire ? fit : Math.max(0.9, fit)
+    scale = depth ? 1 : entire ? fit : Math.max(display === 'dial' ? 0.75 : 0.9, fit)
     reveal = !entire
     schedule()
   }
@@ -110,7 +116,8 @@ export function makeStage($, visit) {
     } else {
       const { field } = layout
       if (dirty) {
-        renderMap(scene, model, layout, selected, picked, accent)
+        if (display === 'dial') renderObservation(scene, layout, selected)
+        else renderMap(scene, model, layout, selected, picked, accent)
         dirty = false
         restore(before)
       }
@@ -127,6 +134,12 @@ export function makeStage($, visit) {
       }
       x = clamp(x, -boundX, boundX)
       y = clamp(y, -boundY, boundY)
+      if (display === 'dial') {
+        const dial = $('dial')
+        dial.style.width = (layout.portrait ? 183 : 247) * scale + 'px'
+        dial.style.left = width / 2 + x + 'px'
+        dial.style.top = height / 2 + y + 'px'
+      }
       scene.setAttribute(
         'transform',
         'translate(' +
@@ -245,6 +258,7 @@ export function makeStage($, visit) {
       width = chart.clientWidth
       height = chart.clientHeight
       canvas.hidden = $('bearing').hidden = !sky || !model.nodes.length
+      $('dial').hidden = sky || display !== 'dial' || !model.nodes.length
       if (!model.nodes.length) {
         scene.replaceChildren()
         layout = null

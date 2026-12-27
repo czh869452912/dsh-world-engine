@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { graph, type View } from '../../knowledge/graph.js'
 import { reviewMoments } from '../../knowledge/reviewMap.js'
 import { network } from '../../knowledge/network.js'
+import { visibleEntries } from '../../knowledge/selection.js'
+import { neighborhood, nodeFor, nodeRef } from '../../knowledge/neighborhood.js'
 import { frame as relationshipFrame, networkDiff, pairKey } from '../../knowledge/frame.js'
 import { isEntityKind, templates } from '../../project/dossier.js'
 import type { Library } from '../../project/store.js'
@@ -127,9 +129,11 @@ function project(s: Desk, view: View, filter: Filter, before?: View) {
   // time compares both versions at the same tick, capped by their horizons.
   const earlier = before && (filter.at === undefined ? before.through : Math.min(at, before.through))
   let removed = 0
+  let nextAt = view.through
   let nodes: Person[], edges: Link[]
   if (layer === 'relations' || layer === 'groups') {
     const info = network(view, !!filter.mentions)
+    nextAt = info.times.find((time) => time > at) ?? view.through
     const now = relationshipFrame(info, at, !!filter.mentions)
     if (before && earlier !== undefined) {
       const previous = relationshipFrame(network(before, false), earlier, false)
@@ -175,6 +179,7 @@ function project(s: Desk, view: View, filter: Filter, before?: View) {
       detail: r.detail || r.layer
     }))
   } else {
+    for (const event of view.events) if (event.at > at && event.at < nextAt) nextAt = event.at
     if (layer === 'events' && before && earlier !== undefined) {
       for (const moment of reviewMoments(before, view)) {
         const old = moment.before && moment.before.at <= earlier
@@ -237,7 +242,33 @@ function project(s: Desk, view: View, filter: Filter, before?: View) {
         : rank(b) - rank(a)
     )
   const contacts = (ref: string) => edges.filter((e) => e.from === ref || e.to === ref).reverse()
-  return { at, layer, rows, index, edges, rank, contacts, selected, marks, links, removed }
+  return { at, nextAt, layer, rows, index, edges, rank, contacts, selected, marks, links, removed }
+}
+
+// The workbench distinguishes causes from disclosures and merely adjacent
+// records. Share its projection, but emit only captions and local indices.
+function localLinks(view: View, at: number, indices: Map<string, number>) {
+  const entries = visibleEntries(view, at, '')
+  const map = neighborhood(entries)
+  const events = new Map(entries.map((entry) => ['event:' + entry.event!.id, entry]))
+  const cards = new Map<string, { track?: string; nearby: [number, string, number][] }>()
+  for (const [ref, own] of indices) {
+    const entry = events.get(ref)
+    const target = entry ? { kind: 'event' as const, entry } : nodeFor(ref)
+    const nearby: [number, string, number][] = []
+    const seen = new Set([own])
+    for (const link of map.explore(target)) {
+      const t = link.target
+      const id = t.kind === 'event' ? 'event:' + t.entry.event!.id : nodeRef(t.kind, t.name)
+      const i = indices.get(id)
+      if (i === undefined || seen.has(i)) continue
+      seen.add(i)
+      nearby.push([i, clip(link.caption, 14), link.side])
+      if (nearby.length === 8) break
+    }
+    cards.set(ref, { track: entry && clip(entry.track, 16), nearby })
+  }
+  return cards
 }
 
 export function atlasSnapshot(s: Desk, origin?: Origin) {
@@ -429,6 +460,7 @@ export function atlasData(s: Desk, filter: Options = {}) {
       : undefined
   const {
     at,
+    nextAt,
     layer,
     rows,
     index,
@@ -471,12 +503,15 @@ export function atlasData(s: Desk, filter: Options = {}) {
   }
   const refs = Array.from(shown, (n) => n.ref)
   const indices = new Map(refs.map((r, i) => [r, i]))
+  const context = layer === 'events' && refs.length ? localLinks(view, at, indices) : undefined
   const nodes = Array.from(shown, (n) => ({
     name: clip(n.title, 42),
     kind: isEntityKind(n.type) || n.type === 'event' ? n.type : 'record',
     mark: marks.get(n.ref),
     type: clip(kind(n.type), 10),
     detail: clip(n.detail, 86),
+    track: context?.get(n.ref)?.track,
+    nearby: context?.get(n.ref)?.nearby,
     at: n.at,
     degree: rank(n)
   }))
@@ -530,6 +565,7 @@ export function atlasData(s: Desk, filter: Options = {}) {
     layer,
     mentions: !!filter.mentions,
     at,
+    nextAt,
     pinned: filter.at !== undefined,
     through: view.through,
     comparison: before
@@ -547,6 +583,10 @@ export function atlasData(s: Desk, filter: Options = {}) {
   if (data.hasMore) paths.pop()
   // Bound the actual serialized model even if names contain escaped control characters.
   if (Buffer.byteLength(JSON.stringify(data)) > 29500) for (const n of nodes) n.detail = ''
+  if (Buffer.byteLength(JSON.stringify(data)) > 29500)
+    for (const n of nodes) n.nearby = n.nearby?.slice(0, 2)
+  if (Buffer.byteLength(JSON.stringify(data)) > 29500)
+    for (const n of nodes) n.nearby = undefined
   while (paths.length && Buffer.byteLength(JSON.stringify(data)) > 29500) {
     paths.pop()
     data.hasMore = true

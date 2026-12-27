@@ -60,11 +60,20 @@ export function networkModel(data) {
   for (const edge of edges) edge.kind = relationKind(edge)
   const dense = nodes.length > 15 || edges.length > 20
   const factions = nodes.some((n) => n.kind === 'faction')
-  const auto = entities && (dense || data.layer === 'groups') ? (factions ? 'factions' : 'types') : 'graph'
+  const events = data.layer === 'events'
+  const auto = events
+    ? 'dial'
+    : entities && (dense || data.layer === 'groups')
+      ? factions
+        ? 'factions'
+        : 'types'
+      : 'graph'
   return {
     nodes,
     edges,
     entities,
+    events,
+    hub: 0,
     dense,
     factions,
     auto,

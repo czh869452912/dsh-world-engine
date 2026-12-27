@@ -83,7 +83,8 @@ test('Go diagrams retain membership and direction, and open only a visible pair 
     { id: 'f', name: '照影会', kind: 'faction' },
     { id: 'g', name: '航务局', kind: 'faction' }
   ]
-  const a = 'character:a', f = 'faction:f'
+  const a = 'character:a',
+    f = 'faction:f'
   p.relations = [
     { id: 'f', from: a, to: f, label: '轮值', membership: true },
     { id: 'g', from: a, to: 'faction:g', label: '供应' }
@@ -181,6 +182,28 @@ test('Go sheets above a canvas reposition the existing map and release its contr
   assert.doesNotMatch(text(), /在图谱中定位|关闭面板/)
   assert.equal(tap('打开交互图谱').open, 'canvas:world-atlas')
 })
+test('Go local event cards use the same message, actor and consequence captions as the Web dial', (t) => {
+  const { db } = fixture(t)
+  db.createBound('a', pact('雾港同盟'))
+  const s = desk(db, 'a')
+  const at = (time) => atlasData(s, { layer: 'events', at: time }).data
+  const full = at(5)
+  const last = full.nodes.find((node) => node.name === '沈澄放下救生筏')
+  assert.equal(last.track, '救援')
+  assert.deepEqual(
+    last.nearby.map(([i, title, side]) => [full.nodes[i].name, title, side]),
+    [
+      ['滩头升起求救旗', '消息来源', 0],
+      ['沈澄', '行动者', 0]
+    ]
+  )
+  const prior = at(4)
+  assert.equal(prior.nextAt, 5)
+  assert.doesNotMatch(JSON.stringify(prior), /沈澄放下救生筏/)
+  for (const row of prior.nodes) assert.ok(row.nearby.every(([i]) => i >= 0 && i < prior.nodes.length))
+  assert.equal(at(1).nextAt, 3)
+})
+
 test('Go list fallback is usable without canvas, with stable time and safe search', (t) => {
   const { db, tap, text } = fixture(t)
   db.createBound('a', pact('雾港同盟'))
