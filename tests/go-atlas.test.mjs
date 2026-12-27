@@ -73,6 +73,70 @@ test('Go offline canvas routes only current opaque node indices to the same auth
   assert.doesNotMatch(JSON.stringify(message), /沈澄|同盟/)
   stopOther()
 })
+test('Go diagrams retain membership and direction, and open only a visible pair in this edition', (t) => {
+  const { db, handlers, scope, session, text } = fixture(t, ['canvas'])
+  const p = blank('渡口')
+  p.horizon = 3
+  p.entities = [
+    { id: 'a', name: '周宁', aliases: ['小宁'], kind: 'character', summary: '我曾经教过许川。' },
+    { id: 'b', name: '许川', kind: 'character' },
+    { id: 'f', name: '照影会', kind: 'faction' },
+    { id: 'g', name: '航务局', kind: 'faction' }
+  ]
+  const a = 'character:a', f = 'faction:f'
+  p.relations = [
+    { id: 'f', from: a, to: f, label: '轮值', membership: true },
+    { id: 'g', from: a, to: 'faction:g', label: '供应' }
+  ]
+  db.createBound('a', p)
+  const book = db.bound('a')
+  db.bind('b', book)
+  const q = db.head(book).project
+  q.relations.push({ id: 'h', from: f, to: a, label: '任命' })
+  const { request } = db.propose(book, 1, '改选', q)
+  db.record(book, 'a', '面板送审', undefined, request)
+  const canvas = handlers.get('world-atlas')
+  let data
+  t.after(canvas.data(scope, (d) => (data = d)))
+  const act = (op, rest = {}, target = scope) =>
+    canvas.actions.explore(target, { value: { ticket: data.ticket, op, ...rest } })
+  act('source', { source: 'pending' })
+  const index = data.edges.findIndex((e) => e.label === '轮值')
+  const item = data.edges[index]
+  assert.equal(data.nodes[item.b].kind, 'faction')
+  assert.equal(item.membership, true)
+  assert.equal(data.edges.find((e) => e.label === '供应').membership, undefined)
+  assert.ok(data.edges.some((e) => e.label === '任命' && e.a === item.b && e.b === item.a))
+  assert.equal(act('wire', { index: -1 }).open, undefined)
+  assert.equal(act('wire', { index }, session('b').scope).open, undefined)
+  assert.equal(act('wire', { index, pair: 'forged' }).open, 'panel:world')
+  assert.match(text(), /关系沿革/)
+  assert.match(text(), /待审稿/)
+  assert.match(text(), /任命/)
+  assert.match(text(), /轮值/)
+  const { ticket, comparison } = data
+  const key = data.keys[item.a]
+  act('mentions')
+  assert.deepEqual(data.comparison, comparison)
+  assert.ok(data.edges.some((e) => e.layer === '提及' && !e.mark))
+  assert.equal(act('wire', { ticket, index }).open, undefined)
+  assert.equal(act('directory', { mode: 'matrix' }).open, 'panel:world')
+  assert.match(text(), /势力交叉表/)
+  assert.equal(act('directory', { mode: 'unknown' }).open, undefined)
+  act('search', { query: '小宁' })
+  assert.equal(data.total, 1)
+  assert.equal(data.keys[0], key)
+  act('layer', { layer: 'events' })
+  assert.equal(act('wire', { index: 0 }).open, undefined)
+  assert.equal(act('directory', { mode: 'matrix' }).open, undefined)
+  act('time', { at: 0 })
+  assert.equal(data.pinned, true)
+  act('latest')
+  assert.equal(data.pinned, false)
+  assert.equal(data.at, data.through)
+  assert.doesNotMatch(JSON.stringify(data), /character:a|faction:f|"request"/)
+})
+
 test('Go sheets above a canvas reposition the existing map and release its controls on close', (t) => {
   const refreshes = []
   const { db, handlers, tap, view, text, invoke, scope, session } = fixture(t, ['canvas'], {

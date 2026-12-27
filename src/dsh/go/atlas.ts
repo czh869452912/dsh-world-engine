@@ -32,7 +32,7 @@ import { desk } from './desk.js'
 
 const layers = { relations: '关系', groups: '势力', events: '事件', all: '全部' }
 type Layer = keyof typeof layers
-type Filter = { layer?: Layer; at?: number; query?: string; ref?: string; offset?: number }
+type Filter = { layer?: Layer; at?: number; query?: string; ref?: string; offset?: number; mentions?: boolean }
 type Origin = { version: string } | { source: Manuscript; archive?: boolean }
 export type AtlasPage = { kind: 'atlas'; origin?: Origin } & Filter
 export type AtlasCommand = {
@@ -42,8 +42,17 @@ export type AtlasCommand = {
   through?: number
   origin?: Origin
 }
-type Person = { ref: string; title: string; type: string; detail: string; at?: number }
-type Link = { from: string; to: string; label: string; at?: number; detail?: string; event?: string }
+type Person = { ref: string; title: string; type: string; detail: string; at?: number; aliases?: string[] }
+type Link = {
+  from: string
+  to: string
+  label: string
+  at?: number
+  detail?: string
+  event?: string
+  layer: string
+  membership?: boolean
+}
 const kind = (type: string) =>
   isEntityKind(type)
     ? templates[type].title
@@ -120,11 +129,12 @@ function project(s: Desk, view: View, filter: Filter, before?: View) {
   let removed = 0
   let nodes: Person[], edges: Link[]
   if (layer === 'relations' || layer === 'groups') {
-    const info = network(view, false)
-    const now = relationshipFrame(info, at, false)
+    const info = network(view, !!filter.mentions)
+    const now = relationshipFrame(info, at, !!filter.mentions)
     if (before && earlier !== undefined) {
       const previous = relationshipFrame(network(before, false), earlier, false)
-      const delta = networkDiff(now, previous)
+      // A dotted textual mention is evidence to check, never a change of fact.
+      const delta = networkDiff(filter.mentions ? relationshipFrame(info, at, false) : now, previous)
       for (const ref of delta.added) marks.set(ref, '新增')
       for (const ref of delta.touched)
         if (!marks.has(ref)) marks.set(ref, delta.edited.has(ref) ? '变更' : '联系变动')
@@ -150,12 +160,15 @@ function project(s: Desk, view: View, filter: Filter, before?: View) {
         ref: n.ref,
         type: n.ref.split(':')[0],
         title: n.name,
+        aliases: n.aliases,
         detail: n.summary || n.aliases?.join('、') || '',
         at: n.at
       }))
     edges = active.map((r) => ({
       from: r.from,
       to: r.to,
+      layer: r.layer,
+      membership: r.membership || undefined,
       label: (r.label || r.layer) + (r.verify ? ' · 待核对' : ''),
       at: r.at,
       event: r.event,
@@ -182,7 +195,7 @@ function project(s: Desk, view: View, filter: Filter, before?: View) {
     const all = new Set([...g.links.values()].flat())
     edges = [...all]
       .filter((e) => layer === 'all' || e.from.startsWith('event:') || e.to.startsWith('event:'))
-      .map((e) => ({ from: e.from, to: e.to, label: labels[e.kind] || e.kind }))
+      .map((e) => ({ from: e.from, to: e.to, label: labels[e.kind] || e.kind, layer: e.kind }))
     const linked = new Set(edges.flatMap((e) => [e.to, e.from]))
     nodes = [...g.nodes.values()]
       .filter((n) => layer === 'all' || n.type === 'event' || (linked.has(n.ref) && isEntityKind(n.type)))
@@ -214,7 +227,8 @@ function project(s: Desk, view: View, filter: Filter, before?: View) {
   const rank = (n: Person) => degree.get(n.ref) ?? 0
   const selected = filter.ref && index.get(filter.ref)
   const matches = (n: Person) =>
-    !query || [n.title, n.ref, n.detail, kind(n.type)].some((t) => t.toLowerCase().includes(query))
+    !query ||
+    [n.title, n.ref, n.detail, kind(n.type), ...(n.aliases ?? [])].some((t) => t.toLowerCase().includes(query))
   const rows = nodes
     .filter(matches)
     .sort((a, b) =>
@@ -448,7 +462,7 @@ export function atlasData(s: Desk, filter: Options = {}) {
   const shown = new Set(focus ? [focus, ...slice] : slice)
   // Keep neighbours beside the matching names when filtering or paging.
   for (const n of slice) {
-    if (only) break
+    if (only || focus) break
     if (shown.size >= limit + 6) break
     for (const e of contacts(n.ref)) {
       if (shown.size >= limit + 6) break
@@ -459,6 +473,7 @@ export function atlasData(s: Desk, filter: Options = {}) {
   const indices = new Map(refs.map((r, i) => [r, i]))
   const nodes = Array.from(shown, (n) => ({
     name: clip(n.title, 42),
+    kind: isEntityKind(n.type) || n.type === 'event' ? n.type : 'record',
     mark: marks.get(n.ref),
     type: clip(kind(n.type), 10),
     detail: clip(n.detail, 86),
@@ -470,19 +485,38 @@ export function atlasData(s: Desk, filter: Options = {}) {
       (e) =>
         indices.has(e.from) &&
         indices.has(e.to) &&
+        (!focus || e.from === focus.ref || e.to === focus.ref) &&
         (!only || layer === 'events' || changed.has(pairKey(e.from, e.to)))
     )
     .reverse()
-  const linksSeen = new Set<string>()
-  const paths: { a: number; b: number; label: string; at?: number; mark?: Mark }[] = []
+  // Prefer confirmed connections when a page has more than 70 records.
+  if (filter.mentions) links.sort((a, b) => Number(a.layer === '提及') - Number(b.layer === '提及'))
+  const paths: {
+    a: number
+    b: number
+    label: string
+    layer: string
+    membership?: boolean
+    at?: number
+    mark?: Mark
+  }[] = []
+  const recorded = new Set<string>()
   for (const e of links) {
     const a = indices.get(e.from)!,
       b = indices.get(e.to)!
-    const key = a + '-' + b + '-' + e.label
-    if (linksSeen.has(key)) continue
-    linksSeen.add(key)
-    paths.push({ a, b, label: clip(e.label, 24), at: e.at, mark: changed.get(pairKey(e.from, e.to)) })
-    if (paths.length >= 70) break
+    const key = JSON.stringify([a, b, e.layer, e.label, e.membership, e.at])
+    if (recorded.has(key)) continue
+    recorded.add(key)
+    paths.push({
+      a,
+      b,
+      label: clip(e.label, 24),
+      layer: clip(e.layer, 20),
+      membership: e.membership,
+      at: e.at,
+      mark: e.layer === '提及' ? undefined : changed.get(pairKey(e.from, e.to))
+    })
+    if (paths.length > 70) break
   }
   const data = {
     ticket,
@@ -494,7 +528,9 @@ export function atlasData(s: Desk, filter: Options = {}) {
     source,
     sources,
     layer,
+    mentions: !!filter.mentions,
     at,
+    pinned: filter.at !== undefined,
     through: view.through,
     comparison: before
       ? { base, only, removed, count: rows.filter((n) => marks.has(n.ref)).length }
@@ -506,8 +542,9 @@ export function atlasData(s: Desk, filter: Options = {}) {
     focus: !!focus,
     nodes,
     edges: paths,
-    hasMore: links.length > paths.length
+    hasMore: paths.length > 70
   }
+  if (data.hasMore) paths.pop()
   // Bound the actual serialized model even if names contain escaped control characters.
   if (Buffer.byteLength(JSON.stringify(data)) > 29500) for (const n of nodes) n.detail = ''
   while (paths.length && Buffer.byteLength(JSON.stringify(data)) > 29500) {
@@ -526,6 +563,9 @@ export class AtlasFeed {
   private tick = ''
   private ticket = ''
   private refs: string[] = []
+  private pairs: string[] = []
+  private keys: number[] = []
+  private serial = 0
   private options: Options = {}
   private through = 0
   private comparable = false
@@ -535,6 +575,8 @@ export class AtlasFeed {
     this.book = undefined
     this.stamp = this.tick = this.ticket = ''
     this.refs = []
+    this.pairs = []
+    this.keys = []
     this.options = {}
     this.emit({ empty: '请在「世界创作」主会话中打开图谱。' })
   }
@@ -545,16 +587,25 @@ export class AtlasFeed {
     const { data, refs } = atlasData(s, this.options)
     this.ticket = data.ticket
     this.comparable = 'comparison' in data && !!data.comparison
+    this.pairs =
+      'edges' in data && data.edges && (data.layer === 'relations' || data.layer === 'groups')
+        ? data.edges.map(({ a, b }) => pairKey(refs[a], refs[b]))
+        : []
+    // Only adjacent frames of this subscription share visual identity.
+    // Duplicate display names must not move selection to the wrong person.
+    const previous = new Map(this.refs.map((ref, i) => [ref, this.keys[i]]))
+    this.keys = refs.map((ref) => previous.get(ref) ?? ++this.serial)
     this.refs = refs
     this.through = 'through' in data ? (data.through ?? 0) : 0
-    this.emit(data)
+    this.emit({ ...data, keys: this.keys })
   }
   private start(page: AtlasPage): Options {
-    const { origin, layer, at, query, ref } = page
-    return { source: origin ? 'picked' : 'canon', origin, layer, at, query, ref }
+    const { origin, layer, at, query, ref, mentions } = page
+    return { source: origin ? 'picked' : 'canon', origin, layer, at, query, ref, mentions }
   }
   enter(s: Desk, page: AtlasPage) {
     if (this.id !== s.session) return false
+    if (this.book !== s.book) this.refs = []
     this.book = s.book
     this.stamp = this.version(s)
     this.options = this.start(page)
@@ -574,6 +625,7 @@ export class AtlasFeed {
     if (id !== this.id || stamp !== this.stamp) {
       const page = this.id !== id ? start?.(s) : undefined
       const continuing = id === this.id && this.book === s.book
+      if (!continuing) this.refs = []
       const keep =
         continuing &&
         (this.options.source === 'follow' ||
@@ -600,11 +652,42 @@ export class AtlasFeed {
       delete this.options.ref
     }
     const { op, index, layer, query, at, source } = value
+    const relations = !this.options.layer || ['relations', 'groups'].includes(this.options.layer)
     if (op === 'layer' && typeof layer === 'string' && Object.hasOwn(layers, layer)) {
       reset()
       this.options.layer = layer as Layer
       delete this.options.query
       delete this.options.changes
+      delete this.options.mentions
+    } else if (op === 'mentions' && relations) {
+      reset()
+      delete this.options.changes
+      this.options.mentions = !this.options.mentions
+    } else if (op === 'wire' && typeof index === 'number' && Number.isSafeInteger(index) && this.pairs[index]) {
+      // Only an edge in this ticket can open its history. Never accept ids,
+      // a manuscript, or arbitrary endpoints from the canvas.
+      return {
+        kind: 'connections',
+        origin: selectedOrigin(s, this.options),
+        at: this.options.at,
+        mode: this.comparable ? 'changes' : 'active',
+        pair: this.pairs[index]
+      }
+    } else if (
+      op === 'directory' &&
+      relations &&
+      this.refs.length &&
+      (value.mode === 'overview' ||
+        value.mode === 'matrix' ||
+        value.mode === 'independent' ||
+        value.mode === 'hints')
+    ) {
+      return {
+        kind: 'connections',
+        origin: selectedOrigin(s, this.options),
+        at: this.options.at,
+        mode: value.mode
+      }
     } else if (op === 'changes' && this.comparable) {
       reset()
       this.options.changes = !this.options.changes
@@ -621,6 +704,9 @@ export class AtlasFeed {
     ) {
       reset()
       this.options.at = at
+    } else if (op === 'latest') {
+      reset()
+      delete this.options.at
     } else if (
       op === 'source' &&
       (source === 'canon' ||
@@ -654,6 +740,7 @@ export class AtlasFeed {
           kind: 'atlas',
           layer: this.options.layer,
           ref,
+          mentions: this.options.mentions,
           at: this.options.at,
           origin
         }
