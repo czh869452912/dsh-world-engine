@@ -1,14 +1,23 @@
-// The native composer holds this removable reference until the author sends.
-// save several steps, but only submit the combined draft for review.
+// Both Web and DSH Go prepare an editable request without sending a message.
+export type Split = 'continue' | 'new' | 'natural'
 export function writingRequest({
   book,
   base,
   through,
   count,
-  split,
+  split = 'continue',
   work = 'main',
   isolated = false,
   direction = ''
+}: {
+  book: string
+  base: number
+  through: number
+  count: number
+  split?: Split
+  work?: string
+  isolated?: boolean
+  direction?: string
 }) {
   const auto = count > 1
   const pacing = {

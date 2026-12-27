@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { writingRequest } from './continuation.js'
+import { writingRequest } from '../project/continuation.ts'
 import { reference } from './composer.js'
 import { lastChapter } from '../project/chapters.ts'
 

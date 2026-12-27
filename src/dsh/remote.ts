@@ -293,7 +293,7 @@ const request = z.object({
 })
 // Cache only a bounded set of session stamps. Never cache author payloads.
 const observed = new WeakMap<Library, Map<string, { token: string; stamp: string }>>()
-export function dispatch(db: Library, input: unknown) {
+export function dispatch(db: Library, input: unknown, returnWorkspace = true) {
   const { session, action: a, knownHead, workspace } = request.parse(input)
   if (a.op === 'projectFile') return transferProject(db, session, a.transfer)
   if (a.op === 'writingMode') {
@@ -530,7 +530,8 @@ export function dispatch(db: Library, input: unknown) {
           operations: changes,
           checks: items.map((i) => ({ kind: 'event', id: i.event, status: 'success' }))
         },
-        true
+        true,
+        session
       )
       if (!report.validation.ok) throw Error('重算未通过，修订稿已保留。请在审阅的任务中核对事件和正文依据。')
       const result = submit(db, book, report.task, report.step)
@@ -541,7 +542,7 @@ export function dispatch(db: Library, input: unknown) {
     if (a.op === 'network' || a.op === 'threads' || a.op === 'movement' || a.op === 'draftPreview') {
       const head = db.workingHead(book)
       if (!head || head.base + 1 !== a.base) throw Error('版本已变化，请刷新后重试')
-      const draft = db.liveDraft(book, session, a.base)
+      const draft = db.liveDraft(book, session, a.base, 'agent')
       const live = draft && (!draft.status || draft.status === 'pending') ? draft : null
       if (a.op === 'draftPreview') {
         if (!live || live.task !== a.task || live.step !== a.step) return { draft: null }
@@ -718,6 +719,8 @@ export function dispatch(db: Library, input: unknown) {
       db.record(book, session, '面板送审', undefined, saved.request, a.base)
     }
   }
+  // Native surfaces reload a small projection and never need the Web workspace.
+  if (!returnWorkspace) return
   const token = db.changeToken()
   const recent = observed.get(db) ?? new Map<string, { token: string; stamp: string }>()
   const prior = recent.get(session)
@@ -772,7 +775,7 @@ export function dispatch(db: Library, input: unknown) {
   observed.set(db, recent)
   if (a.op === 'state' && a.stamp === stamp) return { unchanged: true }
   const head = book ? db.workingHead(book) : null
-  const latest = head && book && tasks.length ? db.liveDraft(book, session, head.base + 1) : undefined
+  const latest = head && book && tasks.length ? db.liveDraft(book, session, head.base + 1, 'agent') : undefined
   const liveDraft = latest && (!latest.status || latest.status === 'pending') ? latest : undefined
   const reuse = !!head && !!knownHead && knownHead.book === book && knownHead.request === head.request
   const directory = compact && !reuse && head ? workspaceDirectory(head, focus ?? undefined) : undefined

@@ -3,6 +3,7 @@
 [回到项目首页](../../README.md)
 
 - [世界工作台导览、关系沙盘与功能索引](workbench.md)
+- [在 DSH Go 里选书、创作、阅读与审稿](dsh-go.md)
 - [导入和导出整个世界，换机后继续写作](native.md#导入和导出工程)
 - [创作设置、多视角手稿和独立写稿](native.md#创作设置与复核)
 - [世界剧本的场次写法、关联与连读](script-reading.md)
@@ -45,3 +46,5 @@ npm run demo
 历史对照可运行 `node scripts/assess-engine.mjs`。它刻意使用 M0 旧样例复现六个问题。M1 对应断言见 [kernel.test.mjs](../../tests/kernel.test.mjs)。
 
 `src/engine` 保存纯领域逻辑，`src/dsh` 负责官方插件，`src/project` 管理项目存储和版本，`src/client` 提供原生 Web 面板，`src/studio` 是工作台，`src/atlas` 是离线样例。浏览器验收运行 `npm run test:studio` 与 `npm run test:native`。
+
+`src/dsh/go` 为 DSH Go 生成原生页面、对话入口和画布数据。`go-atlas` 是画布源码，构建时与工作台共用的模块一起打包到 `dist/go-atlas`。按 [Go 开发验证](dsh-go.md#开发验证)准备桥接后，运行 `npm run test:go`。单独验证离线画布可运行 `npm run test:go:atlas`。

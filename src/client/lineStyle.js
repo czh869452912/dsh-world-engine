@@ -1,3 +1,27 @@
+export const lineBackdrop = 'linear-gradient(90deg,var(--mesh) 1px,transparent 1px) 0 0/24px 24px,linear-gradient(var(--mesh) 1px,transparent 1px) 0 0/24px 24px,radial-gradient(ellipse at 50% 50%,var(--plot-center),var(--plot-edge))'
+export const lineMotion = `
+.dwe .dwPoint:is(:focus,:hover) .dwPointRing{stroke:var(--ink);stroke-width:3}
+@media(prefers-reduced-motion:no-preference){
+.dwe .dwMoving{animation:dwLineFlow 5s infinite linear}
+.dwe .dwOrbit{animation:dwLineFlow 18s infinite linear}
+}
+@keyframes dwLineFlow{to{stroke-dashoffset:-156}}
+.dwe .dwLightTrail{opacity:.5;filter:blur(1px)}
+@media(prefers-reduced-motion:no-preference){
+.dwe .dwLightTrail{animation:dwParticle 4s linear infinite}
+@keyframes dwParticle{to{stroke-dashoffset:-162}}
+.dwe .dwBeat[data-hit=met],.dwe .dwPointRing{animation:dwWake .65s ease-out}
+@keyframes dwWake{from{opacity:.25;filter:drop-shadow(0 0 8px var(--mark))}}
+}
+`
+
+export const rulerStyle = `
+.dwe .dwRuler{border-bottom:1px solid var(--edge);display:flex;align-items:flex-end;background:var(--plot);overflow:auto;scrollbar-width:thin;scrollbar-color:var(--rule) var(--plot)}
+.dwe .dwMoment{flex:1 0 auto;padding:7px 12px 6px;border-left:1px solid var(--edge);position:relative;line-height:1}
+.dwe .dwMoment:after{content:'';position:absolute;left:0;right:0;bottom:17px;height:1px;background:var(--rule)}
+.dwe .dwMoment span{color:var(--mute);font-size:11px}
+`
+
 export const lineStyle = `
 .dwe.dwTerminal .dwLineLink{font:inherit;font-weight:700;color:var(--accent);padding:1px 4px;background:var(--tint);border:0}
 .dwe .dwPaths .dwSaveLine{display:block;text-align:center;margin:12px 0 0}
@@ -38,17 +62,12 @@ export const lineStyle = `
 .dwe .dwSignalKey span:nth-child(2){color:var(--mark)}
 .dwe .dwSignalKey em{margin-left:auto}
 .dwe .dwSignalKey .dwTimeKey{color:var(--mute)}
-.dwe .dwMapPort{max-height:58vh;overflow:auto;cursor:grab;scrollbar-color:var(--rule) var(--plot);user-select:none;border-block:1px solid var(--edge);overscroll-behavior:contain;background:linear-gradient(90deg,var(--mesh) 1px,transparent 1px) 0 0/24px 24px,linear-gradient(var(--mesh) 1px,transparent 1px) 0 0/24px 24px,radial-gradient(ellipse at 50% 50%,var(--plot-center),var(--plot-edge))}
+.dwe .dwMapPort{max-height:58vh;overflow:auto;cursor:grab;scrollbar-color:var(--rule) var(--plot);user-select:none;border-block:1px solid var(--edge);overscroll-behavior:contain;background:${lineBackdrop}}
 .dwe .dwMapPort{touch-action:pan-x pan-y;overflow-anchor:none}
 .dwe .dwMapPort:active{cursor:grabbing}
 .dwe .dwMapPort svg{display:block;max-width:none;margin:auto}
 .dwe .dwPoint[aria-disabled=false]{cursor:pointer}
-.dwe .dwPoint:is(:focus,:hover) .dwPointRing{stroke:var(--ink);stroke-width:3}
-@media(prefers-reduced-motion:no-preference){
-.dwe .dwMoving{animation:dwLineFlow 5s infinite linear}
-.dwe .dwOrbit{animation:dwLineFlow 18s infinite linear}
-}
-@keyframes dwLineFlow{to{stroke-dashoffset:-156}}
+${lineMotion}
 .dwe .dwTrackBox{margin-top:10px;background:var(--card);border:1px solid var(--edge);padding:12px 16px;font-size:13px}
 .dwe .dwTrackBar{justify-content:space-between}
 .dwe .dwTrackBar select{width:min(58%,280px)}
@@ -64,11 +83,7 @@ export const lineStyle = `
 .dwe .dwPins button[data-state=met]{color:var(--accent)}
 .dwe .dwEvidence{margin-top:12px;padding:12px;background:var(--wash);border-left:2px solid var(--flare)}
 .dwe .dwLineDesk .dwTrackBar select{width:min(58%,280px)}
-.dwe .dwRuler{border-bottom:1px solid var(--edge);display:flex;align-items:flex-end;background:var(--plot);overflow:auto;scrollbar-width:thin;scrollbar-color:var(--rule) var(--plot)}
-.dwe .dwMoment{flex:1 0 auto;padding:7px 12px 6px;border-left:1px solid var(--edge);position:relative;line-height:1}
-.dwe .dwMoment:after{content:'';position:absolute;left:0;right:0;bottom:17px;height:1px;background:var(--rule)}
-.dwe .dwMoment span{color:var(--mute);font-size:11px}
-.dwe .dwBraid .dwMoment button{position:relative;z-index:1;min-height:23px;width:23px;margin:0 1px;padding:0;line-height:23px;border:none;background:var(--plot);color:var(--mark);font-size:14px}
+${rulerStyle}.dwe .dwBraid .dwMoment button{position:relative;z-index:1;min-height:23px;width:23px;margin:0 1px;padding:0;line-height:23px;border:none;background:var(--plot);color:var(--mark);font-size:14px}
 .dwe .dwBraid .dwMoment button[data-kind=锚点]{color:var(--accent)}
 .dwe .dwBraid .dwMoment button[data-kind=收信]{color:var(--org)}
 .dwe .dwBraid .dwMoment button:is(:hover,[aria-pressed=true]){box-shadow:inset 0 0 0 1px currentColor}
@@ -98,12 +113,7 @@ export const lineStyle = `
 .dwe [data-detail=expanded] .dwZoomLabel{display:inline;color:inherit;padding-left:5px}
 .dwe [data-detail=mini] .dwRuler{display:none}
 .dwe .dwMapPort[data-scale=near] .dwPoint[data-current=false]{opacity:.68}
-.dwe .dwLightTrail{opacity:.5;filter:blur(1px)}
 @media(prefers-reduced-motion:no-preference){
-.dwe .dwLightTrail{animation:dwParticle 4s linear infinite}
-@keyframes dwParticle{to{stroke-dashoffset:-162}}
-.dwe .dwBeat[data-hit=met],.dwe .dwPointRing{animation:dwWake .65s ease-out}
-@keyframes dwWake{from{opacity:.25;filter:drop-shadow(0 0 8px var(--mark))}}
 .dwe .dwMapPort[data-scale]{scroll-behavior:smooth}
 }
 

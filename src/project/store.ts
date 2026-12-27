@@ -94,6 +94,7 @@ export class Library {
       call TEXT, request TEXT, base INTEGER, recorded TEXT DEFAULT CURRENT_TIMESTAMP
     );
     CREATE INDEX IF NOT EXISTS trace_book ON world_trace(book,id);
+    CREATE INDEX IF NOT EXISTS trace_thread_revision ON world_trace(book,session,request) WHERE source='修订暗线';
     CREATE TABLE IF NOT EXISTS writing_focus (
       book TEXT PRIMARY KEY, base INTEGER NOT NULL, passage TEXT NOT NULL, actor TEXT, start INTEGER NOT NULL, end INTEGER NOT NULL
     );
@@ -137,7 +138,8 @@ export class Library {
   }
   approvedBrief(scope: string) {
     return this.db.prepare('SELECT preview FROM writing_approvals WHERE scope=?').get(scope)?.preview as
-      string | undefined
+      | string
+      | undefined
   }
   decideBrief(session: string, book: string, scope: string, preview: string, allow: boolean) {
     if (this.bound(session) !== book) throw Error('请切回原书后核对取材')
@@ -289,14 +291,19 @@ export class Library {
   }
   shelfName(book: string) {
     return this.db.prepare('SELECT title FROM world_titles WHERE root=?').get(this.family(book))?.title as
-      string | undefined
+      | string
+      | undefined
   }
   availableTitle(title: string) {
-    const taken = this.db.prepare(`
+    const taken = this.db
+      .prepare(
+        `
       SELECT title FROM world_titles UNION SELECT title FROM world_starts
       UNION SELECT COALESCE(c.world,json_extract(e.payload,'$.project.world'))
       FROM entries e LEFT JOIN entry_catalog c USING(request) WHERE e.status='accepted'
-    `).all()
+    `
+      )
+      .all()
     const names = new Set(taken.map((r) => r.title))
     let name = title
     for (let i = 1; names.has(name); i++) {
@@ -487,17 +494,22 @@ export class Library {
       .get(book, step.task, step.step)
     if (prior) return JSON.parse(String(prior.project)) as ReturnType<typeof blank>
   }
-  liveDraft(book: string, session: string, base: number) {
+  // A panel-authored thread revision belongs in the author's history and
+  // review queue. It must not displace the agent currently followed by Web.
+  liveDraft(book: string, session: string, base: number, scope: 'session' | 'agent' = 'session') {
     return this.db
       .prepare(
         `SELECT t.task,t.step,e.status,t.proposal,json_extract(COALESCE(c.meta,t.payload),'$.passed') passed FROM creative_tasks t
       LEFT JOIN task_catalog c USING(book,task,step)
       LEFT JOIN entries e ON e.request=t.proposal
       WHERE t.book=? AND t.base=? AND json_extract(COALESCE(c.meta,t.payload),'$.session')=?
+      AND (?=0 OR t.proposal IS NULL OR NOT EXISTS (
+        SELECT 1 FROM world_trace r WHERE r.book=t.book AND r.session=? AND r.request=t.proposal AND r.source='修订暗线'
+      ))
       AND t.step=(SELECT MAX(step) FROM creative_tasks WHERE book=t.book AND task=t.task)
       ORDER BY t.rowid DESC LIMIT 1`
       )
-      .get(book, base, session) as
+      .get(book, base, session, Number(scope === 'agent'), session) as
       | {
           task: string
           step: number
@@ -526,6 +538,34 @@ export class Library {
       ORDER BY t.rowid DESC LIMIT 20`
       )
       .all(book)
+  }
+  // Native history has a narrower audience than the author Web workspace.
+  // Use catalogued metadata, never step payloads, for a conversation list.
+  sessionTasks(book: string, session: string, task?: string, step?: number) {
+    return this.db
+      .prepare(
+        `
+      SELECT t.task,t.step,t.base,t.proposal,e.status,
+        json_extract(COALESCE(c.meta,t.payload),'$.objective') objective,
+        json_extract(COALESCE(c.meta,t.payload),'$.passed') passed,
+        (SELECT MAX(n.step) FROM creative_tasks n WHERE n.book=t.book AND n.task=t.task) latest
+      FROM creative_tasks t LEFT JOIN task_catalog c USING(book,task,step)
+      LEFT JOIN entries e ON t.proposal=e.request AND e.book=t.book
+      WHERE t.book=? AND json_extract(COALESCE(c.meta,t.payload),'$.session')=?
+        AND ((? IS NULL AND t.step=latest) OR t.task=?)
+        AND (? IS NULL OR t.step=?)
+      ORDER BY t.rowid DESC`
+      )
+      .all(book, session, task ?? null, task ?? null, step ?? null, step ?? null) as {
+      task: string
+      step: number
+      base: number
+      latest: number
+      objective: string
+      passed: number
+      status: 'accepted' | 'pending' | 'rejected' | null
+      proposal: string | null
+    }[]
   }
   taskHistory(book: string, task: string, step: number) {
     return this.db
@@ -794,7 +834,8 @@ export class Library {
   }
   bound(session: string) {
     return this.db.prepare('SELECT book FROM world_sessions WHERE session=?').get(session)?.book as
-      string | undefined
+      | string
+      | undefined
   }
   createBound(session: string, project: unknown) {
     return this.tx(() => {
@@ -819,6 +860,43 @@ export class Library {
   }
   trace(book: string) {
     return this.db.prepare('SELECT * FROM world_trace WHERE book=? ORDER BY id DESC LIMIT 60').all(book)
+  }
+  sessionTrace(book: string, session: string, offset: number, withRequest = false) {
+    return this.db
+      .prepare(
+        `SELECT id,source,base,request FROM world_trace
+       WHERE book=? AND session=? AND (?=0 OR request IS NOT NULL)
+       ORDER BY id DESC LIMIT 11 OFFSET ?`
+      )
+      .all(book, session, Number(withRequest), offset) as {
+      id: number
+      source: string
+      base: number | null
+      request: string | null
+    }[]
+  }
+  // Filter at the storage boundary. A shared world can have several authors'
+  // conversations, and their submissions can outlive the recent trace window.
+  submissions(book: string, session: string) {
+    return this.sessionEntries(book, session, true)
+  }
+  sessionEntries(book: string, session: string, pending = false, request?: string) {
+    return this.db
+      .prepare(
+        `SELECT e.request,e.label,e.base,e.status,t.call,MAX(t.id) AS trace
+         FROM world_trace t JOIN entries e ON e.request=t.request AND e.book=t.book
+         WHERE t.book=? AND t.session=? AND (?=0 OR e.status='pending')
+          AND (? IS NULL OR e.request=?)
+          AND t.source IN ('world_submit','面板送审','草稿送审','剧本与作品送审','素材送审','修订暗线')
+         GROUP BY e.request ORDER BY trace DESC`
+      )
+      .all(book, session, Number(pending), request ?? null, request ?? null) as {
+      request: string
+      label: string
+      base: number
+      status: 'accepted' | 'pending' | 'rejected'
+      call: string | null
+    }[]
   }
   submitted(book: string, session: string, call: string) {
     return this.db
@@ -851,7 +929,7 @@ export class Library {
          FROM entries e LEFT JOIN entry_catalog c ON c.request=e.request
          WHERE e.book=? AND e.status='accepted' ORDER BY e.base DESC LIMIT 1`
       )
-      .get(book)
+      .get(book) as { version: number; world: string; branch: string } | undefined
     const count = this.db
       .prepare("SELECT COUNT(*) AS n FROM entries WHERE book=? AND status='pending'")
       .get(book)
@@ -892,7 +970,8 @@ export class Library {
         ? this.db.prepare(fields + 'writing_focus WHERE book=?').get(book)
         : this.db.prepare(fields + 'session_focus WHERE book=? AND session=?').get(book, session)
     return row as
-      { base: number; passage: string; actor: string | null; start: number; end: number } | undefined
+      | { base: number; passage: string; actor: string | null; start: number; end: number }
+      | undefined
   }
   setFocus(
     book: string,
@@ -1094,7 +1173,8 @@ export class Library {
   }
   feedback(request: string) {
     return this.db.prepare('SELECT note FROM review_notes WHERE request=?').get(request)?.note as
-      string | undefined
+      | string
+      | undefined
   }
   decide(request: string, approve: boolean, note?: string, confirmLocks = false) {
     return this.tx(() => {

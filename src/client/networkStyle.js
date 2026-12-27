@@ -1,3 +1,60 @@
+export const wirePalette = `
+.dwNetwork{--item-ink:#97520a;--site-ink:#425ba0;--state-ink:#00704e}
+[data-mode=night] .dwNetwork{--item-ink:#f5b986;--site-ink:#afbaff;--state-ink:#78d7ad}
+`
+export const overviewStyle = `
+.dwNetViews,.dwOverviewTools,.dwOverviewTools>span,.dwNetRef,.dwBranchTop,.dwBranchLink{display:flex;align-items:center}
+.dwNetViews,.dwOverviewTools{gap:5px;flex-wrap:wrap}
+.dwNetOverview{min-width:0;container-type:inline-size}
+.dwOverviewTools{padding:8px 12px 4px}
+.dwOverviewTools>span{margin-left:auto;gap:6px;color:var(--mute);font:12px var(--mono)}
+.dwTerminal .dwNetwork .dwOverviewTools input{flex:1 1 130px;width:0;min-width:min(130px,100%);font-size:13px;padding:4px 8px}
+.dwOverviewKey{font:12px/1.55 system-ui;color:var(--mute);padding:3px 12px 9px}
+.dwOverviewPort{max-height:clamp(270px,52vh,620px);overflow:auto;scrollbar-width:thin;overscroll-behavior:contain;
+  background:radial-gradient(var(--mesh) .8px,transparent 1px) 0 0/14px 14px,var(--plot);border-top:1px solid var(--edge)}
+.dwNetDesk .dwOverviewPort{max-height:clamp(250px,calc(90vh - 350px),66vh)}
+.dwNetBranches{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,264px),1fr));align-items:start;gap:10px;padding:10px}
+.dwNetBranch{background:var(--card);border:1px solid var(--edge);border-top:2px solid var(--mark);padding:0 9px 7px;min-width:0}
+.dwNetBranch[data-kind=faction]{border-top-color:var(--org)}
+.dwBranchTop{padding:6px 0;gap:4px;justify-content:space-between;border-bottom:1px solid var(--edge)}
+.dwBranchTop small,.dwBranchLink small,.dwNetBranch>small,.dwNetMatrix small{font:12px/1.5 system-ui;color:var(--mute);flex:none}
+.dwBranchTop small{margin-left:auto}
+.dwNetRef{gap:1px;min-width:0;overflow:hidden;max-width:100%}
+.dwe.dwTerminal .dwNetwork .dwNetRef button{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border:0;
+  text-align:left;padding:2px;background:none;font-size:13px;color:var(--ink)}
+.dwe.dwTerminal .dwNetwork .dwNetRef button:hover{color:var(--accent);text-decoration:underline}
+.dwe.dwTerminal .dwNetwork .dwNetRef button:focus-visible{outline-offset:-2px}
+.dwe.dwTerminal .dwNetwork .dwNetRef button+button{color:var(--mark);width:23px;flex:none;text-align:center}
+.dwe.dwTerminal .dwNetwork .dwBranchTop button:first-child{font-weight:700;font-size:15px}
+.dwe.dwTerminal .dwNetwork .dwNetRef[data-kind=faction] button{color:var(--org)}
+.dwBranchLink{position:relative;gap:4px;padding:2px 0 2px 13px}
+.dwBranchLink:before,.dwBranchLink:after{content:'';position:absolute;left:3px;border-left:1px solid var(--edge);height:50%;top:0}
+.dwBranchLink:before{border-bottom:1px solid var(--edge);width:7px}
+.dwBranchLink:after{top:50%}
+.dwBranchLink:last-child:after{display:none}
+.dwBranchLink[data-hint=true]:before{border-bottom-style:dashed}
+.dwe.dwTerminal .dwNetwork .dwBranchLabel{margin-left:auto;max-width:45%;flex:none;overflow:hidden;white-space:nowrap;
+  text-overflow:ellipsis;border-color:transparent;background:var(--wash);font-size:12px;padding:2px 5px;color:var(--mute)}
+.dwe.dwTerminal .dwNetwork .dwBranchLink[data-hint=true] .dwBranchLabel{border:1px dashed var(--rule)}
+.dwe.dwTerminal .dwNetwork .dwBranchLabel[data-member=true]{color:var(--mark);background:color-mix(in srgb,var(--mark) 9%,transparent)}
+.dwe.dwTerminal .dwNetwork .dwBranchLabel[data-hot=true]{box-shadow:inset 2px 0 var(--flare)}
+.dwe.dwTerminal .dwNetwork .dwBranchLabel:is(:hover,[aria-pressed=true]){border-color:var(--accent);color:var(--accent)}
+.dwe.dwTerminal .dwNetwork .dwMoreTies{display:block;margin:3px auto 0;padding:2px 8px;font-size:12px;color:var(--accent);border:0}
+.dwNetMatrix{border-spacing:0;border-collapse:separate;width:max-content;min-width:100%;font-size:13px;isolation:isolate}
+.dwNetMatrix :is(th,td){background:var(--card);text-align:center;padding:0;border:solid var(--edge);border-width:0 1px 1px 0}
+.dwNetMatrix thead th{position:sticky;top:0;z-index:2;vertical-align:bottom;color:var(--org)}
+.dwNetMatrix tr th:first-child{position:sticky;left:0;z-index:1;text-align:left;padding:1px 6px;background:var(--plot)}
+.dwNetMatrix thead tr th:first-child{z-index:3;vertical-align:middle}
+.dwNetMatrix th .dwNetRef{display:inline-flex;vertical-align:middle;max-width:110px}
+.dwNetMatrix .dwNetRef+small{float:right;line-height:28px}
+.dwNetMatrix tbody tr:hover td{background:var(--focus-fill)}
+.dwNetMatrix td button span{display:inline-block;vertical-align:middle;white-space:nowrap;max-width:6em;margin-left:3px;text-overflow:ellipsis;overflow:hidden}
+.dwe.dwTerminal .dwNetwork .dwNetMatrix :is(th,td)>button{border:0;min-width:34px;width:100%;height:100%;padding:2px 4px;color:var(--mute)}
+.dwe.dwTerminal .dwNetwork .dwNetMatrix th>button{writing-mode:vertical-rl;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  max-height:106px;min-height:50px;height:auto;text-align:left;padding:8px;color:var(--org);font-weight:600}
+.dwe.dwTerminal .dwNetwork .dwNetMatrix td>button[data-member=true]{color:var(--mark);background:color-mix(in srgb,var(--mark) 12%,var(--card))}
+.dwe.dwTerminal .dwNetwork .dwNetMatrix td>button:is(:hover,[aria-pressed=true]){background:var(--accent);color:var(--card)}
+`
 export const networkStyle = `
 .dwTerminal .dwNetwork{margin:12px 0;background:var(--card);color:var(--ink);border:1px solid var(--edge);font:14px/1.6 system-ui;min-width:0;overflow:hidden;box-shadow:inset 0 3px var(--flare);clip-path:polygon(0 0,calc(100% - 12px) 0,100% 12px,100% 100%,0 100%)}
 .dwTerminal .dwNetwork :is(.dwNetHead,.dwNetControls,.dwNetLegend,.dwNetTime){display:flex;gap:6px;align-items:center;padding:9px 12px;flex-wrap:wrap}
@@ -72,57 +129,7 @@ export const networkStyle = `
 .dwNetLegend span:nth-child(2){color:var(--org)}
 .dwNetLegend button:first-of-type{margin-left:auto}
 .dwNetDesk[aria-label="实体档案"]{width:min(94vw,820px)}
-.dwNetViews,.dwOverviewTools,.dwOverviewTools>span,.dwNetRef,.dwBranchTop,.dwBranchLink{display:flex;align-items:center}
-.dwNetViews,.dwOverviewTools{gap:5px;flex-wrap:wrap}
-.dwNetOverview{min-width:0;container-type:inline-size}
-.dwOverviewTools{padding:8px 12px 4px}
-.dwOverviewTools>span{margin-left:auto;gap:6px;color:var(--mute);font:12px var(--mono)}
-.dwTerminal .dwNetwork .dwOverviewTools input{flex:1 1 130px;width:0;min-width:min(130px,100%);font-size:13px;padding:4px 8px}
-.dwOverviewKey{font:12px/1.55 system-ui;color:var(--mute);padding:3px 12px 9px}
-.dwOverviewPort{max-height:clamp(270px,52vh,620px);overflow:auto;scrollbar-width:thin;overscroll-behavior:contain;
-  background:radial-gradient(var(--mesh) .8px,transparent 1px) 0 0/14px 14px,var(--plot);border-top:1px solid var(--edge)}
-.dwNetDesk .dwOverviewPort{max-height:clamp(250px,calc(90vh - 350px),66vh)}
-.dwNetBranches{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,264px),1fr));align-items:start;gap:10px;padding:10px}
-.dwNetBranch{background:var(--card);border:1px solid var(--edge);border-top:2px solid var(--mark);padding:0 9px 7px;min-width:0}
-.dwNetBranch[data-kind=faction]{border-top-color:var(--org)}
-.dwBranchTop{padding:6px 0;gap:4px;justify-content:space-between;border-bottom:1px solid var(--edge)}
-.dwBranchTop small,.dwBranchLink small,.dwNetBranch>small,.dwNetMatrix small{font:12px/1.5 system-ui;color:var(--mute);flex:none}
-.dwBranchTop small{margin-left:auto}
-.dwNetRef{gap:1px;min-width:0;overflow:hidden;max-width:100%}
-.dwe.dwTerminal .dwNetwork .dwNetRef button{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border:0;
-  text-align:left;padding:2px;background:none;font-size:13px;color:var(--ink)}
-.dwe.dwTerminal .dwNetwork .dwNetRef button:hover{color:var(--accent);text-decoration:underline}
-.dwe.dwTerminal .dwNetwork .dwNetRef button:focus-visible{outline-offset:-2px}
-.dwe.dwTerminal .dwNetwork .dwNetRef button+button{color:var(--mark);width:23px;flex:none;text-align:center}
-.dwe.dwTerminal .dwNetwork .dwBranchTop button:first-child{font-weight:700;font-size:15px}
-.dwe.dwTerminal .dwNetwork .dwNetRef[data-kind=faction] button{color:var(--org)}
-.dwBranchLink{position:relative;gap:4px;padding:2px 0 2px 13px}
-.dwBranchLink:before,.dwBranchLink:after{content:'';position:absolute;left:3px;border-left:1px solid var(--edge);height:50%;top:0}
-.dwBranchLink:before{border-bottom:1px solid var(--edge);width:7px}
-.dwBranchLink:after{top:50%}
-.dwBranchLink:last-child:after{display:none}
-.dwBranchLink[data-hint=true]:before{border-bottom-style:dashed}
-.dwe.dwTerminal .dwNetwork .dwBranchLabel{margin-left:auto;max-width:45%;flex:none;overflow:hidden;white-space:nowrap;
-  text-overflow:ellipsis;border-color:transparent;background:var(--wash);font-size:12px;padding:2px 5px;color:var(--mute)}
-.dwe.dwTerminal .dwNetwork .dwBranchLink[data-hint=true] .dwBranchLabel{border:1px dashed var(--rule)}
-.dwe.dwTerminal .dwNetwork .dwBranchLabel[data-member=true]{color:var(--mark);background:color-mix(in srgb,var(--mark) 9%,transparent)}
-.dwe.dwTerminal .dwNetwork .dwBranchLabel[data-hot=true]{box-shadow:inset 2px 0 var(--flare)}
-.dwe.dwTerminal .dwNetwork .dwBranchLabel:is(:hover,[aria-pressed=true]){border-color:var(--accent);color:var(--accent)}
-.dwe.dwTerminal .dwNetwork .dwMoreTies{display:block;margin:3px auto 0;padding:2px 8px;font-size:12px;color:var(--accent);border:0}
-.dwNetMatrix{border-spacing:0;border-collapse:separate;width:max-content;min-width:100%;font-size:13px;isolation:isolate}
-.dwNetMatrix :is(th,td){background:var(--card);text-align:center;padding:0;border:solid var(--edge);border-width:0 1px 1px 0}
-.dwNetMatrix thead th{position:sticky;top:0;z-index:2;vertical-align:bottom;color:var(--org)}
-.dwNetMatrix tr th:first-child{position:sticky;left:0;z-index:1;text-align:left;padding:1px 6px;background:var(--plot)}
-.dwNetMatrix thead tr th:first-child{z-index:3;vertical-align:middle}
-.dwNetMatrix th .dwNetRef{display:inline-flex;vertical-align:middle;max-width:110px}
-.dwNetMatrix .dwNetRef+small{float:right;line-height:28px}
-.dwNetMatrix tbody tr:hover td{background:var(--focus-fill)}
-.dwNetMatrix td button span{display:inline-block;vertical-align:middle;white-space:nowrap;max-width:6em;margin-left:3px;text-overflow:ellipsis;overflow:hidden}
-.dwe.dwTerminal .dwNetwork .dwNetMatrix :is(th,td)>button{border:0;min-width:34px;width:100%;height:100%;padding:2px 4px;color:var(--mute)}
-.dwe.dwTerminal .dwNetwork .dwNetMatrix th>button{writing-mode:vertical-rl;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
-  max-height:106px;min-height:50px;height:auto;text-align:left;padding:8px;color:var(--org);font-weight:600}
-.dwe.dwTerminal .dwNetwork .dwNetMatrix td>button[data-member=true]{color:var(--mark);background:color-mix(in srgb,var(--mark) 12%,var(--card))}
-.dwe.dwTerminal .dwNetwork .dwNetMatrix td>button:is(:hover,[aria-pressed=true]){background:var(--accent);color:var(--card)}
+${overviewStyle}
 .dwNetInspect .dwNetDetail{scroll-margin-block:110px 20px}
 .dwNetField[data-zoom=true]{cursor:grab}
 .dwCompound,.dwNetField{touch-action:pan-x pan-y;overflow-anchor:none}
@@ -151,8 +158,7 @@ export const networkStyle = `
 .dwNetGrid[data-compound=true][data-side=false] .dwNetInspect{contain:none;min-height:0;display:block;border-left:0}
 .dwNetGrid[data-compound=true][data-side=false] .dwNetRows{max-height:230px;overflow:auto}
 .dwFrameZoom{display:flex;gap:4px;flex-wrap:wrap;align-items:center;margin-left:auto}
-.dwNetwork{--item-ink:#97520a;--site-ink:#425ba0;--state-ink:#00704e}
-[data-mode=night] .dwNetwork{--item-ink:#f5b986;--site-ink:#afbaff;--state-ink:#78d7ad}
+${wirePalette}
 .dwFrameKey{display:flex;align-items:center;flex-wrap:wrap;gap:2px 5px;padding:5px 12px;font-size:12px;border-top:1px solid var(--edge)}
 .dwFrameKey b{color:var(--mute);font-weight:500}
 .dwe.dwTerminal .dwNetwork .dwFrameKey button{display:flex;align-items:center;gap:5px;font-weight:600;font-size:12px;

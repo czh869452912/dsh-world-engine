@@ -1,3 +1,4 @@
+import { areaLabels } from './wireLegend.js'
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { templates } from '../project/dossier.ts'
 import { compoundLayout, frameViewport, minFrameScale } from './compound.js'
@@ -120,17 +121,6 @@ function FrameBox({ box, strict }) {
       )}
     </g>
   )
-}
-
-const areaLabels = {
-  member: '明确成员',
-  held: '实际持有',
-  related: '其他联系',
-  character: '关联人物',
-  location: '关联地点',
-  object: '关联物品',
-  lore: '关联世界观',
-  thread: '关联故事线'
 }
 
 function FrameArea({ area }) {

@@ -1,3 +1,10 @@
+export const dialStyle = `
+.dwTerminal .dwDial{height:82%;aspect-ratio:1;pointer-events:none;border-radius:50%;border:1px solid var(--mesh);
+ box-shadow:0 0 0 11px var(--mesh),0 0 0 12px var(--mesh),0 0 0 35px var(--mesh),0 0 0 36px var(--mesh),inset 0 0 52px var(--mesh)}
+.dwTerminal .dwDial:before,.dwTerminal .dwDial:after{content:'';inset:4%;position:absolute;border-radius:50%}
+.dwTerminal .dwDial:before{background:repeating-conic-gradient(var(--rule) 0 .5deg,transparent .5deg 4deg);mask:radial-gradient(closest-side,transparent 93%,black 94%)}
+.dwTerminal .dwDial:after{inset:12%;border:1px solid var(--mesh);border-top:2px solid var(--light);border-bottom:2px solid var(--light);transform:rotate(-32deg)}
+`
 export const fieldStyle = `
 .dwTerminal .atlas>.stack>.bar{gap:8px 14px;margin:0;align-items:center}
 .dwTerminal .atlas>.stack>.bar>.row{gap:6px}
@@ -40,11 +47,7 @@ export const fieldStyle = `
 .dwTerminal .dwPlane path.person{stroke:var(--mark);stroke-dasharray:6 4}
 .dwTerminal .dwPlane path.place{stroke:var(--gold);stroke-dasharray:2 4}
 .dwTerminal .dwDial,.dwTerminal .dwHub,.dwTerminal .dwPlane .dwSatellite{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);margin:0}
-.dwTerminal .dwDial{height:82%;aspect-ratio:1;pointer-events:none;border-radius:50%;border:1px solid var(--mesh);
- box-shadow:0 0 0 11px var(--mesh),0 0 0 12px var(--mesh),0 0 0 35px var(--mesh),0 0 0 36px var(--mesh),inset 0 0 52px var(--mesh)}
-.dwTerminal .dwDial:before,.dwTerminal .dwDial:after{content:'';inset:4%;position:absolute;border-radius:50%}
-.dwTerminal .dwDial:before{background:repeating-conic-gradient(var(--rule) 0 .5deg,transparent .5deg 4deg);mask:radial-gradient(closest-side,transparent 93%,black 94%)}
-.dwTerminal .dwDial:after{inset:12%;border:1px solid var(--mesh);border-top:2px solid var(--light);border-bottom:2px solid var(--light);transform:rotate(-32deg)}
+${dialStyle}
 .dwTerminal .dwPlane .dwSatellite,.dwTerminal .dwHub{
  box-sizing:border-box;display:grid;gap:2px;line-height:1.35;width:27%;max-width:225px;text-align:left;--line:var(--light);
  background:var(--card);color:var(--ink);padding:7px 11px;border:1px solid var(--edge);border-left:3px solid var(--line);

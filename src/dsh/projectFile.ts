@@ -134,6 +134,19 @@ export function transferProject(
   }
 }
 
+// A native picker already delivered the bytes. Keep the same bounded preview
+// lifetime and single-use confirmation as the Web chunked transfer.
+export function stageProject(db: Library, session: string, file: Buffer) {
+  if (db.bound(session)) throw Error('请新建会话后再导入工程')
+  if (!file.length || file.length > archiveLimit) throw Error('工程包为空或超过 128 MiB')
+  const preview = inspectArchive(file)
+  const title = db.availableTitle(preview.title)
+  const files = transfers(db, session)
+  const token = files.start(file)
+  files.get(token).offset = file.length
+  return { preview, token, title }
+}
+
 export function confirmProject(db: Library, session: string, action: z.infer<typeof projectImport>) {
   const files = transfers(db, session)
   const item = files.get(action.token)

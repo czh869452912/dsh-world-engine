@@ -1,6 +1,6 @@
 // Only plugin-owned surfaces receive the palette. DSH controls and messages
 // keep the host theme.
-export const instrument = `
+export const instrumentPalette = `
 .dwe.dwTerminal,.dwSubmission[data-mode],.dwModePicker[data-mode]{
   color-scheme:light;
   --ground:#eaeae5;--card:#fbfbf8;--ink:#1e282b;--mute:#556166;--edge:#c9ceca;--accent:#a83a0a;--flare:#fb5814;
@@ -9,18 +9,20 @@ export const instrument = `
   --mark:#06685f;--org:#654787;--gold:#855506;--danger:#aa301f;--blue:#285c8c;--rose:#913766;
   --focus-fill:#ffe2ce;--particle:#2c5657;--active-ink:#ffffff;
 }
-.dwe.dwTerminal{
-  --pad:clamp(12px,1.2vw,20px);
-  background-color:var(--ground);color:var(--ink);padding:10px var(--pad) 18px;
-  background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);
-  background-size:24px 24px;accent-color:var(--flare);scrollbar-color:var(--mute) var(--ground);
-}
 .dwe.dwTerminal[data-mode=night],.dwSubmission[data-mode=night],.dwModePicker[data-mode=night]{
   color-scheme:dark;--ground:#10171b;--card:#182126;--ink:#e4ebec;--mute:#a4b7bf;--edge:#36474e;
   --accent:#6cecdc;--flare:#51e4d4;--wash:#dafbff0a;--tint:#53ece51a;--grid:#abdfed09;
   --plot:#0e191e;--plot-center:#1a3038;--plot-edge:#091217;--rule:#77909b;--mesh:#a3d8e317;
   --mark:#91bffc;--org:#ceafff;--gold:#ffd083;--danger:#ff9785;--blue:#86dbe8;--rose:#ffa4ce;
   --focus-fill:#1d4546;--particle:#8fccde;--active-ink:#0a1b1e;
+}
+`
+export const instrument = instrumentPalette + `
+.dwe.dwTerminal{
+  --pad:clamp(12px,1.2vw,20px);
+  background-color:var(--ground);color:var(--ink);padding:10px var(--pad) 18px;
+  background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);
+  background-size:24px 24px;accent-color:var(--flare);scrollbar-color:var(--mute) var(--ground);
 }
 .dwTerminal .dwHeading{
   position:relative;isolation:isolate;border-bottom:1px solid var(--edge);

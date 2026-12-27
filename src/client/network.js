@@ -1,5 +1,5 @@
 import { solveLayout, layoutSize } from './freeLayout.js'
-export { frame, pairKey, connectionIndex } from '../knowledge/frame.ts'
+export { frame, pairKey, connectionIndex, networkDiff, networkLayer } from '../knowledge/frame.ts'
 // A correction is inserted after the chosen action, including within a single tick.
 export function relationAt(map, events, from, to, event) {
   const index = event ? events.findIndex((e) => e.id === event) : -1
@@ -10,41 +10,6 @@ export function relationAt(map, events, from, to, event) {
     result = r.ended ? undefined : r
   }
   return result
-}
-export function networkDiff(now, before) {
-  const added = new Set(),
-    touched = new Set(),
-    changed = new Map(),
-    removed = [],
-    missing = []
-  if (before) {
-    for (const [key, node] of now.nodes) {
-      const prior = before.nodes.get(key)
-      if (!prior) added.add(key)
-      else if (
-        prior.name !== node.name ||
-        prior.summary !== node.summary ||
-        JSON.stringify(prior.profile) !== JSON.stringify(node.profile) ||
-        JSON.stringify(prior.aliases) !== JSON.stringify(node.aliases)
-      )
-        touched.add(key)
-    }
-    for (const [key, node] of before.nodes) if (!now.nodes.has(key)) missing.push(node)
-    for (const [key, e] of before.edges)
-      if (!now.edges.has(key)) {
-        removed.push(e)
-        touched.add(e.from)
-        touched.add(e.to)
-      }
-    for (const [key, e] of now.edges) {
-      const old = before.edges.get(key)
-      if (old?.signature === e.signature) continue
-      changed.set(key, old ? '变更' : '新增')
-      touched.add(e.from)
-      touched.add(e.to)
-    }
-  }
-  return { added, touched, changed, removed, missing }
 }
 // A focused network is a star. Two ordered banks allow much larger labels
 // than a ring with dozens of neighbours and keep every spoke in its own lane.

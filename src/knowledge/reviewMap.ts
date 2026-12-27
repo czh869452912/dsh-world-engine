@@ -108,15 +108,19 @@ function scenes(view: View) {
   return { events, describe }
 }
 
-export function reviewMap(
-  before: View,
-  after: View,
-  diff = {
+function storyDiff(before: View, after: View) {
+  return {
     from: before.through,
     to: after.through,
     events: changes(before.events, after.events),
     passages: changes(before.project.passages, after.project.passages)
-  },
+  }
+}
+
+export function reviewMap(
+  before: View,
+  after: View,
+  diff = storyDiff(before, after),
   settings = settingChanges(before.project, after.project)
 ) {
   const old = states(before),
@@ -174,6 +178,12 @@ export function reviewMap(
       }))
     }
   })
+  return { from: diff.from, to: diff.to, nodes, links, context, moments: reviewMoments(before, after, diff) }
+}
+
+// The native event layer and timeline can compare just the affected scenes.
+// Avoid building the relationship graph and material index on every page.
+export function reviewMoments(before: View, after: View, diff = storyDiff(before, after)) {
   const left = scenes(before),
     right = scenes(after)
   const events = new Set(diff.events.map((e) => e.id))
@@ -209,5 +219,5 @@ export function reviewMap(
       return [{ id, change, before: a, after: b, prose: !!proseChanges, proseChanges, event }]
     })
     .sort((a, b) => (a.after ?? a.before)!.at - (b.after ?? b.before)!.at)
-  return { from: diff.from, to: diff.to, nodes, links, context, moments }
+  return moments
 }

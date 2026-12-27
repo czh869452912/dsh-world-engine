@@ -22,7 +22,7 @@ const fallback = [
 
 // A perspective camera projects model coordinates into CSS pixels. The HTML
 // targets share these coordinates with the canvas, including after a resize.
-function paint(canvas: HTMLCanvasElement, sky: Sky, lens: Lens, hover?: Star, motion?: Motion, t = 1) {
+export function paintSky(canvas: HTMLCanvasElement, sky: Sky, lens: Lens, hover?: Star, motion?: Motion, t = 1) {
   const w = canvas.clientWidth,
     h = canvas.clientHeight
   const d = Math.min(2, window.devicePixelRatio || 1)
@@ -272,7 +272,7 @@ export function starfield(
     if (!root.isConnected || root.hidden || !sky || !root.clientWidth) return
     const t = motion ? Math.min(1, (performance.now() - start) / 570) : 1
     if (t < 1) redraw()
-    const { positions, cx, cy, w, h, hot, active, colors } = paint(canvas, sky, lens, hover, motion, t)
+    const { positions, cx, cy, w, h, hot, active, colors } = paintSky(canvas, sky, lens, hover, motion, t)
     bearing.textContent =
       'AZ ' +
       Math.round((360 + ((((lens.yaw ?? 0) * 180) / Math.PI) % 360)) % 360) +
