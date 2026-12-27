@@ -7,6 +7,7 @@
   <a href="https://github.com/czh869452912/dsh-world-engine/releases/tag/v0.1.0-alpha.7">下载 Alpha 7</a>　·　
   <a href="https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.7/dsh-world-engine-atlas-0.1.0-alpha.7.html">试用离线图谱</a>　·　
   <a href="docs/overview/workbench.md">工作台导览</a>　·　
+  <a href="docs/overview/dsh-go.md">DSH Go 预览</a>　·　
   <a href="docs/overview/native.md">创作指南</a>　·　
   <a href="docs/overview/guide.md">开发文档</a>
 </p>
@@ -38,7 +39,7 @@
 
 ## 快速开始
 
-**Alpha 8 源码预览**　[在 DSH Go 里创作](docs/overview/dsh-go.md)。新聊天从停靠栏进入「世界创作」，可选书、阅读、查档案、切换世界线，在消息里打开审阅并把修订要求填回输入框。Go 与 Web 共用同一个插件包和宿主书库。下方 Alpha 7 的公开下载仍是上一版。
+**Alpha 8 源码预览**　[在 DSH Go 里创作](docs/overview/dsh-go.md)。在新聊天展开「世界创作」，进入创作会话后用 `/world` 打开创作台，输入 `@world:林` 引用人物。可在原生面板中读写剧本和手稿、核对关系变化、审稿、分岔和迁移工程。点「世界图谱 → 打开交互图谱」可拖动时间轴查看当时的世界。Go 与 Web 共用同一个插件包和宿主书库。下方 Alpha 7 的公开下载仍是上一版。
 
 想先体验故事分岔，可以[下载离线图谱「潮汐来信」](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.7/dsh-world-engine-atlas-0.1.0-alpha.7.html)，用浏览器打开。使用源码时也可以在完成 `npm ci` 后运行 `npm run studio`，访问[本地工作台](http://127.0.0.1:4317)。
 
