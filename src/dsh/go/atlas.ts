@@ -34,7 +34,7 @@ const layers = { relations: '关系', groups: '势力', events: '事件', all: '
 type Layer = keyof typeof layers
 type Filter = { layer?: Layer; at?: number; query?: string; ref?: string; offset?: number }
 type Origin = { version: string } | { source: Manuscript; archive?: boolean }
-export type AtlasPage = { kind: 'atlas'; origin?: Origin; fromCanvas?: true } & Filter
+export type AtlasPage = { kind: 'atlas'; origin?: Origin } & Filter
 export type AtlasCommand = {
   op: 'atlas'
   step: 'filter' | 'canvas'
@@ -270,9 +270,8 @@ export function atlasView(s: Screen, page: Extract<Page, { kind: 'atlas' }>) {
   const info =
     current.title + '　T' + at + ' / ' + view.through + '　作者视角' + (page.origin ? ' · 只读' : '')
   const canvas =
-    !page.fromCanvas &&
     s.features.includes('canvas') &&
-    buttons(button('打开交互图谱', s.action({ op: 'atlas', step: 'canvas' })))
+    buttons(button(s.atlasOpen ? '在图谱中定位' : '打开交互图谱', s.action({ op: 'atlas', step: 'canvas' })))
   if (n) {
     const latest = at === view.through
     const related = contacts(n.ref)
@@ -555,11 +554,12 @@ export class AtlasFeed {
     return { source: origin ? 'picked' : 'canon', origin, layer, at, query, ref }
   }
   enter(s: Desk, page: AtlasPage) {
-    if (this.id !== s.session) return
+    if (this.id !== s.session) return false
     this.book = s.book
     this.stamp = this.version(s)
     this.options = this.start(page)
     this.render(s)
+    return true
   }
   update(id: string | undefined, db: Library, start?: (s: Desk) => AtlasPage | undefined) {
     const tick = id ? id + ':' + db.changeToken() : 'inactive'
@@ -655,8 +655,7 @@ export class AtlasFeed {
           layer: this.options.layer,
           ref,
           at: this.options.at,
-          origin,
-          fromCanvas: true
+          origin
         }
       }
       reset()

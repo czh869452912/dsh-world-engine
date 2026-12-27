@@ -322,9 +322,10 @@ export function registerGo(
           .image(s, value)
           .catch(() => stale)
       ),
+      'locate-atlas': on((s, value) => navigation(s.session).invoke(s, value, 'locate-atlas')),
       'show-atlas': on((s, value) => {
         const nav = navigation(s.session)
-        const result = nav.invoke(s, value, true)
+        const result = nav.invoke(s, value, 'show-atlas')
         if (result.open === 'canvas:world-atlas') {
           const start = nav.atlasStart(s)
           if (start) for (const feed of maps) feed.enter(s, start)
@@ -354,10 +355,17 @@ export function registerGo(
       data(scope, emit) {
         const feed = new AtlasFeed(emit)
         maps.add(feed)
+        const detach = () => {
+          if (scope.sessionId && states.get(scope.sessionId)?.detach(feed))
+            go.refresh(panel, { sessionId: scope.sessionId })
+        }
         const update = () => {
           try {
-            feed.update(authorize(scope), db, (s) => states.get(s.session)?.atlasStart(s))
+            const id = authorize(scope)
+            if (!id) detach()
+            feed.update(id, db, (s) => states.get(s.session)?.atlasStart(s))
           } catch {
+            detach()
             feed.clear()
           }
         }
@@ -368,6 +376,7 @@ export function registerGo(
           if (!subscriptions.delete(stop)) return
           clearInterval(timer)
           maps.delete(feed)
+          detach()
         }
         subscriptions.set(stop, scope.sessionId)
         return stop
@@ -377,7 +386,7 @@ export function registerGo(
           for (const feed of maps) {
             const result = feed.handle(s, value)
             if (result && 'kind' in result) {
-              navigation(s.session).follow(s, result)
+              navigation(s.session).follow(s, result, feed)
               return reveal(s)
             }
             if (result) return result

@@ -25,7 +25,7 @@ import { submission } from './review.js'
 import { clip, home, type Command, type Desk, type Page, type Screen, type Flow, type Effect } from './ui.js'
 import { lineAction } from './lines.js'
 import { sketchAction } from './sketch.js'
-import { atlasAction } from './atlas.js'
+import { atlasAction, type AtlasFeed } from './atlas.js'
 import { FileSelection } from './files.js'
 import { mediaPreview } from './media.js'
 import { manuscriptAction } from './manuscript.js'
@@ -39,9 +39,6 @@ export type { Effect } from './ui.js'
 export const stale: Effect = { toast: '页面已更新，请核对后重新操作', refresh: true }
 const inserted = (insert: string): Effect => ({ insert, toast: '已填入输入框，请核对后发送' })
 const isEditor = (page: Page) => ['stage', 'arrange', 'quotes', 'write'].includes(page.kind)
-// Go keeps a control busy until its opened route is dismissed. A node
-// sheet above the canvas still needs the regular panel controls.
-const launchesCanvas = (cmd: Command) => cmd.op === 'atlas' && cmd.step === 'canvas'
 
 // A conversation can be opened on several screens. Keep the same tickets on
 // identical renders and retire the entire page on navigation or a write.
@@ -55,6 +52,15 @@ export class Navigation {
   private form = ''
   private version = ''
   private atlasUntil = 0
+  // Go keeps the opener busy until its route is dismissed. When a canvas
+  // opens a sheet, that sheet can reposition the live canvas underneath it.
+  private underlay?: AtlasFeed
+
+  private control(cmd: Command) {
+    if (cmd.op === 'previewImage') return 'preview-image'
+    if (cmd.op === 'atlas' && cmd.step === 'canvas') return this.underlay ? 'locate-atlas' : 'show-atlas'
+    return 'run'
+  }
   private path = (name: string) => 'data.form.' + this.form + '_' + name
 
   private reset() {
@@ -152,9 +158,18 @@ export class Navigation {
     )
       return this.page
   }
-  follow(s: Desk, page: Page) {
+  follow(s: Desk, page: Page, feed: AtlasFeed) {
     this.sync(s)
+    this.underlay = feed
     this.move(page)
+  }
+  private onMap() {
+    return ['atlas', 'movement', 'connections'].includes(this.page.kind)
+  }
+  detach(feed: AtlasFeed) {
+    if (this.underlay !== feed) return false
+    this.underlay = undefined
+    return this.onMap()
   }
 
   render(s: Desk, features: readonly string[] = []) {
@@ -164,15 +179,13 @@ export class Navigation {
     const action: Screen['action'] = (command) => {
       const ticket = existing.get(JSON.stringify(command)) ?? randomUUID()
       current.set(ticket, command)
-      return {
-        id: command.op === 'previewImage' ? 'preview-image' : launchesCanvas(command) ? 'show-atlas' : 'run',
-        args: { ticket }
-      }
+      return { id: this.control(command), args: { ticket } }
     }
     const screen: Screen = {
       ...s,
       edits: this.edits,
       features,
+      atlasOpen: !!this.underlay && this.onMap(),
       action,
       goto: (page) => action({ op: 'page', page }),
       path: this.path
@@ -202,10 +215,14 @@ export class Navigation {
     this.move({ ...current, step: 'image', picture })
     return { refresh: true }
   }
-  invoke(s: Desk, value: Record<string, unknown>, launch = false): Effect {
+  invoke(
+    s: Desk,
+    value: Record<string, unknown>,
+    control: 'show-atlas' | 'locate-atlas' | 'run' = 'run'
+  ): Effect {
     this.sync(s)
     const cmd = typeof value.ticket === 'string' ? this.tickets.get(value.ticket) : undefined
-    if (!cmd || cmd.op === 'previewImage' || launchesCanvas(cmd) !== launch) return stale
+    if (!cmd || cmd.op === 'previewImage' || this.control(cmd) !== control) return stale
     const { session, book, db, base } = s
     const read = (name: string, max: number, required = false, verbatim = false) => {
       const values = value.values as Record<string, unknown> | undefined
@@ -275,7 +292,12 @@ export class Navigation {
       case 'file':
         return this.selection.invoke(flow, cmd)
       case 'atlas':
-        if (cmd.step === 'canvas') this.atlasUntil = Date.now() + 30000
+        if (cmd.step === 'canvas') {
+          if (this.page.kind !== 'atlas') return stale
+          if (this.underlay)
+            return this.underlay.enter(s, this.page) ? { toast: '图谱已定位，关闭面板即可查看' } : stale
+          this.atlasUntil = Date.now() + 30000
+        }
         return atlasAction(flow, cmd)
       case 'line':
         return lineAction(flow, cmd)

@@ -382,7 +382,10 @@ try {
   await tap(a, '审阅稿件')
   await tap(a, db.submissions(db.bound(a), a)[0].label)
   await tap(a, '待审稿图谱')
-  await invoke(a, { ...findAction(await view(a), '打开交互图谱'), stream: welcome.conn })
+  const locate = findAction(await view(a), '在图谱中定位')
+  assert.notEqual(locate.action, mapButton.action)
+  const positioned = await invoke(a, { ...locate, stream: welcome.conn })
+  assert.match(JSON.stringify(positioned), /图谱已定位/)
   const proposalMap = await waitFor(
     () => received.find((m) => m.sub === 'map' && m.data?.source === 'picked')?.data
   )

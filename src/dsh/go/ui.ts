@@ -141,6 +141,7 @@ export type Desk = {
 export type Screen = Desk & {
   edits: SessionEdits
   features: readonly string[]
+  atlasOpen: boolean
   action: (command: Command) => Link
   goto: (page: Page) => Link
   path: (name: string) => string
@@ -252,6 +253,7 @@ export function frame(s: Screen, title: string, ...children: Block[]) {
     title,
     buttons(button('返回', s.action({ op: 'back' })), button('创作台', s.goto(home))),
     heading(title),
+    s.atlasOpen && caption('关闭面板即可回到图谱。'),
     ...children
   )
 }
