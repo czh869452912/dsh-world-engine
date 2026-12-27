@@ -1,0 +1,34 @@
+import { type Desk, type Page, type Effect } from './ui.js';
+import { type AtlasFeed, type AtlasPage } from './atlas.js';
+import { type FormData } from './forms.js';
+export type { Effect } from './ui.js';
+export declare const stale: Effect;
+export declare class Navigation {
+    private edits;
+    private editor?;
+    private selection;
+    private page;
+    private history;
+    private tickets;
+    private form;
+    private values;
+    private version;
+    private launch?;
+    private underlay?;
+    private control;
+    private path;
+    private reset;
+    open(page?: Page): void;
+    private move;
+    private sync;
+    progress(s: Desk): any;
+    atlasStart(s: Desk): AtlasPage | undefined;
+    follow(s: Desk, page: Page, feed: AtlasFeed): void;
+    private onMap;
+    detach(feed: AtlasFeed): boolean;
+    defaults(s: Desk): FormData;
+    render(s: Desk, features?: readonly string[]): import("./ui.js").Node;
+    selected(s: Desk, value: Record<string, unknown>, read: (handle: string) => Uint8Array): Effect;
+    image(s: Desk, value: Record<string, unknown>): Promise<Effect>;
+    invoke(s: Desk, value: Record<string, unknown>, control?: 'show-atlas' | 'locate-atlas' | 'run'): Effect;
+}

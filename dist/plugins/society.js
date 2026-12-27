@@ -1,0 +1,321 @@
+import { z } from 'zod';
+import { id } from '../project/model.js';
+import { received, trustHistory } from '../engine/index.js';
+import { operation, condition } from '../services/registry.js';
+import { put, byId, removeById } from './shared.js';
+const name = id.max(60), tick = z.number().int().min(0).max(1000000);
+const window = { at: tick, until: tick };
+const member = z
+    .object({ actor: name, role: name, at: tick.default(0), until: tick.default(1000000) })
+    .strict();
+const faction = z.object({ id: name, purpose: id, members: z.array(member).min(1).max(100) }).strict();
+const report = z
+    .object({
+    id: name,
+    faction: name,
+    actor: name,
+    role: name,
+    via: id,
+    key: id,
+    channel: id,
+    delay: tick,
+    ...window,
+    trust: z
+        .object({ person: id, min: z.number().int().min(-100).max(100) })
+        .strict()
+        .optional()
+})
+    .strict();
+const score = z.number().int().min(1).max(100);
+const audit = z
+    .object({ id: name, actor: name, report: name, via: id, reward: score, penalty: score, ...window })
+    .strict();
+const definition = z
+    .object({
+    factions: z.array(faction).max(100),
+    reports: z.array(report).max(250),
+    audits: z.array(audit).max(250)
+})
+    .strict();
+const version = '1';
+function read(p) {
+    const pin = p.extensions?.society;
+    if (pin && pin.version !== version)
+        throw Error('势力插件版本不符');
+    return definition.parse(pin ? pin.data : { factions: [], reports: [], audits: [] });
+}
+export function memberships(p) {
+    return p.extensions?.society ? read(p).factions : [];
+}
+function edit(p, update) {
+    const data = read(p);
+    update(data);
+    p.extensions ??= {};
+    p.extensions.society = { version, data };
+}
+const active = (m, at) => m.at <= at && m.until >= at;
+const delivery = (r, actor) => 'society:send:' + r.length + ':' + r + ':' + actor;
+const verify = (id) => 'society:check:' + id;
+function compile(raw) {
+    const { factions, reports, audits } = definition.parse(raw);
+    for (const list of [factions, reports, audits])
+        if (new Set(list.map((t) => t.id)).size !== list.length)
+            throw Error('势力、内报或核对编号重复');
+    for (const f of factions) {
+        if (new Set(f.members.map((m) => m.actor)).size !== f.members.length ||
+            f.members.some((m) => m.until < m.at))
+            throw Error('成员重复或任期无效 ' + f.id);
+    }
+    const messages = reports.flatMap((r) => {
+        const group = factions.find((f) => f.id === r.faction);
+        const sender = group?.members.find((m) => m.actor === r.actor);
+        if (!group || !sender)
+            throw Error('发信人不属于该势力 ' + r.id);
+        const recipients = group.members.flatMap((m) => {
+            if (m.role !== r.role || m.actor === r.actor)
+                return [];
+            const at = Math.max(sender.at, m.at, r.at), until = Math.min(sender.until, m.until, r.until);
+            if (at > until)
+                return [];
+            return [
+                {
+                    id: delivery(r.id, m.actor),
+                    actor: r.actor,
+                    at,
+                    until,
+                    reaction: {
+                        kind: 'forward',
+                        via: r.via,
+                        key: r.key,
+                        channel: r.channel,
+                        delay: r.delay,
+                        to: [m.actor],
+                        trust: r.trust
+                    },
+                    fragment: {
+                        track: r.faction,
+                        title: r.actor + '传信给' + m.actor,
+                        detail: r.channel + ' · ' + r.key
+                    }
+                }
+            ];
+        });
+        if (!recipients.length)
+            throw Error('任期内没有符合职责的收件人 ' + r.id);
+        return recipients;
+    });
+    const verifications = audits.map((a) => {
+        const r = reports.find((r) => r.id === a.report);
+        if (!r)
+            throw Error('核对缺少内报 ' + a.id);
+        return {
+            id: verify(a.id),
+            actor: a.actor,
+            at: a.at,
+            until: a.until,
+            reaction: {
+                kind: 'verify',
+                key: r.key,
+                via: a.via,
+                source: delivery(a.report, a.actor),
+                reward: a.reward,
+                penalty: a.penalty
+            },
+            fragment: { track: r.faction, title: a.actor + '核对' + r.key, detail: a.via + ' · ' + r.channel }
+        };
+    });
+    return [...messages, ...verifications];
+}
+function status(view, at = view.through) {
+    const data = read(view.project);
+    const events = new Map(view.events.filter((e) => e.at <= at).map((e) => [e.id, e]));
+    const rows = compile(data).flatMap((a) => {
+        if (a.reaction.kind !== 'forward' || (a.at > at && at < view.through))
+            return [];
+        const event = events.get(a.id);
+        const arrival = event?.status === 'success' ? event.at + a.reaction.delay : undefined;
+        const state = arrival !== undefined
+            ? arrival <= at
+                ? '已送达'
+                : '传递中'
+            : event
+                ? '已过期'
+                : a.at > at
+                    ? '未开始'
+                    : '待转述';
+        return [
+            {
+                id: a.id,
+                actor: a.actor,
+                to: a.reaction.to[0],
+                group: a.fragment.track,
+                key: a.reaction.key,
+                state,
+                arrival,
+                event: event?.id
+            }
+        ];
+    });
+    return { ...data, rows };
+}
+function opinions(view, at) {
+    const actors = new Set(view.events.flatMap((e) => e.messages.filter((m) => m.memory?.trust && e.at + (m.delay ?? 0) <= at).map((m) => m.to)));
+    return [...actors].flatMap((actor) => [...trustHistory(received(view.events, actor, at))].map(([person, value]) => ({
+        actor,
+        person,
+        ...value
+    })));
+}
+export const society = {
+    id: 'society',
+    appliesTo: (v, at) => !!v.project.extensions?.society ||
+        v.events.some((e) => e.at <= at && e.messages.some((m) => m.memory?.trust && e.at + (m.delay ?? 0) <= at)),
+    nodes: ['faction', 'dispatch', 'trust'],
+    entityLinks(p, link) {
+        if (!p.extensions?.society)
+            return;
+        const { factions, reports, audits } = read(p);
+        for (const f of factions) {
+            link('faction', f.id, 'faction:' + f.id, 'faction.put');
+            for (const m of f.members)
+                link('character', m.actor, 'faction:' + f.id, 'members.actor');
+        }
+        for (const r of reports) {
+            link('character', r.actor, 'dispatch:' + r.id, 'actor');
+            link('character', r.trust?.person, 'dispatch:' + r.id, 'trust.person');
+            link('faction', r.faction, 'dispatch:' + r.id, 'faction');
+            link('thread', r.faction, 'dispatch:' + r.id, 'faction');
+        }
+        for (const a of audits)
+            link('character', a.actor, 'verify:' + a.id, 'actor');
+    },
+    commands: {
+        'member.remove': operation(z.object({ op: z.literal('member.remove'), faction: name, actor: name }).strict(), 'member.remove(faction,actor) 纠正错误任职，保留其余成员。最后一人请先补上正确成员，或明确移除整张成员表。', (p, c) => edit(p, (d) => {
+            const group = d.factions.find((f) => f.id === c.faction);
+            if (!group || !group.members.some((m) => m.actor === c.actor))
+                throw Error('任职记录不存在 ' + c.actor);
+            if (group.members.length === 1)
+                throw Error('不能清空成员表，请用 faction.put 更正或 remove 的 faction 移除该表');
+            group.members = group.members.filter((m) => m.actor !== c.actor);
+        })),
+        'faction.put': operation(z.object({ op: z.literal('faction.put'), item: faction }).strict(), 'faction.put(item:{id,purpose,members:[{actor,role,at?,until?}]}) 移除任职用相同 id 重写成员表。remove 的 faction 只删组织成员表，势力档案另用 entity 和 faction:势力ID。', (p, c) => edit(p, (d) => put(d.factions, c.item, byId))),
+        'dispatch.put': operation(z.object({ op: z.literal('dispatch.put'), item: report }).strict(), 'dispatch.put(item:{id,faction,actor,role,via,key,channel,delay,at,until,trust?}) 成员从 via 收到后向指定职责转述单个属性', (p, c) => edit(p, (d) => put(d.reports, c.item, byId))),
+        'verify.put': operation(z.object({ op: z.literal('verify.put'), item: audit }).strict(), 'verify.put(item:{id,actor,report,via,reward,penalty,at,until}) 收件人按后续渠道核对内报，奖惩为正数', (p, c) => edit(p, (d) => put(d.audits, c.item, byId)))
+    },
+    removals: {
+        faction: (p, id) => edit(p, (d) => removeById(d.factions, id)),
+        dispatch: (p, id) => edit(p, (d) => removeById(d.reports, id)),
+        verify: (p, id) => edit(p, (d) => removeById(d.audits, id))
+    },
+    simulation: { version, compile },
+    checks: {
+        delivered: condition(z.object({ kind: z.literal('delivered'), report: name, actor: name }).strict(), 'delivered(report,actor) 内报已送达', (v, c) => {
+            const row = status(v).rows.find((r) => r.id === delivery(c.report, c.actor));
+            return {
+                ok: row?.state === '已送达',
+                actual: row?.state ?? '无此投递',
+                source: row?.event,
+                at: row?.arrival
+            };
+        }),
+        trust: condition(z
+            .object({
+            kind: z.literal('trust'),
+            actor: id,
+            person: id,
+            min: z.number().int().min(-100).max(100),
+            max: z.number().int().min(-100).max(100).default(100)
+        })
+            .strict(), 'trust(actor,person,min,max?) 有证据的定向信任区间', (v, c) => {
+            const entry = trustHistory(received(v.events, c.actor, v.through)).get(c.person);
+            return {
+                ok: !!entry && entry.score >= c.min && entry.score <= c.max,
+                actual: entry?.score ?? null,
+                sources: entry?.sources
+            };
+        })
+    },
+    graph(v, at, { add, edge }) {
+        const { factions, rows } = status(v, at);
+        for (const f of factions) {
+            const members = f.members.filter((m) => active(m, at));
+            const ref = add('faction', f.id, f.id, { ...f, members }, f.purpose);
+            for (const m of members)
+                edge(add('character', m.actor), ref, 'member');
+        }
+        for (const row of rows) {
+            const node = add('dispatch', row.id, row.key, row, row.actor + ' → ' + row.to, undefined, row.state);
+            edge('faction:' + row.group, node, 'dispatch');
+            edge(add('character', row.actor), node, 'sender');
+            edge(node, add('character', row.to), 'recipient');
+            if (row.event)
+                edge(node, 'event:' + row.event, 'outcome');
+        }
+        for (const t of opinions(v, at)) {
+            const ref = add('trust', JSON.stringify([t.actor, t.person]), t.actor + ' → ' + t.person, t, String(t.score));
+            edge(add('character', t.actor), ref, 'opinion');
+            edge(ref, add('character', t.person), 'about');
+            for (const event of t.sources)
+                edge('event:' + event, ref, 'evidence', event);
+        }
+    },
+    context: ({ view }) => {
+        const { factions, rows } = status(view);
+        return factions.length
+            ? [
+                {
+                    priority: 64,
+                    text: '势力 ' +
+                        factions.length +
+                        '，待转述 ' +
+                        rows.filter((r) => r.state === '待转述').length +
+                        '，传递中 ' +
+                        rows.filter((r) => r.state === '传递中').length +
+                        '。'
+                }
+            ]
+            : [];
+    },
+    panels: [
+        {
+            id: 'society',
+            title: '势力',
+            order: 52,
+            rows: (v) => {
+                const { factions, rows } = status(v);
+                return [
+                    ...factions.map((f) => ({
+                        title: f.id + ' · ' + f.purpose,
+                        detail: f.members
+                            .filter((m) => active(m, v.through))
+                            .map((m) => m.actor + '（' + m.role + '）')
+                            .join('、') || '暂无在任成员'
+                    })),
+                    ...rows.map((r) => ({
+                        title: r.group + ' · ' + r.state,
+                        detail: r.actor +
+                            ' → ' +
+                            r.to +
+                            ' · ' +
+                            r.key +
+                            (r.arrival === undefined ? '' : ' · T' + r.arrival + ' 送达'),
+                        event: r.event
+                    })),
+                    ...opinions(v, v.through).map((t) => ({
+                        title: t.actor + ' 对 ' + t.person + ' 的信任 ' + t.score,
+                        detail: t.sources.length + ' 条依据',
+                        event: t.sources.at(-1)
+                    }))
+                ];
+            }
+        }
+    ]
+};
+export function mandate(p, faction, actor, at, until) {
+    const member = read(p)
+        .factions.find((f) => f.id === faction)
+        ?.members.find((m) => m.actor === actor);
+    if (!member || member.at > at || member.until < until)
+        throw Error('行动超出成员任期 ' + actor + ' / ' + faction);
+    return member;
+}

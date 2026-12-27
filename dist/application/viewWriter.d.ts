@@ -1,0 +1,1219 @@
+import { type FollowView } from '../project/preferences.js';
+import type { Library } from '../project/store.js';
+import { type ViewWrite } from './tasks.js';
+export declare function authorized(db: Library, session: string, book: string, task: string, step: number, work: string): {
+    base: number;
+    settings: FollowView;
+    writes: ViewWrite[] | undefined;
+};
+export declare function prepareView(db: Library, session: string, book: string, task: string, step: number, chapter?: string, unheard?: string): {
+    operations: ({
+        op: "work.plan";
+        work?: string;
+        unit: string;
+        beats: string[];
+        at: number;
+        before?: string;
+        pov?: string;
+        view?: "external" | "narrator" | "global";
+        picks: NonNullable<import("../project/model.js").Unit["picks"]>;
+        goal: string;
+        stop: string;
+    } | {
+        op: "work.profile";
+        work: string;
+        title: string;
+        module: "novel";
+    })[];
+    chapter: string | undefined;
+    unheard: string | undefined;
+    label: string;
+    work: string;
+    unit: string;
+    base: number;
+    reuse: false | {
+        paragraphs: string[];
+        uses: {
+            quote: string;
+            pick: number;
+            row: number;
+            shot?: string | undefined;
+        }[] | undefined;
+    } | undefined;
+    prior: ViewWrite | undefined;
+    input: string;
+    research: {
+        byKind: Record<string, {
+            searches: number;
+            hits: number;
+        }>;
+        supplied: string[];
+        settings: number;
+        memories: number;
+        facts: number;
+        perceptions: number;
+        excerpts: number;
+        manuscript: number;
+        searches: number;
+        hits: number;
+    };
+    moreScene: boolean;
+    seen: Set<number>;
+    lookup: (args: unknown) => {
+        match?: string | undefined;
+        nextOffset?: number | undefined;
+        results: ({
+            kind: "perception";
+            at: number;
+            via?: string;
+            text: string;
+        } | {
+            kind: string;
+            belief: string;
+            value: import("../engine/model.js").Value;
+        } | {
+            kind: string;
+            trust: {
+                person: string;
+                score: number;
+            };
+        } | {
+            kind: string;
+            attitude: {
+                aspect: string;
+                value: string | number | boolean;
+                at: number;
+                person: string;
+            };
+        } | {
+            availableFrom?: number | undefined;
+            kind: string;
+            report: {
+                fragment?: import("../engine/model.js").Fragment | undefined;
+                memory?: {
+                    trust?: {
+                        person: string;
+                        delta: number;
+                    } | undefined;
+                    attitude?: {
+                        person: string;
+                        aspects: {
+                            [x: string]: import("../engine/model.js").Value;
+                        };
+                    } | undefined;
+                    note: string;
+                } | undefined;
+                at: number;
+                via: string;
+                beliefs: {
+                    [x: string]: import("../engine/model.js").Value;
+                };
+            };
+        } | {
+            name: string;
+            field?: undefined;
+            value?: undefined;
+            kind: string;
+        } | {
+            name: string;
+            field: string;
+            value: string | number | boolean;
+            kind: string;
+        } | {
+            kind: string;
+            fact: string;
+            value: import("../engine/model.js").Value;
+            at: number;
+        } | {
+            at: number;
+            text: string;
+            paragraph: number;
+            part: number;
+            kind: string;
+        } | {
+            text: string;
+            pick?: number;
+            action?: string;
+            step?: number;
+            kind: string;
+        } | {
+            text: string;
+            pick: number;
+            kind: string;
+        } | {
+            kind: string;
+            detail: string;
+        })[];
+    };
+    at: number;
+    scope: string;
+    picks: number;
+    verbatim: (string | undefined)[];
+};
+export declare function checkViewOutput(job: ReturnType<typeof prepareView>, value: unknown): {
+    uses: {
+        quote: string;
+        pick: number;
+        row: number;
+        shot?: string | undefined;
+    }[];
+    paragraphs: string[];
+} | {
+    needs: string;
+};
+export declare function saveView(db: Library, session: string, book: string, task: string, step: number, job: ReturnType<typeof prepareView>, value: unknown, child?: string): {
+    changes: {
+        fields: string[];
+        events: {
+            id: string;
+            status: string;
+            issues: import("../engine/model.js").Issue[] | undefined;
+        }[];
+        passages: string[];
+        totalEvents: number;
+        planned?: {
+            id: string;
+            at: number;
+            title: string;
+            actor: string | undefined;
+        }[] | undefined;
+        totalPlanned?: number | undefined;
+        lastPlanned?: number | undefined;
+        mail?: {
+            at: number;
+            actor: string;
+            state: string;
+        }[] | undefined;
+        totalMail?: number | undefined;
+        scenes?: {
+            detail: string;
+            event: string;
+            at: number;
+            check?: number;
+        }[] | undefined;
+        earlyQuotes?: {
+            passage: string;
+            position: number;
+            at: number;
+            delivered: number;
+        }[] | undefined;
+        paragraphTimes?: {
+            title?: string | undefined;
+            at: number;
+            from: number;
+            to: number;
+        }[] | undefined;
+        insertion?: {
+            retained: number;
+            inserted: number;
+            appended: number;
+            gaps: number;
+            anchors: {
+                from: number;
+                to: number;
+                was: number;
+                now: number;
+                passage: string;
+                at?: number;
+                title?: string;
+            }[];
+        } | undefined;
+        removed: {
+            total: number;
+            refs: string[];
+        } | undefined;
+        stepRemoved: {
+            total: number;
+            refs: string[];
+        } | undefined;
+        from: number;
+        to: number;
+        incomplete?: {
+            ref: string;
+            fields: ("性别" | "身份" | "性质" | "目标" | "类型" | "方位" | "类别" | "用途" | "核心问题" | "阶段" | "范围" | "内容")[];
+        }[] | undefined;
+        totalIncomplete?: number | undefined;
+        hint?: string | undefined;
+        unlinked?: {
+            total: number;
+            refs: string[];
+            hint: string;
+        } | undefined;
+        entities?: string[] | undefined;
+        totalEntities?: number | undefined;
+    };
+    historyChange?: {
+        through: number;
+        count: number;
+        events: string[];
+        hint: string;
+    } | undefined;
+    preserveHistory?: boolean | undefined;
+    movement?: {
+        from: number;
+        to: number;
+        nodes: {
+            ref: string;
+            name: string;
+            change: string | undefined;
+            existed: boolean;
+            oldName: string | undefined;
+            previous: string | undefined;
+            detail: string | undefined;
+            fields: {
+                key: string;
+                before: string | number | boolean | undefined;
+                after: string | number | boolean | undefined;
+            }[] | undefined;
+        }[];
+        links: {
+            change: string;
+            key: string;
+            from: string;
+            to: string;
+            layer: "信任" | "关系" | "任职" | "提及" | "态度" | "位置" | "持有" | "参与" | "素材";
+            before: (Pick<{
+                id?: string;
+                from: string;
+                to: string;
+                at: number;
+                label: string;
+                source: string;
+                layer: "\u5173\u7CFB" | "\u4EFB\u804C" | "\u63D0\u53CA" | "\u4FE1\u4EFB" | "\u6001\u5EA6" | "\u4F4D\u7F6E" | "\u6301\u6709" | "\u53C2\u4E0E";
+                fact?: string;
+                ended?: boolean;
+                membership?: boolean;
+                event?: string;
+                passage?: string;
+                detail?: string;
+                delta?: number;
+                aspect?: string;
+                value?: string | number | boolean;
+                conflict?: boolean;
+            }, "source" | "at" | "conflict" | "id" | "detail" | "event" | "label" | "ended"> & {
+                layer: ("信任" | "关系" | "任职" | "提及" | "态度" | "位置" | "持有" | "参与") | "\u7D20\u6750";
+                from: string;
+                to: string;
+            }) | undefined;
+            after: (Pick<{
+                id?: string;
+                from: string;
+                to: string;
+                at: number;
+                label: string;
+                source: string;
+                layer: "\u5173\u7CFB" | "\u4EFB\u804C" | "\u63D0\u53CA" | "\u4FE1\u4EFB" | "\u6001\u5EA6" | "\u4F4D\u7F6E" | "\u6301\u6709" | "\u53C2\u4E0E";
+                fact?: string;
+                ended?: boolean;
+                membership?: boolean;
+                event?: string;
+                passage?: string;
+                detail?: string;
+                delta?: number;
+                aspect?: string;
+                value?: string | number | boolean;
+                conflict?: boolean;
+            }, "source" | "at" | "conflict" | "id" | "detail" | "event" | "label" | "ended"> & {
+                layer: ("信任" | "关系" | "任职" | "提及" | "态度" | "位置" | "持有" | "参与") | "\u7D20\u6750";
+                from: string;
+                to: string;
+            }) | undefined;
+            end: (Pick<{
+                id?: string;
+                from: string;
+                to: string;
+                at: number;
+                label: string;
+                source: string;
+                layer: "\u5173\u7CFB" | "\u4EFB\u804C" | "\u63D0\u53CA" | "\u4FE1\u4EFB" | "\u6001\u5EA6" | "\u4F4D\u7F6E" | "\u6301\u6709" | "\u53C2\u4E0E";
+                fact?: string;
+                ended?: boolean;
+                membership?: boolean;
+                event?: string;
+                passage?: string;
+                detail?: string;
+                delta?: number;
+                aspect?: string;
+                value?: string | number | boolean;
+                conflict?: boolean;
+            }, "source" | "at" | "conflict" | "id" | "detail" | "event" | "label" | "ended"> & {
+                layer: ("信任" | "关系" | "任职" | "提及" | "态度" | "位置" | "持有" | "参与") | "\u7D20\u6750";
+                from: string;
+                to: string;
+            }) | undefined;
+        }[];
+        context: {
+            key: string;
+            from: string;
+            to: string;
+            layer: "信任" | "关系" | "任职" | "提及" | "态度" | "位置" | "持有" | "参与" | "素材";
+            before: (Pick<{
+                id?: string;
+                from: string;
+                to: string;
+                at: number;
+                label: string;
+                source: string;
+                layer: "\u5173\u7CFB" | "\u4EFB\u804C" | "\u63D0\u53CA" | "\u4FE1\u4EFB" | "\u6001\u5EA6" | "\u4F4D\u7F6E" | "\u6301\u6709" | "\u53C2\u4E0E";
+                fact?: string;
+                ended?: boolean;
+                membership?: boolean;
+                event?: string;
+                passage?: string;
+                detail?: string;
+                delta?: number;
+                aspect?: string;
+                value?: string | number | boolean;
+                conflict?: boolean;
+            }, "source" | "at" | "conflict" | "id" | "detail" | "event" | "label" | "ended"> & {
+                layer: ("信任" | "关系" | "任职" | "提及" | "态度" | "位置" | "持有" | "参与") | "\u7D20\u6750";
+                from: string;
+                to: string;
+            }) | undefined;
+            after: (Pick<{
+                id?: string;
+                from: string;
+                to: string;
+                at: number;
+                label: string;
+                source: string;
+                layer: "\u5173\u7CFB" | "\u4EFB\u804C" | "\u63D0\u53CA" | "\u4FE1\u4EFB" | "\u6001\u5EA6" | "\u4F4D\u7F6E" | "\u6301\u6709" | "\u53C2\u4E0E";
+                fact?: string;
+                ended?: boolean;
+                membership?: boolean;
+                event?: string;
+                passage?: string;
+                detail?: string;
+                delta?: number;
+                aspect?: string;
+                value?: string | number | boolean;
+                conflict?: boolean;
+            }, "source" | "at" | "conflict" | "id" | "detail" | "event" | "label" | "ended"> & {
+                layer: ("信任" | "关系" | "任职" | "提及" | "态度" | "位置" | "持有" | "参与") | "\u7D20\u6750";
+                from: string;
+                to: string;
+            }) | undefined;
+            end: (Pick<{
+                id?: string;
+                from: string;
+                to: string;
+                at: number;
+                label: string;
+                source: string;
+                layer: "\u5173\u7CFB" | "\u4EFB\u804C" | "\u63D0\u53CA" | "\u4FE1\u4EFB" | "\u6001\u5EA6" | "\u4F4D\u7F6E" | "\u6301\u6709" | "\u53C2\u4E0E";
+                fact?: string;
+                ended?: boolean;
+                membership?: boolean;
+                event?: string;
+                passage?: string;
+                detail?: string;
+                delta?: number;
+                aspect?: string;
+                value?: string | number | boolean;
+                conflict?: boolean;
+            }, "source" | "at" | "conflict" | "id" | "detail" | "event" | "label" | "ended"> & {
+                layer: ("信任" | "关系" | "任职" | "提及" | "态度" | "位置" | "持有" | "参与") | "\u7D20\u6750";
+                from: string;
+                to: string;
+            }) | undefined;
+        }[];
+        moments: {
+            id: string;
+            change: string;
+            before: {
+                at: number;
+                title: string;
+                actor: string | undefined;
+                actorId: string | undefined;
+                status: "success" | "failed" | "expired";
+                detail: string | undefined;
+                lane: string;
+                laneId: string;
+                hidden: boolean;
+                origin: string | undefined;
+                scene: string | undefined;
+                passages: number[] | undefined;
+                pageRange: string | undefined;
+            } | undefined;
+            after: {
+                at: number;
+                title: string;
+                actor: string | undefined;
+                actorId: string | undefined;
+                status: "success" | "failed" | "expired";
+                detail: string | undefined;
+                lane: string;
+                laneId: string;
+                hidden: boolean;
+                origin: string | undefined;
+                scene: string | undefined;
+                passages: number[] | undefined;
+                pageRange: string | undefined;
+            } | undefined;
+            prose: boolean;
+            proseChanges: {
+                added: number;
+                removed: number;
+                revised: number;
+                linked: number;
+            } | undefined;
+            event: boolean;
+        }[];
+    } | undefined;
+    filmScenes?: {
+        work: string;
+        title: string;
+        unit: string;
+        number: number;
+        written: boolean;
+    }[] | undefined;
+    passageChanges?: {
+        relink?: {
+            before: {
+                at: number;
+                title: string;
+            } | undefined;
+            after: {
+                at: number;
+                title: string;
+            } | undefined;
+        } | undefined;
+        id: string;
+        before?: {
+            id: string;
+            event: string;
+            version: string;
+            text: string;
+            reveals: string[];
+            chapter?: string | undefined;
+            outcome?: "failed" | "expired" | undefined;
+        } | undefined;
+        after?: {
+            id: string;
+            event: string;
+            version: string;
+            text: string;
+            reveals: string[];
+            chapter?: string | undefined;
+            outcome?: "failed" | "expired" | undefined;
+        } | undefined;
+    }[] | undefined;
+    timeline?: {
+        warnings: {
+            passage: string;
+            position: number;
+            at: number;
+            delivered: number;
+        }[];
+        scenes: {
+            event: string;
+            at: number;
+            detail: string;
+            check?: number;
+        }[];
+        insertion?: {
+            retained: number;
+            inserted: number;
+            appended: number;
+            gaps: number;
+            anchors: {
+                from: number;
+                to: number;
+                was: number;
+                now: number;
+                passage: string;
+                at?: number;
+                title?: string;
+            }[];
+        } | undefined;
+        groups: {
+            checkDialogue?: {
+                beat: string;
+                count: number;
+            };
+            first: string;
+            at: number;
+            from: number;
+            to: number;
+            title: string;
+            sourceAt?: number;
+        }[];
+    } | undefined;
+    dialogueNotes?: {
+        work: string;
+        scene: string | undefined;
+        unheard: string;
+    }[] | undefined;
+    writingTargets?: {
+        title: string;
+        work: string;
+        unit: string;
+        request: string;
+        draft: {
+            task: string;
+            step: number;
+        };
+    }[] | undefined;
+    confirmed?: {
+        work: string;
+        unit: string;
+    }[] | undefined;
+    research?: {
+        volume: string;
+        scene: string | undefined;
+        info: import("./tasks.js").ViewResearch;
+    }[] | undefined;
+    viewReviews?: {
+        work: string;
+        scene: string | undefined;
+        action: "refresh" | "revise";
+    }[] | undefined;
+    followLabels?: {
+        work: string;
+        primary: boolean;
+        title: string | undefined;
+    }[] | undefined;
+    journeyLabels?: {
+        at: number | undefined;
+        scene: string;
+        actor: string | undefined;
+        action: string;
+        parallel: string | undefined;
+    }[] | undefined;
+    confirmation?: {
+        changes: {
+            id: string;
+            title: string;
+            fields: {
+                label: string;
+                before: string;
+                after: string;
+            }[];
+        }[] | undefined;
+        units: {
+            title: string | undefined;
+            number: number | undefined;
+            work: string;
+            unit: string;
+        }[];
+        token: string;
+    } | undefined;
+    writing: {
+        promises?: ({
+            evidenceCount: number;
+            title: string;
+            state: string;
+            overdue: boolean;
+            seed: {
+                truncated?: boolean | undefined;
+                passage: string;
+                chapter: string | undefined;
+                position: number;
+                at: number | undefined;
+                quote: string;
+            } | undefined;
+            payoff: {
+                truncated?: boolean | undefined;
+                passage: string;
+                chapter: string | undefined;
+                position: number;
+                at: number | undefined;
+                quote: string;
+            } | undefined;
+            id: string;
+            before: string | undefined;
+        } | {
+            evidenceCount: number;
+            title: string;
+            state: string;
+            id: string;
+            before: string | undefined;
+        })[] | undefined;
+        morePromises?: number | undefined;
+        ending?: {
+            id: string;
+            text: string;
+        } | undefined;
+        revised: number;
+        relinked: number;
+        removed: number;
+        characters: number;
+        chapters: string[];
+        scenes?: number | undefined;
+        currentChapter?: {
+            title: string;
+            characters: number;
+            paragraphs: number;
+        } | undefined;
+        added: number;
+    } | undefined;
+    evolution?: {
+        pause: string | undefined;
+        threads: number;
+        changedThreads: number;
+        usedThreads: number;
+        recordedOnly: number;
+        candidates: {
+            id: string;
+            name: string;
+            last: number | undefined;
+            next: number | undefined;
+            question: string | undefined;
+            stage: string | undefined;
+            change: {
+                at: number;
+                event: string;
+                effect: string;
+                usedBy?: string;
+            } | undefined;
+            signal: {
+                at: number;
+                actor: string;
+                via: string;
+                source: string;
+                index: number;
+            } | undefined;
+            stakes: string | undefined;
+            summary: string | undefined;
+        }[];
+        successfulThreads: number;
+        progressed: number;
+        remaining: number;
+        advanced: number;
+        unlinked: number;
+        events: {
+            effect: string | undefined;
+            usedBy: {
+                moreKeys?: number | undefined;
+                keys: string[];
+                at: number;
+                status: "success" | "failed" | "expired";
+                id: string;
+                actor?: string | undefined;
+                via: "cause" | "observation";
+            }[] | undefined;
+            recordOnly: boolean;
+            threads?: string[] | undefined;
+            id: string;
+            at: number;
+            track: string;
+            origin: string | undefined;
+            status: "success" | "failed" | "expired";
+        }[];
+        check: boolean;
+    } | undefined;
+    production?: {
+        remaining: number;
+        changedRemaining: number;
+        next: {
+            brief?: {
+                scene: import("../services/outputs.js").VisibleScene;
+                instructions: string;
+                format: string;
+            } | undefined;
+            work: string;
+            unit: string;
+            reason?: undefined;
+        } | {
+            work: string;
+            unit: string;
+            reason: string;
+        } | undefined;
+        omitted?: {
+            beats: number;
+            works: number;
+            units: number;
+        } | undefined;
+        diff?: {
+            losses?: number | undefined;
+            changes: import("../project/productionChanges.js").ProductionChange[];
+            total: number;
+            omitted: number;
+        } | undefined;
+        totalBeats: number;
+        beats: ({
+            id: string;
+            state: string;
+        } | {
+            state: string;
+            stakes: string;
+            sources: {
+                id: string;
+                at: number | undefined;
+                status: string;
+                effect: string | undefined;
+                delivered: {
+                    at: number;
+                    to: string;
+                    via: string;
+                    index: number;
+                }[] | undefined;
+                usedBy: string;
+                issue: string;
+            }[];
+            intent?: string | undefined;
+            choice?: string | undefined;
+            history?: {
+                kind: "note" | "scene";
+                act: string | undefined;
+                order: number | undefined;
+                state: string;
+                gaps: string[];
+            } | undefined;
+            id: string;
+            title: string | undefined;
+            threads: string[];
+            story: string;
+        })[];
+        works: {
+            order?: string[] | undefined;
+            style: string | undefined;
+            seconds?: number | undefined;
+            shots?: number | undefined;
+            reader?: {
+                before: number;
+                after: number;
+            } | undefined;
+            id: string;
+            title: string | undefined;
+            module: string | undefined;
+            total: number | undefined;
+            written: number | undefined;
+            ready: number | undefined;
+        }[];
+        units: {
+            notes: string[] | undefined;
+            style: string | undefined;
+            gaps?: string[] | undefined;
+            ready: boolean;
+            draft?: boolean | undefined;
+            written: boolean;
+            number?: number | undefined;
+            title?: string | undefined;
+            work: string;
+            unit: string;
+        }[];
+    } | undefined;
+    suggestions?: {
+        unit: string;
+        work: string;
+        title: string;
+        rows: {
+            link: {
+                shot?: string | undefined;
+                pick: number;
+                row: number;
+                quote: string;
+            };
+            at: number;
+            via: "sight" | "hearing" | "touch" | "smell" | "taste" | undefined;
+            scope: "narrator" | "external" | "global" | undefined;
+            source: string;
+        }[];
+    } | undefined;
+    suggestedQuotes?: number | undefined;
+    step: number;
+    base: number;
+    head: number;
+    status: string;
+    request: string | null;
+    feedback: string | undefined;
+    committed: number | undefined;
+    next: string;
+    validation: {
+        follow: ((({
+            since?: number | undefined;
+            isolated?: boolean | undefined;
+            includeSide?: boolean | undefined;
+            pov: string;
+            view?: undefined;
+            work: string;
+        } | {
+            since?: number | undefined;
+            isolated?: boolean | undefined;
+            includeSide?: boolean | undefined;
+            view: "narrator" | "external" | "global";
+            pov?: undefined;
+            work: string;
+        }) & {
+            total: number;
+            remaining: number;
+            backlog: number;
+        }) & {
+            volumes: (({
+                since?: number | undefined;
+                isolated?: boolean | undefined;
+                includeSide?: boolean | undefined;
+                pov: string;
+                view?: undefined;
+                work: string;
+            } | {
+                since?: number | undefined;
+                isolated?: boolean | undefined;
+                includeSide?: boolean | undefined;
+                view: "narrator" | "external" | "global";
+                pov?: undefined;
+                work: string;
+            }) & {
+                total: number;
+                remaining: number;
+                backlog: number;
+            })[];
+            reviews?: number;
+            repair?: {
+                work: string;
+                unit: string;
+                beat: string;
+            };
+            blocked?: string;
+            missing: string[];
+            beat?: string;
+            scene?: {
+                title: string;
+                at: number;
+            };
+            timeReview?: {
+                work: string;
+                context: boolean;
+                steps: string[];
+            }[];
+            dialogueReview?: {
+                work: string;
+                pov: string;
+                other: number;
+                selected: number;
+                needsReview: boolean;
+            }[];
+            unit?: string;
+            plan?: {
+                op: "work.plan";
+                work?: string;
+                unit: string;
+                beats: string[];
+                at: number;
+                before?: string;
+                pov?: string;
+                view?: "external" | "narrator" | "global";
+                picks: NonNullable<import("../project/model.js").Unit["picks"]>;
+                goal: string;
+                stop: string;
+            };
+            next?: string;
+            checkPerceptions?: {
+                pov: string;
+                unmarked: number;
+                available: number;
+            }[];
+            profile?: {
+                op: "work.profile";
+                work: string;
+                title: string;
+                module: "novel";
+            };
+            isolated?: boolean;
+            order?: {
+                op: "work.order";
+                work: string;
+                unit: string;
+                before?: string;
+            };
+        }) | undefined;
+        journey: {
+            done: number;
+            total: number;
+            complete: boolean;
+            scenes: number;
+            sideScenes: number;
+            hold: string | undefined;
+            reopened: boolean;
+            current: string;
+            destination: string | undefined;
+            upcoming: string[];
+            last: string | undefined;
+            next: string;
+            records: ({
+                goal: string;
+            } | {
+                index: number;
+                step: string;
+                beat: string;
+                change: string;
+                parallel?: string | undefined;
+                wait?: string | undefined;
+                goal: string;
+            })[];
+        } | undefined;
+        historyIssue: string | undefined;
+        ok: boolean;
+        stale: string[];
+        results: {
+            ok: boolean;
+            reason?: string;
+            check: import("./operations.js").Check;
+        }[];
+        anchors?: {
+            remaining?: number | undefined;
+            id: string;
+            title: string;
+            strength: "locked" | "guided" | "preferred" | "exploratory";
+            state: import("../project/anchors.js").AnchorState;
+            end: number;
+            evidence: string | undefined;
+            when: number | undefined;
+            blocked: boolean;
+        }[] | undefined;
+        responses?: {
+            id: string;
+            actor: string | undefined;
+            source: string;
+            issues: import("../engine/model.js").Issue[];
+        }[] | undefined;
+        production?: {
+            beat?: string;
+            work?: string;
+            unit?: string;
+            reason: string;
+        }[] | undefined;
+        totalProduction?: number | undefined;
+    } | {
+        follow: ((({
+            since?: number | undefined;
+            isolated?: boolean | undefined;
+            includeSide?: boolean | undefined;
+            pov: string;
+            view?: undefined;
+            work: string;
+        } | {
+            since?: number | undefined;
+            isolated?: boolean | undefined;
+            includeSide?: boolean | undefined;
+            view: "narrator" | "external" | "global";
+            pov?: undefined;
+            work: string;
+        }) & {
+            total: number;
+            remaining: number;
+            backlog: number;
+        }) & {
+            volumes: (({
+                since?: number | undefined;
+                isolated?: boolean | undefined;
+                includeSide?: boolean | undefined;
+                pov: string;
+                view?: undefined;
+                work: string;
+            } | {
+                since?: number | undefined;
+                isolated?: boolean | undefined;
+                includeSide?: boolean | undefined;
+                view: "narrator" | "external" | "global";
+                pov?: undefined;
+                work: string;
+            }) & {
+                total: number;
+                remaining: number;
+                backlog: number;
+            })[];
+            reviews?: number;
+            repair?: {
+                work: string;
+                unit: string;
+                beat: string;
+            };
+            blocked?: string;
+            missing: string[];
+            beat?: string;
+            scene?: {
+                title: string;
+                at: number;
+            };
+            timeReview?: {
+                work: string;
+                context: boolean;
+                steps: string[];
+            }[];
+            dialogueReview?: {
+                work: string;
+                pov: string;
+                other: number;
+                selected: number;
+                needsReview: boolean;
+            }[];
+            unit?: string;
+            plan?: {
+                op: "work.plan";
+                work?: string;
+                unit: string;
+                beats: string[];
+                at: number;
+                before?: string;
+                pov?: string;
+                view?: "external" | "narrator" | "global";
+                picks: NonNullable<import("../project/model.js").Unit["picks"]>;
+                goal: string;
+                stop: string;
+            };
+            next?: string;
+            checkPerceptions?: {
+                pov: string;
+                unmarked: number;
+                available: number;
+            }[];
+            profile?: {
+                op: "work.profile";
+                work: string;
+                title: string;
+                module: "novel";
+            };
+            isolated?: boolean;
+            order?: {
+                op: "work.order";
+                work: string;
+                unit: string;
+                before?: string;
+            };
+        }) | undefined;
+        historyIssue: string | undefined;
+        journey: {
+            done: number;
+            total: number;
+            complete: boolean;
+            scenes: number;
+            sideScenes: number;
+            hold: string | undefined;
+            reopened: boolean;
+            current: string;
+            destination: string | undefined;
+            upcoming: string[];
+            last: string | undefined;
+            next: string;
+            records: ({
+                goal: string;
+            } | {
+                index: number;
+                step: string;
+                beat: string;
+                change: string;
+                parallel?: string | undefined;
+                wait?: string | undefined;
+                goal: string;
+            })[];
+        } | undefined;
+        ok: boolean;
+        production: (import("../project/historyReview.js").ProductionIssue | {
+            beat: string;
+            reason: string;
+        })[];
+        totalProduction: number;
+        stale: string[];
+        results: {
+            ok: boolean;
+            reason?: string;
+            check: import("./operations.js").Check;
+        }[];
+        anchors?: {
+            remaining?: number | undefined;
+            id: string;
+            title: string;
+            strength: "locked" | "guided" | "preferred" | "exploratory";
+            state: import("../project/anchors.js").AnchorState;
+            end: number;
+            evidence: string | undefined;
+            when: number | undefined;
+            blocked: boolean;
+        }[] | undefined;
+        responses?: {
+            id: string;
+            actor: string | undefined;
+            source: string;
+            issues: import("../engine/model.js").Issue[];
+        }[] | undefined;
+    };
+    requireScene?: boolean | undefined;
+    followPause?: string | undefined;
+    catchUp?: boolean | undefined;
+    objective: string;
+    latestStep?: number | undefined;
+    task: string;
+    preflight: {
+        from: number;
+        to: number;
+        events: number;
+        offstage: number;
+        progressed: number;
+        idle: number;
+        relations: number;
+        untimed: number;
+        effects: number;
+        delivered: number;
+        recordOnly: number;
+        required: ("offstage" | "relations" | "effects")[];
+        details: {
+            evidence: {
+                event: string;
+                at: number;
+                detail: string;
+            }[];
+            deliveries: {
+                event: string;
+                at: number;
+                to: string;
+                name: string;
+                via: string;
+            }[];
+            recordOnly: string[];
+            offstage: string[];
+            progressed: string[];
+            threads: {
+                id: string;
+                name: string;
+                question: string | undefined;
+                last: number | undefined;
+                next: number | undefined;
+                stakes: string | undefined;
+            }[];
+            outside: {
+                id: string;
+                name: string;
+                lastSeen: number | undefined;
+                goal: string;
+            }[];
+            moments: {
+                id: string;
+                at: number;
+                actor?: string;
+                title: string;
+                status: string;
+            }[];
+            goals: {
+                actor: string;
+                id: string;
+                at: number;
+                until: number;
+                name: string;
+                target: string[];
+            }[];
+            signals: {
+                actor: string;
+                name: string;
+                basis: {
+                    source: string;
+                    via: string;
+                    delivered: number;
+                    index: number;
+                };
+                summary: string;
+            }[];
+            promises: string[];
+            untimed: {
+                id: string;
+                from: string;
+                to: string;
+                label: string;
+                source: string;
+                target: string;
+            }[];
+        };
+    } | undefined;
+    review: Partial<Record<"offstage" | "relations" | "effects", string>> | undefined;
+};

@@ -1,0 +1,119 @@
+// The official host exposes one flat tool schema. Resolve one read mode before
+// loading data, including on an empty book. Never let a more general branch
+// silently swallow a cursor, a version guard or a different requested scope.
+export function checkReadRequest(args) {
+    const keys = Object.keys(args);
+    const any = (...fields) => fields.some((k) => Object.hasOwn(args, k));
+    const only = (mode, allowed, hint) => {
+        const extra = keys.filter((k) => !allowed.includes(k));
+        if (extra.length)
+            throw Error(hint + '。不能同时使用 ' + extra.join('、'));
+        return mode;
+    };
+    if (args.draft !== undefined && !args.draft)
+        throw Error('读取草稿须提供有效的 draft');
+    if (args.base !== undefined && (!Number.isSafeInteger(args.base) || Number(args.base) < 0))
+        throw Error('base 须为非负整数');
+    for (const key of ['selected', 'lines', 'threads', 'script', 'preflight']) {
+        if (any(key) && args[key] !== true)
+            throw Error(key + ' 须为 true，或省略此参数');
+    }
+    if (any('offset', 'limit'))
+        readWindow(args.offset, args.limit);
+    for (const key of ['actor', 'passage', 'request', 'compareTo', 'beat', 'event', 'thread', 'step', 'shot']) {
+        if (any(key) && !String(args[key]).trim())
+            throw Error(key + ' 不能为空');
+    }
+    if (any('preflight')) {
+        if (!args.draft)
+            throw Error('复核需要最新 draft');
+        return only('preflight', ['draft', 'base', 'preflight'], '复核仅供作者查看，请单独读取');
+    }
+    const version = ['base', 'draft'];
+    const page = [...version, 'offset'];
+    if (any('script', 'thread', 'beat', 'event', 'coverage', 'step')) {
+        if (any('beat', 'event', 'coverage', 'step') && any('thread', 'query'))
+            throw Error('精读请单独指定 beat、event 或 coverage');
+        if (any('step') && !any('beat'))
+            throw Error('step 只与 beat 搭配');
+        if (['beat', 'event', 'coverage'].filter((k) => any(k)).length > 1)
+            throw Error('请选 beat、event 或 coverage 之一');
+        return only('script', [...page, 'script', 'thread', 'query', 'beat', 'event', 'coverage', 'step', 'limit'], '剧本仅供作者查看');
+    }
+    if (any('focus'))
+        return only('focus', ['focus'], '请单独读取星图引用');
+    if (any('sketch'))
+        return only('sketch', ['sketch'], '请在原会话单独读取草图引用');
+    if (any('kind') && !any('related', 'unlinked', 'mentions', 'labels', 'direction', 'followKinds'))
+        return only('search', [...page, 'query', 'limit', 'kind'], '档案分类可用 kind 或 world_query 的 type');
+    if (any('related', 'unlinked', 'mentions', 'kind', 'labels', 'direction', 'followKinds'))
+        return only('related', [
+            ...page,
+            'related',
+            'followKinds',
+            'unlinked',
+            'mentions',
+            'kind',
+            'direction',
+            'labels',
+            'query',
+            'fields',
+            'limit',
+            'at'
+        ], '关联摘要仅供作者查看');
+    if (any('threads'))
+        return only('threads', [...page, 'threads', 'query'], '故事线进度只供作者查看');
+    if (any('scene') && any('removal'))
+        return only('scene', [...version, 'scene', 'removal'], '场次移除影响仅供作者查看');
+    if (any('removal', 'removals'))
+        return only('removal', [...page, any('removal') ? 'removal' : 'removals'], '删除影响仅供作者查看');
+    if (any('query') && any('actor', 'mode', 'cut', 'at') && !any('request'))
+        throw Error('回看需同时传 request、at、cut、mode。人物视角用 mode:"character" 并传 actor。');
+    if (any('lines'))
+        return only('lines', ['lines'], '请单独读取世界线');
+    if (any('compareTo'))
+        return only('compare', ['request', 'compareTo', 'offset', 'limit'], '版本比较需要 request 和 compareTo');
+    if (any('since'))
+        return only('since', ['since', 'base', 'offset', 'limit'], 'since 比较已采纳版本');
+    if (args.scene &&
+        typeof args.scene === 'object' &&
+        !('unit' in args.scene) &&
+        args.mode === 'author' &&
+        any('draft') &&
+        !any('request', 'actor', 'cut', 'at'))
+        return only('scene', [...page, 'scene', 'mode'], '作者草稿不能混入回看参数');
+    if (any('request', 'mode', 'cut')) {
+        only('observation', ['request', 'mode', 'cut', 'at', 'scene', 'actor', 'query', 'offset', 'limit'], '回看 scene 仅可指定作品，不接受其他读取范围');
+        if (!args.request || !args.mode || !any('cut') || !any('at'))
+            throw Error('回看需同时传 request、at、cut、mode');
+        if (any('actor') && args.mode !== 'character')
+            throw Error('人物回看须使用 mode:"character"');
+        if (any('scene') && args.mode === 'author')
+            throw Error('回看 scene 仅支持读者或人物视角');
+        return 'observation';
+    }
+    if (any('scene', 'manuscript', 'shot')) {
+        return only('scene', [...page, 'scene', ...(args.manuscript ? ['manuscript', 'shot'] : [])], '请只用 scene 和可选的 draft、base 读取本场写稿材料');
+    }
+    if (any('selected'))
+        return only('selected', ['selected'], '请单独读取工作台选择');
+    if (any('capabilities'))
+        return only('capabilities', [...version, 'capabilities'], '请单独读取操作说明');
+    if (any('actor')) {
+        if (any('passage'))
+            return only('passage', ['passage', 'actor', 'base', 'offset', 'limit'], '人物段落仅支持已采纳版本，请单独选择时刻或段落');
+        return only('actor', [...page, 'actor', 'at', 'limit'], '人物视角仅支持场景和段落');
+    }
+    if (any('passage'))
+        return only('passage', [...version, 'passage'], '请仅传 draft 和 passage 读取草稿原段');
+    if (any('refs'))
+        return only('refs', [...page, 'refs', 'fields', 'at'], '按 refs 读取对象');
+    if (any('query', 'limit') && !any('fields', 'at'))
+        return only('search', [...page, 'query', 'limit'], '按关键词搜索');
+    return only('home', version, '对象字段、时刻和分页需要 refs、actor 或 query');
+}
+export function readWindow(offset = 0, limit = 20) {
+    if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1)
+        throw Error('offset 须为非负整数，limit 须为正整数');
+    return { offset, limit: Math.min(20, limit) };
+}
