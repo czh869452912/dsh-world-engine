@@ -10,7 +10,7 @@ import { pathToFileURL } from 'node:url'
 import { bundle as pkg, cli, node, path } from './dsh.mjs'
 import { project } from './fixture-scale.mjs'
 import { Library } from '../dist/project/store.js'
-import { findAction, manuscript, pixel } from '../tests/go-fixture.mjs'
+import { bindInputs, findAction, manuscript, pixel } from '../tests/go-fixture.mjs'
 
 const file = (p) => pathToFileURL(p).href
 const go = process.env.DSH_GO_ROOT
@@ -168,7 +168,7 @@ try {
   const view = async (sessionId, id = 'world') => {
     const x = await api('views/' + pkg + '/' + id + '?' + caps + '&sessionId=' + sessionId)
     if (id === 'world-dock') assert.ok(Buffer.byteLength(JSON.stringify(x.view)) < 12288)
-    return check(x.view, x.data)
+    return bindInputs(check(x.view, x.data), x.data)
   }
   const invoke = async (sessionId, event, id = 'world', surface = 'panel') => {
     await delay(275) // Honour Go's per-plugin limit of four taps per second.
@@ -324,7 +324,9 @@ try {
   await tap(a, '档案与关系')
   await tap(a, '林岚')
   await tap(a, '修改档案')
-  await tap(a, '提交待审稿', { summary: '熟悉进港航线。' })
+  const profile = await view(a)
+  assert.match(JSON.stringify(findAction(profile, '提交待审稿').value.values), /林岚/)
+  await invoke(a, findAction(profile, '提交待审稿', { summary: '熟悉进港航线。' }))
   assert.equal(db.head(db.bound(a)).project.entities[0].summary, undefined)
   assert.match(JSON.stringify(await view(a)), /采纳本稿/)
   assert.equal(db.submissions(db.bound(a), a).length, 1)
@@ -529,7 +531,8 @@ try {
   await tap(long, '第 987 段 · 第99章')
   await tap(long, '修改段落')
   const change = await view(long)
-  assert.match(JSON.stringify(change), /第987盏灯/)
+  const unchanged = findAction(change, '提交正文待审')
+  assert.match(JSON.stringify(unchanged.value.values), /第987盏灯/)
   await invoke(long, findAction(change, '提交正文待审', { text: '第987盏灯亮了。北风吹来。' }))
   findAction(await view(long), '采纳本稿')
   assert.doesNotMatch(db.head(db.bound(long)).project.passages[986].text, /北风吹来/)

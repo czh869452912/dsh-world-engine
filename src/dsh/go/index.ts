@@ -21,6 +21,7 @@ import {
 import { desk } from './desk.js'
 import { AtlasFeed } from './atlas.js'
 import { protectCanvasBytes } from './transport.js'
+import { FormChannel } from './forms.js'
 import { mentions, type Mention } from './mentions.js'
 
 // The optional bridge is provided by the Go host, never bundled into the
@@ -29,7 +30,7 @@ type Scope = { sessionId?: string; backend?: string }
 type Action = (scope: Scope, event: { value?: Record<string, unknown> }) => Effect | [] | Promise<Effect>
 type Feed = (scope: Scope, emit: (data: object | null) => void) => () => void
 type Surface = {
-  view: (scope: Scope, caps?: { features?: string[] }) => Node
+  view: (scope: Scope, caps?: { features?: string[] }) => Node | Promise<Node>
   data: Feed
   actions: Record<string, Action>
 }
@@ -124,6 +125,7 @@ export function registerGo(
   folder?: (id: string) => string | undefined
 ) {
   const states = new Map<string, Navigation>()
+  const inputs = new Map<FormChannel, Scope>()
   const maps = new Set<AtlasFeed>()
   const starters = new Set<string>()
   const subscriptions = new Map<() => void, string | undefined>()
@@ -137,6 +139,7 @@ export function registerGo(
   const forget = (id: string) => {
     states.get(id)?.open()
     states.delete(id)
+    for (const [channel, scope] of inputs) if (scope.sessionId === id) channel.publish({})
   }
   const resolve = (scope: Scope) => {
     const id = authorize(scope)
@@ -179,6 +182,8 @@ export function registerGo(
   const feed =
     (id: string): Feed =>
     (scope, emit) => {
+      const fields = id === panel ? new FormChannel(emit) : undefined
+      if (fields) inputs.set(fields, scope)
       let previous: string | undefined
       let displayed: string | undefined
       let active: string | undefined
@@ -213,14 +218,16 @@ export function registerGo(
                     id === panel && states.get(s.session)?.progress(s)
                   ])
                 : token
-            if (previous === undefined) emit({})
-            else if (stamp !== displayed) go.refresh(id, { sessionId: scope.sessionId })
+            if (fields) fields.publish((s && states.get(s.session)?.defaults(s)) ?? {})
+            else if (previous === undefined) emit({})
+            if (previous !== undefined && stamp !== displayed) go.refresh(id, { sessionId: scope.sessionId })
             displayed = stamp
           }
           previous = token
         } catch {
           previous = undefined
-          emit(null)
+          if (fields) fields.publish({})
+          else emit(null)
         }
       }
       send()
@@ -229,6 +236,7 @@ export function registerGo(
       const stop = () => {
         if (!subscriptions.delete(stop)) return
         clearInterval(timer)
+        if (fields) inputs.delete(fields)
         unwatch?.()
       }
       subscriptions.set(stop, scope.sessionId)
@@ -253,8 +261,26 @@ export function registerGo(
     }
     return { toast: '请先选择「世界创作」预设并发送第一条消息' }
   }
+  const bind = (scope: Scope, tree: Node, s?: Desk) => {
+    if (!scope.sessionId) return tree
+    const pending = []
+    const values = s && states.get(s.session)?.defaults(s)
+    for (const [channel, target] of inputs) {
+      if (target.sessionId !== scope.sessionId) continue
+      const flush = channel.publish(values && authorize(target) === scope.sessionId ? values : {})
+      if (flush) pending.push(flush)
+    }
+    if (!pending.length) return tree
+    return Promise.all(pending).then(() => {
+      if (s && authorize(scope) !== s.session) {
+        forget(s.session)
+        return inactive()
+      }
+      return tree
+    })
+  }
   const view =
-    (fn: (s: Desk, features: readonly string[]) => Node): Surface['view'] =>
+    (fn: (s: Desk, features: readonly string[]) => Node, forms = false): Surface['view'] =>
     (scope, caps) => {
       try {
         if (canStart(scope)) {
@@ -270,13 +296,15 @@ export function registerGo(
           )
         }
         const s = resolve(scope)
-        return s ? fn(s, caps?.features ?? []) : inactive()
+        const tree = s ? fn(s, caps?.features ?? []) : inactive()
+        return forms ? bind(scope, tree, s) : tree
       } catch {
-        return stack(
+        const tree = stack(
           '世界创作',
           note('当前内容已变化，请从创作台重新打开。', 'warn'),
           buttons(button('回到创作台', { id: 'reset', args: {} }))
         )
+        return forms ? bind(scope, tree) : tree
       }
     }
   const reset = on((s) => {
@@ -313,7 +341,7 @@ export function registerGo(
     on((s) => open(s, initial(s)))
   )
   go.panel(panel, {
-    view: view((s, features) => navigation(s.session).render(s, features)),
+    view: view((s, features) => navigation(s.session).render(s, features), true),
     data: feed(panel),
     actions: {
       run: on((s, value) => navigation(s.session).invoke(s, value)),

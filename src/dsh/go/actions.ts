@@ -26,6 +26,7 @@ import { clip, home, type Command, type Desk, type Page, type Screen, type Flow,
 import { lineAction } from './lines.js'
 import { sketchAction } from './sketch.js'
 import { atlasAction, type AtlasFeed } from './atlas.js'
+import { takeDefaults, type FormData } from './forms.js'
 import { FileSelection } from './files.js'
 import { mediaPreview } from './media.js'
 import { manuscriptAction } from './manuscript.js'
@@ -50,6 +51,7 @@ export class Navigation {
   private history: Page[] = []
   private tickets = new Map<string, Command>()
   private form = ''
+  private values: FormData = {}
   private version = ''
   private atlasUntil = 0
   // Go keeps the opener busy until its route is dismissed. When a canvas
@@ -65,6 +67,7 @@ export class Navigation {
 
   private reset() {
     this.atlasUntil = 0
+    this.values = {}
     if (!isEditor(this.page)) this.edits = {}
     if (this.page.kind !== 'settings') this.editor = undefined
     this.selection.clear()
@@ -172,8 +175,13 @@ export class Navigation {
     return this.onMap()
   }
 
+  defaults(s: Desk) {
+    return this.version === JSON.stringify([s.book, s.base]) ? this.values : {}
+  }
+
   render(s: Desk, features: readonly string[] = []) {
     this.sync(s)
+    this.values = {}
     const current = new Map<string, Command>()
     const existing = new Map(Array.from(this.tickets, ([id, cmd]) => [JSON.stringify(cmd), id]))
     const action: Screen['action'] = (command) => {
@@ -194,6 +202,7 @@ export class Navigation {
       this.page.kind === 'settings' && s.book
         ? (this.editor ??= new SettingsEditor(s)).view(screen, this.page)
         : workbench(screen, this.page)
+    this.values = takeDefaults(view)
     this.tickets = current
     return view
   }

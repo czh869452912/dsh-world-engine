@@ -60,6 +60,22 @@ export function controls(view) {
   return [view, ...(view.children ?? []).flatMap(controls), ...(view.items ?? [])]
 }
 
+// Go rewrites every editable value to a lookup on its data binding.
+// Never use a literal value on a writable input as a test substitute.
+export function bindInputs(view, data) {
+  assert.ok(Buffer.byteLength(JSON.stringify(data ?? {})) <= 32768)
+  const keys = new Set(Object.keys(data?.form ?? {}))
+  for (const field of controls(view)) {
+    if (field.type !== 'textField' || !field.bind) continue
+    assert.match(field.bind, /^data\.form\.[\w-]+$/)
+    assert.equal(field.value, undefined)
+    const name = field.bind.slice('data.form.'.length)
+    if (keys.delete(name)) field.value = data.form[name]
+  }
+  assert.deepEqual([...keys], [], 'Form feed must contain only current visible fields')
+  return view
+}
+
 export function findAction(view, label, fields = {}) {
   const all = controls(view)
   const target = all.find(
@@ -116,8 +132,10 @@ export function fixture(t, features = [], overrides = {}, folder) {
     const view = (id = 'world') => {
       const tree = handlers.get(id).view(scope, { features })
       const raw = JSON.stringify(tree)
+      let data
+      if (id === 'world') handlers.get(id).data(scope, (current) => (data = current))()
       if (sdk) {
-        const { issues } = sdk.checkView(tree, { budget: 'panel', data: {} })
+        const { issues } = sdk.checkView(tree, { budget: 'panel', data: data ?? {} })
         assert.deepEqual(
           issues.filter((x) => x.kind !== 'note' || !x.message.includes('对比度')),
           [],
@@ -126,7 +144,7 @@ export function fixture(t, features = [], overrides = {}, folder) {
       }
       assert.ok(Buffer.byteLength(raw) < (id === 'world' ? 32768 : 12288))
       assert.doesNotMatch(raw, /当前内容已变化/)
-      return tree
+      return bindInputs(tree, data)
     }
     const invoke = (event) => handlers.get('world').actions[event.action](scope, event)
     const tap = (label, values) => invoke(findAction(view(), label, values))
