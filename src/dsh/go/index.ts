@@ -316,9 +316,10 @@ export function registerGo(
     view: view((s, features) => navigation(s.session).render(s, features)),
     data: feed(panel),
     actions: {
-      run: on((s, value) => {
+      run: on((s, value) => navigation(s.session).invoke(s, value)),
+      'show-atlas': on((s, value) => {
         const nav = navigation(s.session)
-        const result = nav.invoke(s, value)
+        const result = nav.invoke(s, value, true)
         if (result.open === 'canvas:world-atlas') {
           const start = nav.atlasStart(s)
           if (start) for (const feed of maps) feed.enter(s, start)

@@ -33,7 +33,7 @@ const layers = { relations: '关系', groups: '势力', events: '事件', all: '
 type Layer = keyof typeof layers
 type Filter = { layer?: Layer; at?: number; query?: string; ref?: string; offset?: number }
 type Origin = { version: string } | { source: Manuscript; archive?: boolean }
-export type AtlasPage = { kind: 'atlas'; origin?: Origin } & Filter
+export type AtlasPage = { kind: 'atlas'; origin?: Origin; fromCanvas?: true } & Filter
 export type AtlasCommand = {
   op: 'atlas'
   step: 'filter' | 'canvas'
@@ -244,6 +244,7 @@ export function atlasView(s: Screen, page: Extract<Page, { kind: 'atlas' }>) {
   const info =
     current.title + '　T' + at + ' / ' + view.through + '　作者视角' + (page.origin ? ' · 只读' : '')
   const canvas =
+    !page.fromCanvas &&
     s.features.includes('canvas') &&
     buttons(button('打开交互图谱', s.action({ op: 'atlas', step: 'canvas' })))
   if (n) {
@@ -576,7 +577,14 @@ export class AtlasFeed {
         const origin = selectedOrigin(s, this.options)
         if (!origin && this.options.source !== 'canon' && this.options.source !== 'follow')
           return { toast: '稿件已更新，请重新打开' }
-        return { kind: 'atlas', layer: this.options.layer, ref, at: this.options.at, origin }
+        return {
+          kind: 'atlas',
+          layer: this.options.layer,
+          ref,
+          at: this.options.at,
+          origin,
+          fromCanvas: true
+        }
       }
       reset()
       this.options.ref = ref

@@ -37,6 +37,9 @@ export type { Effect } from './ui.js'
 export const stale: Effect = { toast: '页面已更新，请核对后重新操作', refresh: true }
 const inserted = (insert: string): Effect => ({ insert, toast: '已填入输入框，请核对后发送' })
 const isEditor = (page: Page) => ['stage', 'arrange', 'quotes', 'write'].includes(page.kind)
+// Go keeps a control busy until its opened route is dismissed. A node
+// sheet above the canvas still needs the regular panel controls.
+const launchesCanvas = (cmd: Command) => cmd.op === 'atlas' && cmd.step === 'canvas'
 
 // A conversation can be opened on several screens. Keep the same tickets on
 // identical renders and retire the entire page on navigation or a write.
@@ -159,7 +162,7 @@ export class Navigation {
     const action: Screen['action'] = (command) => {
       const ticket = existing.get(JSON.stringify(command)) ?? randomUUID()
       current.set(ticket, command)
-      return { id: 'run', args: { ticket } }
+      return { id: launchesCanvas(command) ? 'show-atlas' : 'run', args: { ticket } }
     }
     const screen: Screen = {
       ...s,
@@ -181,10 +184,10 @@ export class Navigation {
     this.sync(s)
     return this.selection.receive(s, value, read, (page) => this.open(page))
   }
-  invoke(s: Desk, value: Record<string, unknown>): Effect {
+  invoke(s: Desk, value: Record<string, unknown>, launch = false): Effect {
     this.sync(s)
     const cmd = typeof value.ticket === 'string' ? this.tickets.get(value.ticket) : undefined
-    if (!cmd) return stale
+    if (!cmd || launchesCanvas(cmd) !== launch) return stale
     const { session, book, db, base } = s
     const read = (name: string, max: number, required = false, verbatim = false) => {
       const values = value.values as Record<string, unknown> | undefined

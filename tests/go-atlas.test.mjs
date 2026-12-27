@@ -5,7 +5,7 @@ import { pact } from '../dist/sample/pact.js'
 import { project } from '../scripts/fixture-scale.mjs'
 import { desk } from '../dist/dsh/go/desk.js'
 import { atlasData, AtlasFeed } from '../dist/dsh/go/atlas.js'
-import { fixture, compactCalls, manuscript } from './go-fixture.mjs'
+import { fixture, compactCalls, manuscript, findAction } from './go-fixture.mjs'
 
 test('Go relation views use effective ties, delayed trust and ended links at the selected tick', (t) => {
   const { db } = fixture(t)
@@ -37,13 +37,15 @@ test('Go relation views use effective ties, delayed trust and ended links at the
 
 test('Go offline canvas routes only current opaque node indices to the same author panel', (t) => {
   const refreshes = []
-  const { db, tap, text, scope, handlers, session } = fixture(t, ['canvas'], {
+  const { db, tap, text, scope, handlers, session, view, invoke } = fixture(t, ['canvas'], {
     refresh: (panel, target) => refreshes.push([panel, target])
   })
   db.createBound('a', pact('雾港同盟'))
   db.bind('b', db.bound('a'))
   tap('世界图谱')
-  assert.equal(tap('打开交互图谱').open, 'canvas:world-atlas')
+  const launch = findAction(view(), '打开交互图谱')
+  assert.match(invoke({ ...launch, action: 'run' }).toast, /更新/)
+  assert.equal(invoke(launch).open, 'canvas:world-atlas')
   const canvas = handlers.get('world-atlas')
   let message
   const stop = canvas.data(scope, (data) => (message = data))
@@ -53,7 +55,14 @@ test('Go offline canvas routes only current opaque node indices to the same auth
   assert.equal(canvas.actions.explore(scope, { value }).open, 'panel:world')
   assert.deepEqual(refreshes, [['world', scope]])
   assert.match(text(), /沈澄/)
-  assert.doesNotMatch(text(), /伪造/)
+  assert.doesNotMatch(text(), /伪造|打开交互图谱/)
+  const dossier = findAction(view(), '打开档案')
+  assert.notEqual(dossier.action, launch.action, 'the canvas still owns the launch control')
+  assert.match(invoke({ ...dossier, action: launch.action }).toast, /更新/)
+  assert.equal(invoke(dossier).refresh, true)
+  assert.match(text(), /沈澄/)
+  tap('返回')
+  assert.match(text(), /打开档案/)
   assert.deepEqual(canvas.actions.explore(scope, { value: { ...value, op: 'layer', layer: 'events' } }), [])
   assert.equal(refreshes.length, 1)
   assert.equal(message.layer, 'events')
