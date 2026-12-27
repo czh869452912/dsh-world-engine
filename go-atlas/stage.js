@@ -104,6 +104,10 @@ export function makeStage($, visit) {
     if (b) {
       x = b.x * scale
       y = b.y * scale
+    } else if (!depth && !entire && layout?.framed && field.h * scale > height) {
+      // Start with the first faction headings in view. An explicit fit
+      // still shows the full book and a search still reveals its match.
+      y = (field.h * scale - height) / 2
     }
     reveal = !entire
     schedule()

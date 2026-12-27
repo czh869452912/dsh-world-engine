@@ -291,7 +291,8 @@ function draw(same = false) {
   $('display').value = depth ? 'sky' : layoutsShown || model.events || model.lines ? view : 'graph'
   $('display').disabled = !layoutsShown && !model.events && !depth
   $('display').title = layoutsShown && !depth ? layouts[view] : ''
-  $('clock').hidden = $('more').hidden = !!model.lines
+  $('clock').hidden = !!model.lines || !data.through
+  $('more').hidden = !!model.lines
   $('mode').hidden = !!model.lines || table()
   $('reset').hidden = !root.hasAttribute('data-expanded') || table()
   $('locate').hidden = !model.lines
