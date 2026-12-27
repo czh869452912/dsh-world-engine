@@ -61,7 +61,16 @@ export function networkModel(data) {
   const dense = nodes.length > 15 || edges.length > 20
   const factions = nodes.some((n) => n.kind === 'faction')
   const auto = entities && (dense || data.layer === 'groups') ? (factions ? 'factions' : 'types') : 'graph'
-  return { nodes, edges, entities, dense, factions, auto, center: data.focus && nodes[0]?.ref }
+  return {
+    nodes,
+    edges,
+    entities,
+    dense,
+    factions,
+    auto,
+    query: data.query,
+    center: data.focus && nodes[0]?.ref
+  }
 }
 
 export function layoutMap(model, width, display, previous) {
