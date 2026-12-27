@@ -23,12 +23,13 @@ import {
 } from './ui.js'
 
 type Pair = { from: string; to: string }
+type Hint = { source: string; detail?: string; event?: string }
 type Change = Pair & { end?: string; membership?: boolean; event?: string }
 export type RelationsPage = { kind: 'relations' } & (
   | { step: 'index'; from: string; at?: number }
   | { step: 'choose'; from: string; query?: string }
   | ({ step: 'history'; index?: number; at?: number } & Pair)
-  | ({ step: 'basis' | 'write' } & Change)
+  | ({ step: 'basis' | 'write'; hint?: Hint } & Change)
 )
 export type RelationsCommand = { op: 'relations' } & (
   | { step: 'search' | 'time'; from: string }
@@ -213,13 +214,26 @@ export function relationsView(s: Screen, p: Extract<Page, { kind: 'relations' }>
   const events = head.events
     .filter((e) => actions.has(e.id) && e.status === 'success' && (!previous || e.at >= previous.at))
     .reverse()
+  const hint = p.hint
+  const evidence = hint && note(['待核实 · ' + hint.source, hint.detail].filter(Boolean).join('\n'))
   if (p.step === 'basis') {
     const write = (event?: string) =>
-      s.goto({ kind: 'relations', step: 'write', from, to, event, end: p.end, membership: p.membership })
+      s.goto({
+        kind: 'relations',
+        step: 'write',
+        from,
+        to,
+        event,
+        end: p.end,
+        membership: p.membership,
+        hint
+      })
+    const linked = hint?.event && events.find((e) => e.id === hint.event)
     return frame(
       s,
       p.end ? '登记解除' : '选择关系依据',
       heading(direction),
+      evidence,
       previous &&
         note(
           (previous.ended ? '已解除　' : '最近登记　') +
@@ -228,7 +242,12 @@ export function relationsView(s: Screen, p: Extract<Page, { kind: 'relations' }>
             previous.at +
             '。变更会保留旧记录。'
         ),
-      !p.end && buttons(button('调换方向', change(to, from)), !previous && button('作为初始关系', write())),
+      !p.end &&
+        buttons(
+          button('调换方向', s.goto({ kind: 'relations', step: 'basis', from: to, to: from, hint })),
+          !previous && button('作为初始关系', write())
+        ),
+      !!linked && buttons(button('依据来源事件 · T' + linked.at, write(linked.id))),
       caption('选择一次已成功的事件作为变化依据。'),
       ...pages(
         s,
@@ -251,6 +270,7 @@ export function relationsView(s: Screen, p: Extract<Page, { kind: 'relations' }>
     s,
     p.end ? '解除关系' : '登记关系',
     heading(direction),
+    evidence,
     caption(
       event
         ? 'T' + event.at + ' · ' + (titles.get(event.id)?.[0]?.title || event.fragment?.title || event.id)

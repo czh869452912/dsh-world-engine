@@ -120,3 +120,61 @@ test('Go compares a pending atlas to its original baseline without making it can
   assert.doesNotMatch(text(), /来源事件|查看原文/)
   assert.equal(db.currentRevision(book), 1)
 })
+
+test('Go promotes a verified mention only at the current canon and preserves direction, source and approval', (t) => {
+  const { db, tap, text, view } = fixture(t)
+  const p = blank('港口')
+  p.entities = [
+    { kind: 'character', id: 'name', name: '林岚' },
+    { kind: 'character', id: 'other', name: '沈澄' }
+  ]
+  p.horizon = 2
+  p.actions = [
+    { id: 'arrival', at: 1, fragment: { track: '正文', title: '码头', detail: '清早，船进港了。' } }
+  ]
+  p.passages = [
+    { id: 'text', version: 'v1', event: 'arrival', reveals: [], text: '林岚见到了沈澄。码头下了一整夜的雨。' }
+  ]
+  db.createBound('a', p)
+  const book = db.bound('a')
+  const goHint = () => {
+    tap('关系核对')
+    tap('核实提及')
+    const row = controls(view()).find((n) => n.action && n.title)
+    assert.ok(row)
+    tap(row.title)
+    tap('同句出现')
+  }
+  tap('世界图谱')
+  tap('按时刻查找', { at: '1' })
+  goHint()
+  assert.doesNotMatch(text(), /整理为关系/)
+  tap('查看原文')
+  assert.match(text(), /一整夜/)
+  assert.doesNotMatch(text(), /修改段落|引用到对话/)
+  tap('创作台')
+  tap('世界图谱')
+  goHint()
+  tap('整理为关系')
+  assert.match(text(), /林岚 → 沈澄/)
+  tap('调换方向')
+  assert.match(text(), /沈澄 → 林岚/)
+  tap('依据来源事件 · T1')
+  assert.match(text(), /林岚见到了沈澄/)
+  assert.match(text(), /T1 · 码头/)
+  tap('提交关系待审', { label: '同舟' })
+  assert.equal(db.head(book).project.relations?.length ?? 0, 0)
+  const [record] = db.submissions(book, 'a')
+  const [relation] = db.read(record.request).project.relations
+  assert.deepEqual(
+    [relation.from, relation.to, relation.event, relation.label],
+    ['character:other', 'character:name', 'arrival', '同舟']
+  )
+  tap('采纳本稿')
+  tap('确认采纳')
+  assert.equal(db.head(book).project.relations[0].event, 'arrival')
+  tap('世界图谱')
+  tap('关系核对')
+  tap('核实提及')
+  assert.match(text(), /暂无匹配记录/)
+})

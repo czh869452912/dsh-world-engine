@@ -136,7 +136,16 @@ export function people(s: Screen, page: Extract<Page, { kind: 'people' }>) {
         const other = outgoing ? e.to : e.from
         return row(
           (outgoing ? '→ ' : '← ') + (names.get(other) || other),
-          [e.layer, e.label, e.ended && '已结束', e.conflict && '存在冲突'].filter(Boolean).join(' · '),
+          [
+            e.layer,
+            e.layer === '信任' && e.delta !== undefined
+              ? '变化 ' + (e.delta > 0 ? '+' : '') + e.delta
+              : e.label !== e.layer && e.label,
+            e.ended && '已结束',
+            e.conflict && '存在冲突'
+          ]
+            .filter(Boolean)
+            .join(' · '),
           s.goto({ kind: 'people', ref: other }),
           undefined,
           'T' + e.at

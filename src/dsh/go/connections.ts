@@ -49,6 +49,7 @@ export type ConnectionsPage = {
   ref?: string
   pair?: string
   record?: number
+  passage?: true
   old?: boolean
 } & Scope
 export type ConnectionsCommand = { op: 'connections'; scope: Scope; through: number }
@@ -146,7 +147,23 @@ export function connectionsView(s: Screen, p: Extract<Page, ConnectionsPage>) {
       pair?.current.map((r) => relation(r, old)).join('\n') || '无生效关系'
     const item = p.record !== undefined && history[p.record]
     if (item) {
-      const passage = item.passage ? view.project.passages.findIndex((x) => x.id === item.passage) : -1
+      const passage =
+        !p.old && item.passage ? view.project.passages.findIndex((x) => x.id === item.passage) : -1
+      if (p.passage && passage >= 0)
+        return frame(
+          s,
+          '原文第 ' + (passage + 1) + ' 段',
+          info,
+          ...prose(s, p, view.project.passages[passage].text)
+        )
+      const hint =
+        !p.old &&
+        !p.origin &&
+        at === view.through &&
+        item.layer === '提及' &&
+        current?.hint &&
+        now.nodes.get(item.from)?.registered &&
+        now.nodes.get(item.to)?.registered
       return frame(
         s,
         '关系依据',
@@ -166,17 +183,34 @@ export function connectionsView(s: Screen, p: Extract<Page, ConnectionsPage>) {
             .filter(Boolean)
             .join('\n')
         ),
+        !!hint &&
+          buttons(
+            button(
+              '整理为关系',
+              s.goto({
+                kind: 'relations',
+                step: 'basis',
+                from: item.from,
+                to: item.to,
+                hint: { source: item.source, detail: item.detail, event: item.event }
+              })
+            )
+          ),
         !p.old &&
-          !!(item.event || (!p.origin && passage >= 0)) &&
+          !!(item.event || passage >= 0) &&
           buttons(
             !!item.event &&
               button(
                 '来源事件',
                 s.goto({ kind: 'atlas', layer: 'events', origin: p.origin, ref: 'event:' + item.event, at })
               ),
-            !p.origin &&
-              passage >= 0 &&
-              button('查看原文', s.goto({ kind: 'reader', section: 'main', item: passage }))
+            passage >= 0 &&
+              button(
+                '查看原文',
+                p.origin || at < view.through
+                  ? s.goto({ ...p, passage: true, part: 0 })
+                  : s.goto({ kind: 'reader', section: 'main', item: passage })
+              )
           )
       )
     }
