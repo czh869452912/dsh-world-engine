@@ -1,4 +1,5 @@
 import { short } from '../src/client/networkMarks.js'
+import { networkViews } from '../src/client/navigation.js'
 import { kinds, toneOf } from '../src/client/wireLegend.js'
 import { networkModel, color, glyph, wireName } from './diagram.js'
 import { makeStage } from './stage.js'
@@ -13,7 +14,8 @@ const sources = {
   picked: '所选稿件',
   follow: '跟随创作'
 }
-const layouts = { graph: '连线图', factions: '势力框图', types: '类型框图' }
+const layouts = Object.fromEntries(networkViews)
+const table = () => !depth && (display === 'overview' || display === 'matrix')
 const onDial = () => model.events && !depth && display !== 'graph'
 const stage = makeStage($, visit)
 let data = { nodes: [], edges: [] },
@@ -99,15 +101,19 @@ function inspect() {
   const shown = !!(n || picked)
   $('detail').hidden = !shown
   $('guide').hidden = shown
-  $('guide').textContent = model.lines
-    ? '点版本追溯来源，拖动查看分支'
-    : depth
-      ? '拖动旋转 · 双指缩放 · 点星标查看详情'
-      : onDial()
-        ? '点周围卡片追溯，点中心查看详情'
-        : model.entities
-          ? '点卡片看联系，点连线查沿革'
-          : '点卡片查看详情，双指缩放'
+  $('guide').textContent = table()
+    ? display === 'matrix'
+      ? '点格子看依据，横滑查看更多势力'
+      : '点名称看联系，点关系查沿革'
+    : model.lines
+      ? '点版本追溯来源，拖动查看分支'
+      : depth
+        ? '拖动旋转 · 双指缩放 · 点星标查看详情'
+        : onDial()
+          ? '点周围卡片追溯，点中心查看详情'
+          : model.entities
+            ? '点卡片看联系，点连线查沿革'
+            : '点卡片查看详情，双指缩放'
   stage.select(selected, picked, accent)
   if (!shown) return
   const contacts = $('contacts')
@@ -236,6 +242,15 @@ function legend() {
     ' 对' +
     (hints ? ' · 虚线 ' + hints : '')
   $('objects').disabled = !model.nodes.length
+  if (table() && display === 'matrix') {
+    key.replaceChildren()
+    add('◆ 任职或隶属', 'var(--mark)')
+    add('● 其他联系', 'var(--mute)')
+    const ties = model.edges.filter(
+      (e) => !e.hint && [e.a.kind, e.b.kind].sort().join('/') === 'character/faction'
+    )
+    $('count').textContent = '本页 ' + ties.length + (data.hasMore ? '+' : '') + ' 对'
+  }
   if (onDial() && model.nodes.length) {
     key.replaceChildren()
     const events = model.nodes.filter((n) => n.kind === 'event')
@@ -254,6 +269,8 @@ function legend() {
   }
 }
 function draw(same = false) {
+  const canMatrix = model.factions && model.nodes.some((n) => n.kind === 'character')
+  if (display === 'matrix' && !canMatrix) display = 'auto'
   const view = display === 'auto' ? model.auto : display
   const layoutsShown = model.entities && !model.center
   $('display').replaceChildren(
@@ -264,7 +281,9 @@ function draw(same = false) {
         : layoutsShown
           ? [
               new Option('自动布局', 'auto'),
-              ...Object.entries(layouts).map(([id, title]) => new Option(title, id))
+              ...networkViews
+                .filter(([id]) => id !== 'matrix' || canMatrix)
+                .map(([id, title]) => new Option(title, id))
             ]
           : [new Option(model.center ? '局部联系' : '连线图', 'graph')])
   )
@@ -272,7 +291,9 @@ function draw(same = false) {
   $('display').value = depth ? 'sky' : layoutsShown || model.events || model.lines ? view : 'graph'
   $('display').disabled = !layoutsShown && !model.events && !depth
   $('display').title = layoutsShown && !depth ? layouts[view] : ''
-  $('clock').hidden = $('mode').hidden = $('more').hidden = !!model.lines
+  $('clock').hidden = $('more').hidden = !!model.lines
+  $('mode').hidden = !!model.lines || table()
+  $('reset').hidden = !root.hasAttribute('data-expanded') || table()
   $('locate').hidden = !model.lines
   $('locate').disabled = !model.nodes.length
   $('mode').textContent = depth ? '2D' : '3D 星图'
@@ -444,7 +465,7 @@ $('more').onclick = () => {
       ['hints', '核实提及']
     ])
       option(label, () => send('directory', { mode: id }))
-    if (!depth && model.edges.length) {
+    if (!depth && !table() && model.edges.length) {
       section('高亮联系 · 再点一次还原')
       for (const [key, [name]] of Object.entries(kinds)) {
         const count = model.edges.filter((e) => e.kind === key).length
@@ -464,7 +485,10 @@ $('more').onclick = () => {
     }
   }
   section($('version').textContent + ' · T' + data.at + ' / ' + data.through)
-  option(depth ? '拖动旋转 · 双指缩放 · 复位星图' : '拖动平移 · 双指缩放 · 复位图谱', () => $('fit').click())
+  if (!table())
+    option(depth ? '拖动旋转 · 双指缩放 · 复位星图' : '拖动平移 · 双指缩放 · 复位图谱', () =>
+      $('fit').click()
+    )
   if (data.pinned) option('回到最新时刻 T' + data.through, () => send('latest'))
   open()
 }
@@ -475,7 +499,7 @@ function enlarge(expanded) {
   root.toggleAttribute('data-expanded', expanded)
   $('expand').setAttribute('aria-pressed', String(expanded))
   $('expand').setAttribute('aria-label', expanded ? '退出大图' : '展开大图')
-  $('reset').hidden = !expanded
+  $('reset').hidden = !expanded || table()
   $('reset').disabled = !model.nodes.length
 }
 $('expand').onclick = () => enlarge(!root.hasAttribute('data-expanded'))
@@ -497,6 +521,7 @@ $('mode').onclick = () => {
 $('display').onchange = (e) => {
   if (e.target.value === 'sky') return
   display = e.target.value
+  accent = ''
   depth = false
   if (onDial()) {
     if (selected >= 0) model.hub = selected

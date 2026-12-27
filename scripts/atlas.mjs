@@ -1,7 +1,7 @@
 import { build } from 'esbuild'
 import { readFile, writeFile } from 'node:fs/promises'
 import { instrumentPalette } from '../src/client/instrument.js'
-import { wirePalette } from '../src/client/networkStyle.js'
+import { wirePalette, overviewStyle } from '../src/client/networkStyle.js'
 import { dialStyle } from '../src/client/fieldStyle.js'
 import { lineBackdrop, lineMotion } from '../src/client/lineStyle.js'
 const { name } = JSON.parse(await readFile('package.json', 'utf8'))
@@ -27,6 +27,7 @@ await writeFile(
   'dist/go-atlas/atlas.css',
   instrumentPalette +
     wirePalette +
+    overviewStyle +
     dialStyle +
     lineMotion +
     '#stage[data-view="lines"]{background:' +

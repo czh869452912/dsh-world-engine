@@ -8,6 +8,45 @@ import { Library } from '../dist/project/store.js'
 import { AtlasFeed } from '../dist/dsh/go/atlas.js'
 import { desk } from '../dist/dsh/go/desk.js'
 import { pact } from '../dist/sample/pact.js'
+import { blank } from '../dist/project/schema.js'
+
+function harbour() {
+  const p = blank('八港互市')
+  const groups = ['渡船会', '观潮局', '雾港商行', '信鸽社', '引航处', '青礁学堂', '银湾码头', '灯塔守望队']
+  const people = [
+    '沈澄',
+    '罗岚',
+    '顾迟',
+    '许川',
+    '时宁',
+    '小满',
+    '温羽',
+    '周星',
+    '林岚',
+    '江南',
+    '林远',
+    '叶舟',
+    '容禾',
+    '苏沐'
+  ]
+  p.entities = [
+    ...groups.map((name, i) => ({ id: 'g' + i, name, kind: 'faction' })),
+    ...people.map((name, i) => ({ id: 'p' + i, name, kind: 'character' }))
+  ]
+  p.relations = people.map((_, i) => ({
+    id: 'job' + i,
+    from: 'character:p' + i,
+    to: 'faction:g' + (i % 8),
+    label: '轮值',
+    membership: true
+  }))
+  p.relations.push(
+    { id: 'also', from: 'character:p0', to: 'faction:g1', label: '领航', membership: true },
+    { id: 'trade', from: 'character:p1', to: 'faction:g0', label: '供应' },
+    { id: 'check', from: 'character:p1', to: 'character:p0', label: '接应' }
+  )
+  return p
+}
 
 // The offline document gets the same init/patch model as DSH Go. Exercise
 // navigation through the real host-side projector, without network or a model.
@@ -45,9 +84,10 @@ try {
   })
   let data, last
   const feed = new AtlasFeed((d) => (data = d))
-  feed.update('author', db)
+  let session = 'author'
+  feed.update(session, db)
   await page.exposeFunction('mapTap', (payload) => {
-    last = feed.handle(desk(db, 'author'), payload)
+    last = feed.handle(desk(db, session), payload)
     return { data, update: !last?.kind }
   })
   await page.addInitScript((initial) => {
@@ -61,6 +101,7 @@ try {
       },
       onPatch(f) {
         patch = f
+        window.fixturePatch = f
       },
       onQuiet(f) {
         f({ hidden: false })
@@ -137,8 +178,38 @@ try {
   await page.locator('#display').selectOption('types')
   await page.waitForSelector('#chart [data-box="character"]')
   await shot('atlas-types')
+  await page.locator('#display').selectOption('overview')
+  await page.locator('#directory .dwNetBranch').first().waitFor()
+  assert.equal(await page.locator('#directory .dwNetBranch').count(), 2)
+  assert.equal(await page.locator('#directory .dwBranchLabel[data-member=true]').count(), 2)
+  await shot('atlas-overview')
+  await page.locator('#scope').selectOption('character')
+  await page.locator('.dwBranchTop button').filter({ hasText: '沈澄' }).tap()
+  await page.locator('#detail').waitFor()
+  assert.match(await page.locator('#name').textContent(), /沈澄/)
+  await page.locator('#close').tap()
+  await page.locator('#display').selectOption('matrix')
+  const grid = page.getByRole('table', { name: '人物与势力交叉表' })
+  await grid.waitFor()
+  assert.equal(await grid.locator('td:empty').count(), 2)
+  assert.equal(await grid.locator('td button[data-member=true]').count(), 2)
+  assert.equal(await page.locator('#chart').isVisible(), false)
+  await shot('atlas-matrix')
+  await grid.locator('td button').first().tap()
+  await page.locator('#detail').waitFor()
+  await shot('atlas-matrix-picked')
+  await page.locator('#open').tap()
+  await page.waitForTimeout(80)
+  assert.equal(last?.kind, 'connections')
+  assert.match(last.pair, /faction:/)
+  await page.locator('#close').tap()
+  await page.locator('#labels').tap()
+  assert.equal(await grid.locator('td button span').first().isVisible(), false)
+  await page.setViewportSize({ width: 320, height: 550 })
+  await shot('atlas-matrix-small')
+  await page.setViewportSize({ width: 390, height: 754 })
   await page.locator('#more').tap()
-  await page.getByText('势力交叉表', { exact: true }).tap()
+  await page.getByRole('button', { name: '势力交叉表', exact: true }).tap()
   await page.waitForTimeout(100)
   assert.equal(last?.kind, 'connections')
   assert.equal(last.mode, 'matrix')
@@ -382,9 +453,48 @@ try {
   await page.waitForSelector('[data-layer=relations][aria-pressed=true]')
   assert.equal(await page.locator('#version').textContent(), '直说 · v1 · 只读')
   assert.equal(db.bound('author'), book)
+  db.createBound('harbour', harbour())
+  session = 'harbour'
+  feed.update(session, db)
+  await page.evaluate((data) => window.fixturePatch({ data }), data)
+  await page.waitForSelector('#stage[data-view="factions"]')
+  await shot('atlas-dense')
+  await page.locator('#fit').tap()
+  await shot('atlas-dense-all')
+  await page.locator('#display').selectOption('matrix')
+  await grid.waitFor()
+  await page.locator('#labels').tap()
+  assert.equal(await grid.locator('tbody tr').count(), 14)
+  assert.equal(await grid.locator('td button[data-member=true]').count(), 15)
+  assert.equal(await grid.locator('td button[data-member=false]').count(), 1)
+  await shot('atlas-harbour')
+  const sticky = async () =>
+    page.locator('#directory').evaluate((port) => {
+      const header = port.querySelector('thead th').getBoundingClientRect()
+      return [header.x, header.y]
+    })
+  const pos = await sticky()
+  const shifted = await page.locator('#directory').evaluate((port) => {
+    port.scrollBy(150, 120)
+    return [port.scrollLeft, port.scrollTop]
+  })
+  assert.ok(shifted.every((n) => n > 0))
+  assert.deepEqual(await sticky(), pos)
+  await shot('atlas-harbour-scroll')
+  await page.locator('#scope').selectOption('shared')
+  assert.equal(await grid.locator('tbody tr').count(), 2)
+  await page.locator('#scope').selectOption('multiple')
+  assert.equal(await grid.locator('tbody tr').count(), 1)
+  assert.match(await grid.locator('tbody').innerText(), /沈澄/)
+  await page.locator('#display').selectOption('overview')
+  await page.locator('#scope').selectOption('shared')
+  await shot('atlas-shared')
+  await page.locator('#scope').selectOption('multiple')
+  assert.equal(await page.locator('.dwNetBranch').count(), 1)
+  assert.equal(await page.locator('.dwBranchLabel').count(), 2)
   assert.deepEqual(errors, [])
   console.log(
-    'PASS offline atlas, node drill-down, layout, rotation, time, paging, search and worldlines',
+    'PASS offline atlas, node drill-down, layout, rotation, time, paging, search, worldlines and faction matrices',
     out
   )
 } finally {

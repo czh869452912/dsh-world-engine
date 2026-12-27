@@ -54,6 +54,8 @@
         <select id="display" aria-label="布局方式"></select>
         <button id="mode" aria-label="切换立体和平面布局" aria-pressed="false">3D 星图</button>
         <button id="locate" hidden>◎ 定位</button>
+        <select id="scope" aria-label="筛选本页对象" hidden></select>
+        <button id="labels" aria-pressed="true" hidden>关系名</button>
         <span class="fill"></span>
         <button id="minus" aria-label="缩小图谱">−</button>
         <button id="fit" aria-label="复位视图">适配</button>
@@ -73,6 +75,7 @@
         </button>
       </div>
       <section id="stage" aria-label="交互图谱">
+        <div id="directory" class="dwOverviewPort" hidden></div>
         <div id="dial" class="dwDial" aria-hidden="true" hidden></div>
         <canvas id="stars" aria-hidden="true" hidden></canvas>
         <svg id="chart" aria-label="选择对象或联系" role="group" tabindex="0"></svg>

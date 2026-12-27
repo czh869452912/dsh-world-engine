@@ -2,6 +2,7 @@ import { clamp, svg, layoutMap, renderMap } from './diagram.js'
 import { paintConstellation } from './stars.js'
 import { observation, renderObservation } from './observatory.js'
 import { lineage, renderLineage } from './lineage.js'
+import { makeOverview } from './overview.js'
 
 const point = (e) => ({ x: e.clientX, y: e.clientY })
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y)
@@ -16,6 +17,7 @@ const target = (e) => {
 // never the layout, and a two-finger gesture keeps the touched point fixed.
 export function makeStage($, visit) {
   const chart = $('chart')
+  const table = makeOverview($, visit)
   const canvas = $('stars')
   const scene = svg('g')
   chart.append(scene)
@@ -34,7 +36,8 @@ export function makeStage($, visit) {
     pitch = 0.44,
     x = 0,
     y = 0
-  let auto = true,
+  let tabular = false,
+    auto = true,
     fitAll = false,
     pending,
     dirty = false,
@@ -60,7 +63,7 @@ export function makeStage($, visit) {
         ?.focus({ preventScroll: true })
   }
   function build(same = false) {
-    if (!model?.nodes.length) return
+    if (!model?.nodes.length || tabular) return
     if (display === 'dial' || display === 'lines') {
       layout = model.lines ? lineage(model, width, selected) : observation(model, width)
       dirty = true
@@ -110,7 +113,7 @@ export function makeStage($, visit) {
   }
   function draw() {
     pending = 0
-    if (!model?.nodes.length || !height || !width || quiet) return
+    if (!model?.nodes.length || !height || !width || quiet || tabular) return
     const before = focusTarget(document.activeElement)
     if (depth) {
       const lens = { yaw, pitch, scale }
@@ -287,17 +290,20 @@ export function makeStage($, visit) {
       depth = sky
       display = style
       model = next
+      tabular = table.show(model, depth ? 'sky' : display, continuing)
+      chart.toggleAttribute('hidden', tabular)
       width = chart.clientWidth
       height = chart.clientHeight
       canvas.hidden = $('bearing').hidden = !sky || !model.nodes.length
       $('dial').hidden = sky || display !== 'dial' || !model.nodes.length
-      if (!model.nodes.length) {
+      if (tabular || !model.nodes.length) {
         scene.replaceChildren()
         layout = null
       } else if (depth) {
         scene.removeAttribute('transform')
       } else build(continuing)
-      $('stage').dataset.view = depth ? 'sky' : layout?.view || 'graph'
+      $('stage').dataset.view = depth ? 'sky' : tabular ? display : layout?.view || 'graph'
+      if (tabular) return
       if (!continuing || auto) reset(continuing && fitAll)
       schedule()
     },
@@ -305,6 +311,7 @@ export function makeStage($, visit) {
       selected = node
       picked = edge
       accent = kind
+      if (tabular) return table.select(selected, picked)
       if (model.lines && layout?.active !== (selected >= 0 ? selected : model.hub)) build()
       dirty = reveal = true
       schedule()

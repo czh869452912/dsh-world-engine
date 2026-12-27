@@ -239,6 +239,56 @@ nav button[aria-pressed='true']:enabled {
   width: clamp(84px, 26vw, 165px);
   padding-left: 5px;
 }
+#scope {
+  max-width: 32%;
+  padding: 0 4px;
+}
+#tools:has(#scope:not([hidden])) #display {
+  width: clamp(98px, 28vw, 165px);
+}
+#directory {
+  position: absolute;
+  inset: 0;
+  max-height: none;
+  border-top: none;
+  touch-action: pan-x pan-y;
+}
+#directory .dwNetMatrix .dwNetRef + small {
+  line-height: 42px;
+  margin-inline-start: 5px;
+}
+#directory .dwNetMatrix :is(td, th) > button {
+  min-height: 46px;
+  min-width: 48px;
+}
+#directory .dwNetMatrix th > button {
+  min-height: 80px;
+  max-height: 135px;
+}
+#directory .dwNetMatrix button[data-hot='true'] {
+  box-shadow: inset 3px 0 var(--flare);
+}
+#directory[data-labels='false'] .dwNetMatrix td button span {
+  display: none;
+}
+#directory .dwNetRef button[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--tint);
+}
+#directory .dwNetRef button {
+  padding: 4px;
+  font-size: 14px;
+}
+#directory .dwNetBranches {
+  padding-bottom: max(20px, env(safe-area-inset-bottom));
+}
+#directory .dwBranchLabel {
+  font-size: 13px;
+  padding-inline: 8px;
+}
+#directory .dwNetBranch[data-kind='faction'] .dwBranchTop small {
+  color: var(--org);
+}
 #mode,
 #locate {
   color: var(--accent);
@@ -623,6 +673,9 @@ dialog .line {
   }
   #display {
     width: 79px;
+  }
+  #scope {
+    font-size: 12px;
   }
   #source {
     font-size: 12px;
