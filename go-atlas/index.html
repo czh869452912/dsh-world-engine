@@ -73,6 +73,7 @@
         <button id="objects" aria-label="在本页定位对象" aria-haspopup="dialog">
           <span id="count"></span> ›
         </button>
+        <span id="pan" class="vertical" hidden></span>
       </div>
       <section id="stage" aria-label="交互图谱">
         <div id="directory" class="dwOverviewPort" hidden></div>
@@ -94,6 +95,7 @@
         <section id="detail" aria-label="所选内容" hidden>
           <div class="line">
             <span id="type"></span><strong id="name" aria-live="polite"></strong>
+            <span id="detailScroll" class="vertical" hidden></span>
             <button id="close" aria-label="收起详情">×</button>
           </div>
           <p id="summary"></p>
@@ -119,7 +121,9 @@
     </main>
     <dialog id="menu" aria-labelledby="menuTitle">
       <div class="line">
-        <strong id="menuTitle">显示设置</strong><button id="dismiss" aria-label="关闭">×</button>
+        <strong id="menuTitle">显示设置</strong>
+        <span id="menuScroll" class="vertical" hidden></span>
+        <button id="dismiss" aria-label="关闭">×</button>
       </div>
       <div id="choices"></div>
     </dialog>

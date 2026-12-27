@@ -31,6 +31,8 @@ main {
 }
 main {
   display: flex;
+  margin-top: var(--app-overlap, 0px);
+  height: calc(100dvh - var(--app-overlap, 0px));
   flex-direction: column;
   background: var(--card);
   border-top: 3px solid var(--flare);
@@ -337,6 +339,25 @@ nav button[aria-pressed='true']:enabled {
   padding: 0 var(--side);
   border-bottom: 1px solid var(--edge);
   gap: 4px;
+}
+.vertical {
+  display: inline-flex;
+  gap: 2px;
+}
+.vertical button {
+  padding: 0;
+  font-size: 18px;
+  color: var(--ink);
+  background: var(--wash);
+  height: 40px;
+  line-height: 1;
+}
+#detail:has(#detailScroll:not([hidden])) .line {
+  position: sticky;
+  top: 0;
+  background: var(--card);
+  z-index: 2;
+  gap: 3px;
 }
 #key,
 #contacts {
@@ -761,7 +782,7 @@ dialog .line {
   #actions {
     margin-top: 4px;
   }
-  #legend:has(~ footer #detail:not([hidden])) {
+  #legend:has(#pan[hidden]):has(~ footer #detail:not([hidden])) {
     display: none;
   }
 }
@@ -773,7 +794,7 @@ dialog .line {
     min-height: 180px;
   }
   #guide,
-  #legend {
+  #legend:has(#pan[hidden]) {
     display: none;
   }
 }

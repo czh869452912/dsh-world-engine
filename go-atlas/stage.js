@@ -3,6 +3,7 @@ import { paintConstellation } from './stars.js'
 import { observation, renderObservation } from './observatory.js'
 import { lineage, renderLineage } from './lineage.js'
 import { makeOverview } from './overview.js'
+import { vertical, scrollSteps } from './vertical.js'
 
 const point = (e) => ({ x: e.clientX, y: e.clientY })
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y)
@@ -39,6 +40,7 @@ export function makeStage($, visit) {
   let tabular = false,
     auto = true,
     fitAll = false,
+    actualSize = false,
     pending,
     dirty = false,
     reveal = false,
@@ -48,6 +50,11 @@ export function makeStage($, visit) {
     last,
     hit,
     dragged = false
+  const sync = vertical($('pan'), (direction) => {
+    if (tabular) return scroll(direction)
+    move(0, -direction * (depth ? 28 : Math.max(65, height * 0.62)))
+  })
+  const scroll = scrollSteps($('directory'), sync, '表格', () => tabular)
   const focusTarget = (node) => {
     const item = node.closest?.('[data-node],[data-wire]')
     if (item) return target({ target: item })
@@ -88,19 +95,20 @@ export function makeStage($, visit) {
     width = w
     height = h
     if (changed && !depth) build()
-    if (auto) reset(fitAll)
+    if (auto) reset(fitAll, actualSize)
     reveal = true
     schedule()
   }
-  function reset(entire = false) {
+  function reset(entire = false, actual = false) {
     auto = true
     fitAll = entire
+    actualSize = actual
     x = y = yaw = 0
     pitch = height > width * 0.94 ? 0.83 : 0.44
     const b = !depth && layout?.bounds
     const field = b || layout?.field
     fit = !depth && field ? Math.min((width - 8) / field.w, (height - 8) / field.h, b ? 1 : 1.65) : 1
-    scale = depth ? 1 : entire ? fit : Math.max(b ? 0.8 : display === 'dial' ? 0.75 : 0.9, fit)
+    scale = depth || actual ? 1 : entire ? fit : Math.max(b ? 0.8 : display === 'dial' ? 0.75 : 0.9, fit)
     if (b) {
       x = b.x * scale
       y = b.y * scale
@@ -122,6 +130,7 @@ export function makeStage($, visit) {
     if (depth) {
       const lens = { yaw, pitch, scale }
       paintConstellation(canvas, scene, model, lens, selected, picked)
+      sync(pitch < 1.52, pitch > -1.52, '', true)
       $('bearing').textContent =
         'AZ ' +
         Math.round((360 + (((yaw * 180) / Math.PI) % 360)) % 360) +
@@ -157,6 +166,9 @@ export function makeStage($, visit) {
       }
       x = clamp(x, -boundX, boundX)
       y = clamp(y, -boundY, boundY)
+      const tall = (layout.bounds || field).h * scale > height + 1
+      // The extra 12px at either end is drag padding, not another row.
+      sync(tall && y + 12 < boundY, tall && y - 12 > -boundY)
       if (display === 'dial') {
         const dial = $('dial')
         dial.style.width = (layout.portrait ? 183 : 247) * scale + 'px'
@@ -301,6 +313,7 @@ export function makeStage($, visit) {
       canvas.hidden = $('bearing').hidden = !sky || !model.nodes.length
       $('dial').hidden = sky || display !== 'dial' || !model.nodes.length
       if (tabular || !model.nodes.length) {
+        sync(false, false)
         scene.replaceChildren()
         layout = null
       } else if (depth) {
@@ -308,7 +321,7 @@ export function makeStage($, visit) {
       } else build(continuing)
       $('stage').dataset.view = depth ? 'sky' : tabular ? display : layout?.view || 'graph'
       if (tabular) return
-      if (!continuing || auto) reset(continuing && fitAll)
+      if (!continuing || auto) reset(continuing && fitAll, continuing && actualSize)
       schedule()
     },
     select(node, edge, kind) {
@@ -320,16 +333,9 @@ export function makeStage($, visit) {
       dirty = reveal = true
       schedule()
     },
-    locate() {
-      reset()
-      // "适配" shows the family. "定位" restores readable type even
-      // when a tall tree is squeezed above the phone's detail sheet.
-      if (model.lines && layout?.bounds) {
-        scale = 1
-        x = layout.bounds.x
-        y = layout.bounds.y
-      }
-    },
+    // "定位" restores the original size, even if showing the vertical
+    // controls resizes the stage above the phone's detail sheet.
+    locate: () => reset(false, true),
     fit: () => reset(true),
     quiet(value) {
       quiet = value

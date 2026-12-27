@@ -70,6 +70,8 @@ try {
   db.record(book, 'author', '面板送审', undefined, request)
   const page = await browser.newPage({
     viewport: { width: 390, height: 754 },
+    screen: { width: 390, height: 844 },
+    userAgent: 'Mozilla/5.0 (Linux; Android 15; wv) AppleWebKit/537.36 Mobile Safari/537.36',
     hasTouch: true,
     locale: 'zh-CN'
   })
@@ -147,6 +149,26 @@ try {
   await selectSource('canon')
   assert.equal(data.source, 'canon')
   await shot('atlas-light')
+  // A vertical gesture may grow the native WebView under the DSH Go bar.
+  const size = await page.context().newCDPSession(page)
+  const resizeHost = (height) =>
+    size.send('Emulation.setDeviceMetricsOverride', {
+      width: 390,
+      height,
+      deviceScaleFactor: 1,
+      mobile: false,
+      screenWidth: 390,
+      screenHeight: 844
+    })
+  await resizeHost(834)
+  await page.waitForFunction(() => document.querySelector('main').getBoundingClientRect().top === 80)
+  assert.equal((await page.locator('main').boundingBox()).height, 754)
+  await resizeHost(520)
+  await page.waitForFunction(() => document.querySelector('main').getBoundingClientRect().height === 520)
+  await resizeHost(754)
+  await page.waitForFunction(() => document.querySelector('main').getBoundingClientRect().height === 754)
+  await size.detach()
+  await page.setViewportSize({ width: 390, height: 754 })
   const bar = page.locator('#time')
   await bar.press('ArrowLeft')
   await page.locator('#latest[data-staged]').waitFor()
@@ -373,6 +395,17 @@ try {
   )
   await page.locator('#theme').tap()
   await shot('atlas-orbit-night')
+  const initialBearing = await page.locator('#bearing').textContent()
+  await page.getByRole('button', { name: '降低星图仰角' }).tap()
+  await page.waitForFunction(
+    (initial) => document.getElementById('bearing').textContent !== initial,
+    initialBearing
+  )
+  await page.getByRole('button', { name: '抬高星图仰角' }).tap()
+  await page.waitForFunction(
+    (initial) => document.getElementById('bearing').textContent === initial,
+    initialBearing
+  )
   assert.match(
     await page
       .locator('#chart .skyLabel')
@@ -557,6 +590,12 @@ try {
   await page.evaluate((data) => window.fixturePatch({ data }), data)
   await page.waitForSelector('#stage[data-view="factions"]')
   await shot('atlas-dense')
+  const stepDown = page.getByRole('button', { name: '图谱向下翻' })
+  assert.ok(await page.getByRole('button', { name: '图谱向上翻' }).isDisabled())
+  await stepDown.tap()
+  await page.waitForFunction(() => document.querySelector('#pan button:last-child').disabled)
+  await shot('atlas-dense-lower')
+  await page.getByRole('button', { name: '图谱向上翻' }).tap()
   assert.equal(await page.locator('#clock').isVisible(), false)
   const top = await page.locator('#chart').boundingBox()
   assert.ok((await page.locator('#chart [data-box=faction]').first().boundingBox()).y >= top.y)
@@ -575,6 +614,10 @@ try {
       return [header.x, header.y]
     })
   const pos = await sticky()
+  await page.getByRole('button', { name: '表格向下翻' }).tap()
+  assert.ok(await page.locator('#directory').evaluate((port) => port.scrollTop > 0))
+  assert.deepEqual(await sticky(), pos)
+  await page.getByRole('button', { name: '表格向上翻' }).tap()
   const shifted = await page.locator('#directory').evaluate((port) => {
     port.scrollBy(150, 120)
     return [port.scrollLeft, port.scrollTop]
@@ -604,6 +647,9 @@ try {
     }[id]
     if (id === 'people') {
       await shot('atlas-filter')
+      await page.getByRole('button', { name: '菜单向下翻' }).tap()
+      assert.ok(await page.locator('#menu').evaluate((port) => port.scrollTop > 0))
+      await page.getByRole('button', { name: '菜单向上翻' }).tap()
       await page.waitForTimeout(1600)
     }
     await page.locator('#choices').getByRole('button', { name: label, exact: true }).tap()

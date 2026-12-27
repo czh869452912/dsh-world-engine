@@ -4,6 +4,7 @@ import { kinds, toneOf } from '../src/client/wireLegend.js'
 import { networkModel, color, glyph, wireName } from './diagram.js'
 import { makeStage } from './stage.js'
 import { versionName, renderRuler } from './lineage.js'
+import { preserveTop, verticalList } from './vertical.js'
 
 const $ = (id) => document.getElementById(id)
 const host = window.dshCanvas
@@ -29,6 +30,9 @@ function subsetTitle(id) {
 }
 const table = () => !depth && (display === 'overview' || display === 'matrix')
 const onDial = () => model.events && !depth && display !== 'graph'
+preserveTop()
+verticalList($('menu'), $('menuScroll'), '菜单')
+verticalList($('detail'), $('detailScroll'), '详情')
 const stage = makeStage($, visit)
 let data = { nodes: [], edges: [] },
   model = networkModel(data)
