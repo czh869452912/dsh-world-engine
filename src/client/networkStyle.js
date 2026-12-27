@@ -1,3 +1,7 @@
+export const wirePalette = `
+.dwNetwork{--item-ink:#97520a;--site-ink:#425ba0;--state-ink:#00704e}
+[data-mode=night] .dwNetwork{--item-ink:#f5b986;--site-ink:#afbaff;--state-ink:#78d7ad}
+`
 export const networkStyle = `
 .dwTerminal .dwNetwork{margin:12px 0;background:var(--card);color:var(--ink);border:1px solid var(--edge);font:14px/1.6 system-ui;min-width:0;overflow:hidden;box-shadow:inset 0 3px var(--flare);clip-path:polygon(0 0,calc(100% - 12px) 0,100% 12px,100% 100%,0 100%)}
 .dwTerminal .dwNetwork :is(.dwNetHead,.dwNetControls,.dwNetLegend,.dwNetTime){display:flex;gap:6px;align-items:center;padding:9px 12px;flex-wrap:wrap}
@@ -151,8 +155,7 @@ export const networkStyle = `
 .dwNetGrid[data-compound=true][data-side=false] .dwNetInspect{contain:none;min-height:0;display:block;border-left:0}
 .dwNetGrid[data-compound=true][data-side=false] .dwNetRows{max-height:230px;overflow:auto}
 .dwFrameZoom{display:flex;gap:4px;flex-wrap:wrap;align-items:center;margin-left:auto}
-.dwNetwork{--item-ink:#97520a;--site-ink:#425ba0;--state-ink:#00704e}
-[data-mode=night] .dwNetwork{--item-ink:#f5b986;--site-ink:#afbaff;--state-ink:#78d7ad}
+${wirePalette}
 .dwFrameKey{display:flex;align-items:center;flex-wrap:wrap;gap:2px 5px;padding:5px 12px;font-size:12px;border-top:1px solid var(--edge)}
 .dwFrameKey b{color:var(--mute);font-weight:500}
 .dwe.dwTerminal .dwNetwork .dwFrameKey button{display:flex;align-items:center;gap:5px;font-weight:600;font-size:12px;

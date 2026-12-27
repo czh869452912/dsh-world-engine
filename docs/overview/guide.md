@@ -47,4 +47,4 @@ npm run demo
 
 `src/engine` 保存纯领域逻辑，`src/dsh` 负责官方插件，`src/project` 管理项目存储和版本，`src/client` 提供原生 Web 面板，`src/studio` 是工作台，`src/atlas` 是离线样例。浏览器验收运行 `npm run test:studio` 与 `npm run test:native`。
 
-`src/dsh/go` 为 DSH Go 生成原生页面、对话入口和画布数据。`go-atlas` 提供画布静态资源。按 [Go 开发验证](dsh-go.md#开发验证)准备桥接后，运行 `npm run test:go`。单独验证离线画布可运行 `npm run test:go:atlas`。
+`src/dsh/go` 为 DSH Go 生成原生页面、对话入口和画布数据。`go-atlas` 是画布源码，构建时与工作台共用的模块一起打包到 `dist/go-atlas`。按 [Go 开发验证](dsh-go.md#开发验证)准备桥接后，运行 `npm run test:go`。单独验证离线画布可运行 `npm run test:go:atlas`。

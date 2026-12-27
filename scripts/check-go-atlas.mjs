@@ -13,7 +13,7 @@ import { pact } from '../dist/sample/pact.js'
 // navigation through the real host-side projector, without network or a model.
 const out = process.env.WORLD_GO_CAPTURE || mkdtempSync(join(tmpdir(), 'world-go-atlas-'))
 mkdirSync(out, { recursive: true })
-const link = pathToFileURL(resolve('go-atlas/index.html')).href
+const link = pathToFileURL(resolve('dist/go-atlas/index.html')).href
 const browser = await chromium.launch({ channel: process.env.CHANNEL || 'chrome' })
 const db = new Library(':memory:')
 try {

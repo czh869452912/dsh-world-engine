@@ -62,9 +62,9 @@ for (const path of [
   'dist/dsh/go/index.js',
   'dist/dsh/go/thumbnailWorker.js',
   'docs/overview/dsh-go.md',
-  'go-atlas/index.html',
-  'go-atlas/atlas.css',
-  'go-atlas/atlas.js',
+  'dist/go-atlas/index.html',
+  'dist/go-atlas/atlas.css',
+  'dist/go-atlas/atlas.js',
   'LICENSE',
   'locale/en.json',
   'locale/zh.json'
