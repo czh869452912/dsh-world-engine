@@ -31,7 +31,7 @@ import {
   type Effect
 } from './ui.js'
 import { desk } from './desk.js'
-import { lineageData } from './lineage.js'
+import { lineageData, rulerSize, type Ruler } from './lineage.js'
 
 const layers = { relations: '关系', groups: '势力', events: '事件', all: '全部' }
 const subsets = ['all', 'linked', 'groups', 'members', 'kind:member', 'kind:contact', 'settings', 'hints']
@@ -516,6 +516,8 @@ type Options = Filter & {
   origin?: Origin
   changes?: boolean
   lineage?: boolean
+  trace?: string
+  rulerOffset?: number
   pin?: AtlasPin
 }
 function selectedOrigin(s: Desk, { source, origin }: Options): Origin | undefined {
@@ -724,6 +726,7 @@ export class AtlasFeed {
   private options: Options = {}
   private through = 0
   private comparable = false
+  private ruler?: Ruler
   constructor(private emit: (data: object | null) => void) {}
   clear() {
     this.id = undefined
@@ -731,6 +734,7 @@ export class AtlasFeed {
     this.stamp = this.tick = this.ticket = ''
     this.refs = []
     this.pairs = []
+    this.ruler = undefined
     this.keys = []
     this.options = {}
     this.emit({ empty: '请在「世界创作」主会话中打开图谱。' })
@@ -746,6 +750,7 @@ export class AtlasFeed {
       delete this.options.changes
     }
     if ('layer' in data && data.layer === 'lines') this.options.offset = data.offset
+    this.ruler = 'ruler' in data ? data.ruler : undefined
     this.comparable = 'comparison' in data && !!data.comparison
     this.pairs =
       'edges' in data && data.edges && (data.layer === 'relations' || data.layer === 'groups')
@@ -815,6 +820,8 @@ export class AtlasFeed {
     const reset = () => {
       this.options.offset = 0
       delete this.options.ref
+      delete this.options.trace
+      delete this.options.rulerOffset
     }
     const { op, index, layer, query, at, source } = value
     const relations = !this.options.layer || ['relations', 'groups'].includes(this.options.layer)
@@ -833,11 +840,30 @@ export class AtlasFeed {
       delete this.options.changes
       delete this.options.mentions
       delete this.options.subset
+    } else if (this.options.lineage && (op === 'trace' || op === 'earlierTicks' || op === 'laterTicks')) {
+      if (typeof index !== 'number' || !Number.isSafeInteger(index) || !this.refs[index]) return
+      if (op === 'trace') {
+        delete this.options.rulerOffset
+      } else {
+        const ruler = this.ruler
+        if (!ruler || ruler.index !== index) return
+        const next = ruler.offset + (op === 'earlierTicks' ? -rulerSize : rulerSize)
+        if (next < 0 || next >= ruler.total) return
+        this.options.rulerOffset = next
+      }
+      this.options.trace = this.refs[index]
     } else if (this.options.lineage && (op === 'open' || op === 'snapshot')) {
       if (typeof index !== 'number' || !Number.isSafeInteger(index) || !this.refs[index]) return
       const version = this.refs[index]
       if (op === 'open') return { kind: 'version', source: version }
-      this.options = { source: 'picked', origin: { version }, layer: 'relations', pin: this.options.pin }
+      const { moment } = value
+      let at: number | undefined
+      if (moment !== undefined) {
+        if (this.ruler?.index !== index || typeof moment !== 'number' || !Number.isSafeInteger(moment)) return
+        at = this.ruler.ticks[moment]?.at
+        if (at === undefined) return
+      }
+      this.options = { source: 'picked', origin: { version }, layer: 'relations', at, pin: this.options.pin }
     } else if (
       this.options.lineage &&
       (typeof op !== 'string' || !['search', 'next', 'prev', 'overview'].includes(op))
@@ -943,6 +969,8 @@ export class AtlasFeed {
       reset()
       this.options.query = clip(query.trim(), 60)
     } else if (op === 'next' || op === 'prev') {
+      delete this.options.trace
+      delete this.options.rulerOffset
       this.options.offset = Math.max(0, (this.options.offset ?? 0) + (op === 'next' ? limit : -limit))
     } else if (op === 'overview') {
       reset()

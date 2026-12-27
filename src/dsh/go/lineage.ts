@@ -1,6 +1,32 @@
 import { clip, type Desk } from './ui.js'
+import { deliveries } from '../../knowledge/trajectory.js'
+import type { View } from '../../knowledge/graph.js'
+import { assessAnchors } from '../../project/anchors.js'
 
 const kind = { fork: '分岔', trial: '试演', parallel: '共同章节', meeting: '交汇' }
+
+type Moment = { at: number; events: number; receipts: number; anchors: number }
+export type Ruler = { index: number; ticks: Moment[]; offset: number; total: number }
+export const rulerSize = 24
+
+// The lanes are a parent graph. This separate axis follows the actual
+// story clock of just one visible edition and carries no manuscript text.
+function timeRuler(view: View, index: number, start?: number): Ruler {
+  const moments = new Map<number, Moment>()
+  function add(at: number, key: Exclude<keyof Moment, 'at'>) {
+    if (at < 0 || at > view.through) return
+    const m = moments.get(at) ?? { at, events: 0, receipts: 0, anchors: 0 }
+    m[key]++
+    moments.set(at, m)
+  }
+  for (const e of view.events) add(e.at, 'events')
+  for (const r of deliveries(view)) add(r.at, 'receipts')
+  for (const a of assessAnchors(view)) add(a.when ?? a.end, 'anchors')
+  const all = [...moments.values()].sort((a, b) => a.at - b.at)
+  const last = Math.floor(Math.max(0, all.length - 1) / rulerSize) * rulerSize
+  const offset = Math.max(0, Math.min(start ?? 0, last))
+  return { index, offset, total: all.length, ticks: all.slice(offset, offset + rulerSize) }
+}
 
 // The canvas receives only visible, accepted versions of this family. Branch
 // keys, request ids, transfer notes and private draft references stay in DSH.
@@ -8,7 +34,7 @@ export function lineageData(
   s: Desk,
   ticket: string,
   limit: number,
-  filter: { query?: string; offset?: number },
+  filter: { query?: string; offset?: number; trace?: string; rulerOffset?: number },
   picked?: string
 ) {
   const lines = s.book ? s.db.lines(s.book) : []
@@ -70,6 +96,17 @@ export function lineageData(
       omitted: parents.length - from.length
     }
   })
+  const traced = filter.trace ? refs.indexOf(filter.trace) : -1
+  const cursor = traced >= 0 ? traced : nodes.findIndex((n) => !n.context && n.active)
+  const selected = cursor >= 0 ? cursor : nodes.findIndex((n) => !n.context)
+  const ruler =
+    selected >= 0 && s.book
+      ? timeRuler(
+          s.db.ancestor(s.book, refs[selected]),
+          selected,
+          traced >= 0 ? filter.rulerOffset : undefined
+        )
+      : undefined
   const data = {
     ticket,
     title: clip(s.title, 32),
@@ -82,6 +119,7 @@ export function lineageData(
     total: matches.length,
     limit,
     lineCount: lines.length,
+    ruler,
     nodes,
     edges: [],
     empty: nodes.length ? undefined : query ? '没有匹配的世界线或版本。' : '采纳首稿后可查看版本谱系。'

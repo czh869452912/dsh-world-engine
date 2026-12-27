@@ -118,6 +118,83 @@ test('Go traces forks, meetings and joint chapters by page indices and never swi
   assert.equal(db.bound('a'), book)
 })
 
+test('The story ruler counts simultaneous events, arrivals and anchors within one visible edition', (t) => {
+  const p = blank('传信')
+  p.domains = { 回信: ['未寄', '已寄'] }
+  p.actions = [
+    {
+      id: 'letter',
+      actor: '林远',
+      at: 3,
+      sets: { 回信: '已寄' },
+      messages: [
+        { to: '时宁', via: '未公开的书信', delay: 2, believes: { 回信: '已寄' } },
+        { to: '叶舟', via: '另一封信', delay: 2, believes: { 回信: '已寄' } },
+        { to: '林岚', via: '尚未送达', delay: 4, believes: { 回信: '已寄' } }
+      ]
+    }
+  ]
+  p.horizon = 5
+  p.storyAnchors = [
+    {
+      id: 'posted',
+      title: '寄出',
+      strength: 'locked',
+      condition: { kind: 'event', event: 'letter', before: 5 }
+    }
+  ]
+  const { db, book, head, start, act, frame } = history(t, p)
+  db.publishLines('a', book, [
+    {
+      name: '三天后',
+      project: { ...head.project, horizon: 8 },
+      origin: { kind: 'fork', parents: [head.request] }
+    }
+  ])
+  start()
+  assert.deepEqual(frame().ruler.ticks, [
+    { at: 3, events: 1, receipts: 0, anchors: 1 },
+    { at: 5, events: 0, receipts: 2, anchors: 0 }
+  ])
+  assert.doesNotMatch(JSON.stringify(frame()), /传信者|未公开的书信|另一封信|尚未送达|寄出|letter/)
+  const original = frame().ticket
+  assert.equal(act('snapshot', { index: 1, moment: 0 }), undefined)
+  assert.equal(act('trace', { index: -1 }), undefined)
+  assert.equal(act('trace', { index: 500 }), undefined)
+  assert.deepEqual(act('trace', { index: 1 }), [])
+  assert.equal(frame().ruler.index, 1)
+  assert.deepEqual(frame().ruler.ticks.at(-1), { at: 7, events: 0, receipts: 1, anchors: 0 })
+  assert.equal(act('snapshot', { ticket: original, index: 1, moment: 1 }), undefined)
+  assert.equal(act('snapshot', { index: 1, moment: 77 }), undefined)
+  assert.deepEqual(act('snapshot', { index: 1, moment: 1, at: 0 }), [])
+  assert.equal(frame().branch, '三天后')
+  assert.equal(frame().at, 5)
+  assert.equal(frame().pinned, true)
+  assert.equal(frame().readOnly, true)
+  assert.equal(db.bound('a'), book)
+})
+
+test('A long version pages story ticks separately from the version list', (t) => {
+  const p = blank('航行')
+  p.horizon = 101
+  p.actions = Array.from({ length: 101 }, (_, i) => ({ id: 'p' + i, at: i + 1, actor: '林远', sets: {} }))
+  const { start, act, frame } = history(t, p)
+  start()
+  assert.equal(frame().ruler.total, 101)
+  assert.equal(frame().ruler.ticks.length, 24)
+  assert.equal(act('earlierTicks', { index: 0 }), undefined)
+  assert.equal(act('laterTicks', { index: 1 }), undefined)
+  for (let i = 0; i < 4; i++) assert.deepEqual(act('laterTicks', { index: 0 }), [])
+  assert.equal(frame().ruler.ticks[0].at, 97)
+  assert.equal(frame().ruler.ticks.at(-1).at, 101)
+  assert.equal(frame().offset, 0)
+  assert.equal(act('laterTicks', { index: 0 }), undefined)
+  assert.deepEqual(act('earlierTicks', { index: 0 }), [])
+  assert.equal(frame().ruler.ticks.at(-1).at, 96)
+  assert.deepEqual(act('overview'), [])
+  assert.equal(frame().ruler.ticks[0].at, 1)
+})
+
 test('Go opens at the current edition and keeps the previous page parent addressable', (t) => {
   const { db, book, head, start, frame, act } = history(t, blank('初稿'))
   for (let i = 1; i <= 24; i++) {

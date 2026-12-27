@@ -1,9 +1,20 @@
 import { eventScenes, sceneHeadline, sceneSummary } from './eventScenes.js'
-import { graph } from './graph.js'
+import { graph, type View } from './graph.js'
 import { network } from './network.js'
 import { storyTracks } from '../project/threads.js'
 import { assessAnchors, conditionLabel } from '../project/anchors.js'
 import type { Library } from '../project/store.js'
+
+// Both the detailed Web track and the compact Go ruler mark the arrival,
+// including simultaneous deliveries, only after it actually occurred.
+export function* deliveries(view: Pick<View, 'events' | 'through'>) {
+  for (const e of view.events) {
+    for (const [i, message] of e.messages.entries()) {
+      const at = e.at + (message.delay ?? 0)
+      if (at <= view.through) yield { source: e.id, i, at, message }
+    }
+  }
+}
 
 // Author map. Read one pinned snapshot, never the mutable head of another line.
 export function trajectory(db: Library, book: string, request: string) {
@@ -74,25 +85,17 @@ export function trajectory(db: Library, book: string, request: string) {
     }
   })
   const names = new Map(entities.map((e) => [e.ref, e.title]))
-  const receipts = view.events.flatMap((e) =>
-    e.messages.flatMap((m, i) => {
-      const at = e.at + (m.delay ?? 0)
-      if (at > view.through) return []
-      return [
-        {
-          id: e.id + '#' + i,
-          source: e.id,
-          at,
-          title: m.via,
-          actor: m.to,
-          recipient: names.get('character:' + m.to) ?? m.to,
-          detail: m.memory?.note ?? m.fragment?.detail,
-          refs: ['character:' + m.to],
-          sets: m.believes
-        }
-      ]
-    })
-  )
+  const receipts = Array.from(deliveries(view), ({ source, i, at, message: m }) => ({
+    id: source + '#' + i,
+    source,
+    at,
+    title: m.via,
+    actor: m.to,
+    recipient: names.get('character:' + m.to) ?? m.to,
+    detail: m.memory?.note ?? m.fragment?.detail,
+    refs: ['character:' + m.to],
+    sets: m.believes
+  }))
   const anchors = assessAnchors(view).map((a, i) => ({
     ...a,
     condition: conditionLabel(view.project.storyAnchors![i])
