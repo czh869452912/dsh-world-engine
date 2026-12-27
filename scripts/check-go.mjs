@@ -555,6 +555,22 @@ try {
   assert.match(comparison, /沙子被照得雪白/)
   assert.match(comparison, /北风吹来/)
   console.log('PASS changed scene and exact before/after passage in a 1000-scene proposal')
+  send({ t: 'sub', sub: 'replay', pkg, id: 'world-atlas', scope: { sessionId: long } })
+  const frameAt = (at) =>
+    waitFor(() => received.find((m) => m.sub === 'replay' && m.data?.at === at)?.data)
+  const end = await frameAt(1000)
+  const playback = (op, ticket) =>
+    invoke(long, { action: 'explore', value: { op, ticket }, stream: welcome.conn }, 'world-atlas', 'canvas')
+  assert.deepEqual(await playback('play', end.ticket), [])
+  for (const at of [0, 1, 2]) {
+    const tick = await frameAt(at)
+    assert.equal(tick.playing, true)
+    assert.ok(Buffer.byteLength(JSON.stringify(tick)) < 32768)
+  }
+  assert.deepEqual(await playback('pause', (await frameAt(2)).ticket), [])
+  await delay(1250)
+  assert.ok(!received.some((m) => m.sub === 'replay' && m.data?.at === 3))
+  console.log('PASS one play gesture streams successive story ticks and pauses on the 1000-scene book')
 } finally {
   db?.close()
   socket?.close()

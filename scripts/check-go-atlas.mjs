@@ -88,7 +88,7 @@ try {
   feed.update(session, db)
   await page.exposeFunction('mapTap', (payload) => {
     last = feed.handle(desk(db, session), payload)
-    return { data, update: !last?.kind }
+    return { data, update: !last?.kind && payload.op !== 'pause' }
   })
   await page.addInitScript((initial) => {
     let init, patch
@@ -206,6 +206,16 @@ try {
   await page.waitForSelector('#review[hidden]', { state: 'attached' })
   await page.locator('#play').tap()
   await page.waitForFunction(() => document.getElementById('now').textContent === 'T0')
+  // The Go gesture expires while frames continue on the read subscription.
+  for (let i = 0; i < 2; i++) {
+    const next = data.nextAt
+    await page.waitForTimeout(920)
+    feed.update(session, db)
+    await page.evaluate((data) => window.fixturePatch({ data }), data)
+    assert.equal(await page.locator('#now').textContent(), 'T' + next)
+    assert.equal(await page.locator('#play').getAttribute('aria-pressed'), 'true')
+    assert.equal(await page.locator('#error').isVisible(), false)
+  }
   await page.locator('#play').tap()
   assert.equal(await page.locator('#play').getAttribute('aria-pressed'), 'false')
   await page.locator('#latest').tap()
@@ -468,7 +478,8 @@ try {
   await page.waitForFunction(
     () =>
       document.getElementById('ruler').getAttribute('aria-label')?.includes('两封情书') &&
-      document.querySelector('#ruler .dwMoment')
+      document.querySelector('#ruler .dwMoment') &&
+      document.querySelector('#chart [data-rail]')
   )
   assert.equal(await page.locator('#contacts button').count(), 2)
   assert.equal(await page.locator('#chart [data-rail]').count(), 3)

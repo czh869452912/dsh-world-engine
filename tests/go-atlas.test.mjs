@@ -7,6 +7,59 @@ import { desk } from '../dist/dsh/go/desk.js'
 import { atlasData, AtlasFeed } from '../dist/dsh/go/atlas.js'
 import { fixture, compactCalls, manuscript, findAction } from './go-fixture.mjs'
 
+test('One gesture replays only the authorized subscription and pauses on change, end or disposal', (t) => {
+  const { db } = fixture(t)
+  db.createBound('a', pact('海雾'))
+  db.createBound('b', pact('群岛'))
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  const frames = []
+  const feed = new AtlasFeed((data) => frames.push(data))
+  const data = () => frames.at(-1)
+  const step = (session = 'a') => {
+    t.mock.timers.tick(950)
+    feed.update(session, db)
+  }
+  const act = (op, values = {}) => feed.handle(desk(db, 'a'), { op, ticket: data().ticket, ...values })
+  step()
+  assert.equal(data().at, 5)
+  assert.deepEqual(act('play', { at: 999 }), [])
+  assert.equal(data().at, 0)
+  assert.equal(data().playing, true)
+  const start = data().ticket
+  feed.update('a', db)
+  assert.equal(data().ticket, start)
+  step()
+  assert.ok(data().at > 0)
+  const midway = data().at
+  assert.equal(act('pause', { ticket: start }), undefined)
+  assert.deepEqual(act('pause'), [])
+  step()
+  assert.equal(data().at, midway)
+  act('play')
+  while (data().playing && frames.length < 16) step()
+  assert.equal(data().at, 5)
+  assert.equal(data().playing, undefined)
+  const end = data().ticket
+  step()
+  assert.equal(data().ticket, end)
+  act('play')
+  act('time', { at: 2 })
+  step()
+  assert.equal(data().at, 2)
+  act('play')
+  step('b')
+  assert.equal(data().title, '群岛')
+  assert.equal(data().playing, undefined)
+  assert.equal(data().at, 5)
+  step()
+  act('play')
+  feed.update(undefined, db)
+  assert.equal(data().nodes, undefined)
+  step()
+  assert.equal(data().at, 5)
+  assert.equal(data().playing, undefined)
+})
+
 test('Go pins the shown tick and edition, including through a source switch and a native link drill-down', (t) => {
   const { db, handlers, scope, text, tap } = fixture(t, ['canvas'])
   db.createBound('a', pact('渡口'))

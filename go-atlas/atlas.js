@@ -39,7 +39,6 @@ let selected = -1,
   depth = false
 let errorTimer,
   playing = false,
-  playTimer,
   pending = false,
   lastOp
 const system = matchMedia('(prefers-color-scheme: dark)')
@@ -64,20 +63,16 @@ function inform(message) {
   errorTimer = setTimeout(() => ($('error').hidden = true), 2500)
 }
 function play(yes) {
-  clearTimeout(playTimer)
   playing = yes
   $('play').textContent = yes ? '暂停' : '回放'
   $('play').setAttribute('aria-pressed', String(yes))
-  if (yes)
-    playTimer = setTimeout(() => {
-      if (!playing) return
-      if (pending) return play(true)
-      send('time', { at: data.at < data.through ? data.nextAt : 0 }, true)
-    }, 920)
 }
-async function send(op, extra = {}, tick = false) {
-  if (!tick) play(false)
+function pause() {
+  if (playing) send('pause')
+}
+async function send(op, extra = {}) {
   if (!host || !data.ticket || pending) return
+  play(false)
   pending = true
   lastOp = op
   try {
@@ -194,7 +189,7 @@ function inspect() {
   contacts.scrollLeft = 0
 }
 function choose(i = -1, edge) {
-  play(false)
+  pause()
   if (onDial() && i >= 0 && model.hub !== i) return observe(i)
   selected = i
   picked = edge
@@ -203,7 +198,7 @@ function choose(i = -1, edge) {
   if (model.lines && i >= 0 && i !== data.ruler?.index) send('trace', { index: i })
 }
 function observe(i) {
-  play(false)
+  pause()
   model.hub = i
   selected = -1
   picked = undefined
@@ -431,12 +426,12 @@ function show(frame) {
       ? data.offset + 1 + '–' + Math.min(data.offset + data.limit, data.total) + ' / ' + data.total
       : (data.total || 0) + (data.focus ? ' 个对象' : ' 项匹配'))
   lastOp = null
-  play(playing && data.through > at)
+  play(!!data.playing)
   draw(same)
 }
 
 function menu(title) {
-  play(false)
+  pause()
   const choices = $('choices')
   choices.replaceChildren()
   $('menuTitle').textContent = title
@@ -548,7 +543,7 @@ $('more').onclick = () => {
 }
 $('dismiss').onclick = () => $('menu').close()
 function enlarge(expanded) {
-  play(false)
+  pause()
   search(false)
   root.toggleAttribute('data-expanded', expanded)
   $('expand').setAttribute('aria-pressed', String(expanded))
@@ -617,7 +612,10 @@ $('latest').onclick = () => {
   if (pendingAt != null) send('time', { at: Number(pendingAt) })
   else send('latest')
 }
-$('time').onpointerdown = () => (sliderDown = performance.now())
+$('time').onpointerdown = () => {
+  sliderDown = performance.now()
+  pause()
+}
 $('time').oninput = (e) => {
   play(false)
   $('now').textContent = 'T' + e.target.value
@@ -625,13 +623,13 @@ $('time').oninput = (e) => {
 $('time').onchange = (e) => {
   const at = Number(e.target.value)
   // DSH Go's 1500 ms gesture window starts on pointer down, not release.
-  if (sliderDown == null || performance.now() - sliderDown > 1350) stageTime(at)
+  if (pending || sliderDown == null || performance.now() - sliderDown > 1350) stageTime(at)
   else send('time', { at })
   sliderDown = undefined
 }
 $('earlier').onclick = () => send('time', { at: data.at - 1 })
 $('later').onclick = () => send('time', { at: data.at + 1 })
-$('play').onclick = () => play(!playing)
+$('play').onclick = () => send(playing ? 'pause' : 'play')
 for (const b of document.querySelectorAll('[data-layer]'))
   b.onclick = () => send('layer', { layer: b.dataset.layer })
 function search(visible) {
@@ -640,7 +638,10 @@ function search(visible) {
   if (visible) $('term').focus()
   else $('term').blur()
 }
-$('searchToggle').onclick = () => search($('searchbar').hidden)
+$('searchToggle').onclick = () => {
+  pause()
+  search($('searchbar').hidden)
+}
 $('searchbar').onsubmit = (e) => {
   e.preventDefault()
   search(false)
@@ -649,7 +650,6 @@ $('searchbar').onsubmit = (e) => {
 if (!host) $('empty').textContent = '请在 DSH Go 的世界创作会话中打开图谱。'
 else {
   host.onQuiet(({ hidden }) => {
-    if (hidden) play(false)
     stage.quiet(hidden)
   })
   host.onInit(show)

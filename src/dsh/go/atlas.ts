@@ -725,6 +725,9 @@ export class AtlasFeed {
   private serial = 0
   private options: Options = {}
   private through = 0
+  private nextAt = 0
+  private playing = false
+  private due = 0
   private comparable = false
   private ruler?: Ruler
   constructor(private emit: (data: object | null) => void) {}
@@ -737,12 +740,13 @@ export class AtlasFeed {
     this.ruler = undefined
     this.keys = []
     this.options = {}
+    this.playing = false
     this.emit({ empty: '请在「世界创作」主会话中打开图谱。' })
   }
   private version(s: Desk) {
     return JSON.stringify([s.book, s.base, s.title, s.branch, s.pending.map((x) => x.request), s.draft])
   }
-  private render(s: Desk) {
+  private render(s: Desk, replay = false) {
     const { data, refs } = atlasData(s, this.options)
     this.ticket = data.ticket
     if ('expiredPin' in data && data.expiredPin) {
@@ -762,7 +766,11 @@ export class AtlasFeed {
     this.keys = refs.map((ref) => previous.get(ref) ?? ++this.serial)
     this.refs = refs
     this.through = 'through' in data ? (data.through ?? 0) : 0
-    this.emit({ ...data, keys: this.keys })
+    const at = 'at' in data ? data.at : undefined
+    this.nextAt = at !== undefined && at < this.through && 'nextAt' in data ? (data.nextAt ?? 0) : 0
+    this.playing = replay && at !== undefined && this.nextAt > at
+    if (this.playing) this.due = Date.now() + 700
+    this.emit({ ...data, keys: this.keys, ...(this.playing && { playing: true }) })
   }
   private start(page: AtlasPage): Options {
     const { origin, layer, at, query, ref, mentions, lineage } = page
@@ -779,7 +787,10 @@ export class AtlasFeed {
   }
   update(id: string | undefined, db: Library, start?: (s: Desk) => AtlasPage | undefined) {
     const tick = id ? id + ':' + db.changeToken() : 'inactive'
-    if (this.tick === tick) return
+    // Only a direct gesture can start playback. Progress on the existing
+    // authorized read subscription, never by invoking Go from a JS timer.
+    const advance = this.playing && Date.now() >= this.due
+    if (this.tick === tick && !advance) return
     if (!id) {
       this.clear()
       this.tick = tick
@@ -806,6 +817,9 @@ export class AtlasFeed {
           ? this.start(page)
           : { source: s.base ? 'canon' : 'follow', pin: continuing ? this.options.pin : undefined }
       this.render(s)
+    } else if (advance) {
+      this.options.at = this.nextAt
+      this.render(s, true)
     }
     this.tick = tick
   }
@@ -825,6 +839,17 @@ export class AtlasFeed {
     }
     const { op, index, layer, query, at, source } = value
     const relations = !this.options.layer || ['relations', 'groups'].includes(this.options.layer)
+    if (op === 'pause' && !this.options.lineage) {
+      this.playing = false
+      return []
+    }
+    if (op === 'play' && !this.options.lineage && this.through > 0) {
+      reset()
+      this.options.at = this.nextAt
+      this.render(s, true)
+      return []
+    }
+    this.playing = false
     if (op === 'layer' && layer === 'lines') {
       this.options = {
         source: this.options.source,
