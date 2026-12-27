@@ -300,6 +300,7 @@ function draw(same = false) {
   $('mode').textContent = depth ? '2D' : '3D 星图'
   $('mode').setAttribute('aria-pressed', String(depth))
   for (const id of ['mode', 'fit', 'minus', 'plus', 'more']) $(id).disabled = !model.nodes.length
+  if (data.comparison?.pin) $('more').disabled = false
   legend()
   stage.show(model, view, depth, same)
   inspect()
@@ -375,15 +376,18 @@ function show(frame) {
   $('term').value = data.query || ''
   $('term').placeholder = model.lines ? '查找世界线、版本号或标题' : '查找名字、类别或关键词'
   const review = data.comparison
+  if (data.expiredPin) inform('对照稿件已更新，已解除固定')
   $('review').hidden = !review
   if (review) {
     $('against').textContent =
-      '对照' +
-      (review.base ? ' v' + review.base : '起点') +
+      (review.pin
+        ? '固定 ' + short(review.pin.title.split(' · ')[0], 7) + ' T' + review.pin.at
+        : '对照' + (review.base ? ' v' + review.base : '起点')) +
       ' · ' +
       review.count +
       ' 项' +
       (review.removed ? ' · 移除 ' + review.removed : '')
+    $('against').title = review.pin ? review.pin.title + ' · T' + review.pin.at : $('against').textContent
     $('changes').setAttribute('aria-pressed', String(!!review.only))
     $('compare').textContent = data.layer === 'events' ? '剧情演进' : '关系变化'
   }
@@ -457,7 +461,14 @@ $('objects').onclick = () => {
 $('more').onclick = () => {
   const { option, section, open } = menu('显示设置')
   if (model.entities) {
-    option('虚线提及 · 待核实', () => send('mentions'), !!data.mentions)
+    const pin = data.comparison?.pin
+    option(
+      pin ? '取消固定对照 · ' + pin.title + ' · T' + pin.at : '固定对照 · 当前 T' + data.at,
+      () => send('pin'),
+      !!pin
+    )
+    if (!model.nodes.length) return open()
+    if (display !== 'matrix') option('虚线提及 · 待核实', () => send('mentions'), !!data.mentions)
     section('查看原生列表')
     for (const [id, label] of [
       ['overview', '分层总览'],

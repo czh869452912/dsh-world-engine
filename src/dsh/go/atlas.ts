@@ -44,6 +44,7 @@ type Filter = {
   mentions?: boolean
 }
 type Origin = { version: string } | { source: Manuscript; archive?: boolean }
+export type AtlasPin = { origin: Origin; at: number }
 export type AtlasPage = { kind: 'atlas'; origin?: Origin; lineage?: boolean } & Filter
 export type AtlasCommand = {
   op: 'atlas'
@@ -186,7 +187,7 @@ function edgeLabel({ from, to, kind }: { from: string; to: string; kind: string 
   return Object.hasOwn(labels, kind) ? labels[kind] : kind
 }
 type Mark = '新增' | '变更' | '正文' | '联系变动'
-function project(s: Desk, view: View, filter: Filter, before?: View) {
+function project(s: Desk, view: View, filter: Filter, before?: View, pinnedAt?: number) {
   const at = Math.min(filter.at ?? view.through, view.through)
   const layer = filter.layer ?? 'relations'
   const query = filter.query?.toLowerCase()
@@ -194,7 +195,8 @@ function project(s: Desk, view: View, filter: Filter, before?: View) {
   const links = new Map<string, Mark>()
   // A missing time means each version's own endpoint. A manually chosen
   // time compares both versions at the same tick, capped by their horizons.
-  const earlier = before && (filter.at === undefined ? before.through : Math.min(at, before.through))
+  const earlier =
+    before && (pinnedAt ?? (filter.at === undefined ? before.through : Math.min(at, before.through)))
   let removed = 0
   let nextAt = view.through
   let nodes: Person[], edges: Link[]
@@ -496,7 +498,13 @@ export function atlasAction(f: Flow, cmd: AtlasCommand): Effect {
   })
 }
 type Source = 'canon' | 'pending' | 'draft' | 'picked' | 'follow'
-type Options = Filter & { source?: Source; origin?: Origin; changes?: boolean; lineage?: boolean }
+type Options = Filter & {
+  source?: Source
+  origin?: Origin
+  changes?: boolean
+  lineage?: boolean
+  pin?: AtlasPin
+}
 function selectedOrigin(s: Desk, { source, origin }: Options): Origin | undefined {
   if (source === 'follow') {
     // Invalid edits and rejected steps are not live snapshots.
@@ -537,8 +545,11 @@ export function atlasData(s: Desk, filter: Options = {}) {
     }
   const { view } = current
   const base = origin && 'source' in origin ? current.base : current.base - 1
-  const before =
-    filter.layer !== 'all' && (base > 0 || (base === 0 && s.db.startingPoint(current.book)))
+  const pin = filter.layer !== 'events' && filter.layer !== 'all' ? filter.pin : undefined
+  const fixed = pin && atlasSnapshot(s, pin.origin)
+  const before = pin
+    ? fixed?.view
+    : filter.layer !== 'all' && (base > 0 || (base === 0 && s.db.startingPoint(current.book)))
       ? s.db.baseline({ book: current.book, base })
       : undefined
   const {
@@ -554,7 +565,7 @@ export function atlasData(s: Desk, filter: Options = {}) {
     marks,
     links: changed,
     removed
-  } = project(s, view, filter, before)
+  } = project(s, view, filter, before, fixed && pin?.at)
   const focus = selected || undefined
   const only = !!(before && filter.changes && !focus)
   const near = focus
@@ -651,8 +662,15 @@ export function atlasData(s: Desk, filter: Options = {}) {
     nextAt,
     pinned: filter.at !== undefined,
     through: view.through,
+    ...(pin && !fixed && { expiredPin: true }),
     comparison: before
-      ? { base, only, removed, count: rows.filter((n) => marks.has(n.ref)).length }
+      ? {
+          base: fixed?.base ?? base,
+          ...(fixed && pin && { pin: { title: clip(fixed.title, 36), at: pin.at } }),
+          only,
+          removed,
+          count: rows.filter((n) => marks.has(n.ref)).length
+        }
       : undefined,
     query: clip(filter.query || '', 60),
     offset,
@@ -707,6 +725,10 @@ export class AtlasFeed {
   private render(s: Desk) {
     const { data, refs } = atlasData(s, this.options)
     this.ticket = data.ticket
+    if ('expiredPin' in data && data.expiredPin) {
+      delete this.options.pin
+      delete this.options.changes
+    }
     if ('layer' in data && data.layer === 'lines') this.options.offset = data.offset
     this.comparable = 'comparison' in data && !!data.comparison
     this.pairs =
@@ -758,7 +780,10 @@ export class AtlasFeed {
       this.id = id
       this.book = s.book
       this.stamp = stamp
-      if (!keep) this.options = page ? this.start(page) : { source: s.base ? 'canon' : 'follow' }
+      if (!keep)
+        this.options = page
+          ? this.start(page)
+          : { source: s.base ? 'canon' : 'follow', pin: continuing ? this.options.pin : undefined }
       this.render(s)
     }
     this.tick = tick
@@ -778,7 +803,12 @@ export class AtlasFeed {
     const { op, index, layer, query, at, source } = value
     const relations = !this.options.layer || ['relations', 'groups'].includes(this.options.layer)
     if (op === 'layer' && layer === 'lines') {
-      this.options = { source: this.options.source, origin: this.options.origin, lineage: true }
+      this.options = {
+        source: this.options.source,
+        origin: this.options.origin,
+        lineage: true,
+        pin: this.options.pin
+      }
     } else if (op === 'layer' && typeof layer === 'string' && Object.hasOwn(layers, layer)) {
       reset()
       delete this.options.lineage
@@ -790,12 +820,26 @@ export class AtlasFeed {
       if (typeof index !== 'number' || !Number.isSafeInteger(index) || !this.refs[index]) return
       const version = this.refs[index]
       if (op === 'open') return { kind: 'version', source: version }
-      this.options = { source: 'picked', origin: { version }, layer: 'relations' }
+      this.options = { source: 'picked', origin: { version }, layer: 'relations', pin: this.options.pin }
     } else if (
       this.options.lineage &&
       (typeof op !== 'string' || !['search', 'next', 'prev', 'overview'].includes(op))
     ) {
       return
+    } else if (op === 'pin' && relations) {
+      // Freeze exactly the displayed frame. The document cannot choose a
+      // request, a task or a timestamp. Recheck visibility on each replay.
+      if (this.options.pin) delete this.options.pin
+      else {
+        if (!this.refs.length) return
+        const origin = selectedOrigin(s, this.options)
+        const version = !origin && s.book && s.db.head(s.book)?.request
+        const start = origin ?? (version ? { version } : undefined)
+        if (!start) return
+        this.options.pin = { origin: start, at: Math.min(this.options.at ?? this.through, this.through) }
+      }
+      delete this.options.changes
+      this.options.offset = 0
     } else if (op === 'mentions' && relations) {
       reset()
       delete this.options.changes
@@ -813,6 +857,7 @@ export class AtlasFeed {
         origin: selectedOrigin(s, this.options),
         at: this.options.at,
         mode: this.comparable ? 'changes' : 'active',
+        ...(this.options.pin && { pin: this.options.pin }),
         pair: this.pairs[index]
       }
     } else if (
@@ -836,7 +881,13 @@ export class AtlasFeed {
     } else if (op === 'compare' && this.comparable) {
       const origin = selectedOrigin(s, this.options)
       if (this.options.layer === 'events') return { kind: 'movement', origin }
-      return { kind: 'connections', mode: 'changes', origin, at: this.options.at }
+      return {
+        kind: 'connections',
+        mode: 'changes',
+        origin,
+        at: this.options.at,
+        ...(this.options.pin && { pin: this.options.pin })
+      }
     } else if (
       op === 'time' &&
       typeof at === 'number' &&
@@ -857,7 +908,7 @@ export class AtlasFeed {
         source === 'draft' ||
         (source === 'picked' && !!this.options.origin))
     ) {
-      this.options = { source, origin: this.options.origin }
+      this.options = { source, origin: this.options.origin, pin: this.options.pin }
     } else if (op === 'search' && typeof query === 'string' && query.length <= 120) {
       reset()
       this.options.query = clip(query.trim(), 60)

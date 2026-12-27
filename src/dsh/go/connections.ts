@@ -10,7 +10,7 @@ import {
 } from '../../knowledge/frame.js'
 import { network } from '../../knowledge/network.js'
 import { isEntityKind, templates } from '../../project/dossier.js'
-import { atlasSnapshot, type AtlasPage } from './atlas.js'
+import { atlasSnapshot, type AtlasPage, type AtlasPin } from './atlas.js'
 import {
   button,
   buttons,
@@ -43,7 +43,14 @@ const modes = {
   multiple: '多重归属'
 }
 type Mode = keyof typeof modes
-type Scope = { origin?: AtlasPage['origin']; at?: number; since?: number; query?: string; mode?: Mode }
+type Scope = {
+  origin?: AtlasPage['origin']
+  at?: number
+  pin?: AtlasPin
+  since?: number
+  query?: string
+  mode?: Mode
+}
 export type ConnectionsPage = {
   kind: 'connections'
   ref?: string
@@ -83,7 +90,7 @@ export function connectionsView(s: Screen, p: Extract<Page, ConnectionsPage>) {
   const at = p.at ?? view.through
   const map = network(view, true)
   const now = atTime(map, at)
-  const scope: Scope = { origin: p.origin, at: p.at, since: p.since, query: p.query, mode }
+  const scope: Scope = { origin: p.origin, at: p.at, pin: p.pin, since: p.since, query: p.query, mode }
   const go = (args: Partial<ConnectionsPage>) => s.goto({ kind: 'connections', ...scope, ...args })
   const link = (mode: Mode) => button(modes[mode], go({ mode }))
   const info = caption(source.title + ' · T' + at + ' · 作者视角')
@@ -98,7 +105,16 @@ export function connectionsView(s: Screen, p: Extract<Page, ConnectionsPage>) {
     field(s.path('query'), '名称、别名、类别或编号', 60, false, '所有对象', p.query),
     field(s.path('at'), '截至时刻', 7, false, String(view.through), p.at?.toString()),
     ...(mode === 'home' || mode === 'changes'
-      ? [field(s.path('since'), '对照时刻', 7, false, '留空对照原版本', p.since?.toString())]
+      ? [
+          field(
+            s.path('since'),
+            '对照时刻',
+            7,
+            false,
+            p.pin ? '留空沿用固定对照' : '留空对照原版本',
+            p.since?.toString()
+          )
+        ]
       : [])
   )
   const baseline = p.origin && 'source' in p.origin ? base : base - 1
@@ -108,10 +124,12 @@ export function connectionsView(s: Screen, p: Extract<Page, ConnectionsPage>) {
     if (p.since !== undefined) {
       before = atTime(map, p.since, false)
       prior = '本稿 T' + p.since
-    } else if (
-      baseline > 0 ||
-      (baseline === 0 && p.origin && 'source' in p.origin && s.db.startingPoint(s.book))
-    ) {
+    } else if (p.pin) {
+      const fixed = atlasSnapshot(s, p.pin.origin)
+      if (!fixed) return frame(s, modes[mode], note('固定对照的稿件已更新，请返回图谱重新选择。'))
+      before = atTime(network(fixed.view, false), p.pin.at, false)
+      prior = fixed.title + ' · T' + p.pin.at
+    } else if (baseline > 0 || (baseline === 0 && s.db.startingPoint(book))) {
       const v = s.db.baseline({ book, base: baseline })
       const time = p.at === undefined ? v.through : Math.min(at, v.through)
       before = atTime(network(v, false), time, false)
