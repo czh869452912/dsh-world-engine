@@ -56,7 +56,7 @@ export function networkModel(data) {
   }))
   if (data.layer === 'lines') {
     const hub = nodes.find((n) => n.active && !n.context) ?? nodes.find((n) => !n.context)
-    return { nodes, edges: [], lines: true, hub: hub?.i ?? 0, auto: 'lines' }
+    return { nodes, edges: [], lines: true, hub: data.ruler?.index ?? hub?.i ?? 0, auto: 'lines' }
   }
   const pairs = new Map()
   data.edges.forEach((record, i) => {

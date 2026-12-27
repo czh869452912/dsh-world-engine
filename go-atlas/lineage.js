@@ -7,6 +7,68 @@ const amber = 'var(--accent)',
   joint = 'var(--org)'
 export const versionName = (n) => n.name + ' v' + n.revision + ' · T' + n.at
 
+const signals = [
+  ['events', '事件', '●', 'var(--mark)'],
+  ['receipts', '收信', '▣', 'var(--org)'],
+  ['anchors', '锚点', '◆', 'var(--accent)']
+]
+const rendered = new WeakMap()
+// Keep the signal colours of the DSH ruler. On a phone the entire tick is
+// one tap target, including multiple events and receipts at the same time.
+export function renderRuler(el, ruler, node, send) {
+  if (!node || !ruler) {
+    el.hidden = true
+    el.replaceChildren()
+    return
+  }
+  const index = node.i
+  const { ticks, offset, total } = ruler
+  const same = index === ruler.index
+  el.hidden = same && !total
+  const view = JSON.stringify([index, node.ref, same, offset, total, ticks])
+  if (rendered.get(el) === view && el.firstChild) return
+  rendered.set(el, view)
+  el.replaceChildren()
+  el.scrollLeft = 0
+  el.setAttribute('aria-label', versionName(node) + ' 的故事时序')
+  const add = (title, op, extra = {}) => {
+    const button = document.createElement('button')
+    button.setAttribute('aria-label', title)
+    button.title = title
+    button.onclick = () => send(op, { index, ...extra })
+    el.append(button)
+    return button
+  }
+  if (!same) {
+    add('查看本版时序', 'trace').textContent = '查看' + short(node.name, 8) + ' v' + node.revision + ' 的时序'
+    return
+  }
+  if (offset > 0) add('更早的时刻', 'earlierTicks').textContent = '‹'
+  ticks.forEach((tick, moment) => {
+    const labels = signals.filter(([key]) => tick[key])
+    const title =
+      'T' +
+      tick.at +
+      ' · ' +
+      labels.map(([key, name]) => name + ' ' + tick[key]).join(' · ') +
+      ' · 查看关系快照'
+    const point = add(title, 'snapshot', { moment })
+    point.className = 'dwMoment'
+    const time = document.createElement('span')
+    time.textContent = 'T' + tick.at
+    point.append(time)
+    const row = document.createElement('div')
+    for (const [key, , symbol, tone] of labels) {
+      const mark = document.createElement('span')
+      mark.style.color = tone
+      mark.textContent = symbol + (tick[key] > 1 ? tick[key] : '')
+      row.append(mark)
+    }
+    point.append(row)
+  })
+  if (offset + ticks.length < total) add('更晚的时刻', 'laterTicks').textContent = '›'
+}
+
 // Build contiguous runs. A gap in a filtered page must never invent a
 // direct transition, or pair a later revision with a simultaneous chapter.
 export function lineage(model, width, selected) {
@@ -28,11 +90,22 @@ export function lineage(model, width, selected) {
     previous = n
   }
   const active = selected >= 0 ? selected : model.hub
-  const map = geometry(lines, width, active)
+  // Short labels can share a tighter column grid without shrinking the
+  // text, or the tap areas of the larger setup cards.
+  const compact =
+    width < 600 &&
+    model.nodes.every(
+      (n) =>
+        (n.events || n.cut) &&
+        Array.from(n.name).length <= 5 &&
+        String(n.revision).length + String(n.at).length <= 6
+    )
+  const map = geometry(lines, width, active, compact ? 124 : undefined)
+  const hitWidth = compact ? 112 : 145
   const trace = traceTo(map.tracks, active)
   const nodes = new Map()
   for (const n of map.nodes) {
-    nodes.set(n.ref, { x: n.x - (n.setup ? 70 : 24), y: n.y - 30, w: 144, h: 60 })
+    nodes.set(n.ref, { x: n.x - (n.setup ? 70 : 21), y: n.y - 30, w: hitWidth, h: 60 })
   }
   // Fit the named points, trimming only the blank ends of the Web stage.
   // Small families can then stay visible even with the inspector open.
@@ -48,7 +121,7 @@ export function lineage(model, width, selected) {
     x: (map.w - right - left) / 2,
     y: (map.h - bottom - top) / 2
   }
-  return { ...map, view: 'lines', active, trace, bounds, field: { w: map.w, h: map.h, nodes } }
+  return { ...map, view: 'lines', active, trace, bounds, hitWidth, field: { w: map.w, h: map.h, nodes } }
 }
 
 function stream(from, to, tone, lit = false) {
@@ -63,7 +136,7 @@ function stream(from, to, tone, lit = false) {
   return g
 }
 
-function point(n, tone, selected) {
+function point(n, tone, selected, hitWidth) {
   const g = svg('g', {
     class: 'dwPoint',
     transform: 'translate(' + n.x + ' ' + n.y + ')',
@@ -88,7 +161,7 @@ function point(n, tone, selected) {
     text(0, 15, 12, 'var(--mute)', n.setup + ' 版 · ' + n.entities + ' 项', { 'text-anchor': 'middle' })
     return g
   }
-  g.append(svg('rect', { x: -21, y: -32, width: 145, height: 64, fill: 'transparent' }))
+  g.append(svg('rect', { x: -21, y: -32, width: hitWidth, height: 64, fill: 'transparent' }))
   if (selected)
     g.append(
       svg('circle', { r: 27, fill: tone, opacity: 0.11 }),
@@ -153,6 +226,6 @@ export function renderLineage(scene, layout) {
         stream(n, { x: n.x + 98, y: n.y }, tint(n)),
         svg('path', { d: 'M' + (n.x + 98) + ' ' + n.y + 'l-5 -5m5 5l-5 5', fill: 'none', stroke: tint(n) })
       )
-    scene.append(point(n, tint(n), n.request === active))
+    scene.append(point(n, tint(n), n.request === active, layout.hitWidth))
   }
 }

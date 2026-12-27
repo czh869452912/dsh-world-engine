@@ -3,7 +3,7 @@ import { networkViews } from '../src/client/navigation.js'
 import { kinds, toneOf } from '../src/client/wireLegend.js'
 import { networkModel, color, glyph, wireName } from './diagram.js'
 import { makeStage } from './stage.js'
-import { versionName } from './lineage.js'
+import { versionName, renderRuler } from './lineage.js'
 
 const $ = (id) => document.getElementById(id)
 const host = window.dshCanvas
@@ -111,6 +111,7 @@ function button(text, click) {
 function inspect() {
   const n = model.nodes[selected]
   const shown = !!(n || picked)
+  renderRuler($('ruler'), data.ruler, n ?? model.nodes[model.hub], send)
   $('detail').hidden = !shown
   $('guide').hidden = shown
   $('guide').textContent = table()
@@ -118,7 +119,9 @@ function inspect() {
       ? '点格子看依据，横滑查看更多势力'
       : '点名称看联系，点关系查沿革'
     : model.lines
-      ? '点版本追溯来源，拖动查看分支'
+      ? data.ruler?.total
+        ? '● 事件　▣ 收信　◆ 锚点　·　点时刻看关系'
+        : '点版本追溯来源，拖动查看分支'
       : depth
         ? '拖动旋转 · 双指缩放 · 点星标查看详情'
         : onDial()
@@ -190,6 +193,7 @@ function choose(i = -1, edge) {
   picked = edge
   accent = ''
   inspect()
+  if (model.lines && i >= 0 && i !== data.ruler?.index) send('trace', { index: i })
 }
 function observe(i) {
   play(false)

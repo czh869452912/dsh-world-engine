@@ -100,7 +100,7 @@ export function makeStage($, visit) {
     const b = !depth && layout?.bounds
     const field = b || layout?.field
     fit = !depth && field ? Math.min((width - 8) / field.w, (height - 8) / field.h, b ? 1 : 1.65) : 1
-    scale = depth ? 1 : entire ? fit : Math.max(b ? 0.85 : display === 'dial' ? 0.75 : 0.9, fit)
+    scale = depth ? 1 : entire ? fit : Math.max(b ? 0.8 : display === 'dial' ? 0.75 : 0.9, fit)
     if (b) {
       x = b.x * scale
       y = b.y * scale
@@ -320,7 +320,16 @@ export function makeStage($, visit) {
       dirty = reveal = true
       schedule()
     },
-    locate: () => reset(),
+    locate() {
+      reset()
+      // "适配" shows the family. "定位" restores readable type even
+      // when a tall tree is squeezed above the phone's detail sheet.
+      if (model.lines && layout?.bounds) {
+        scale = 1
+        x = layout.bounds.x
+        y = layout.bounds.y
+      }
+    },
     fit: () => reset(true),
     quiet(value) {
       quiet = value

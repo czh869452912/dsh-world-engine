@@ -178,7 +178,7 @@ header {
 }
 #expand[aria-pressed='false'] .shrink,
 #expand[aria-pressed='true'] .enlarge,
-[data-expanded] :is(nav, #tools, #clock, #review, #guide, #source, #theme, #searchToggle) {
+[data-expanded] :is(nav, #tools, #ruler, #clock, #review, #guide, #source, #theme, #searchToggle) {
   display: none;
 }
 [data-expanded] #legend {
@@ -493,6 +493,38 @@ footer {
   padding-bottom: max(22px, env(safe-area-inset-bottom));
   border-top: 1px solid var(--edge);
   background: var(--card);
+}
+#ruler {
+  align-items: stretch;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+#ruler button {
+  flex: 1 0 auto;
+  min-width: 44px;
+  height: 47px;
+  padding: 3px 7px;
+  border-width: 0 0 0 1px;
+  font-size: 13px;
+  background: var(--plot);
+}
+#ruler .dwMoment:after {
+  bottom: 14px;
+}
+#ruler .dwMoment div {
+  margin-top: 4px;
+  display: flex;
+  gap: 5px;
+  justify-content: center;
+}
+#ruler .dwMoment div span {
+  z-index: 1;
+  background: var(--plot);
+  padding-inline: 3px;
+  font-size: 12px;
+}
+#ruler button:active {
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 #review,
 #clock {

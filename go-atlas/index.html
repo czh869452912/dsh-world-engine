@@ -53,7 +53,7 @@
       <div id="tools">
         <select id="display" aria-label="布局方式"></select>
         <button id="mode" aria-label="切换立体和平面布局" aria-pressed="false">3D 星图</button>
-        <button id="locate" hidden>◎ 定位</button>
+        <button id="locate" aria-label="定位到所选版本并恢复原始大小" hidden>◎ 定位</button>
         <select id="scope" aria-label="筛选本页对象" hidden></select>
         <button id="labels" aria-pressed="true" hidden>关系名</button>
         <span class="fill"></span>
@@ -90,6 +90,7 @@
         <button id="overview" hidden>返回全局</button>
       </div>
       <footer>
+        <div id="ruler" class="dwRuler" role="group" aria-label="按故事时刻查看关系" hidden></div>
         <section id="detail" aria-label="所选内容" hidden>
           <div class="line">
             <span id="type"></span><strong id="name" aria-live="polite"></strong>

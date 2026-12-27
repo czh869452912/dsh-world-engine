@@ -432,10 +432,20 @@ try {
   await page.locator('[data-layer="lines"]').tap()
   await page.waitForSelector('#stage[data-view=lines]')
   assert.equal(await page.locator('#clock').isVisible(), false)
+  const ruler = page.locator('#ruler')
+  await ruler.waitFor()
+  assert.ok((await ruler.locator('.dwMoment').count()) >= 4)
+  assert.match(await ruler.innerText(), /▣/)
+  await shot('atlas-ruler')
   assert.equal(await page.locator('#chart [data-joint]').count(), 1)
   const meeting = page.locator('#chart .dwPoint').filter({ hasText: '两封情书' })
   await meeting.tap()
   await page.locator('#detail').waitFor()
+  await page.waitForFunction(
+    () =>
+      document.getElementById('ruler').getAttribute('aria-label')?.includes('两封情书') &&
+      document.querySelector('#ruler .dwMoment')
+  )
   assert.equal(await page.locator('#contacts button').count(), 2)
   assert.equal(await page.locator('#chart [data-rail]').count(), 3)
   await shot('atlas-lines-night')
@@ -464,15 +474,41 @@ try {
   await page.locator('#detail').waitFor()
   await shot('atlas-lines-reopened')
   assert.equal(await fitWidth(), beforeClose)
+  await page.locator('#locate').tap()
+  await shot('atlas-lines-located')
+  assert.equal(await fitWidth(), 1)
+  assert.ok(
+    await meeting.evaluate((el) => {
+      const box = el.closest('svg').getBoundingClientRect()
+      const card = el.querySelector('text').getBoundingClientRect()
+      return (
+        card.left >= box.left && card.right <= box.right && card.top >= box.top && card.bottom <= box.bottom
+      )
+    })
+  )
+  await page.locator('#fit').tap()
   await page.setViewportSize({ width: 390, height: 754 })
   await page.locator('#contacts button').filter({ hasText: '直说' }).tap()
   await page.waitForFunction(() => document.getElementById('name').textContent.startsWith('直说 v'))
+  await page.waitForFunction(
+    () =>
+      document.getElementById('ruler').getAttribute('aria-label')?.includes('直说 v') &&
+      document.querySelector('#ruler .dwMoment')
+  )
   await page.locator('#open').tap()
   assert.equal(last.kind, 'version')
   assert.equal(last.source, parents[1])
   await page.locator('#focus').tap()
   await page.waitForSelector('[data-layer=relations][aria-pressed=true]')
   assert.equal(await page.locator('#version').textContent(), '直说 · v1 · 只读')
+  await page.locator('[data-layer="lines"]').tap()
+  await ruler.waitFor()
+  await ruler.locator('.dwMoment').filter({ hasText: 'T4' }).tap()
+  await page.waitForSelector('[data-layer=relations][aria-pressed=true]')
+  assert.equal(data.at, 4)
+  assert.equal(data.pinned, true)
+  assert.equal(data.branch, '直说')
+  assert.ok(await ruler.isHidden())
   assert.equal(db.bound('author'), book)
   db.createBound('harbour', harbour())
   session = 'harbour'

@@ -1,5 +1,5 @@
 // Shared by the DSH Web observatory and the offline Go canvas.
-export function geometry(lines, width, active) {
+export function geometry(lines, width, active, columnStep = 172) {
   const nodes = [],
     index = new Map(),
     tracks = [],
@@ -51,7 +51,7 @@ export function geometry(lines, width, active) {
       parents = [node]
     })
   })
-  const w = Math.max(540, width, 230 + depth * 172)
+  const w = Math.max(540, width, 230 + depth * columnStep)
   const h = Math.max(lines.length === 1 ? 124 : 292, lines.length * 80 + 48)
   for (const n of nodes) {
     n.x = depth ? 116 + ((w - 255) * n.col) / depth : w * 0.59

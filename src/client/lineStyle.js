@@ -15,6 +15,13 @@ export const lineMotion = `
 }
 `
 
+export const rulerStyle = `
+.dwe .dwRuler{border-bottom:1px solid var(--edge);display:flex;align-items:flex-end;background:var(--plot);overflow:auto;scrollbar-width:thin;scrollbar-color:var(--rule) var(--plot)}
+.dwe .dwMoment{flex:1 0 auto;padding:7px 12px 6px;border-left:1px solid var(--edge);position:relative;line-height:1}
+.dwe .dwMoment:after{content:'';position:absolute;left:0;right:0;bottom:17px;height:1px;background:var(--rule)}
+.dwe .dwMoment span{color:var(--mute);font-size:11px}
+`
+
 export const lineStyle = `
 .dwe.dwTerminal .dwLineLink{font:inherit;font-weight:700;color:var(--accent);padding:1px 4px;background:var(--tint);border:0}
 .dwe .dwPaths .dwSaveLine{display:block;text-align:center;margin:12px 0 0}
@@ -76,11 +83,7 @@ ${lineMotion}
 .dwe .dwPins button[data-state=met]{color:var(--accent)}
 .dwe .dwEvidence{margin-top:12px;padding:12px;background:var(--wash);border-left:2px solid var(--flare)}
 .dwe .dwLineDesk .dwTrackBar select{width:min(58%,280px)}
-.dwe .dwRuler{border-bottom:1px solid var(--edge);display:flex;align-items:flex-end;background:var(--plot);overflow:auto;scrollbar-width:thin;scrollbar-color:var(--rule) var(--plot)}
-.dwe .dwMoment{flex:1 0 auto;padding:7px 12px 6px;border-left:1px solid var(--edge);position:relative;line-height:1}
-.dwe .dwMoment:after{content:'';position:absolute;left:0;right:0;bottom:17px;height:1px;background:var(--rule)}
-.dwe .dwMoment span{color:var(--mute);font-size:11px}
-.dwe .dwBraid .dwMoment button{position:relative;z-index:1;min-height:23px;width:23px;margin:0 1px;padding:0;line-height:23px;border:none;background:var(--plot);color:var(--mark);font-size:14px}
+${rulerStyle}.dwe .dwBraid .dwMoment button{position:relative;z-index:1;min-height:23px;width:23px;margin:0 1px;padding:0;line-height:23px;border:none;background:var(--plot);color:var(--mark);font-size:14px}
 .dwe .dwBraid .dwMoment button[data-kind=锚点]{color:var(--accent)}
 .dwe .dwBraid .dwMoment button[data-kind=收信]{color:var(--org)}
 .dwe .dwBraid .dwMoment button:is(:hover,[aria-pressed=true]){box-shadow:inset 0 0 0 1px currentColor}
