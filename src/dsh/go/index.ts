@@ -147,7 +147,7 @@ export function registerGo(
     return { ...desk(db, id), folder: folder?.(id) }
   }
   const on =
-    (fn: (s: Desk, value: Record<string, unknown>) => Effect | []): Action =>
+    (fn: (s: Desk, value: Record<string, unknown>) => Effect | [] | Promise<Effect>): Action =>
     (scope, event) => {
       try {
         const s = resolve(scope)
@@ -317,6 +317,11 @@ export function registerGo(
     data: feed(panel),
     actions: {
       run: on((s, value) => navigation(s.session).invoke(s, value)),
+      'preview-image': on((s, value) =>
+        navigation(s.session)
+          .image(s, value)
+          .catch(() => stale)
+      ),
       'show-atlas': on((s, value) => {
         const nav = navigation(s.session)
         const result = nav.invoke(s, value, true)

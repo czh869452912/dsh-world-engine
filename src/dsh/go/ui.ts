@@ -78,6 +78,7 @@ export type Page = (
 ) & { offset?: number; part?: number }
 
 export type Command =
+  | import('./media.js').PreviewImage
   | MovementCommand
   | ConnectionsCommand
   | DirectoryCommand

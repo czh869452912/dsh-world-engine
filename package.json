@@ -192,5 +192,9 @@
     "three": "0.186.1",
     "zod": "3.25.76",
     "zod4": "npm:zod@^4.6.6"
+  },
+  "optionalDependencies": {
+    "@cf-wasm/photon": "0.4.2",
+    "image-size": "2.4.0"
   }
 }

@@ -16,7 +16,7 @@ function workspace(t, options = {}) {
   return { ...f, root, book, archive }
 }
 
-test('Go native media picks stage checked bytes, then submit a versioned author proposal', (t) => {
+test('Go native media picks stage checked bytes, then submit a versioned author proposal', async (t) => {
   let file = pixel
   const { db, root, book, session, view, tap, text, invoke } = workspace(t, { readPickedFile: () => file })
   const select = (name = 'one.png', mediaType = 'image/png') =>
@@ -50,6 +50,19 @@ test('Go native media picks stage checked bytes, then submit a versioned author 
   tap('港口立绘')
   assert.match(text(), /本人绘制/)
   assert.doesNotMatch(text(), /追加图片版本|iVBOR/)
+  const preview = findAction(view(), '预览图片')
+  assert.match((await session('b').invoke(preview)).toast, /更新/)
+  const interrupted = invoke(preview)
+  tap('返回')
+  assert.match((await interrupted).toast, /更新/)
+  assert.doesNotMatch(text(), /data:image/)
+  tap('港口立绘')
+  assert.equal((await tap('预览图片')).refresh, true)
+  const picture = view().children.find((c) => c.type === 'image')
+  assert.match(picture.src, /^data:image\/webp;base64,/)
+  assert.doesNotMatch(text(), /iVBOR/)
+  tap('返回')
+  assert.doesNotMatch(text(), /data:image/)
   assert.deepEqual(readdirSync(root), [])
   tap('保存素材副本')
   const folder = join(root, 'world-exports')
@@ -63,6 +76,9 @@ test('Go native media picks stage checked bytes, then submit a versioned author 
   assert.equal(db.head(book).project.assets.length, 1)
   open()
   tap('港口立绘')
+  assert.equal((await tap('预览图片')).refresh, true)
+  assert.match(text(), /图片预览 · v1/)
+  tap('返回')
   tap('追加文件版本')
   file = Buffer.from('ID3' + 'a'.repeat(40))
   assert.match(select('audio.mp3', 'audio/mpeg').toast, /同类/)

@@ -27,6 +27,7 @@ import { lineAction } from './lines.js'
 import { sketchAction } from './sketch.js'
 import { atlasAction } from './atlas.js'
 import { FileSelection } from './files.js'
+import { mediaPreview } from './media.js'
 import { manuscriptAction } from './manuscript.js'
 import { continueAction } from './continue.js'
 import { SettingsEditor } from './settings.js'
@@ -163,7 +164,10 @@ export class Navigation {
     const action: Screen['action'] = (command) => {
       const ticket = existing.get(JSON.stringify(command)) ?? randomUUID()
       current.set(ticket, command)
-      return { id: launchesCanvas(command) ? 'show-atlas' : 'run', args: { ticket } }
+      return {
+        id: command.op === 'previewImage' ? 'preview-image' : launchesCanvas(command) ? 'show-atlas' : 'run',
+        args: { ticket }
+      }
     }
     const screen: Screen = {
       ...s,
@@ -185,10 +189,23 @@ export class Navigation {
     this.sync(s)
     return this.selection.receive(s, value, read, (page) => this.open(page))
   }
+  async image(s: Desk, value: Record<string, unknown>): Promise<Effect> {
+    this.sync(s)
+    const ticket = value.ticket
+    if (typeof ticket !== 'string') return stale
+    const cmd = this.tickets.get(ticket)
+    const current = this.page
+    if (cmd?.op !== 'previewImage' || current.kind !== 'media' || current.step !== 'detail') return stale
+    const picture = await mediaPreview(s, cmd)
+    if (!this.tickets.has(ticket) || this.page !== current) return stale
+    if (!picture) return { toast: '暂时无法生成缩略图，可保存原件查看' }
+    this.move({ ...current, step: 'image', picture })
+    return { refresh: true }
+  }
   invoke(s: Desk, value: Record<string, unknown>, launch = false): Effect {
     this.sync(s)
     const cmd = typeof value.ticket === 'string' ? this.tickets.get(value.ticket) : undefined
-    if (!cmd || launchesCanvas(cmd) !== launch) return stale
+    if (!cmd || cmd.op === 'previewImage' || launchesCanvas(cmd) !== launch) return stale
     const { session, book, db, base } = s
     const read = (name: string, max: number, required = false, verbatim = false) => {
       const values = value.values as Record<string, unknown> | undefined

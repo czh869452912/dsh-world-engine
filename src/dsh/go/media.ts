@@ -3,6 +3,7 @@ import { assetId } from '../../project/model.js'
 import { attachments, localUri, mediaMime, mediaTypes, type Asset } from '../../project/media.js'
 import { matches } from '../../project/mediaBytes.js'
 import { submission } from './review.js'
+import { thumbnail } from './thumbnail.js'
 import {
   button,
   buttons,
@@ -35,6 +36,7 @@ type Location = { request: string; ref?: string }
 export type MediaPage = { kind: 'media' } & (
   | ({ step: 'list' } & Location)
   | ({ step: 'detail'; key: string } & Location)
+  | ({ step: 'image'; key: string; picture: { src: string; aspect: number } } & Location)
   | { step: 'upload'; upload: Upload }
 )
 export type MediaCommand =
@@ -56,6 +58,15 @@ const extensions: Record<Mime, string> = {
 function source(s: Desk, request: string) {
   const head = s.db.head(s.book)
   return head?.request === request ? head : submission(s, request)?.item
+}
+export type PreviewImage = { op: 'previewImage'; request: string; key: string }
+export async function mediaPreview(s: Desk, cmd: PreviewImage) {
+  const item = source(s, cmd.request)
+  const asset = item?.project.assets.find((a, i) => assetId(a, i) === cmd.key && a.kind === 'image')
+  const hash = asset && localUri.exec(asset.uri)?.[1]
+  const file = hash && s.db.media(s.book, hash)
+  if (!file || !file.mime.startsWith('image/') || !matches(Buffer.from(file.content), file.mime)) return
+  return thumbnail(s.db, file.content)
 }
 
 // Only hold bytes for the life of the confirmation form, never in tickets,
@@ -193,10 +204,26 @@ export function mediaView(s: Screen, p: Extract<Page, { kind: 'media' }>) {
   const a = items.find((v) => v.key === p.key)
   if (!a) return frame(s, '素材', note('找不到该素材版本。'))
   const local = localUri.test(a.uri)
+  if (p.step === 'image')
+    return frame(
+      s,
+      a.name,
+      caption('图片预览 · v' + (a.revision ?? 1) + (item.status === 'pending' ? ' · 待审稿' : '')),
+      {
+        type: 'image',
+        src: p.picture.src,
+        alt: clip(a.name, 80),
+        aspect: Math.min(4, Math.max(0.25, p.picture.aspect))
+      },
+      caption('仅显示缩略图。原件和署名可在素材详情中查看。')
+    )
   return frame(
     s,
     a.name,
     caption(names[a.kind] + ' · v' + (a.revision ?? 1) + (item.status === 'pending' ? ' · 待审稿' : '')),
+    local &&
+      a.kind === 'image' &&
+      buttons(button('预览图片', s.action({ op: 'previewImage', request, key: a.key }))),
     ...prose(
       s,
       p,
