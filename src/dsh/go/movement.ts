@@ -1,4 +1,4 @@
-import { reviewMap } from '../../knowledge/reviewMap.js'
+import { reviewMoments } from '../../knowledge/reviewMap.js'
 import { atlasSnapshot, type AtlasPage } from './atlas.js'
 import {
   button,
@@ -27,7 +27,7 @@ export type MovementPage = Scope & {
   part?: number
 }
 export type MovementCommand = { op: 'movement'; scope: Scope }
-type Moment = ReturnType<typeof reviewMap>['moments'][number]
+type Moment = ReturnType<typeof reviewMoments>[number]
 type State = NonNullable<Moment['after']>
 const status = { success: '成功', expired: '过期', failed: '受阻' }
 const stage = (m: State) => (m.hidden ? '场外' : '场内')
@@ -85,15 +85,15 @@ export function movementView(s: Screen, p: MovementPage) {
   const before = step ? step.view : baseline!
   const old = prior ? previous : base && baseline ? { version: baseline.request } : undefined
   const after = current.view
-  const map = reviewMap(before, after)
+  const moments = reviewMoments(before, after)
   const info = caption(
     current.title +
       ' · 对照' +
       (prior ? '上一步' : base ? '正史 v' + base : '首稿起点') +
       '　T' +
-      map.from +
+      before.through +
       ' → T' +
-      map.to +
+      after.through +
       ' · 作者只读'
   )
   const scope = { origin, prior, filter, query }
@@ -102,10 +102,12 @@ export function movementView(s: Screen, p: MovementPage) {
   const matches = (state?: State) =>
     !!state &&
     (!key ||
-      [state.title, state.lane, state.actor, state.detail, state.scene, 'T' + state.at].some((v) =>
-        v?.toLowerCase().includes(key)
-      ))
-  const visible = map.moments.filter((m) => {
+      (/^t\d+$/.test(key)
+        ? state.at === Number(key.slice(1))
+        : [state.title, state.lane, state.actor, state.detail, state.scene, 'T' + state.at].some((v) =>
+            v?.toLowerCase().includes(key)
+          )))
+  const visible = moments.filter((m) => {
     if (filter === 'prose' && !m.prose) return false
     if (filter === 'off' || filter === 'on') {
       // When an event moves between lanes it belongs in both searches.
@@ -127,7 +129,7 @@ export function movementView(s: Screen, p: MovementPage) {
         field(s.path('query'), '事件、人物、故事线或时刻', 60, false, '例如 林岚、T3', query)
       ),
       !!query && buttons(button('清除搜索', go({ query: undefined }))),
-      heading(filters[filter] + ' · ' + visible.length + ' / ' + map.moments.length),
+      heading(filters[filter] + ' · ' + visible.length + ' / ' + moments.length),
       ...pages(
         s,
         p,
@@ -142,7 +144,7 @@ export function movementView(s: Screen, p: MovementPage) {
             m.event ? m.change : '仅正文'
           )
         },
-        map.moments.length ? '这个范围内没有匹配的变化。' : '本轮没有事件或对应正文的变动。'
+        moments.length ? '这个范围内没有匹配的变化。' : '本轮没有事件或对应正文的变动。'
       ),
       !prior && buttons(button('关系变化', s.goto({ kind: 'connections', origin, mode: 'changes' })))
     )

@@ -82,6 +82,28 @@ function destinations(s: Screen): Destination[] {
     ['操作记录', '查看当前会话的调用轨迹', { kind: 'overview', step: 'trace' }]
   )
   const head = s.db.head(s.book)
+  // Keep the destination pinned to the exact item named in this result.
+  // The user can still reach any other draft from the review/history list.
+  const draft = s.draft
+  const pending = s.pending.find((p) => p.base === s.base)
+  if (draft?.passed && !draft.proposal)
+    rows.push([
+      '剧情演进',
+      '在写草稿 · 第 ' + draft.step + ' 步 · 场内外与原文变化',
+      { kind: 'movement', origin: { source: { task: draft.task, step: draft.step } } }
+    ])
+  else if (pending)
+    rows.push([
+      '剧情演进',
+      '待审稿 · ' + pending.label,
+      { kind: 'movement', origin: { source: { request: pending.request } } }
+    ])
+  else if (head && (head.base > 0 || s.db.startingPoint(s.book)))
+    rows.push([
+      '剧情演进',
+      '正史 v' + s.base + ' · 场内外与原文变化',
+      { kind: 'movement', origin: { version: head.request } }
+    ])
   if (!head) return rows
   const source = head.request
   rows.push(
