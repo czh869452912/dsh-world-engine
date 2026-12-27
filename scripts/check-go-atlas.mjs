@@ -258,8 +258,65 @@ try {
   await node.click()
   await page.locator('#detail').waitFor()
   await shot('atlas-large')
+  await page.locator('#close').tap()
+  const base = db.head(book)
+  const [direct] = db.publishLines('author', book, [
+    { name: '直说', origin: { kind: 'fork', parents: [base.request] }, project: base.project }
+  ])
+  const parents = [base.request, db.head(direct).request]
+  const future = { ...base.project, horizon: 6 }
+  db.publishLines('author', book, [
+    {
+      name: '试探之后',
+      origin: { kind: 'parallel', parents: parents.slice(0, 1), event: 'note' },
+      project: future
+    },
+    {
+      name: '直说之后',
+      origin: { kind: 'parallel', parents: parents.slice(1), event: 'note' },
+      project: future
+    },
+    { name: '两封情书', origin: { kind: 'meeting', parents }, project: future }
+  ])
+  await page.locator('[data-layer="lines"]').tap()
+  await page.waitForSelector('#stage[data-view=lines]')
+  assert.equal(await page.locator('#clock').isVisible(), false)
+  assert.equal(await page.locator('#chart [data-joint]').count(), 1)
+  const meeting = page.locator('#chart .dwPoint').filter({ hasText: '两封情书' })
+  await meeting.tap()
+  await page.locator('#detail').waitFor()
+  assert.equal(await page.locator('#contacts button').count(), 2)
+  assert.equal(await page.locator('#chart [data-rail]').count(), 3)
+  await shot('atlas-lines-night')
+  await page.setViewportSize({ width: 390, height: 754 })
+  await page.locator('#theme').tap()
+  await shot('atlas-lines')
+  await checkInset()
+  assert.equal(
+    await page.locator('#chart').evaluate((el) => {
+      const box = el.getBoundingClientRect()
+      return Array.from(el.querySelectorAll('.dwPoint text')).every((text) => {
+        const r = text.getBoundingClientRect()
+        return r.left >= box.left && r.right <= box.right && r.top >= box.top && r.bottom <= box.bottom
+      })
+    }),
+    true,
+    'all five worldline names and editions fit beside the opened inspector'
+  )
+  await page.locator('#contacts button').filter({ hasText: '直说' }).tap()
+  await page.waitForFunction(() => document.getElementById('name').textContent.startsWith('直说 v'))
+  await page.locator('#open').tap()
+  assert.equal(last.kind, 'version')
+  assert.equal(last.source, parents[1])
+  await page.locator('#focus').tap()
+  await page.waitForSelector('[data-layer=relations][aria-pressed=true]')
+  assert.match(await page.locator('#version').textContent(), /直说.*只读/)
+  assert.equal(db.bound('author'), book)
   assert.deepEqual(errors, [])
-  console.log('PASS offline atlas, node drill-down, layout, rotation, time, paging and search', out)
+  console.log(
+    'PASS offline atlas, node drill-down, layout, rotation, time, paging, search and worldlines',
+    out
+  )
 } finally {
   await browser.close()
   db.close()

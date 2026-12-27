@@ -3,6 +3,40 @@ import test from 'node:test'
 import { layoutMap, networkModel, wireName } from '../go-atlas/diagram.js'
 import { frameViewport, compoundLayout } from '../src/client/compound.js'
 import { arrange } from '../src/client/network.js'
+import { lineage } from '../go-atlas/lineage.js'
+import { geometry, traceTo } from '../src/client/lineGeometry.js'
+
+test('Go worldlines use the Web lanes, collapse settings, and trace both ancestors of a meeting', () => {
+  const nodes = [
+    { line: 0, revision: 1, parents: [] },
+    { line: 0, revision: 2, parents: [0] },
+    { line: 0, revision: 3, parents: [1], events: 2 },
+    { line: 1, revision: 1, parents: [0], origin: 'fork', events: 2 },
+    { line: 2, revision: 1, parents: [2, 3], origin: 'meeting', events: 3, active: true }
+  ].map((n) => ({ kind: 'version', name: '世界线' + n.line, ...n }))
+  const model = networkModel({ layer: 'lines', nodes })
+  const expected = geometry(
+    [0, 1, 2].map((i) => ({
+      name: '世界线' + i,
+      origin: i ? { kind: i === 1 ? 'fork' : 'meeting', parents: i === 1 ? [0] : [2, 3] } : undefined,
+      versions: model.nodes.filter((n) => n.line === i).map((n) => ({ ...n, request: n.i }))
+    })),
+    390,
+    4
+  )
+  const coords = (g) => g.nodes.map((n) => [n.request, n.x, n.y, n.setup])
+  const go = lineage(model, 390, -1)
+  assert.deepEqual(coords(go), coords(expected))
+  assert.deepEqual(go.trace, traceTo(expected.tracks, 4))
+  assert.deepEqual([...go.trace].sort(), [1, 2, 3, 4])
+  assert.deepEqual([...lineage(model, 390, 0).trace], [0])
+  const partial = lineage(
+    networkModel({ layer: 'lines', nodes: [nodes[0], { ...nodes[2], parents: [], omitted: 1 }] }),
+    390,
+    1
+  )
+  assert.equal(partial.tracks.length, 0)
+})
 
 function book() {
   const nodes = [

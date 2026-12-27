@@ -36,6 +36,10 @@ export function networkModel(data) {
     i,
     ref: node.kind + ':' + (data.keys?.[i] ?? i)
   }))
+  if (data.layer === 'lines') {
+    const hub = nodes.find((n) => n.active && !n.context) ?? nodes.find((n) => !n.context)
+    return { nodes, edges: [], lines: true, hub: hub?.i ?? 0, auto: 'lines' }
+  }
   const pairs = new Map()
   data.edges.forEach((record, i) => {
     const { a, b, layer, mark } = record

@@ -188,7 +188,7 @@ header {
 }
 nav {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   padding: 0 var(--side);
   background: var(--wash);
   border-block: 1px solid var(--edge);
@@ -223,8 +223,18 @@ nav button[aria-pressed='true']:enabled {
   width: clamp(84px, 26vw, 165px);
   padding-left: 5px;
 }
-#mode {
+#mode,
+#locate {
   color: var(--accent);
+}
+#stage[data-view='lines'] {
+  font-family: var(--mono), system-ui;
+}
+#stage[data-view='lines'] .dwPoint text {
+  paint-order: stroke;
+  stroke: var(--plot);
+  stroke-width: 3px;
+  stroke-linejoin: round;
 }
 #mode[aria-pressed='true'] {
   background: var(--tint);

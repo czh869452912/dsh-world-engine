@@ -2,6 +2,7 @@ import { short } from '../src/client/networkMarks.js'
 import { kinds, toneOf } from '../src/client/wireLegend.js'
 import { networkModel, color, glyph, wireName } from './diagram.js'
 import { makeStage } from './stage.js'
+import { versionName } from './lineage.js'
 
 const $ = (id) => document.getElementById(id)
 const host = window.dshCanvas
@@ -98,18 +99,39 @@ function inspect() {
   const shown = !!(n || picked)
   $('detail').hidden = !shown
   $('guide').hidden = shown
-  $('guide').textContent = depth
-    ? '拖动旋转 · 双指缩放 · 点星标查看详情'
-    : onDial()
-      ? '点周围卡片追溯，点中心查看详情'
-      : model.entities
-        ? '点卡片看联系，点连线查沿革'
-        : '点卡片查看详情，双指缩放'
+  $('guide').textContent = model.lines
+    ? '点版本追溯来源，拖动查看分支'
+    : depth
+      ? '拖动旋转 · 双指缩放 · 点星标查看详情'
+      : onDial()
+        ? '点周围卡片追溯，点中心查看详情'
+        : model.entities
+          ? '点卡片看联系，点连线查沿革'
+          : '点卡片查看详情，双指缩放'
   stage.select(selected, picked, accent)
   if (!shown) return
   const contacts = $('contacts')
   contacts.replaceChildren()
-  if (n) {
+  if (model.lines) {
+    $('type').textContent = n.type
+    $('type').style.setProperty('--swatch', 'var(--accent)')
+    $('name').textContent = versionName(n)
+    $('summary').textContent = [
+      n.detail !== n.name ? n.detail : '',
+      n.events + ' 件事',
+      n.cut + ' 段正文',
+      n.omitted ? '部分来源在页外' : ''
+    ]
+      .filter(Boolean)
+      .join(' · ')
+    const visitVersion = (label, v) =>
+      contacts.append(button(label + ' · ' + short(v.name, 8) + ' v' + v.revision, () => choose(v.i)))
+    for (const index of n.parents) visitVersion('来源', model.nodes[index])
+    for (const entry of model.nodes) if (entry.parents.includes(n.i)) visitVersion('后续', entry)
+    $('focus').textContent = '关系快照'
+    $('focus').hidden = false
+    $('open').textContent = '版本详情'
+  } else if (n) {
     $('type').textContent = [glyph(n) + ' ' + n.type, n.mark].filter(Boolean).join(' · ')
     $('type').style.setProperty('--swatch', color(n))
     $('name').textContent = n.name
@@ -180,6 +202,14 @@ function legend() {
     key.append(el)
   }
   const groups = new Map()
+  if (model.lines) {
+    add('◉ 所选路径', 'var(--accent)')
+    add('─ 其他分支', 'var(--mark)')
+    if (model.nodes.some((n) => n.joint != null)) add('┄ 共同章节', 'var(--org)')
+    $('count').textContent = data.lineCount + ' 条线 · ' + data.total + ' 版'
+    $('objects').disabled = !model.nodes.length
+    return
+  }
   for (const n of model.nodes) if (!groups.has(n.type)) groups.set(n.type, n)
   if (depth) {
     for (const [kind, title, tone] of [
@@ -227,19 +257,24 @@ function draw(same = false) {
   const view = display === 'auto' ? model.auto : display
   const layoutsShown = model.entities && !model.center
   $('display').replaceChildren(
-    ...(model.events
-      ? [new Option('局部关联', 'dial'), new Option('连线图', 'graph')]
-      : layoutsShown
-        ? [
-            new Option('自动布局', 'auto'),
-            ...Object.entries(layouts).map(([id, title]) => new Option(title, id))
-          ]
-        : [new Option(model.center ? '局部联系' : '连线图', 'graph')])
+    ...(model.lines
+      ? [new Option('版本谱系', 'lines')]
+      : model.events
+        ? [new Option('局部关联', 'dial'), new Option('连线图', 'graph')]
+        : layoutsShown
+          ? [
+              new Option('自动布局', 'auto'),
+              ...Object.entries(layouts).map(([id, title]) => new Option(title, id))
+            ]
+          : [new Option(model.center ? '局部联系' : '连线图', 'graph')])
   )
   if (depth) $('display').prepend(new Option('三维星图', 'sky'))
-  $('display').value = depth ? 'sky' : layoutsShown || model.events ? view : 'graph'
+  $('display').value = depth ? 'sky' : layoutsShown || model.events || model.lines ? view : 'graph'
   $('display').disabled = !layoutsShown && !model.events && !depth
-  if (layoutsShown && !depth) $('display').setAttribute('title', layouts[view])
+  $('display').title = layoutsShown && !depth ? layouts[view] : ''
+  $('clock').hidden = $('mode').hidden = $('more').hidden = !!model.lines
+  $('locate').hidden = !model.lines
+  $('locate').disabled = !model.nodes.length
   $('mode').textContent = depth ? '2D' : '3D 星图'
   $('mode').setAttribute('aria-pressed', String(depth))
   for (const id of ['mode', 'fit', 'minus', 'plus', 'more']) $(id).disabled = !model.nodes.length
@@ -266,7 +301,7 @@ function show(frame) {
   if ($('menu').open) $('menu').close()
   if (!same) {
     display = 'auto'
-    if (!ok) depth = false
+    if (!ok || model.lines) depth = false
   }
   picked = undefined
   accent = ''
@@ -293,7 +328,7 @@ function show(frame) {
   $('source').replaceChildren(
     ...(data.sources || []).map((s) => new Option(sources[s], s, false, s === data.source))
   )
-  $('source').hidden = (data.sources?.length ?? 0) < 2 && !data.empty
+  $('source').hidden = !!model.lines || ((data.sources?.length ?? 0) < 2 && !data.empty)
   for (const b of document.querySelectorAll('[data-layer]'))
     b.setAttribute('aria-pressed', String(b.dataset.layer === data.layer))
   const at = data.at ?? 0
@@ -306,6 +341,7 @@ function show(frame) {
   $('latest').disabled = !data.pinned
   $('latest').title = data.pinned ? '回到最新 T' + data.through : '当前时刻'
   $('term').value = data.query || ''
+  $('term').placeholder = model.lines ? '查找世界线、版本号或标题' : '查找名字、类别或关键词'
   const review = data.comparison
   $('review').hidden = !review
   if (review) {
@@ -363,7 +399,16 @@ function menu(title) {
   }
 }
 $('objects').onclick = () => {
-  const { option, section, open } = menu('定位对象')
+  const { option, section, open } = menu(model.lines ? '定位版本' : '定位对象')
+  if (model.lines) {
+    for (const n of model.nodes)
+      option(
+        versionName(n) + (n.context ? '　来源' : n.active ? '　当前' : ''),
+        () => choose(n.i),
+        selected === n.i
+      )
+    return open()
+  }
   for (const n of model.nodes)
     option(
       glyph(n) + ' ' + n.name + '　' + n.type + ' · ' + n.degree + ' 条联系',
@@ -436,8 +481,13 @@ $('display').onchange = (e) => {
   draw()
 }
 $('close').onclick = () => choose()
+$('locate').onclick = () => stage.locate()
 $('focus').onclick = () =>
-  data.focus && selected === 0 ? send('overview') : send('focus', { index: picked?.a.i ?? selected })
+  model.lines
+    ? send('snapshot', { index: selected })
+    : data.focus && selected === 0
+      ? send('overview')
+      : send('focus', { index: picked?.a.i ?? selected })
 $('open').onclick = () =>
   picked && model.entities
     ? send('wire', { index: picked.i })

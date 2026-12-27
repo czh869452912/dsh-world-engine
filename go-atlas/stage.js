@@ -1,6 +1,7 @@
 import { clamp, svg, layoutMap, renderMap } from './diagram.js'
 import { paintConstellation } from './stars.js'
 import { observation, renderObservation } from './observatory.js'
+import { lineage, renderLineage } from './lineage.js'
 
 const point = (e) => ({ x: e.clientX, y: e.clientY })
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y)
@@ -59,8 +60,8 @@ export function makeStage($, visit) {
   }
   function build(same = false) {
     if (!model?.nodes.length) return
-    if (display === 'dial') {
-      layout = observation(model, width)
+    if (display === 'dial' || display === 'lines') {
+      layout = model.lines ? lineage(model, width, selected) : observation(model, width)
       dirty = true
       return
     }
@@ -91,8 +92,14 @@ export function makeStage($, visit) {
     auto = true
     x = y = yaw = 0
     pitch = height > width * 0.94 ? 0.83 : 0.44
-    fit = !depth && layout ? Math.min((width - 8) / layout.field.w, (height - 8) / layout.field.h, 1.65) : 1
-    scale = depth ? 1 : entire ? fit : Math.max(display === 'dial' ? 0.75 : 0.9, fit)
+    const b = !depth && layout?.bounds
+    const field = b || layout?.field
+    fit = !depth && field ? Math.min((width - 8) / field.w, (height - 8) / field.h, b ? 1 : 1.65) : 1
+    scale = depth ? 1 : entire ? fit : Math.max(b ? 0.85 : display === 'dial' ? 0.75 : 0.9, fit)
+    if (b) {
+      x = b.x * scale
+      y = b.y * scale
+    }
     reveal = !entire
     schedule()
   }
@@ -116,21 +123,27 @@ export function makeStage($, visit) {
     } else {
       const { field } = layout
       if (dirty) {
-        if (display === 'dial') renderObservation(scene, layout, selected)
+        if (model.lines) renderLineage(scene, layout)
+        else if (display === 'dial') renderObservation(scene, layout, selected)
         else renderMap(scene, model, layout, selected, picked, accent)
         dirty = false
         restore(before)
       }
       const boundX = Math.max(0, (field.w * scale - width) / 2 + 12)
       const boundY = Math.max(0, (field.h * scale - height) / 2 + 12)
-      if (reveal && (selected >= 0 || (auto && model.query))) {
-        const n = field.nodes.get(model.nodes[Math.max(0, selected)].ref)
+      if (reveal && (selected >= 0 || (auto && (model.query || model.lines)))) {
+        const n = field.nodes.get(model.nodes[model.lines ? layout.active : Math.max(0, selected)].ref)
         const cx = (n.x + (n.w || 0) / 2 - field.w / 2) * scale
         const cy = (n.y + (n.h || 0) / 2 - field.h / 2) * scale
         const dx = Math.max(0, width / 2 - ((n.w || 96) * scale) / 2 - 8)
         const dy = Math.max(0, height / 2 - 26 * scale)
-        x = clamp(cx + x, -dx, dx) - cx
-        y = clamp(cy + y, -dy, dy) - cy
+        if (model.lines) {
+          if (layout.bounds.w * scale > width) x = -cx
+          if (layout.bounds.h * scale > height) y = -cy
+        } else {
+          x = clamp(cx + x, -dx, dx) - cx
+          y = clamp(cy + y, -dy, dy) - cy
+        }
       }
       x = clamp(x, -boundX, boundX)
       y = clamp(y, -boundY, boundY)
@@ -273,9 +286,11 @@ export function makeStage($, visit) {
       selected = node
       picked = edge
       accent = kind
+      if (model.lines && layout?.active !== (selected >= 0 ? selected : model.hub)) build()
       dirty = reveal = true
       schedule()
     },
+    locate: () => reset(),
     quiet(value) {
       quiet = value
       if (quiet) pointers.clear()

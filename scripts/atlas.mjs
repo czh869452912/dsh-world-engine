@@ -3,6 +3,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { instrumentPalette } from '../src/client/instrument.js'
 import { wirePalette } from '../src/client/networkStyle.js'
 import { dialStyle } from '../src/client/fieldStyle.js'
+import { lineBackdrop, lineMotion } from '../src/client/lineStyle.js'
 const { name } = JSON.parse(await readFile('package.json', 'utf8'))
 const { outputFiles } = await build({ entryPoints: ['src/atlas/view.ts'], bundle: true, write: false })
 const html = await readFile('src/atlas/index.html', 'utf8')
@@ -24,7 +25,14 @@ await build({
 await writeFile('dist/go-atlas/index.html', await readFile('go-atlas/index.html'))
 await writeFile(
   'dist/go-atlas/atlas.css',
-  instrumentPalette + wirePalette + dialStyle + (await readFile('go-atlas/atlas.css', 'utf8'))
+  instrumentPalette +
+    wirePalette +
+    dialStyle +
+    lineMotion +
+    '#stage[data-view="lines"]{background:' +
+    lineBackdrop +
+    '}' +
+    (await readFile('go-atlas/atlas.css', 'utf8'))
 )
 await build({
   entryPoints: ['src/client/main.jsx'],
