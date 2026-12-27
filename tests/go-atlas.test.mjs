@@ -7,6 +7,30 @@ import { desk } from '../dist/dsh/go/desk.js'
 import { atlasData, AtlasFeed } from '../dist/dsh/go/atlas.js'
 import { fixture, compactCalls, manuscript, findAction } from './go-fixture.mjs'
 
+test('Go localizes engine links without renaming author relationships', (t) => {
+  const { db } = fixture(t)
+  db.createBound('a', pact('渡口'))
+  const { data } = atlasData(desk(db, 'a'), { layer: 'all' })
+  assert.ok(data.edges.some((e) => e.layer === 'negotiates' && e.label === '协商'))
+  assert.ok(data.edges.some((e) => e.layer === 'round' && e.label === '协商回合'))
+  assert.deepEqual(
+    data.edges.filter((e) => /^[a-z]+$/i.test(e.label)),
+    []
+  )
+  const p = blank('海岛')
+  p.actions = [
+    {
+      id: 'one',
+      at: 1,
+      fragment: { title: '遇见', track: '岛上', detail: '相遇', relation: ['安', '桥', 'trust'] }
+    }
+  ]
+  p.horizon = 1
+  db.createBound('b', p)
+  const custom = atlasData(desk(db, 'b'), { layer: 'all' }).data
+  assert.ok(custom.edges.some((e) => e.label === 'trust'))
+})
+
 test('Go relation views use effective ties, delayed trust and ended links at the selected tick', (t) => {
   const { db } = fixture(t)
   const p = blank('故交')

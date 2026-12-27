@@ -1,7 +1,6 @@
 import { bands, orbit } from '../src/studio/orbits.ts'
 import { paintSky } from '../src/studio/starfield.ts'
-import { short } from '../src/client/networkMarks.js'
-import { nodeName, press, svg } from './diagram.js'
+import { condensed, nodeName, press, svg } from './diagram.js'
 
 // Adapt only the current page to the workbench renderer. Events share the
 // orbit of their story thread; the actual links still come from this frame.
@@ -87,41 +86,50 @@ export function paintConstellation(canvas, scene, model, lens, selected, picked)
       group.append(svg('circle', { cx: 7, cy: -7, r: 4.2, fill: 'var(--accent)', stroke: 'var(--card)' }))
     groups.push(group)
     if (count >= (w < 480 ? 8 : 14)) continue
-    const title = (n.kind === 'event' ? 'T' + n.at + ' · ' : '') + short(n.name, w < 480 ? 6 : 9)
-    const width = 13 + Array.from(title).reduce((a, c) => a + (c.charCodeAt(0) < 128 ? 7.4 : 12.5), 0)
+    const clock = n.kind === 'event' ? 'T' + n.at + ' · ' : ''
     const side = x < cx ? -1 : 1
-    for (const [dx, dy] of [
-      [side, -1],
-      [side, 1],
-      [-side, -1],
-      [-side, 1],
-      [0, -1],
-      [0, 1]
-    ]) {
-      const left = x + (dx === 0 ? -width / 2 : dx < 0 ? -width - 10 : 10)
-      const top = y + (dy < 0 ? -26 : 5) + (dx === 0 ? dy * 10 : 0)
-      const box = { x: left, y: top, w: width, h: 22 }
-      if (
-        left < 3 ||
-        top < 3 ||
-        left + width > w - 3 ||
-        top + 22 > h - 3 ||
-        boxes.some((b) => overlaps(box, b))
-      )
-        continue
-      const label = svg('g', {
-        transform: 'translate(' + (left - x) + ' ' + (top - y) + ')',
-        class: 'skyLabel'
-      })
-      label.append(
-        svg('rect', { width, height: 22, fill: 'var(--card)', opacity: 0.95 }),
-        svg('rect', { width: 2, height: 22 }),
-        svg('text', { x: 6, y: 15, 'font-size': 12 }, title)
-      )
-      group.append(label)
-      boxes.push(box)
-      count++
-      break
+    const choices = new Set([condensed(n.name, w < 480 ? 9 : 12), condensed(n.name, 6), condensed(n.name, 4)])
+    tryLabel: for (const name of choices) {
+      const title = clock + name
+      const width =
+        12 +
+        Array.from(title).reduce(
+          (a, c) => a + (c === ' ' ? 3.5 : c === '·' ? 5 : c.charCodeAt(0) < 128 ? 7.4 : 12.5),
+          0
+        )
+      for (const [dx, dy] of [
+        [side, -1],
+        [side, 1],
+        [-side, -1],
+        [-side, 1],
+        [0, -1],
+        [0, 1]
+      ]) {
+        const left = x + (dx === 0 ? -width / 2 : dx < 0 ? -width - 10 : 10)
+        const top = y + (dy < 0 ? -26 : 5) + (dx === 0 ? dy * 10 : 0)
+        const box = { x: left, y: top, w: width, h: 22 }
+        if (
+          left < 3 ||
+          top < 3 ||
+          left + width > w - 3 ||
+          top + 22 > h - 3 ||
+          boxes.some((b) => overlaps(box, b))
+        )
+          continue
+        const label = svg('g', {
+          transform: 'translate(' + (left - x) + ' ' + (top - y) + ')',
+          class: 'skyLabel'
+        })
+        label.append(
+          svg('rect', { width, height: 22, fill: 'var(--card)', opacity: 0.95 }),
+          svg('rect', { width: 2, height: 22 }),
+          svg('text', { x: 6, y: 15, 'font-size': 12 }, title)
+        )
+        group.append(label)
+        boxes.push(box)
+        count++
+        break tryLabel
+      }
     }
   }
   scene.replaceChildren(...groups.reverse())

@@ -124,7 +124,65 @@ const labels: Record<string, string> = {
   uses: '取材',
   origin: '来源',
   related: '关联',
-  requires: '需要'
+  requires: '需要',
+  values: '偏好',
+  pursues: '追求',
+  trust: '信任',
+  motivates: '驱动',
+  strategy: '策略',
+  trigger: '触发',
+  attempt: '尝试',
+  evidence: '证据',
+  asset: '素材',
+  from: '起点',
+  to: '指向',
+  changes: '变更',
+  participant: '参与',
+  delivered: '送达',
+  remembers: '记得',
+  can: '可行动',
+  owns: '持有',
+  transfer: '转移',
+  negotiates: '协商',
+  terms: '交换条件',
+  premium: '加码',
+  round: '协商回合',
+  travels: '出行',
+  destination: '目的地',
+  outcome: '结果',
+  contains: '包含',
+  anchor: '锚点',
+  turn: '转折',
+  used: '写入正文',
+  feels: '感受',
+  toward: '对象',
+  impression: '印象',
+  reality: '实情',
+  recipient: '收信人',
+  response: '回应',
+  assigned: '安排',
+  occurrence: '发生',
+  place: '地点',
+  storyline: '故事线',
+  actor: '行动者',
+  adaptation: '改编',
+  written: '落笔',
+  member: '成员',
+  dispatch: '内报',
+  sender: '发信人',
+  opinion: '看法',
+  about: '关于',
+  motivated: '动机',
+  stage: '阶段',
+  precedes: '先于',
+  milestone: '里程碑'
+}
+
+function edgeLabel({ from, to, kind }: { from: string; to: string; kind: string }) {
+  // Character relationships and cast roles use the author's own wording.
+  if (from.startsWith('character:') && to.startsWith('character:')) return kind
+  if (from.startsWith('beat:') && !['place', 'storyline', 'adaptation', 'written'].includes(kind)) return kind
+  return Object.hasOwn(labels, kind) ? labels[kind] : kind
 }
 type Mark = '新增' | '变更' | '正文' | '联系变动'
 function project(s: Desk, view: View, filter: Filter, before?: View) {
@@ -208,7 +266,7 @@ function project(s: Desk, view: View, filter: Filter, before?: View) {
     const all = new Set([...g.links.values()].flat())
     edges = [...all]
       .filter((e) => layer === 'all' || e.from.startsWith('event:') || e.to.startsWith('event:'))
-      .map((e) => ({ from: e.from, to: e.to, label: labels[e.kind] || e.kind, layer: e.kind }))
+      .map((e) => ({ from: e.from, to: e.to, label: edgeLabel(e), layer: e.kind }))
     const linked = new Set(edges.flatMap((e) => [e.to, e.from]))
     nodes = [...g.nodes.values()]
       .filter((n) => layer === 'all' || n.type === 'event' || (linked.has(n.ref) && isEntityKind(n.type)))

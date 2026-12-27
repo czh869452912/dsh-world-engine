@@ -1,10 +1,18 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { layoutMap, networkModel, wireName } from '../go-atlas/diagram.js'
+import { layoutMap, networkModel, wireName, badgeLines, condensed } from '../go-atlas/diagram.js'
 import { frameViewport, compoundLayout } from '../src/client/compound.js'
 import { arrange } from '../src/client/network.js'
 import { lineage } from '../go-atlas/lineage.js'
 import { geometry, traceTo } from '../src/client/lineGeometry.js'
+
+test('Go cards keep event objects distinct and split long captions without breaking Unicode', () => {
+  const lines = (name) => badgeLines({ kind: 'event', name }, 6)
+  assert.deepEqual(lines('持有 · 海图'), ['持有·海图'])
+  assert.deepEqual(lines('持有 · 快艇'), ['持有·快艇'])
+  assert.deepEqual(lines('沈澄放下救生筏'), ['沈澄放下', '救生筏'])
+  assert.equal(condensed('𠮷川收到一封家书', 5), '𠮷川…家书')
+})
 
 test('Go worldlines use the Web lanes, collapse settings, and trace both ancestors of a meeting', () => {
   const nodes = [

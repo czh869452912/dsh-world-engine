@@ -19,6 +19,24 @@ const colors = { ...tones, event: 'accent', record: 'blue' }
 export const glyph = (n) => glyphs[n.kind] || '■'
 export const color = (n) => ink(colors[n.kind] || 'mute')
 export const nodeName = (n) => [n.name, n.type, n.mark].filter(Boolean).join('，')
+// Keep the identifying noun in e.g. 持有 · 海图 and 持有 · 快艇.
+// The full, unabridged title is always used by the inspector and screen reader.
+export function condensed(text, limit) {
+  const title = text.replace(/\s*([·→])\s*/gu, '$1')
+  const letters = Array.from(title)
+  if (letters.length <= limit || limit < 4) return short(title, limit)
+  const tail = Math.min(4, Math.floor((limit - 1) / 2))
+  return letters.slice(0, limit - tail - 1).join('') + '…' + letters.slice(-tail).join('')
+}
+
+export function badgeLines(n, capacity) {
+  const title = n.name.replace(/\s*([·→])\s*/gu, '$1')
+  if ((n.kind !== 'event' && n.kind !== 'record') || Array.from(title).length <= capacity)
+    return [condensed(title, capacity)]
+  const letters = Array.from(condensed(title, capacity * 2))
+  const middle = Math.ceil(letters.length / 2)
+  return [letters.slice(0, middle).join(''), letters.slice(middle).join('')]
+}
 export const press = (label, selected) => ({
   role: 'button',
   tabindex: 0,
@@ -223,9 +241,10 @@ function badge(n, box, active, lit, dim) {
   })
   const hot = !!n.mark
   const width = w < 106 ? 0 : role ? Math.min(47, Math.max(26, 10 + Array.from(role.label).length * 11)) : 0
-  const size = header ? 14 : 13
+  const compact = (n.kind === 'event' || n.kind === 'record') && Array.from(n.name).length > 5
+  const size = header ? 14 : compact ? 12 : 13
   const capacity = Math.max(2, Math.floor((w - 23 - width) / size))
-  const name = short(n.name, capacity)
+  const rows = badgeLines(n, capacity)
   group.append(
     svg('title', {}, [nodeName(n), role?.label].filter(Boolean).join(' · ')),
     svg('rect', { x: -w / 2, y: -21, width: w, height: 42, fill: 'transparent' }),
@@ -242,18 +261,20 @@ function badge(n, box, active, lit, dim) {
       fill: active || lit ? ink('focus-fill') : ink('card')
     }),
     svg('text', { x: -w / 2 + 12, y: 4, fill: tone, 'text-anchor': 'middle', 'font-size': 12 }, glyph(n)),
-    svg(
-      'text',
-      {
-        x: 7 - width / 2,
-        y: size * 0.34,
-        fill: ink('ink'),
-        'text-anchor': 'middle',
-        'font-weight': 630,
-        'font-size': size,
-        class: 'nodeLabel'
-      },
-      name
+    ...rows.map((name, i) =>
+      svg(
+        'text',
+        {
+          x: 7 - width / 2,
+          y: size * 0.34 + (rows.length > 1 ? (i - 0.5) * 13 : 0),
+          fill: ink('ink'),
+          'text-anchor': 'middle',
+          'font-weight': 630,
+          'font-size': size,
+          class: 'nodeLabel'
+        },
+        name
+      )
     )
   )
   if (width) {

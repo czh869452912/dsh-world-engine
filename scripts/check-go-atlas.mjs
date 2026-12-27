@@ -191,6 +191,8 @@ try {
   await page.locator('#display').selectOption('graph')
   await page.waitForSelector('#stage[data-view=graph]')
   await shot('atlas-event-map')
+  const names = await page.locator('#chart .nodeLabel').allTextContents()
+  for (const item of ['海图', '快艇', '灯油']) assert.ok(names.includes('持有·' + item))
   await page.locator('#display').selectOption('dial')
   await hub.waitFor()
   await page.locator('#mode').tap()
@@ -208,6 +210,13 @@ try {
   )
   await page.locator('#theme').tap()
   await shot('atlas-orbit-night')
+  assert.match(
+    await page
+      .locator('#chart .skyLabel')
+      .allTextContents()
+      .then((rows) => rows.join(' ')),
+    /沈澄放下救生筏/
+  )
   const before = await node.getAttribute('transform')
   const box = await page.locator('#chart').boundingBox()
   await page.mouse.move(box.x + 90, box.y + 90)
