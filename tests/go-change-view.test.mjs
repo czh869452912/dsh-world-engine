@@ -70,7 +70,43 @@ test('Go shows both positions on reorder and compares long lists without embeddi
   tap('正文')
   assert.match(text(), /第 2 项 → 第 1 项/)
   tap('下一页')
-  tap(p.passages[0].id)
+  tap('第 10 段 · 第1章')
   assert.match(text(), /第 1 项 → 第 10 项/)
   assert.match(text(), /第1盏灯亮了/)
+})
+
+test('Go passage review uses chapter and position, keeping exact version ids in details', (t) => {
+  const { db, tap, text } = fixture(t)
+  const p = blank('雾港')
+  p.horizon = 1
+  p.actions = [{ id: 'alarm', at: 1, fragment: { title: '求救旗', track: '救援', detail: '大雾' } }]
+  p.passages = [
+    {
+      id: 'flag',
+      event: 'alarm',
+      reveals: [],
+      chapter: '逆潮',
+      version: 'before-revision',
+      text: '雾里看见一只船。'
+    }
+  ]
+  db.createBound('a', p)
+  const book = db.bound('a')
+  const q = db.head(book).project
+  q.passages[0].text = '雾里看见两只船。'
+  q.passages[0].version = 'after-revision'
+  const pending = db.propose(book, 1, '修改正文', q)
+  db.record(book, 'a', '面板送审', undefined, pending.request)
+  tap('修改正文')
+  tap('逐项对照')
+  tap('正文')
+  tap('第 1 段 · 逆潮')
+  assert.doesNotMatch(text(), /before-revision|after-revision|passages|flag/)
+  assert.ok(text().indexOf('正文内容') < text().indexOf('点按核对版本号'))
+  tap('正文内容')
+  assert.match(text(), /正文 › 第 1 段 · 逆潮 › 正文内容/)
+  assert.match(text(), /一只船.*两只船/)
+  tap('返回')
+  tap('版本')
+  assert.match(text(), /before-revision.*after-revision/)
 })

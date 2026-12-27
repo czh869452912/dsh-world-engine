@@ -93,7 +93,7 @@ const labels: Record<string, string> = {
   spec: '交付规格'
 }
 type Context = Extract<Page, { kind: 'review' } | { kind: 'journal'; step: 'item' }>
-type Tree = { name: string; left?: unknown; right?: unknown; from?: number; to?: number }
+type Tree = { name: string; left?: unknown; right?: unknown; from?: number; to?: number; passage?: boolean }
 type Dictionary = Record<string, unknown>
 const dict = (x: unknown): x is Dictionary => !!x && typeof x === 'object' && !Array.isArray(x)
 const shown = (x: unknown) =>
@@ -114,8 +114,13 @@ function nameOf(v: unknown, i: number) {
   }
   return '第 ' + (i + 1) + ' 项'
 }
-function sequence(left: unknown[], right: unknown[]) {
+function sequence(left: unknown[], right: unknown[], passages: boolean) {
   const out: Tree[] = []
+  const title = (item: unknown, i: number) => {
+    if (!passages || !dict(item) || typeof item.text !== 'string') return { name: nameOf(item, i) }
+    const chapter = typeof item.chapter === 'string' && item.chapter.trim()
+    return { name: '第 ' + (i + 1) + ' 段 · ' + (chapter || '未分章'), passage: true }
+  }
   const a = left.map(keyOf),
     b = right.map(keyOf)
   const stable =
@@ -131,25 +136,26 @@ function sequence(left: unknown[], right: unknown[]) {
     const before = previous === undefined ? undefined : left[previous]
     if (previous !== i || different(before, item))
       out.push({
-        name: nameOf(item, i),
+        ...title(item, i),
         left: before,
         right: item,
         from: previous === undefined ? undefined : previous + 1,
         to: i + 1
       })
   }
-  for (const i of old.values()) out.push({ name: nameOf(left[i], i), left: left[i], from: i + 1 })
+  for (const i of old.values()) out.push({ ...title(left[i], i), left: left[i], from: i + 1 })
   return out
 }
 
 function children(t: Tree): Tree[] {
   const { left, right } = t
   if ((left === undefined || Array.isArray(left)) && (right === undefined || Array.isArray(right)))
-    return sequence(left ?? [], right ?? [])
+    return sequence(left ?? [], right ?? [], t.name === 'passages')
   if ((left === undefined || dict(left)) && (right === undefined || dict(right))) {
     const a = left ?? {},
       b = right ?? {}
     const keys = [...new Set([...Object.keys(a), ...Object.keys(b)])]
+    if (t.passage) keys.sort((a, b) => Number(a === 'version') - Number(b === 'version'))
     return keys.flatMap((key) => {
       const x = Object.hasOwn(a, key) ? a[key] : undefined
       const y = Object.hasOwn(b, key) ? b[key] : undefined
@@ -179,9 +185,14 @@ function preview(t: Tree) {
     )
   if (dict(v)) return position(t) || '展开字段'
   if (t.name === 'uri') return '地址有变化'
+  if (t.name === 'version' && (typeof t.left === 'string' || typeof t.right === 'string'))
+    return '点按核对版本号'
   return shown(t.left) + ' → ' + shown(t.right)
 }
 const label = (key: string) => (Object.hasOwn(labels, key) ? labels[key] : key)
+// Array entries are authored titles or identifiers. Never translate a
+// character named "title" as if it were a field of the project schema.
+const display = (node: Tree) => (node.from || node.to ? node.name : label(node.name))
 function snapshot(v: View, diff: ReturnType<typeof compare>, side: 'before' | 'after') {
   return {
     ...v.project,
@@ -212,7 +223,7 @@ export function changeView(
     const next = children(node)[i]
     if (!next) return frame(s, '逐项对照', note('记录有变化，请重新选择。'))
     node = next
-    trail.push(node.name)
+    trail.push(display(node))
   }
   const raw = !!p.raw
   const at = position(node)
@@ -221,9 +232,8 @@ export function changeView(
     ? caption(trail.join(' › '))
     : caption('仅列有变化的内容。点开条目核对字段与顺序。')
   const link = (index: number) => s.goto({ ...p, path: [...path, index], offset: 0, part: 0, raw: false })
-  const title = trail.length ? label(node.name) : node.name
+  const title = display(node)
   if (items.length) {
-    const keyed = Array.isArray(node.left) || Array.isArray(node.right)
     return frame(
       s,
       title,
@@ -235,7 +245,7 @@ export function changeView(
         items,
         (x, i) =>
           row(
-            keyed ? x.name : label(x.name),
+            display(x),
             preview(x),
             link(i),
             'diff',
