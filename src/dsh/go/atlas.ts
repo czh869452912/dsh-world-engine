@@ -31,12 +31,20 @@ import {
   type Effect
 } from './ui.js'
 import { desk } from './desk.js'
+import { lineageData } from './lineage.js'
 
 const layers = { relations: '关系', groups: '势力', events: '事件', all: '全部' }
 type Layer = keyof typeof layers
-type Filter = { layer?: Layer; at?: number; query?: string; ref?: string; offset?: number; mentions?: boolean }
+type Filter = {
+  layer?: Layer
+  at?: number
+  query?: string
+  ref?: string
+  offset?: number
+  mentions?: boolean
+}
 type Origin = { version: string } | { source: Manuscript; archive?: boolean }
-export type AtlasPage = { kind: 'atlas'; origin?: Origin } & Filter
+export type AtlasPage = { kind: 'atlas'; origin?: Origin; lineage?: boolean } & Filter
 export type AtlasCommand = {
   op: 'atlas'
   step: 'filter' | 'canvas'
@@ -233,7 +241,9 @@ function project(s: Desk, view: View, filter: Filter, before?: View) {
   const selected = filter.ref && index.get(filter.ref)
   const matches = (n: Person) =>
     !query ||
-    [n.title, n.ref, n.detail, kind(n.type), ...(n.aliases ?? [])].some((t) => t.toLowerCase().includes(query))
+    [n.title, n.ref, n.detail, kind(n.type), ...(n.aliases ?? [])].some((t) =>
+      t.toLowerCase().includes(query)
+    )
   const rows = nodes
     .filter(matches)
     .sort((a, b) =>
@@ -421,7 +431,7 @@ export function atlasAction(f: Flow, cmd: AtlasCommand): Effect {
   })
 }
 type Source = 'canon' | 'pending' | 'draft' | 'picked' | 'follow'
-type Options = Filter & { source?: Source; origin?: Origin; changes?: boolean }
+type Options = Filter & { source?: Source; origin?: Origin; changes?: boolean; lineage?: boolean }
 function selectedOrigin(s: Desk, { source, origin }: Options): Origin | undefined {
   if (source === 'follow') {
     // Invalid edits and rejected steps are not live snapshots.
@@ -438,6 +448,14 @@ function selectedOrigin(s: Desk, { source, origin }: Options): Origin | undefine
 const limit = 22
 export function atlasData(s: Desk, filter: Options = {}) {
   const source = filter.source ?? 'canon'
+  if (filter.lineage)
+    return lineageData(
+      s,
+      randomUUID(),
+      limit,
+      filter,
+      source === 'picked' && filter.origin && 'version' in filter.origin ? filter.origin.version : undefined
+    )
   const origin = selectedOrigin(s, filter)
   const current = origin || source === 'canon' || source === 'follow' ? atlasSnapshot(s, origin) : undefined
   const ticket = randomUUID()
@@ -583,10 +601,8 @@ export function atlasData(s: Desk, filter: Options = {}) {
   if (data.hasMore) paths.pop()
   // Bound the actual serialized model even if names contain escaped control characters.
   if (Buffer.byteLength(JSON.stringify(data)) > 29500) for (const n of nodes) n.detail = ''
-  if (Buffer.byteLength(JSON.stringify(data)) > 29500)
-    for (const n of nodes) n.nearby = n.nearby?.slice(0, 2)
-  if (Buffer.byteLength(JSON.stringify(data)) > 29500)
-    for (const n of nodes) n.nearby = undefined
+  if (Buffer.byteLength(JSON.stringify(data)) > 29500) for (const n of nodes) n.nearby = n.nearby?.slice(0, 2)
+  if (Buffer.byteLength(JSON.stringify(data)) > 29500) for (const n of nodes) n.nearby = undefined
   while (paths.length && Buffer.byteLength(JSON.stringify(data)) > 29500) {
     paths.pop()
     data.hasMore = true
@@ -626,6 +642,7 @@ export class AtlasFeed {
   private render(s: Desk) {
     const { data, refs } = atlasData(s, this.options)
     this.ticket = data.ticket
+    if ('layer' in data && data.layer === 'lines') this.options.offset = data.offset
     this.comparable = 'comparison' in data && !!data.comparison
     this.pairs =
       'edges' in data && data.edges && (data.layer === 'relations' || data.layer === 'groups')
@@ -640,8 +657,8 @@ export class AtlasFeed {
     this.emit({ ...data, keys: this.keys })
   }
   private start(page: AtlasPage): Options {
-    const { origin, layer, at, query, ref, mentions } = page
-    return { source: origin ? 'picked' : 'canon', origin, layer, at, query, ref, mentions }
+    const { origin, layer, at, query, ref, mentions, lineage } = page
+    return { source: origin ? 'picked' : 'canon', origin, layer, at, query, ref, mentions, lineage }
   }
   enter(s: Desk, page: AtlasPage) {
     if (this.id !== s.session) return false
@@ -662,13 +679,15 @@ export class AtlasFeed {
     }
     const s = desk(db, id)
     const stamp = this.version(s)
-    if (id !== this.id || stamp !== this.stamp) {
+    // A sibling branch can advance without changing the current head.
+    if (id !== this.id || stamp !== this.stamp || this.options.lineage) {
       const page = this.id !== id ? start?.(s) : undefined
       const continuing = id === this.id && this.book === s.book
       if (!continuing) this.refs = []
       const keep =
         continuing &&
-        (this.options.source === 'follow' ||
+        (this.options.lineage ||
+          this.options.source === 'follow' ||
           this.options.source === 'canon' ||
           this.options.source === 'picked')
       this.id = id
@@ -693,17 +712,35 @@ export class AtlasFeed {
     }
     const { op, index, layer, query, at, source } = value
     const relations = !this.options.layer || ['relations', 'groups'].includes(this.options.layer)
-    if (op === 'layer' && typeof layer === 'string' && Object.hasOwn(layers, layer)) {
+    if (op === 'layer' && layer === 'lines') {
+      this.options = { source: this.options.source, origin: this.options.origin, lineage: true }
+    } else if (op === 'layer' && typeof layer === 'string' && Object.hasOwn(layers, layer)) {
       reset()
+      delete this.options.lineage
       this.options.layer = layer as Layer
       delete this.options.query
       delete this.options.changes
       delete this.options.mentions
+    } else if (this.options.lineage && (op === 'open' || op === 'snapshot')) {
+      if (typeof index !== 'number' || !Number.isSafeInteger(index) || !this.refs[index]) return
+      const version = this.refs[index]
+      if (op === 'open') return { kind: 'version', source: version }
+      this.options = { source: 'picked', origin: { version }, layer: 'relations' }
+    } else if (
+      this.options.lineage &&
+      (typeof op !== 'string' || !['search', 'next', 'prev', 'overview'].includes(op))
+    ) {
+      return
     } else if (op === 'mentions' && relations) {
       reset()
       delete this.options.changes
       this.options.mentions = !this.options.mentions
-    } else if (op === 'wire' && typeof index === 'number' && Number.isSafeInteger(index) && this.pairs[index]) {
+    } else if (
+      op === 'wire' &&
+      typeof index === 'number' &&
+      Number.isSafeInteger(index) &&
+      this.pairs[index]
+    ) {
       // Only an edge in this ticket can open its history. Never accept ids,
       // a manuscript, or arbitrary endpoints from the canvas.
       return {
@@ -763,6 +800,7 @@ export class AtlasFeed {
       this.options.offset = Math.max(0, (this.options.offset ?? 0) + (op === 'next' ? limit : -limit))
     } else if (op === 'overview') {
       reset()
+      if (this.options.lineage) delete this.options.offset
       delete this.options.query
       delete this.options.changes
     } else if (
