@@ -3,8 +3,36 @@ import test from 'node:test'
 import { layoutMap, networkModel, wireName, badgeLines, condensed } from '../go-atlas/diagram.js'
 import { frameViewport, compoundLayout } from '../src/client/compound.js'
 import { arrange } from '../src/client/network.js'
+import { wireLabels, wireRoutes } from '../src/client/freeRoutes.js'
 import { lineage } from '../go-atlas/lineage.js'
 import { geometry, traceTo } from '../src/client/lineGeometry.js'
+
+test('Short links on a replayed phone map keep their labels without moving existing badges', () => {
+  const field = {
+    w: 360,
+    h: 352,
+    nodes: new Map([
+      ['a', { x: 65, y: 150 }],
+      ['b', { x: 221, y: 125 }],
+      ['c', { x: 290, y: 32 }],
+      ['d', { x: 270, y: 202 }]
+    ])
+  }
+  const edges = [
+    { from: 'a', to: 'b', key: 'trust', current: [{ label: '信任 15' }] },
+    { from: 'c', to: 'd', key: 'post', current: [{ label: '代表' }] }
+  ]
+  const routes = wireRoutes(field, edges)
+  const labels = wireLabels(
+    field,
+    edges.map((edge) => ({ edge, route: routes.get(edge.key) }))
+  )
+  assert.equal(labels.size, 2)
+  for (const label of labels.values())
+    for (const box of field.nodes.values())
+      assert.ok(Math.abs(label.x - box.x) >= 50 + label.half || Math.abs(label.y - box.y) >= 28)
+  assert.notEqual(labels.get('post').y, routes.get('post').y)
+})
 
 test('Go cards keep event objects distinct and split long captions without breaking Unicode', () => {
   const lines = (name) => badgeLines({ kind: 'event', name }, 6)

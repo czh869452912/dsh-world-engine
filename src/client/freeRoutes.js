@@ -266,7 +266,8 @@ export function wireLabels(field, wires, emphasis = false) {
     .sort((a, b) => b.length - a.length)
   const max = emphasis || field.center ? 20 : 8
   for (const { w, candidates } of list) {
-    const half = Math.min(7, Array.from(w.edge.current[0].label).length) * 6 + 5
+    const name = Array.from(w.edge.current[0].label).slice(0, 7)
+    let half = name.length * 6 + 5
     const offer = (x, y) => {
       if (x < half || x > field.w - half || y < 12 || y > field.h - 12) return false
       if (boxes.some((n) => Math.abs(x - n.x) < half + 50 && Math.abs(y - n.y) < 28)) return false
@@ -275,7 +276,20 @@ export function wireLabels(field, wires, emphasis = false) {
       result.set(w.edge.key, { x, y, half })
       return true
     }
-    if (!candidates.length) offer(w.route.x, w.route.y)
+    if (!candidates.length && !offer(w.route.x, w.route.y) && !field.center && !field.frames && boxes.length < 8) {
+      // A replay preserves existing cards. A short new tie may have space
+      // for a number ("信任 15") or a label away from the midpoint. Follow
+      // the same quadratic arc as connection(), leaving both ends clear.
+      const a = field.nodes.get(w.edge.from)
+      const b = field.nodes.get(w.edge.to)
+      const dx = w.route.x - (a.x + b.x) / 2
+      const dy = w.route.y - (a.y + b.y) / 2
+      half = name.reduce((size, c, i) => size + (i === 6 ? 6 : /[0-9]/.test(c) ? 3.8 : c === ' ' ? 2 : 6), 5)
+      for (const t of [0.5, 0.4, 0.6, 0.32, 0.68, 0.25, 0.75]) {
+        const bow = 4 * t * (1 - t)
+        if (offer(a.x * (1 - t) + b.x * t + bow * dx, a.y * (1 - t) + b.y * t + bow * dy)) break
+      }
+    }
     for (const { a, b } of candidates) {
       if (!emphasis && dist(a, b) < half * 2 + 10) continue
       if ([0.5, 0.34, 0.66, 0.2, 0.8].some((t) => offer(a.x * (1 - t) + b.x * t, a.y * (1 - t) + b.y * t)))

@@ -269,6 +269,12 @@ try {
   assert.match(await page.locator('#against').textContent(), /v1 · 2 项/)
   assert.equal(await page.locator('#chart .amended').count(), 1)
   await shot('atlas-review')
+  await page.locator('#earlier').tap()
+  await page.waitForFunction(() => document.getElementById('now').textContent === 'T4')
+  await page.locator('#later').tap()
+  await page.waitForFunction(() => document.getElementById('now').textContent === 'T5')
+  await shot('atlas-replay-end')
+  assert.equal(await page.locator('#chart .edgeLabel').count(), 4)
   await page
     .locator('#chart [data-wire]')
     .filter({ hasText: /^接应$/ })
