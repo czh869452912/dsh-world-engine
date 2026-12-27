@@ -16,6 +16,7 @@ const file = (p) => pathToFileURL(p).href
 const go = process.env.DSH_GO_ROOT
 if (!go) throw Error('请用 DSH_GO_ROOT 指定 DSH Go 源码目录（含 runtime/bridge 和 sdk/plugin-kit）')
 const bridge = file(resolve(go, 'runtime/bridge/dsh-go-bridge/lib/index.js'))
+const bundle = process.env.DSH_GO_BRIDGE
 const { checkView } = await import(file(resolve(go, 'sdk/plugin-kit/lib/view-check.js')))
 const { mergeApply } = await import(file(resolve(go, 'runtime/bridge/dsh-go-bridge/lib/native/util.js')))
 const caps =
@@ -36,6 +37,18 @@ const waitFor = async (fn) => {
 
 let host, socket, db
 try {
+  // Exercise a stock SSH host with the bridge installed as a bundle,
+  // or the path-mounted bridge used by Go's bundled runtime.
+  if (bundle) {
+    assert.ok(existsSync(bundle), 'DSH_GO_BRIDGE must point to a local bridge bundle')
+    execFileSync(node, [cli, 'plugin', '--profile', 'web', 'add', resolve(bundle)], {
+      env,
+      stdio: 'pipe',
+      windowsHide: true,
+      timeout: 120000
+    })
+    console.log('PASS installed a separate DSH Go bridge in an isolated Web profile')
+  }
   execFileSync(
     node,
     [
@@ -74,8 +87,7 @@ try {
     join(home, 'profiles/web/cordis.patch.yml'),
     [
       '- insert:',
-      '    - id: dsh-go-bridge',
-      '      name: ' + JSON.stringify(bridge),
+      ...(bundle ? [] : ['    - id: dsh-go-bridge', '      name: ' + JSON.stringify(bridge)]),
       '    - id: world-go-fixture',
       '      name: ' + JSON.stringify(file(bootstrap)),
       ''
