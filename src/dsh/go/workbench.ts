@@ -42,6 +42,7 @@ import {
   heading,
   list,
   note,
+  panelTitle,
   pages,
   row,
   stack,
@@ -67,11 +68,11 @@ const samples: [Sample, string, string][] = [
 function welcome(s: Screen) {
   return stack(
     '世界创作',
-    heading('从哪里开始？'),
+    panelTitle('从哪里开始？'),
     caption('也可以直接在对话里说出故事构想，首稿会先交给你审阅。'),
     buttons(
-      button('选择已有作品', s.goto({ kind: 'shelf' })),
-      button('新建世界', s.goto({ kind: 'create', sample: false }))
+      button('选择已有作品', s.goto({ kind: 'shelf' }), 'book'),
+      button('新建世界', s.goto({ kind: 'create', sample: false }), 'add')
     ),
     (s.features.includes('files') || !!s.folder) &&
       buttons(button('导入工程', s.goto({ kind: 'files', step: 'import' }))),
@@ -364,7 +365,7 @@ export function workbench(s: Screen, page: Page) {
   const draft = s.draft
   return stack(
     s.title,
-    heading(s.title),
+    panelTitle(s.title),
     caption(s.branch + '　' + (s.base ? '正史 v' + s.base : '首稿尚未采纳')),
     draft?.status === 'rejected' &&
       list([

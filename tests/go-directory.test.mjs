@@ -6,6 +6,12 @@ import { controls, fixture, manuscript } from './go-fixture.mjs'
 test('Go directory opens every visible destination and keeps the page and search when returning', (t) => {
   const { db, view, tap, text } = fixture(t)
   db.createBound('a', pact('海风', db.registry))
+  const tree = view()
+  assert.equal(tree.accent, '#a83a0a')
+  const titles = tree.children.filter((item) => item.spans)
+  assert.deepEqual(titles.map((item) => item.spans[0].text.trim()), ['///', '01', '02', '03'])
+  assert.equal(titles[1].spans[1].color, '#06685f')
+  assert.ok(tree.children.filter((item) => item.type === 'actions').every((item) => item.items.length <= 2))
   const quick = controls(view())
     .filter((x) => x.label)
     .map((x) => x.label)

@@ -200,13 +200,33 @@ export const caption = (text: string): Node => ({
 export const heading = (text: string): Node => ({
   type: 'text',
   text: clip(text, 120),
-  style: { size: 'subtitle', weight: 'semibold' }
+  style: { size: 'subtitle', weight: 'semibold', color: '#06685f' }
 })
+// Match the Web instrument's orange title marks and numbered stations.
+// Keep native text, font scaling and compact layouts. The app adjusts
+// contrast against its own light and dark surfaces.
+export const panelTitle = (title: string, station?: number): Node => {
+  const text = clip(title, 120)
+  return {
+    type: 'text',
+    text,
+    style: { size: station ? 'body' : 'title', weight: 'bold' },
+    spans: [
+      {
+        text: station ? String(station).padStart(2, '0') + '  ' : '/// ',
+        mono: true,
+        weight: 'bold',
+        color: 'accent'
+      },
+      { text, weight: station ? 'semibold' : 'bold', ...(station && { color: '#06685f' }) }
+    ]
+  }
+}
 export const note = (text: string, tone = 'info'): Node => ({ type: 'callout', text: clip(text, 500), tone })
 export const stack = (title: string, ...children: Block[]): Node => ({
   v: 2,
   type: 'stack',
-  accent: 'app',
+  accent: '#a83a0a',
   title: clip(title),
   children: children.filter(Boolean)
 })
@@ -264,8 +284,8 @@ export const home: Page = { kind: 'home' }
 export function frame(s: Screen, title: string, ...children: Block[]) {
   return stack(
     title,
-    buttons(button('返回', s.action({ op: 'back' })), button('创作台', s.goto(home))),
-    heading(title),
+    buttons(button('返回', s.action({ op: 'back' }), 'reply'), button('创作台', s.goto(home), 'home')),
+    panelTitle(title),
     s.atlasOpen && caption('关闭面板即可回到图谱。'),
     ...children
   )

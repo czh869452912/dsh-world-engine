@@ -1,7 +1,7 @@
 import { writingModes } from '../../project/preferences.js'
 import { topics } from './overview.js'
 import {
-  caption,
+  panelTitle,
   clip,
   field,
   form,
@@ -67,8 +67,8 @@ function sections(s: Screen): [string, Destination[]][] {
 }
 
 export function homeSections(s: Screen) {
-  return sections(s).flatMap(([title, items]) => [
-    caption(title),
+  return sections(s).flatMap(([title, items], i) => [
+    panelTitle(title, i + 1),
     list(items.map(([name, , page, icon, trailing]) => row(name, undefined, s.goto(page), icon, trailing)))
   ])
 }

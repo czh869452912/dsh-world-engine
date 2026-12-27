@@ -72,11 +72,11 @@ function dockView(s: Desk) {
     '世界创作',
     heading(status(s)),
     buttons(
-      button('创作台', { id: 'open', args: {} }),
+      button('创作台', { id: 'open', args: {} }, 'home'),
       !!s.book &&
         (s.pending.length
-          ? button('查看待审', { id: 'review', args: {} })
-          : button('阅读作品', { id: 'read', args: {} }))
+          ? button('查看待审', { id: 'review', args: {} }, 'diff')
+          : button('阅读作品', { id: 'read', args: {} }, 'book'))
     )
   )
 }
