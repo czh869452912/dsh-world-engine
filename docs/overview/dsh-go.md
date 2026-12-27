@@ -2,7 +2,7 @@
 
 [项目首页](../../README.md) · [工作台导览](workbench.md) · [技术边界](../reference/architecture.md#dsh-go-原生适配)
 
-从 **0.1.0-alpha.8 预览版**开始，同一个 World Engine 安装包包含 DSH Go 原生界面和原来的 Web 工作台。已发布的 Alpha 7 下载包不含这些原生入口。
+从 **0.1.0-alpha.8** 开始，[同一个插件安装包](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.8/dsh-world-engine-0.1.0-alpha.8.tgz)包含 DSH Go 原生界面和原来的 Web 工作台。使用 Alpha 7 或更早版本时，请先升级插件。
 
 ## 装在哪台机器
 
@@ -23,7 +23,7 @@ npm pack ./runtime/bridge/dsh-go-bridge --ignore-scripts
 dsh plugin --profile web add ./dsh-go-bridge-0.5.0.tgz
 ```
 
-2. 在存放 World Engine 安装包的目录执行以下命令。如果上次也装过 Alpha 8 本地预览包，请将新版解压到**不同目录**，再从新目录执行安装命令。预览包的版本号相同，使用独立路径可让宿主更新本地依赖。在对应配置中检查当前安装来源，避免并用旧的源码链接和新包。
+2. 在存放 World Engine 安装包的目录执行以下命令。如果上次也装过 Alpha 8 本地预览包，请将新的 `.tgz` 保存到**不同目录**，保留文件原样，再从新目录执行安装命令。两个包的版本号相同，使用独立路径可让宿主更新本地依赖。在对应配置中检查当前安装来源，避免并用旧的源码链接和新包。
 
 ```sh
 dsh plugin --profile web add ./dsh-world-engine-0.1.0-alpha.8.tgz

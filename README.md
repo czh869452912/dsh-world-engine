@@ -4,10 +4,10 @@
 
 <p align="center">
   <a href="#快速开始"><strong>快速开始</strong></a>　·　
-  <a href="https://github.com/czh869452912/dsh-world-engine/releases/tag/v0.1.0-alpha.7">下载 Alpha 7</a>　·　
-  <a href="https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.7/dsh-world-engine-atlas-0.1.0-alpha.7.html">试用离线图谱</a>　·　
+  <a href="https://github.com/czh869452912/dsh-world-engine/releases/tag/v0.1.0-alpha.8">下载 Alpha 8</a>　·　
+  <a href="https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.8/dsh-world-engine-atlas-0.1.0-alpha.8.html">试用离线图谱</a>　·　
   <a href="docs/overview/workbench.md">工作台导览</a>　·　
-  <a href="docs/overview/dsh-go.md">DSH Go 预览</a>　·　
+  <a href="docs/overview/dsh-go.md">DSH Go 指南</a>　·　
   <a href="docs/overview/native.md">创作指南</a>　·　
   <a href="docs/overview/guide.md">开发文档</a>
 </p>
@@ -39,13 +39,17 @@
 
 ## 快速开始
 
-**Alpha 8 源码预览**　[在 DSH Go 里创作](docs/overview/dsh-go.md)。在新聊天展开「世界创作」，进入创作会话后用 `/world` 打开创作台，输入 `@world:林` 引用人物。可在原生面板中读写剧本和手稿、核对关系变化、审稿、分岔和迁移工程。点[「关系图谱」](docs/overview/dsh-go.md#世界图谱)可查连线依据、展开势力框图，或沿世界线回看某一版某一刻的关系。Go 与 Web 共用同一个插件包和宿主书库。下方 Alpha 7 的公开下载仍是上一版。
+**Alpha 8 新增**　[在 DSH Go 里创作](docs/overview/dsh-go.md)。在新聊天展开「世界创作」，进入创作会话后用 `/world` 打开创作台，输入 `@world:林` 引用人物。可在原生面板中读写剧本和手稿、核对关系变化、审稿、分岔和迁移工程。点[「关系图谱」](docs/overview/dsh-go.md#世界图谱)可查连线依据、展开势力框图，或沿世界线回看某一版某一刻的关系。Go 与 Web 使用同一个插件包，连接同一宿主和配置即可接着写。
 
-想先体验故事分岔，可以[下载离线图谱「潮汐来信」](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.7/dsh-world-engine-atlas-0.1.0-alpha.7.html)，用浏览器打开。使用源码时也可以在完成 `npm ci` 后运行 `npm run studio`，访问[本地工作台](http://127.0.0.1:4317)。
+![DSH Go 中的关系图谱、势力框图和夜间事件星图](docs/overview/images/go-atlas.png)
 
-**v0.1.0-alpha.7** 面向单人在本机试用。已在官方 TypeScript 版 DSH Web **0.3.0-rc.1、rc.2、rc.3** 上验证。首次体验建议从样例开始，升级前请停止写入并备份书库。已有书稿可按需补齐档案。
+**手机连接方式**　已在 Android 模拟器用 DSH Go 2.3.3 经 SSH 连接官方 DSH 0.3.0-rc.2 验证。请先确认[宿主已安装 Go 桥接](docs/overview/dsh-go.md#电脑上的安装顺序)。DSH Remote 中转暂不提供这些原生入口，安卓本机导入、iOS 和鸿蒙仍需设备验证。
 
-**Alpha 7 新增**　先写[世界剧本](docs/overview/script-reading.md)，按目标推进剧情，给不同人物各写一份[视角手稿](docs/overview/native.md#添加和切换视角)。在对话里审阅草稿，点[关系图谱](docs/overview/relationships.md)的跨框箭头查看联系。换机时可[导出整个世界](docs/overview/native.md#导入和导出工程)，保留分支、历版手稿和待审稿。
+想先体验故事分岔，可以[下载离线图谱「潮汐来信」](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.8/dsh-world-engine-atlas-0.1.0-alpha.8.html)，用浏览器打开。使用源码时也可以在完成 `npm ci` 后运行 `npm run studio`，访问[本地工作台](http://127.0.0.1:4317)。
+
+**v0.1.0-alpha.8** 面向单人在本机试用。已在官方 TypeScript 版 DSH Web **0.3.0-rc.1、rc.2、rc.3** 上验证。首次体验建议从样例开始，升级前请停止写入并备份书库。已有书稿可按需补齐档案。
+
+**在 Web 上创作**　先写[世界剧本](docs/overview/script-reading.md)，按目标推进剧情，给不同人物各写一份[视角手稿](docs/overview/native.md#添加和切换视角)。在对话里审阅草稿，点[关系图谱](docs/overview/relationships.md)的跨框箭头查看联系。换机时可[导出整个世界](docs/overview/native.md#导入和导出工程)，保留分支、历版手稿和待审稿。
 
 <details>
 <summary>从 Alpha 1 升级</summary>
@@ -56,7 +60,7 @@
 
 ### 已有 DSH
 
-[插件安装包](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.7/dsh-world-engine-0.1.0-alpha.7.tgz) · [离线图谱](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.7/dsh-world-engine-atlas-0.1.0-alpha.7.html) · [Alpha 7 美术包](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.7/dsh-world-engine-artwork-0.1.0-alpha.7.zip) · [校验值](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.7/SHA256SUMS)
+[插件安装包](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.8/dsh-world-engine-0.1.0-alpha.8.tgz) · [离线图谱](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.8/dsh-world-engine-atlas-0.1.0-alpha.8.html) · [Alpha 8 美术包](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.8/dsh-world-engine-artwork-0.1.0-alpha.8.zip) · [校验值](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.8/SHA256SUMS)
 
 在「插件 → 实验性插件」启用「自定义插件索引」，进入「发现 → 添加索引源」，粘贴下方地址。添加后关闭「索引源」弹窗，找到「世界引擎」，核对版本和仓库后确认安装。安装完成后点「立即启用」。
 
@@ -64,10 +68,10 @@
 https://raw.githubusercontent.com/czh869452912/dsh-world-engine/main/market/index.json
 ```
 
-也可以用命令行安装[预编译包](https://github.com/czh869452912/dsh-world-engine/releases/tag/v0.1.0-alpha.7)。两种方式任选一种。若 Web 已运行，请在安装后重启该配置。
+也可以用命令行安装[预编译包](https://github.com/czh869452912/dsh-world-engine/releases/tag/v0.1.0-alpha.8)。两种方式任选一种。若 Web 已运行，请在安装后重启该配置。
 
 ```sh
-dsh plugin --profile web add https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.7/dsh-world-engine-0.1.0-alpha.7.tgz
+dsh plugin --profile web add https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.8/dsh-world-engine-0.1.0-alpha.8.tgz
 dsh web
 ```
 
