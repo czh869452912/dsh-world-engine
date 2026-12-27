@@ -1,5 +1,6 @@
 import { journalView } from './journal.js'
 import { modeIds, writingModes } from '../../project/preferences.js'
+import { movementView } from './movement.js'
 import { connectionsView } from './connections.js'
 import { directoryView, homeSections } from './directory.js'
 import { overviewView } from './overview.js'
@@ -241,6 +242,8 @@ export function workbench(s: Screen, page: Page) {
   if (page.kind === 'files') return fileView(s, page)
   if (!s.book) return library(s, page)
   switch (page.kind) {
+    case 'movement':
+      return movementView(s, page)
     case 'connections':
       return connectionsView(s, page)
     case 'directory':

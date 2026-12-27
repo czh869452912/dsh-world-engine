@@ -264,6 +264,7 @@ export function review(s: Screen, page: ReviewPage) {
     ),
     buttons(
       button('逐项对照', s.goto({ ...page, path: [], offset: 0, part: 0 })),
+      button('剧情演进', s.goto({ kind: 'movement', origin: { source: { request } } })),
       button('待审稿图谱', s.goto({ kind: 'atlas', origin: { source: { request } } }))
     ),
     !!item.project.assets.length &&

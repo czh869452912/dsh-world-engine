@@ -306,6 +306,8 @@ export function atlasView(s: Screen, page: Extract<Page, { kind: 'atlas' }>) {
       button('关系核对', s.goto({ kind: 'connections', origin: page.origin, at: page.at })),
       button('关系变化', s.goto({ kind: 'connections', origin: page.origin, at: page.at, mode: 'changes' }))
     ),
+    ((!!page.origin && 'source' in page.origin) || current.base > 1 || !!s.db.startingPoint(current.book)) &&
+      buttons(button('剧情演进', s.goto({ kind: 'movement', origin: page.origin }))),
     buttons(button('人物关系', change('relations')), button('势力与任职', change('groups'))),
     buttons(button('事件与因果', change('events')), button('全部资料', change('all'))),
     form(

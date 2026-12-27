@@ -130,6 +130,10 @@ export function journalView(s: Screen, p: Extract<Page, { kind: 'journal' }>) {
     heading((p.prior ? '与上一步对照' : '与原正史对照') + ' · ' + diff.rows.length + ' 项'),
     buttons(
       button('逐项对照', s.goto({ ...p, path: [], offset: 0, part: 0 })),
+      button(
+        '剧情演进',
+        s.goto({ kind: 'movement', origin: { source, archive: true }, prior: !!p.prior && !!previous })
+      ),
       button('本稿图谱', s.goto({ kind: 'atlas', origin: { source, archive: true } }))
     ),
     !!previous &&

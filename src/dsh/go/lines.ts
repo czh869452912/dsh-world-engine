@@ -128,6 +128,16 @@ function versionPage(s: Screen, page: Extract<Page, { kind: 'version' }>, v: Vie
       button('本版图谱', s.goto({ kind: 'atlas', origin: { version: source } }))
     ),
     list([
+      ...(v.base > 0 || s.db.startingPoint(v.book)
+        ? [
+            row(
+              '剧情演进',
+              '场内外与原文变化',
+              s.goto({ kind: 'movement', origin: { version: source } }),
+              'history'
+            )
+          ]
+        : []),
       row('故事锚点', undefined, s.goto({ ...page, anchors: true }), 'bookmark', anchors.length + ' 项')
     ]),
     !!origin && heading('来源 · ' + sourceLine),

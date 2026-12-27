@@ -81,7 +81,10 @@ export function reader(s: Screen, page: Reading) {
       origin + ' · 阅读',
       caption(s.title + '　' + s.branch + '　T' + view.through),
       !!source &&
-        buttons(button('本稿图谱', s.goto({ kind: 'atlas', origin: { source, archive: page.archive } }))),
+        buttons(
+          button('本稿图谱', s.goto({ kind: 'atlas', origin: { source, archive: page.archive } })),
+          button('剧情演进', s.goto({ kind: 'movement', origin: { source, archive: page.archive } }))
+        ),
       ...pages(
         s,
         page,
