@@ -196,6 +196,9 @@ try {
   assert.match(JSON.stringify(await view(b)), /新建世界/)
   const files = await api('canvas/' + pkg + '/world-atlas/_manifest')
   assert.deepEqual(files.files.map((f) => f.path).sort(), ['atlas.css', 'atlas.js', 'index.html'])
+  // The archive may contain different line endings from this machine's
+  // checkout. Compare against the exact files loaded by the test host.
+  const installedAtlas = join(home, 'profiles/web/node_modules', pkg, 'go-atlas')
   // Unlike fetch(), Go's bounded binary download preserves Content-Encoding
   // bytes. Its loopback cache replays only the MIME type to the WebView.
   for (const item of files.files) {
@@ -216,9 +219,10 @@ try {
     assert.match(raw.headers['cache-control'], /no-transform/)
     const bytes = []
     for await (const part of raw) bytes.push(part)
-    assert.equal(Buffer.concat(bytes).length, item.bytes)
+    const payload = Buffer.concat(bytes)
+    assert.equal(payload.length, item.bytes)
     assert.ok(
-      Buffer.concat(bytes).equals(readFileSync(join('go-atlas', item.path))),
+      payload.equals(readFileSync(join(installedAtlas, item.path))),
       item.path + ' differs from the installed bytes'
     )
   }
