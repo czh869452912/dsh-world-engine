@@ -59,6 +59,48 @@ test('session recovery matches the live objective after compaction, warns on cha
   assert.equal((await read({ resume: true })).draft, edited.draft)
 })
 
+test('a short receipt can recover every pinned target and distinguish a passing page from a missing last item', async (t) => {
+  const { read, edit } = authorTools(t, blank('明线与暗线'))
+  const refs = Array.from({ length: 101 }, (_, i) => 'claim:chapter-' + i)
+  const first = await edit(
+    [
+      { op: 'claim.put', id: 'chapter-0', text: '序' },
+      { op: 'gate.put', id: 'opening', title: '序章', check: { kind: 'coverage', refs: refs.slice(0, 1) } }
+    ],
+    { objective: '按章核对', checkpoint: { next: '读下一章' }, checks: [{ kind: 'coverage', refs }] }
+  )
+  const entry = first.validation.results[0]
+  assert.equal(entry.check.count, 101)
+  assert.ok(!entry.check.refs)
+  assert.deepEqual(entry.read, { draft: first.draft, check: 0 })
+  const page = await read({ ...entry.read, limit: 1 })
+  assert.deepEqual(page.receipt, first.validation.receipt)
+  assert.ok(page.result.ok)
+  assert.equal(page.scope, 'page')
+  assert.equal(page.nextOffset, 1)
+  assert.equal(first.status, 'blocked')
+  assert.equal((await read({ ...entry.read, check: 1 })).gate.id, 'opening')
+  const collected = []
+  let offset = 0
+  do {
+    const next = await read({ ...entry.read, offset })
+    collected.push(...next.result.check.refs)
+    offset = next.nextOffset
+  } while (offset !== null)
+  assert.deepEqual(collected, refs)
+  const last = await read({ ...entry.read, offset: 100 })
+  assert.deepEqual(last.result.missing, ['claim:chapter-100'])
+  await edit([{ op: 'claim.put', id: 'chapter-100', text: '尾声' }], { draft: first.draft })
+  const latest = await read({ resume: true })
+  assert.ok(!(await read({ ...entry.read, offset: 100 })).result.ok)
+  assert.ok((await read({ draft: latest.draft, check: 0, offset: 100 })).result.ok)
+  assert.equal(latest.validation.ok, false)
+  await assert.rejects(read({ ...entry.read, actor: '岑' }), /单独/)
+  await assert.rejects(read({ ...entry.read, base: 2 }), /已更新/)
+  await assert.rejects(read({ ...entry.read, check: 2 }), /序号/)
+  await assert.rejects(read({ check: 0 }), /draft/)
+})
+
 function database() {
   const dir = mkdtempSync(join(tmpdir(), 'world-recovery-'))
   return { file: join(dir, 'library.db'), clean: () => rmSync(dir, { recursive: true, force: true }) }

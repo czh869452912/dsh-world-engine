@@ -23,6 +23,11 @@ export function checkReadRequest(args: Record<string, unknown>) {
     return only('tasks', ['tasks', 'query', 'offset', 'limit', 'base'], '任务检索仅限当前会话')
   if (any('resume', 'task'))
     return only('resume', ['resume', 'task', 'base'], '按任务恢复只需 task 或 resume:true')
+  if (any('check')) {
+    if (!args.draft || !Number.isSafeInteger(args.check) || Number(args.check) < 0)
+      throw Error('用 draft 和从 0 开始的 check 查看验收条件')
+    return only('check', ['draft', 'base', 'check', 'limit', 'offset'], '验收清单请单独读取')
+  }
   if (any('preflight')) {
     if (!args.draft) throw Error('复核需要最新 draft')
     return only('preflight', ['draft', 'base', 'preflight'], '复核仅供作者查看，请单独读取')

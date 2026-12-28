@@ -1,4 +1,6 @@
-import { review } from './tasks.js'
+import { review, type Draft } from './tasks.js'
+import { checkResults, gateReceipt, manifestKey } from '../project/gates.js'
+import { evaluate } from '../project/schema.js'
 import type { Library } from '../project/store.js'
 import type { Checkpoint } from '../project/checkpoints.js'
 import type { TaskContext } from '../project/taskRows.js'
@@ -56,6 +58,42 @@ export function taskDirectory(
     total: rows.length,
     results,
     nextOffset: offset + results.length < rows.length ? offset + results.length : null
+  }
+}
+
+export function taskCheck(
+  db: Library,
+  book: string,
+  task: string,
+  step: number,
+  index: number,
+  { offset, limit }: { offset: number; limit: number }
+) {
+  const row = db.task(book, task, step)
+  if (!row) throw Error('当前世界线没有这个任务步骤')
+  const data = JSON.parse(row.payload) as Draft
+  const checks = data.checks ?? []
+  const gate = data.project.gates?.[index - checks.length]
+  const check = checks[index] ?? gate?.check
+  if (!check) throw Error('未找到此项条件，check 使用 validation.results 从 0 开始的序号')
+  const key = manifestKey(check.kind)
+  const values = key && check[key]
+  const total = Array.isArray(values) ? values.length : 1
+  if (offset >= total) throw Error('超出清单范围，请按 nextOffset 翻页')
+  const page =
+    key && Array.isArray(values) ? { ...check, [key]: values.slice(offset, offset + limit) } : check
+  const view = evaluate(data.project, db.registry)
+  return {
+    base: row.base,
+    head: db.currentRevision(book),
+    index,
+    ...(gate && { gate: { id: gate.id, title: gate.title } }),
+    receipt: gateReceipt(view, checks),
+    total,
+    offset,
+    nextOffset: offset + limit < total ? offset + limit : null,
+    scope: page !== check && (offset > 0 || limit < total) ? 'page' : 'check',
+    result: checkResults(view, [page], db.registry)[0]
   }
 }
 

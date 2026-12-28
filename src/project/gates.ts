@@ -5,6 +5,12 @@ import { digest } from './digest.js'
 // Keep the check inputs, not a promise to trust a past "passed" flag. A
 // missing provider is an unchecked condition even if it passed on another PC.
 export const gateVersion = 'world-checks/1'
+// Only these checks are independent per target. Never reinterpret an
+// aggregate such as work.delivery by running it on a truncated unit list.
+export function manifestKey(kind: string) {
+  if (kind === 'coverage') return 'refs'
+  if (kind === 'claim.evidence' || kind === 'source.quotes') return 'ids'
+}
 export function checkResults(view: View, checks: Check[], registry: Registry) {
   return checks.map((check): Verdict & { check: Check } => {
     try {

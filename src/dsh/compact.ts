@@ -4,7 +4,7 @@ import { viewpointWriter, ViewpointStop } from './viewpoint.js'
 import { scriptChanges } from './editInput.js'
 import { trackJourney } from './persistence.js'
 import { authorBrief, deliverySummary } from '../application/brief.js'
-import { recoverTask, taskDirectory } from '../application/recovery.js'
+import { recoverTask, taskCheck, taskDirectory } from '../application/recovery.js'
 import { hostGoal } from './goal.js'
 import { rebaseDraft, revertRevision } from '../application/revisions.js'
 import {
@@ -33,7 +33,7 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import { z } from 'zod'
 import { applyBatch } from '../application/operations.js'
 import { claimDiagnostics } from '../project/claims.js'
-import { projectResults, trialChecks } from '../project/gates.js'
+import { manifestKey, projectResults, trialChecks } from '../project/gates.js'
 import { reviewGuide } from '../application/preflight.js'
 import {
   type Draft,
@@ -346,14 +346,14 @@ function receipt(
     ...rest,
     validation: {
       ...r.validation,
-      results: r.validation.results.map((r) => {
+      results: r.validation.results.map((r, index) => {
         // Large delivery manifests stay pinned to the draft. Page failures,
         // never echo thousands of target names on every edit.
-        if (!['coverage', 'claim.evidence'].includes(r.check.kind)) return r
-        const { refs, ids, ...check } = r.check
-        const values = refs ?? ids
+        const key = manifestKey(r.check.kind)
+        if (!key) return r
+        const { [key]: values, ...check } = r.check
         if (!Array.isArray(values) || values.length <= 20) return r
-        return { ...r, check: { ...check, count: values.length } }
+        return { ...r, check: { ...check, count: values.length }, read: { draft: encode(task, step), check: index } }
       }),
       production,
       follow: brief,
@@ -535,6 +535,10 @@ export function registerCompact(
         },
         sketch: str,
         tasks: { type: 'boolean' },
+        check: {
+          ...num,
+          description: '配合 draft，按 validation.results 的序号从 0 起读验收条件。offset 与 limit 分页核对长清单，scope=page 只代表本页。'
+        },
         task: str,
         resume: { type: 'boolean' },
         base: num,
@@ -600,6 +604,11 @@ export function registerCompact(
           (since !== undefined || capabilities || draft)
         )
           current(resolve(exec), base)
+        if (intent === 'check' && draft) {
+          const { task, step } = decode(draft)
+          const page = taskCheck(db, resolve(exec), task, step, args.check!, readWindow(offset, limit))
+          return JSON.stringify({ draft, ...page })
+        }
         if (intent === 'preflight' && draft) {
           const { task, step } = decode(draft)
           const preflightReport = preflightTask(
