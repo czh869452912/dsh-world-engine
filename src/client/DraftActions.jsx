@@ -452,7 +452,7 @@ export function DraftActions({ report, ask, action, inspect, fail }) {
         )}
       </div>
       {status === 'stale' && (
-        <small>正史已更新，这一稿仅供查阅。可在聊天中让 Agent 对照新版本另起草稿。</small>
+          <small>正史已更新。可让 Agent 对照新版迁移这份草稿，原稿和验收条件都会保留。</small>
       )}
     </>
   )

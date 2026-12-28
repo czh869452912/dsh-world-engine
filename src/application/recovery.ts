@@ -20,6 +20,7 @@ function summary(row: RecordRow, head: number) {
     objective: row.objective,
     base: row.base,
     status,
+    ...(row.supersedes && { supersedes: row.supersedes }),
     tracked: !!row.tracked
   }
 }
@@ -52,10 +53,13 @@ export function taskDirectory(
 // A checkpoint is a pointer, not authorization to run, publish or approve.
 export function recoverTask(db: Library, book: string, session: string, base: number, task?: string) {
   const rows = db.sessionTasks(book, session, task === undefined ? undefined : id.parse(task))
+  // An accepted successor closes its origin as well. Keep the stale draft
+  // available by id, without accidentally resuming it after compaction.
+  const superseded = new Set(rows.map((r) => r.supersedes).filter(Boolean))
   const row =
     task !== undefined
       ? rows[0]
-      : (rows.find((r) => r.tracked && r.status !== 'accepted') ??
+      : (rows.find((r) => r.tracked && r.status !== 'accepted' && !superseded.has(r.task)) ??
         rows.find((r) => r.base === base && r.status !== 'accepted') ??
         rows[0])
   if (!row || row.step !== row.latest) {

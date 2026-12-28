@@ -64,6 +64,52 @@ test('selecting one draft explicitly carries progress to an independent workspac
   assert.equal((await a.read({ draft: draft.draft })).status, 'stale')
 })
 
+test('reverting a single revision keeps unrelated changes, and retries never overwrite a newer draft', async (t) => {
+  const a = authorTools(t, seed)
+  const original = seed.claims[0].text
+  const accept = async (changes) => a.db.decide((await a.submit((await a.edit(changes)).draft)).request, true)
+  await accept([note('old', '改稿')])
+  await accept([note('extra', '新增')])
+  const options = { line: a.book, base: 3, revert: 2 }
+  await assert.rejects(a.edit([], { ...options, base: 2 }), /当前版本/)
+  await assert.rejects(a.edit([], { ...options, revert: 1 }), /第 2 版/)
+  await assert.rejects(a.edit([note('silent', '附加')], options), /撤销/)
+  const undo = await a.edit([], options)
+  assert.equal(undo.reverted, 2)
+  assert.equal(undo.status, 'validated')
+  assert.equal(a.db.head(a.book).project.claims[0].text, '改稿')
+  const next = await a.edit([note('later', '保留')], { draft: undo.draft })
+  assert.equal((await a.edit([], options)).draft, next.draft)
+  const head = a.db.decide((await a.submit(next.draft)).request, true)
+  assert.deepEqual(
+    head.project.claims.map((c) => c.text),
+    [original, '新增', '保留']
+  )
+  assert.equal(a.db.baseline({ book: a.book, base: 2 }).project.claims[0].text, '改稿')
+  assert.equal((await a.edit([], { base: 4, revert: 2 })).status, 'unchanged')
+})
+
+test('overlapping backouts ask for a decision while withdrawn follow grants stay withdrawn on rebase', async (t) => {
+  const a = authorTools(t, seed)
+  a.db.setAuthorSettings('author', a.book, 1, { follow: true, perspective: 'external' })
+  const stale = await a.edit([note('new', '候选')])
+  for (const text of ['甲', '乙'])
+    a.db.decide((await a.submit((await a.edit([note('old', text)])).draft)).request, true)
+  a.db.setAuthorSettings('author', a.book, 3, { follow: false, perspective: 'external' })
+  await assert.rejects(a.edit([], { draft: stale.draft, rebase: true, base: 3 }), /授权已变化/)
+  const options = { base: 3, revert: 2 }
+  const r = await a.edit([], options)
+  assert.equal(r.status, 'conflict')
+  const key = r.conflicts[0].key
+  assert.equal((await a.edit([], { ...options, choices: { [key]: 'local' } })).status, 'unchanged')
+  const undo = await a.edit([], { ...options, choices: { [key]: 'incoming' } })
+  assert.equal(undo.status, 'validated')
+  assert.equal(
+    (await a.read({ draft: undo.draft, refs: ['claim:old'] })).results[0].data.text,
+    seed.claims[0].text
+  )
+})
+
 test('stale drafts rebase idempotently onto new canon with their original objective, checkpoint and checks', async (t) => {
   const a = authorTools(t, seed)
   const first = await a.edit([note('first', '甲')], { checkpoint, checks, objective: '核对原文' })
@@ -85,6 +131,18 @@ test('stale drafts rebase idempotently onto new canon with their original object
   assert.equal(done.rebasedFrom.base, 1)
   assert.equal((await a.read({ draft: first.draft })).status, 'stale')
   assert.equal(a.db.head(a.book).project.claims.length, 2)
+  a.db.decide((await a.submit(done.draft)).request, true)
+  const resumed = await a.read({ resume: true })
+  assert.equal(resumed.status, 'accepted')
+  assert.equal(resumed.draft, done.draft)
+  assert.equal(resumed.supersedes, first.draft.split('@')[0])
+  assert.equal((await a.read({ task: resumed.supersedes })).status, 'stale')
+  const archive = a.db.exportProject('author', a.book, a.db.head(a.book).request).file
+  const copy = new Library(':memory:')
+  t.after(() => copy.close())
+  copy.importProject('copy', archive, '另一工作区')
+  const b = authorTools(null, undefined, 'copy', copy)
+  assert.equal((await b.read({ resume: true })).status, 'accepted')
 })
 
 test('a stale same-record edit returns choices without saving, and a peer cannot move someone else’s task', async (t) => {

@@ -4,6 +4,7 @@ import { storeDraft } from './draftStorage.js'
 
 export type TaskSummary = {
   checkpoint?: unknown
+  rebasedFrom?: { task: string }
   objective: string
   session?: string
   passed: boolean
@@ -37,6 +38,7 @@ export function insertStep(
       step === 1 && operations.find((o) => ['chapter.append', 'passage.write', 'work.write'].includes(o.op))
     const meta = JSON.stringify({
       ...(data.checkpoint ? { tracked: true } : {}),
+      ...(data.rebasedFrom && { rebasedFrom: { task: data.rebasedFrom.task } }),
       objective,
       passed,
       session,

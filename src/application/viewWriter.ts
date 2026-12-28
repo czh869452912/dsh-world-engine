@@ -147,6 +147,30 @@ export function prepareView(
   }
 }
 
+export function checkRestoredViews(
+  head: View,
+  current: View,
+  settings: AuthorSettings,
+  proofs: ViewWrite[] = []
+) {
+  const revisions = new Map(current.project.passages.map((p) => [p.id, p.version]))
+  const remaining = new Set(proofs)
+  for (const card of activeViews(settings).filter((c) => c.isolated)) {
+    const work = current.project.works?.find((w) => w.id === card.work)
+    const original = head.project.works?.find((w) => w.id === card.work)
+    const prior = new Map(original?.units.map((u) => [u.id, u]))
+    for (const unit of work?.units ?? []) {
+      if (!unit.result || prior.get(unit.id)?.result) continue
+      const saved = proofs.find((r) => r.unit === unit.id && r.work === card.work)
+      if (!saved?.scope || viewProof(unit, revisions) !== saved.proof ||
+        projectView(current, card, { unit: unit.id, beats: unit.beats }, head.project.works).scope !== saved.scope)
+        throw Error('独立视角的取材或写入证明已变化，请在当前基线按原视角重新写稿。')
+      remaining.delete(saved)
+    }
+  }
+  if (remaining.size) throw Error('迁移将覆盖已写出的独立视角，请核对授权与场次。')
+}
+
 function projectView(
   v: View,
   settings: FollowView,

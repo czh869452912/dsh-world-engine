@@ -558,6 +558,7 @@ export class Library {
         `
       SELECT t.task,t.step,t.base,t.proposal,e.status,
         json_extract(c.meta,'$.tracked') tracked,
+        json_extract(COALESCE(c.meta,t.payload),'$.rebasedFrom.task') supersedes,
         json_extract(COALESCE(c.meta,t.payload),'$.objective') objective,
         json_extract(COALESCE(c.meta,t.payload),'$.passed') passed,
         (SELECT MAX(n.step) FROM creative_tasks n WHERE n.book=t.book AND n.task=t.task) latest
@@ -574,6 +575,7 @@ export class Library {
       base: number
       latest: number
       tracked: number | null
+      supersedes: string | null
       objective: string
       passed: number
       status: 'accepted' | 'pending' | 'rejected' | null

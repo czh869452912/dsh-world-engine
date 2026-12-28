@@ -7,6 +7,7 @@ import { replayDigest } from './archiveExport.js'
 import { digest } from './digest.js'
 import { mediaLimit } from './media.js'
 import { completeHistory } from './historyReview.js'
+import { requireTaskChecks } from './gates.js'
 import { id } from './model.js'
 import { viewCards, type AuthorSettings } from './preferences.js'
 import { sketchInput, sketchPlan } from './sketchPlan.js'
@@ -233,11 +234,21 @@ export function restoreArchive(
         )
           throw Error('工程中的草稿基线或步骤不连续')
         const draft = readDraft(item.data, item.own ? session : undefined)
+        if (draft.rebasedFrom) {
+          const original = taskId(book, draft.rebasedFrom.task)
+          const row = db.task(book, original, draft.rebasedFrom.step)
+          if (!row || row.base !== draft.rebasedFrom.base || row.base >= base)
+            throw Error('工程中迁移草稿的来源或基线无效')
+          draft.rebasedFrom.task = original
+        }
+        if (draft.reverted !== undefined && (draft.reverted < 2 || draft.reverted > base))
+          throw Error('工程中撤销目标的版本号无效')
         const proposal = item.proposal && resolve(item.proposal, book).request
         if (proposal) {
           const entry = db.read(proposal)
           if (entry.base !== base || digest(entry.project) !== digest(draft.project))
             throw Error('送审版本与原草稿不符')
+          if (entry.status === 'accepted') requireTaskChecks(entry, draft.checks, db.registry)
           if (draft.requireScene && entry.status === 'accepted') {
             const gap = completeHistory(base ? db.baseline(entry).project : undefined, entry)
             if (gap) throw Error(gap)

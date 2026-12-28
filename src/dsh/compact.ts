@@ -5,7 +5,7 @@ import { scriptChanges } from './editInput.js'
 import { trackJourney } from './persistence.js'
 import { authorBrief, deliverySummary } from '../application/brief.js'
 import { recoverTask, taskDirectory } from '../application/recovery.js'
-import { rebaseDraft } from '../application/tasks.js'
+import { rebaseDraft, revertRevision } from '../application/revisions.js'
 import {
   checkScriptInput,
   draftObjective,
@@ -1205,6 +1205,10 @@ export function registerCompact(
           }
         }),
         objective: { ...str, description: '仅首步填写本轮目标，后续沿用。' },
+        revert: {
+          ...num,
+          description: '撤销本线某一版改动。用 revert:目标版本号、base:当前版本、changes:[] 生成反向草稿，保留无关的后续修改。'
+        },
         rebase: {
           type: 'boolean',
           description:
@@ -1213,7 +1217,7 @@ export function registerCompact(
         choices: {
           type: 'object',
           additionalProperties: true,
-          description: '迁移冲突的 key 对应 local（当前正史）或 incoming（原草稿）。'
+          description: '冲突的 key 对应 local（当前正史）或 incoming（原草稿或撤销前的版本）。'
         },
         key: {
           ...str,
@@ -1289,6 +1293,7 @@ export function registerCompact(
           draft,
           objective,
           rebase,
+          revert,
           choices,
           key,
           checkpoint,
@@ -1305,11 +1310,11 @@ export function registerCompact(
         },
         exec
       ) {
-        if (choices !== undefined && !rebase) throw Error('choices 仅用于迁移冲突')
-        if (rebase) {
+        if (choices !== undefined && !rebase && revert === undefined) throw Error('choices 仅用于迁移或撤销冲突')
+        if (rebase || revert !== undefined) {
           const session = exec.agent?.session.id
           if (
-            !draft ||
+            (rebase ? !draft || revert !== undefined : draft !== undefined) ||
             base === undefined ||
             !session ||
             changes.length ||
@@ -1327,19 +1332,18 @@ export function registerCompact(
             unheard ||
             writeView
           )
-            throw Error('迁移需要原 draft、当前 base、rebase:true、changes:[] 和可选的 choices。')
+            throw Error('迁移用 draft 和 rebase:true，撤销用 revert。都需要当前 base、changes:[] 和可选的 choices。')
           const book = resolve(exec)
           if (line !== undefined && line !== book) throw Error('请重新核对世界线')
-          const { task, step } = decode(draft)
-          const result = rebaseDraft(
-            db,
-            book,
-            session,
-            task,
-            step,
-            base,
-            z.record(z.string().regex(/^[0-9a-f]{64}$/), z.enum(['local', 'incoming'])).parse(choices ?? {})
-          )
+          const options = z.record(z.string().regex(/^[0-9a-f]{64}$/), z.enum(['local', 'incoming'])).parse(choices ?? {})
+          if (revert !== undefined) {
+            if (!line && db.hasBranches(book)) throw Error('撤销前请核对并传入 line 和 base')
+            const result = revertRevision(db, book, session, revert, base, options)
+            if (!('task' in result)) return JSON.stringify(result)
+            return receipt(result, 'edit')
+          }
+          const { task, step } = decode(draft!)
+          const result = rebaseDraft(db, book, session, task, step, base, options)
           if ('conflicts' in result) return JSON.stringify({ ...result, draft })
           return receipt(result, 'edit')
         }
