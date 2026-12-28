@@ -421,8 +421,13 @@ export function registerCompact(
     if (base !== undefined && h.base + 1 !== base) throw Error('正史已更新，请重新读取')
     return h
   }
-  function source(book: string, draft?: string, base?: number) {
+  function source(book: string, draft?: string, base?: number, revision?: number) {
     const h = current(book, base)
+    if (revision !== undefined) {
+      if (draft || !Number.isSafeInteger(revision) || revision < 1 || revision > h.base + 1)
+        throw Error('revision 必须是本线已采纳的版本号，不能同时读取草稿')
+      return { view: db.baseline({ book, base: revision }), base: h.base + 1 }
+    }
     if (!draft) return { view: h, base: h.base + 1 }
     const { task, step } = decode(draft)
     const row = db.task(book, task, step)
@@ -430,11 +435,15 @@ export function registerCompact(
       throw Error('本线没有这份可修订的草稿，请用 world_read() 查看 drafts。新建草稿时省略 draft。')
     return { view: candidate(db, book, task, step), base: row.base }
   }
-  function search(book: string, draft: string | undefined, base: number | undefined, args: unknown) {
-    const s = source(book, draft, base)
-    const { types, ...result } = query(s.view, args, db.registry, true)
+  function search(book: string, draft: string | undefined, base: number | undefined, args: unknown, revision?:number, since?:number) {
+    const s = source(book, draft, base, revision)
+    if (since !== undefined && (!Number.isSafeInteger(since) || since < 1 || since > (revision ?? s.base)))
+      throw Error('since 必须是本线不晚于查询版本的已采纳版本号')
+    const prior = since !== undefined ? db.baseline({book,base:since}) : undefined
+    const { types, ...result } = query(s.view, args, db.registry, true, undefined, prior)
     return JSON.stringify({
       base: s.base,
+      revision, since, draft,
       ...result,
       ...(!result.results.length && {
         types,
@@ -495,6 +504,8 @@ export function registerCompact(
         },
         sketch: str,
         base: num,
+        revision: num,
+        edgeOffset: num,
         refs: strings,
         related: relatedRefs,
         followKinds: strings,
@@ -562,8 +573,8 @@ export function registerCompact(
           return JSON.stringify({ ...data, ...page })
         }
         if (intent === 'actor' && actor !== undefined) {
-          const s = source(resolve(exec), draft, base)
-          return actorScene(s.view, s.base, actor, at ?? s.view.through, offset, limit)
+          const s = source(resolve(exec), draft, base, args.revision)
+          return actorScene(s.view, s.base, actor, at ?? s.view.through, offset, limit, args.revision)
         }
         if (intent === 'script') {
           if (!scriptEnabled())
@@ -843,10 +854,11 @@ export function registerCompact(
         }
         const book = resolve(exec)
         if (refs) {
-          const s = source(book, draft, base)
-          const results = readNodes(s.view, refs, at, offset, fields, db.registry)
+          const s = source(book, draft, base, args.revision)
+          const results = readNodes(s.view, refs, at, offset, fields, db.registry, args.edgeOffset)
           return JSON.stringify({
             base: s.base,
+            revision: args.revision,
             results,
             ...(!fields &&
               !offset &&
@@ -884,10 +896,22 @@ export function registerCompact(
     defineTool({
       name: 'world_query',
       description:
+        '可组合 types、refs、起止时刻 start/end、where 字段等值（数组含值）、fields、sort:time|title|ref 与 order:desc。revision 查旧版，since 对比已采纳版本。actor 仅查人物可知的 observation、belief、perception、attitude、trust。' +
         '按名称、正文、节点类型或关系路径查询。路径包括旧记录，当前关系、持有物、地点用 world_read({related:[ref]})。from/to 用 type:id，depth 1..6，draft 可查询草稿。每页 limit 为 1–20，超出上限按 20 条返回，下一页传 offset=nextOffset。返回引用、摘要和路径。type=signal 可找场外线索，state=open 尚无回应，按需读 refs。',
       parameters: {
         query: str,
         type: str,
+        types: strings,
+        refs: strings,
+        fields: strings,
+        where: {type:'object',additionalProperties:true},
+        start: num,
+        end: num,
+        sort: str,
+        order: str,
+        actor: str,
+        revision: num,
+        since: num,
         from: str,
         to: str,
         depth: num,
@@ -902,13 +926,14 @@ export function registerCompact(
         draft: str
       },
       output: { ...output, presentationMeta: toolCard('查找资料') },
-      async execute({ base, draft, ...args }, exec) {
+      async execute({ base, draft, revision, since, ...args }, exec) {
         if (!draft && unbound(exec.agent?.session.id)) return JSON.stringify({ results: [], hint: newStory })
         return search(
           resolve(exec),
           draft,
           base,
-          args.limit !== undefined && args.limit > 20 ? { ...args, limit: 20 } : args
+          args.limit !== undefined && args.limit > 20 ? { ...args, limit: 20 } : args,
+          revision, since
         )
       }
     })

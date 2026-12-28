@@ -71,7 +71,15 @@ export function observationPage(db: Library, book: string, input: unknown, offse
 }
 
 // Candidate perceptions describe experience. Only messages affect mind().
-export function actorScene(v: View, base: number, actor: string, horizon: number, offset = 0, limit = 20) {
+export function actorScene(
+  v: View,
+  base: number,
+  actor: string,
+  horizon: number,
+  offset = 0,
+  limit = 20,
+  revision?: number
+) {
   if (!Number.isSafeInteger(horizon) || horizon < 0 || horizon > v.through)
     throw Error('人物时刻超出当前版本范围')
   actor = resolveActor(v, actor)
@@ -82,6 +90,7 @@ export function actorScene(v: View, base: number, actor: string, horizon: number
   state.memories.sort(recent)
   return JSON.stringify({
     base,
+    revision,
     horizon,
     ...characterPage(state, observe(log, actor, horizon).sort(recent), facets.sort(recent), offset, limit)
   })
