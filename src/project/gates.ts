@@ -34,6 +34,27 @@ export function projectResults(view: View, registry: Registry) {
   }))
 }
 
+// Keep the simulation result small even when a check pins thousands of refs.
+// A partially complete draft can have several viable paths before delivery.
+export function trialChecks(view: View, checks: Check[] | undefined, registry: Registry) {
+  if (!checks?.length) return {}
+  const results = checkResults(view, checks, registry)
+  const items = results.map(({ check, ok, reason, actual, state, evidence }, index) => ({
+    index,
+    kind: check.kind,
+    ok,
+    ...(typeof actual === 'number' || typeof actual === 'boolean'
+      ? { actual }
+      : typeof actual === 'string'
+        ? { actual: actual.slice(0, 160) }
+        : {}),
+    ...(typeof state === 'string' && { state: state.slice(0, 80) }),
+    ...(typeof evidence === 'string' && { evidence: evidence.slice(0, 160) }),
+    ...(reason && { reason: reason.slice(0, 240) })
+  }))
+  return { taskChecks: { ok: items.every((r) => r.ok), items } }
+}
+
 export function requireProjectChecks(view: View, registry: Registry) {
   const failed = projectResults(view, registry).find((r) => !r.ok)
   if (failed)

@@ -32,10 +32,10 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import { z } from 'zod'
 import { applyBatch } from '../application/operations.js'
 import { claimDiagnostics } from '../project/claims.js'
-import { projectResults } from '../project/gates.js'
+import { projectResults, trialChecks } from '../project/gates.js'
 import { reviewGuide } from '../application/preflight.js'
 import {
-  candidate,
+  type Draft,
   historyRepair,
   preflightTask,
   review,
@@ -439,7 +439,8 @@ export function registerCompact(
     const row = db.task(book, task, step)
     if (!row || row.base !== h.base + 1)
       throw Error('本线没有这份可修订的草稿，请用 world_read() 查看 drafts。新建草稿时省略 draft。')
-    return { view: candidate(db, book, task, step), base: row.base }
+    const data = JSON.parse(row.payload) as Draft
+    return { view: evaluate(data.project, db.registry), base: row.base, checks: data.checks }
   }
   function search(
     book: string,
@@ -994,7 +995,7 @@ export function registerCompact(
     defineTool({
       name: 'world_simulate',
       description:
-        '校订历史可传 rewind（保留至该时刻）和 assumptions 或 paths。用 event.patch 或 history.shift 试改，impact 返回受影响的后文。' +
+        '校订历史可传 rewind（保留至该时刻）和 assumptions 或 paths。用 event.patch 或 history.shift 试改，impact 返回受影响的后文。路径 valid 仅表示世界校验通过，草稿交付另看 taskChecks。' +
         '可传 related:[完整引用] 一次查 1–8 个对象，查看试演截至 until 时的关系与相关档案，可同 world_read 加 kind、labels、direction、fields、followKinds、query、limit、offset。只作为假设，不与 paths 混用。' +
         '只读试演。until 为绝对时刻，默认只找下一次变化。传 assumptions:[] 一次看截至 until 的时间线，不要在试演中用 advance。传 assumptions 操作数组可试演自由行动 event.put（含主观 expects、客观 needs）等假设，与原方案对照。支持草稿。signals 是本次变化涉及的收信人、消息依据和最近行动。多世界线传 paths:[{id,anchors:[锚点ID],changes:[操作]}] 及 shared:[共同锚点ID]。2 至 4 条路径从同一版本独立试演，变化须在分岔后。锚点只验证，不生成行动。blockers 标出受阻的行动与依据。expects 取决于行动时已送达的消息，needs 取决于客观状态。',
       parameters: {
@@ -1061,9 +1062,10 @@ export function registerCompact(
               v,
               until,
               paths,
-              goals
+              goals,
+              s.checks
             )
-          const report = explorePaths(prefix, db.registry, until, paths, goals)
+          const report = explorePaths(prefix, db.registry, until, paths, goals, s.checks)
           if (rewind !== undefined)
             return JSON.stringify({
               base: s.base,
@@ -1154,6 +1156,7 @@ export function registerCompact(
                 '按当前设定试演，尚未写入。用 advance 推进，beat.put 的 sources 可直接引用已发生事件，避免重复创建。'
             }),
           ...(alternate.project.storyAnchors?.length && { anchors: assessAnchors(alternate) }),
+          ...trialChecks(alternate, s.checks, db.registry),
           ...(alternate.project.gates?.length && {
             gates: projectResults(alternate, db.registry).map(({ gate, ok, reason }) => ({ gate, ok, reason }))
           }),

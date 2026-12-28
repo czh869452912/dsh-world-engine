@@ -2,6 +2,7 @@ import { setTimeout as pause } from 'node:timers/promises'
 import { exploreRounds } from './worldlines.js'
 import type { Library } from '../project/store.js'
 import type { View } from '../knowledge/graph.js'
+import type { Check } from '../services/registry.js'
 
 type Frame = ReturnType<typeof exploreRounds> extends Generator<infer T, unknown> ? T : never
 type LivePath = Frame['paths'][number] & { totalEvents: number }
@@ -12,7 +13,8 @@ export async function streamSketch(
   view: View,
   until: number,
   paths: unknown,
-  shared: unknown
+  shared: unknown,
+  checks?: Check[]
 ) {
   const { session, book, source, task, base, signal } = scope
   const sink = db.startStream(session, book, source, task)
@@ -23,7 +25,7 @@ export async function streamSketch(
   let samples = 0,
     stride = 1
   try {
-    const rounds = exploreRounds(view, db.registry, until, paths, shared)
+    const rounds = exploreRounds(view, db.registry, until, paths, shared, checks)
     let count = 0,
       last = 0
     while (true) {

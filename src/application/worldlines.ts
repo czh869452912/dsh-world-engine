@@ -3,7 +3,8 @@ import { digest } from './lineage.js'
 import { z } from 'zod'
 import { id } from '../project/model.js'
 import type { View } from '../knowledge/graph.js'
-import type { Registry } from '../services/registry.js'
+import type { Check, Registry } from '../services/registry.js'
+import { trialChecks } from '../project/gates.js'
 import { assessAnchors } from '../project/anchors.js'
 import { editProject, validate } from './operations.js'
 import { finishProject, parseProject, scenario } from '../project/schema.js'
@@ -37,7 +38,8 @@ export function* exploreRounds(
   registry: Registry,
   until: number,
   paths: unknown,
-  shared: unknown = []
+  shared: unknown = [],
+  checks?: Check[]
 ) {
   z.number().int().min(source.through).max(1000000).parse(until)
   const common = ids.parse(shared)
@@ -160,6 +162,7 @@ export function* exploreRounds(
         },
         anchors: selected,
         valid: valid.ok,
+        ...trialChecks(view, checks, registry),
         ...(valid.results.length && {
           gates: valid.results.map(({ check, ok, reason, gate }) => ({ kind: check.kind, gate, ok, reason }))
         }),
