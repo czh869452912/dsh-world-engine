@@ -840,6 +840,7 @@ function reviewStep(
     // Keep the author's full passages and graph out of model tool receipts.
     ...(authorDetails && {
       ...(data.checkpoint && { checkpoint: data.checkpoint }),
+      ...((current.project.claims?.length || original.project.claims?.length) && { hasClaims: true }),
       ...(status === 'blocked' &&
         row.step === latestStep &&
         !row.proposal &&

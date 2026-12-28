@@ -60,6 +60,11 @@ export async function checkVersions(page, file, fixture) {
   await click(modal, '提交合并审阅')
   await modal.waitFor({ state: 'hidden' })
   await panel.getByText('工作分支合并', { exact: true }).waitFor()
+  const ledger = panel.locator('.dwClaimLedger')
+  await ledger.getByText('守门人跟随商队去了北方。', { exact: true }).waitFor()
+  await ledger.getByText('查看修改前的记载', { exact: true }).click()
+  await ledger.getByText('守门人登上了南去的渡船。', { exact: true }).waitFor()
+  await ledger.screenshot({ path: 'dist/versions-claims.png' })
   const db = new Library(file)
   try {
     const pending = db.list().find((e) => e.status === 'pending')

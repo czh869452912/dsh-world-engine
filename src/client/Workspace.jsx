@@ -8,6 +8,7 @@ import { usePagePosition, reveal } from './usePagePosition.js'
 import { AuthorSettings } from './AuthorSettings.jsx'
 import { ProjectFile } from './ProjectFile.jsx'
 import { Versions, ReviewSource } from './Versions.jsx'
+import { Claims } from './Claims.jsx'
 import { useReviewNote } from './useReviewNote.js'
 import { requestRevision, ReviewButtons, ReviewNote, ReviewRecord } from './DraftActions.jsx'
 import { Chronology, Insertion } from './Chronology.jsx'
@@ -837,7 +838,9 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
           {...{ data, action, ask, open, object, search, change, go, showEvent, openPassage, run, inspect }}
         />
       )}
-      {active?.rows && <Topic panel={active} {...{ events, open, showEvent }} />}
+      {active?.id === 'evidence' && head ? (
+        <Claims view={head} key={head.request} expanded />
+      ) : active?.rows && <Topic panel={active} {...{ events, open, showEvent }} />}
       {tab === 'production' && (
         <Production
           key={head.request + '/' + screen.entry}
@@ -1226,6 +1229,7 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
               </header>
               <ReviewRecord notes={proposal.reviewNotes} />
               {proposal.gitReview && <ReviewSource review={proposal.gitReview} />}
+              <Claims view={proposal} before={original} key={proposal.request} expanded={diff?.fields.includes('claims')} />
               {proposal.pause && <p>场外暂缓 · {proposal.pause}</p>}
               {bound && proposal.base !== base && (
                 <p className="dwWarnings" role="status">

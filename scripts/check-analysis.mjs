@@ -130,6 +130,12 @@ export function analysisResponse(request, res) {
             'world_edit',
             {
               draft: result.draft,
+              checkpoint: {
+                stage: '复核',
+                done: ['两章出处已登记'],
+                open: ['钟声的来源'],
+                next: '寻找独立证人'
+              },
               changes: [
                 {
                   op: 'claim.put',
@@ -211,6 +217,35 @@ export async function checkAnalysis(page, file) {
     .waitFor({ timeout: 30000 })
   if (failure) throw failure
   assert.equal(step, 12)
+  await page.locator('.dwEntry [title="打开世界动态"]:visible').first().click()
+  const panel = page.locator('.dwTerminal').last()
+  await panel.getByText('审阅 0', { exact: true }).first().click()
+  await panel.getByRole('button', { name: '任务', exact: true }).first().click()
+  await panel.locator('.dwTaskRow').first().click()
+  await panel
+    .locator('.dwCheckpoint')
+    .getByText(/寻找独立证人/)
+    .waitFor()
+  await panel.locator('.dwClaims>summary').click()
+  const ledger = panel.locator('.dwClaimLedger')
+  await ledger.getByText('来信否认钟声', { exact: true }).waitFor()
+  assert.equal(await ledger.locator('.dwStatement').count(), 2)
+  await ledger.getByLabel('陈述范围').selectOption('review')
+  await ledger.getByText(/1 条匹配/).waitFor()
+  assert.equal(await ledger.locator('.dwStatement').count(), 1)
+  await page.setViewportSize({ width: 360, height: 850 })
+  assert.ok(await ledger.evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
+  await page.setViewportSize({ width: 1460, height: 1050 })
+  await panel.locator('.dwTaskReport').screenshot({ path: 'dist/analysis-checkpoint.png' })
+  await panel.locator('.dwTaskPath button').first().click()
+  await panel
+    .locator('.dwCheckpoint')
+    .getByText(/核对回信/)
+    .waitFor()
+  await panel
+    .locator('.dwCheckpoint')
+    .getByText(/程序校验未通过/)
+    .waitFor()
   const db = new Library(file)
   try {
     assert.equal(db.list().length, 0, '不应自动送审或采纳')

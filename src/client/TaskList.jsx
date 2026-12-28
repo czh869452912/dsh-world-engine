@@ -4,6 +4,7 @@ import { ProductionDiff } from './ProductionDiff.jsx'
 import { DraftActions } from './DraftActions.jsx'
 import { awaitingScenes } from './progress.js'
 import { Movement } from './Movement.jsx'
+import { Claims } from './Claims.jsx'
 import { usePageState } from './usePagePosition.js'
 
 const labels = {
@@ -114,6 +115,35 @@ function FilmPreview({ frame, action }) {
   )
 }
 
+function Checkpoint({ frame }) {
+  const { checkpoint: notes, validation, rebasedFrom } = frame
+  const proof = validation.receipt
+  if (!notes && !rebasedFrom && !validation.claims && !validation.results.length) return null
+  return (
+    <div className="dwCheckpoint">
+      {rebasedFrom && <small>从 v{rebasedFrom.base} 第 {rebasedFrom.step} 步迁入</small>}
+      {notes && (
+        <>
+          <strong>进度笔记{notes.stage && ' · ' + notes.stage}</strong>
+          {notes.next && <div>下一步　{notes.next}</div>}
+          {!!notes.open?.length && <div>待核对　{notes.open.join('、')}</div>}
+          {!!notes.done?.length && <small>已记录　{notes.done.join('、')}</small>}
+          {!!notes.refs?.length && <small>关联　{notes.refs.join('、')}</small>}
+        </>
+      )}
+      {validation.claims && <div className="dwWarnings">{validation.claims.total} 条陈述待复核</div>}
+      {proof && (
+        <details>
+          <summary>程序校验{validation.ok ? '通过' : '未通过'} · 第 {frame.step} 步</summary>
+          <small>规则版本　{proof.version}</small>
+          <small>检查条件　{proof.rules}</small>
+          <small>候选内容　{proof.candidate}</small>
+        </details>
+      )}
+    </div>
+  )
+}
+
 function Replay({ report, action, children }) {
   const [frame, show] = useState(report)
   const [playing, play] = useState(false)
@@ -196,6 +226,8 @@ function Replay({ report, action, children }) {
         </>
       )}
       <React.Fragment key={frame.step}>
+        <Checkpoint frame={frame} />
+        {frame.hasClaims && <Claims task={frame.task} step={frame.step} action={action} />}
         <FilmChecklist report={frame} />
         <ProductionDiff
           rows={frame.production?.diff?.changes}

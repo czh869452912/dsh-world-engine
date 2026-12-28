@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { claim, id, storyAnchor } from '../project/model.js'
 import { assessAnchors } from '../project/anchors.js'
-import { assessClaims, claimLinks, projectRefs } from '../project/claims.js'
+import { assessClaims, claimLabels, claimLinks, projectRefs } from '../project/claims.js'
 import { condition, operation, type Domain } from '../services/registry.js'
 import { byId, put, removeById } from './shared.js'
 
@@ -127,14 +127,7 @@ export const evidence: Domain = {
         const reports = new Map(assessClaims(v).map((r) => [r.id, r]))
         return (v.project.claims ?? []).map((c) => {
           const r = reports.get(c.id)
-          const label = {
-            observed: '原文',
-            reported: '转述',
-            hypothesis: '推测',
-            confirmed: '已确认',
-            refuted: '已否定',
-            unknown: '未定'
-          }[c.status]
+          const label = claimLabels[c.status]
           return {
             ref: 'claim:' + c.id,
             title: label + ' · ' + c.text.slice(0, 80),

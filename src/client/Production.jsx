@@ -8,6 +8,7 @@ import { scriptIndex, scriptTimeline, readableBlocks, unitSources, matchesPages 
 import { scriptCoverage } from '../project/coverage.ts'
 import { ReadingDetails, ReadingStream } from './ReadingStream.jsx'
 import { ScriptAnchor, useScriptDraft, scriptReading } from './scriptReading.js'
+import { SceneClaims } from './Claims.jsx'
 import { matchesScene, sceneParticipants } from '../project/history.ts'
 import { usageEvidence } from '../project/historyReview.ts'
 import {
@@ -113,6 +114,7 @@ function Evidence({
           <h3>{caption(beat)}</h3>
         </div>
       </div>
+      <SceneClaims beat={beat} directory={directory} />
       {beat.history ? (
         <HistoryScene
           info={draft?.info}

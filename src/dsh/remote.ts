@@ -10,6 +10,7 @@ import { exportWork } from '../project/works.js'
 import { approveWriting, previewWriting, writingSource } from '../application/authorization.js'
 import { historyLens } from '../project/history.js'
 import { resolveActor } from '../knowledge/scope.js'
+import { claimPage } from '../project/claims.js'
 import { screenPage } from './readPage.js'
 import { scriptIndex } from '../project/script.js'
 import { applyBatch } from '../application/operations.js'
@@ -232,6 +233,15 @@ const request = z.object({
     z.object({ op: z.literal('bind'), book: id }),
     z.object({ op: z.literal('read'), book: id, request: id }),
     z.object({ op: z.literal('task'), book: id, task: id, step: z.number().int().positive() }),
+    z.object({
+      op: z.literal('taskClaims'),
+      book: id,
+      task: id,
+      step: z.number().int().positive(),
+      scope: z.enum(['all', 'review', 'changes']),
+      query: z.string().max(200),
+      offset: z.number().int().nonnegative()
+    }).strict(),
     z.object({
       op: z.literal('taskScene'),
       book: id,
@@ -645,6 +655,11 @@ export function dispatch(db: Library, input: unknown, returnWorkspace = true) {
       if (issue) throw Error([issue.beat, issue.work, issue.unit, issue.reason].filter(Boolean).join(' · '))
       const saved = db.propose(book, a.base, a.label, v.project, a.request, { requireScene: false })
       db.record(book, session, '剧本与作品送审', undefined, saved.request, a.base)
+    } else if (a.op === 'taskClaims') {
+      const row = db.task(book, a.task, a.step)
+      if (!row) throw Error('没有这一步草稿')
+      const before = row.base ? db.baseline({ book, base: row.base }) : db.startingPoint(book)
+      return claimPage(candidate(db, book, a.task, a.step), before?.project, a.scope, a.query, a.offset)
     } else if (a.op === 'taskScene') {
       const view = candidate(db, book, a.task, a.step)
       const work = view.project.works?.find((w) => w.id === a.work)

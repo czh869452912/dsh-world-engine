@@ -45,6 +45,7 @@ const env = {
 }
 delete env.DSH_WORLD_VIEWER
 delete env.DSH_WORLD_GIT_HOME
+if (versionTest) delete process.env.DSH_WORLD_GIT_HOME
 if (workspace) env.WORLD_QA_TIMING = '1'
 const plugin = (...args) =>
   execFileSync(node, [cli, 'plugin', '--profile', 'web', ...args], {

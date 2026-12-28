@@ -30,6 +30,20 @@ export const storyStyle = `
 .dwTerminal .dwTasks [data-state=accepted] .dwTaskRow>span{color:var(--mark)}
 .dwTasks [data-state=stale] .dwTaskRow>span{color:var(--mute)}
 .dwTerminal .dwTaskReport{border-top:1px solid var(--edge);padding:12px 14px}
+.dwCheckpoint,.dwClaimLedger,.dwStatement{line-height:1.65;overflow-wrap:anywhere;min-width:0}
+.dwCheckpoint{background:var(--wash);border-left:3px solid var(--accent);padding:10px 14px;margin:0 0 10px}
+.dwTerminal .dwClaims{margin:10px 0}
+.dwTerminal .dwClaimLedger>.dwFlex{flex-wrap:wrap;gap:6px;margin:10px 0}
+.dwTerminal .dwClaimLedger input{flex:1 1 140px;min-width:0}
+.dwTerminal .dwClaimLedger select{width:auto}
+.dwTerminal .dwStatement{border-top:1px solid var(--edge);padding:12px 2px}
+.dwStatement>header{display:flex;gap:8px;flex-wrap:wrap}
+.dwTerminal .dwStatement em{color:var(--mark);font-size:12px}
+.dwCheckpoint small,.dwStatement small,.dwClaimLedger>small{color:var(--mute);display:block}
+.dwStatement q{white-space:pre-wrap}
+.dwCitation{padding-left:10px;border-left:2px solid var(--edge);margin:8px 0}
+.dwCitation[data-stale=true]{border-color:var(--mark)}
+.dwCitation[data-stale=true] small{color:var(--mark)}
 .dwTerminal .dwReplay{gap:8px;flex-wrap:wrap;margin-bottom:10px}
 .dwTerminal .dwReplay button{padding:4px 9px;font-size:12px;color:var(--accent)}
 .dwTerminal .dwReplay button:before{content:'▶';font-size:10px;margin-right:6px}

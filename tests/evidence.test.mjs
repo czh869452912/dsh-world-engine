@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { condition } from '../dist/services/registry.js'
 import { blank, evaluate, scenario } from '../dist/project/schema.js'
 import { authorTools } from './world-tools-fixture.mjs'
+import { dispatch } from '../dist/dsh/remote.js'
 
 const novel = {
   ...blank('风灯'),
@@ -69,6 +70,39 @@ test('contradictory accounts can coexist, link to the same scene and never grant
   assert.deepEqual(scenario(accepted.project), scenario(novel))
   assert.deepEqual(accepted.events, evaluate(novel).events)
   assert.equal(accepted.project.claims.length, 2)
+})
+
+test('author evidence pages flag opposing accounts, preserve removals and page one immutable step', async (t) => {
+  const { db, book, edit } = authorTools(t, {
+    ...novel,
+    claims: [
+      { id: 'legend', text: '旧记载' },
+      { id: 'witness', text: '老人的证言' }
+    ]
+  })
+  const one = await edit([
+    witness,
+    guess,
+    { op: 'remove', type: 'claim', id: 'legend' },
+    ...Array.from({ length: 9 }, (_, i) => ({ op: 'claim.put', id: 'note-' + i, text: '渡口目击' + i }))
+  ])
+  const task = one.draft.split('@')[0]
+  const page = (opts = {}) =>
+    dispatch(db, {
+      session: 'author',
+      action: { op: 'taskClaims', book, task, step: 1, scope: 'changes', query: '', offset: 0, ...opts }
+    })
+  assert.equal(page().total, 12)
+  assert.equal(page().matched, 12)
+  assert.equal(page().rows.length, 6)
+  assert.equal(page({ scope: 'review' }).matched, 2)
+  assert.equal(page({ query: '推测' }).rows[0].claim.id, 'guess')
+  assert.equal(page({ query: 'witness' }).rows[0].before.text, '老人的证言')
+  assert.equal(page({ offset: 6 }).rows.at(-1).change, '删除')
+  await edit([{ op: 'claim.patch', id: 'guess', changes: { status: 'refuted' } }], { draft: one.draft })
+  assert.equal(page({ step: 2, scope: 'review' }).matched, 0)
+  assert.equal(page({ scope: 'review' }).matched, 2)
+  assert.throws(() => page({ book: 'another' }), /绑定/)
 })
 
 test('immutable coverage, current quotation and history checks survive repair and reject self-attestation', async (t) => {

@@ -117,6 +117,7 @@ export function assessClaims(view: History, at = view.through) {
       alternatives: other,
       review:
         citations.some((e) => e.state === 'stale') ||
+        (!!c.counters?.length && !['refuted', 'confirmed'].includes(c.status)) ||
         other.length > 0 ||
         (c.status === 'refuted' ? result?.state === 'met' : result?.state === 'violated')
     }
@@ -126,4 +127,69 @@ export function assessClaims(view: History, at = view.through) {
 export function claimDiagnostics(view: History) {
   const rows = assessClaims(view).filter((r) => r.review)
   return rows.length ? { total: rows.length, items: rows.slice(0, 8) } : undefined
+}
+
+export const claimLabels = {
+  observed: '原文',
+  reported: '转述',
+  hypothesis: '推测',
+  confirmed: '已确认',
+  refuted: '已否定',
+  unknown: '未定'
+}
+
+// Only the author's workspace uses this page. Include removals and unresolved
+// evidence even when a change elsewhere in the story caused the discrepancy.
+export function claimPage(
+  view: History,
+  before: Project | undefined,
+  scope: 'all' | 'changes' | 'review' = 'all',
+  query = '',
+  offset = 0
+) {
+  const reports = new Map(assessClaims(view).map((r) => [r.id, r]))
+  const prior = new Map(before?.claims?.map((c) => [c.id, c]))
+  const rows: {
+    claim: Claim
+    before?: Claim
+    report?: ReturnType<typeof assessClaims>[number]
+    change?: string
+  }[] = []
+  for (const claim of view.project.claims ?? []) {
+    const original = prior.get(claim.id)
+    prior.delete(claim.id)
+    const change = !before
+      ? undefined
+      : !original
+        ? '新增'
+        : JSON.stringify(original) !== JSON.stringify(claim)
+          ? '修改'
+          : undefined
+    rows.push({
+      claim,
+      report: reports.get(claim.id),
+      change,
+      before: change && original ? original : undefined
+    })
+  }
+  for (const claim of prior.values()) rows.push({ claim, change: '删除' })
+  const q = query.trim().toLowerCase()
+  const matches = rows.filter((row) => {
+    if (scope === 'changes' && !row.change) return false
+    if (scope === 'review' && !row.report?.review) return false
+    return (
+      !q || claimLabels[row.claim.status].includes(q) || JSON.stringify(row.claim).toLowerCase().includes(q)
+    )
+  })
+  matches.sort(
+    (a, b) =>
+      Number(!!b.report?.review) - Number(!!a.report?.review) || Number(!!b.change) - Number(!!a.change)
+  )
+  return {
+    total: rows.length,
+    changed: rows.filter((r) => r.change).length,
+    review: rows.filter((r) => r.report?.review).length,
+    matched: matches.length,
+    rows: matches.slice(offset, offset + 6)
+  }
 }
