@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { ArchiveMedia } from './archive.js'
 import { replayDigest } from './archiveExport.js'
 import { digest } from './digest.js'
-import { gateVersion } from './gates.js'
+import { gateVersion, requireProjectChecks } from './gates.js'
 import { decodeTask, type Handoff } from './portableTask.js'
 import { localUri, mediaLimit } from './media.js'
 import { evaluate, type Project } from './schema.js'
@@ -48,6 +48,7 @@ function referenced(p: Project) {
 }
 
 export function snapshotFiles(db: Library, book: string, repo: GitRepository, view: View, draft?: Handoff) {
+  requireProjectChecks(view, db.registry)
   const files = new Map<string, Buffer>()
   const verify = new ArchiveMedia()
   const media = []

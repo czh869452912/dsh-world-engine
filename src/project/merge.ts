@@ -26,6 +26,7 @@ const groups: Record<string, (r: Row) => string | undefined> = {
   works: identity,
   relations: identity,
   claims: identity,
+  gates: identity,
   promises: identity,
   storyAnchors: identity,
   scriptDecisions: (r) => String(r.event),

@@ -4,7 +4,7 @@ import { z } from 'zod'
 import type { Library, LineOrigin } from '../project/store.js'
 import { id, evaluate, type Project } from '../project/schema.js'
 import { mind, snapshot } from '../engine/index.js'
-import { assessAnchors, changedLocks } from '../project/anchors.js'
+import { assessAnchors, changedGates, changedLocks } from '../project/anchors.js'
 import { validate, applyBatch } from './operations.js'
 import { candidate } from './tasks.js'
 import { compare } from '../project/changes.js'
@@ -149,6 +149,7 @@ export function planLines(db: Library, book: string, input: unknown) {
     const next = applyBatch({ ...v.project, horizon: r.until }, ops, 'simulation', db.registry)
     if (
       digest(next.project.storyAnchors ?? []) !== digest(v.project.storyAnchors ?? []) ||
+      digest(next.project.gates ?? []) !== digest(v.project.gates ?? []) ||
       next.project.branch !== v.project.branch ||
       next.through !== r.until ||
       r.anchors.some((key) => !next.project.storyAnchors?.some((a) => a.id === key))
@@ -246,7 +247,8 @@ export function planLines(db: Library, book: string, input: unknown) {
   }
   const summaries = lines.map((line) => {
     const original = db.ancestor(book, line.origin.parents[0])
-    if (changedLocks(original.project, line.project).length) throw Error('请先单独确认锁定条件变更')
+    if (changedLocks(original.project, line.project).length || changedGates(original.project, line.project).length)
+      throw Error('请先单独确认锁定条件变更')
     const v = evaluate(line.project, db.registry)
     if (!validate(v, [], db.registry).ok) throw Error('锚点、正文或行动依据未通过校验')
     if (

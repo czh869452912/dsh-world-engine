@@ -41,7 +41,7 @@ import { tide } from '../sample/tide.js'
 import { authorContext } from '../services/context.js'
 import { settingChanges } from '../project/settingChanges.js'
 import { compare } from '../project/changes.js'
-import { assessAnchors, changedLocks, conditionLabel } from '../project/anchors.js'
+import { assessAnchors, changedGates, changedLocks, conditionLabel } from '../project/anchors.js'
 import { promiseChanges } from '../application/manuscript.js'
 import type { Context } from '@deepseek-ai/cordis'
 import { TypertRemoteService, Remote, principalOf } from '@deepseek-ai/dsh-typert-protocol'
@@ -378,7 +378,11 @@ export function dispatch(db: Library, input: unknown, returnWorkspace = true) {
       blocked: assessAnchors(item)
         .filter((r) => r.blocked)
         .map((r) => r.title),
-      locks: changedLocks(original.project, item.project).map((a) => a.title + ' · ' + conditionLabel(a))
+      gates: item.project.gates?.map((g) => ({ id: g.id, title: g.title, kind: g.check.kind })),
+      locks: [
+        ...changedLocks(original.project, item.project).map((a) => a.title + ' · ' + conditionLabel(a)),
+        ...changedGates(original.project, item.project).map((g) => '长期规则 ' + g.title + ' · ' + g.check.kind)
+      ]
     }
   }
   if (a.op === 'projectImport') {

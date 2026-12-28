@@ -4,7 +4,7 @@ import { mergeProjects, type Resolutions } from './merge.js'
 import { compare, impactSummary } from './changes.js'
 import { evaluate } from './schema.js'
 import { verifyProductionVersions } from './productionReview.js'
-import { changedLocks } from './anchors.js'
+import { changedGates, changedLocks } from './anchors.js'
 import { chronology } from './chronology.js'
 import { entityBlockers } from './removal.js'
 import { sceneCueIssues } from './sceneChecks.js'
@@ -52,6 +52,8 @@ export function reviewMerge(
       ok: validation.ok && !problems.length,
       anchors: validation.anchors?.filter((a) => a.state !== 'met').slice(0, 16),
       locks: changedLocks(head.project, p).map((a) => a.id),
+      changedGates: changedGates(head.project, p).map((g) => g.title),
+      gates: validation.results.map(({ check, ok, reason, gate }) => ({ kind: check.kind, gate, ok, reason })),
       responses: validation.responses?.slice(0, 12),
       stale: validation.stale.slice(0, 16),
       issues: [...problems, ...(validation.production ?? [])].slice(0, 12),

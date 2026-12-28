@@ -590,11 +590,17 @@ export type Unit = Work['units'][number]
 export const scriptDecision = z
   .object({ event: id, status: z.enum(['deferred', 'uncertain', 'archived']), reason: note })
   .strict()
+// An adopted gate contains only a registered check's input. A project never
+// supplies executable code. A missing provider leaves its gate unverified.
+export const gate = z.object({ id, title: id, check: z.object({ kind: id }).passthrough() }).strict()
 export const schema = z
   .object({
     world: id,
     branch: id,
     claims: z.array(claim).max(20000).optional(),
+    gates: z.array(gate).max(32)
+      .refine((list) => new Set(list.map((g) => g.id)).size === list.length, '长期规则 ID 重复')
+      .optional(),
     storyAnchors: z
       .array(storyAnchor)
       .max(128)

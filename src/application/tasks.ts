@@ -28,6 +28,7 @@ import { sceneReview, ticketFor, reviewNotes, type ReviewNotes, type ReviewInput
 import { sceneCueIssues } from '../project/sceneChecks.js'
 import { digest } from '../project/digest.js'
 import { checkpoint, type Checkpoint } from '../project/checkpoints.js'
+import { changedGates } from '../project/anchors.js'
 import { mergeProjects, type Resolutions } from '../project/merge.js'
 import { entityBlockers } from '../project/removal.js'
 import { unitById } from '../project/script.js'
@@ -953,6 +954,12 @@ function reviewStep(
       }
     }),
     changes: {
+      ...(diff.fields.includes('gates') && {
+        gates: {
+          current: current.project.gates?.map((g) => g.id) ?? [],
+          confirm: changedGates(original.project, current.project).map((g) => g.id)
+        }
+      }),
       ...(data.operations.some((op) => op.op === 'relation.put') && {
         relations: data.operations
           .filter((op) => op.op === 'relation.put')

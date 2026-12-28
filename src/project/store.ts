@@ -1,5 +1,5 @@
-import { assessAnchors, changedLocks } from './anchors.js'
-import { requireTaskChecks } from './gates.js'
+import { assessAnchors, changedGates, changedLocks } from './anchors.js'
+import { requireProjectChecks, requireTaskChecks } from './gates.js'
 import { WorldVersions } from './versions.js'
 import { describeSelection, type NodeFocus } from '../knowledge/selection.js'
 import { responseProblems } from './responses.js'
@@ -815,7 +815,8 @@ export class Library {
     project: ReturnType<typeof evaluate>['project'],
     kind: LineOrigin['kind']
   ) {
-    if (changedLocks(parent.project, project).length) throw Error('不能在分岔时更改锁定条件')
+    if (changedLocks(parent.project, project).length || changedGates(parent.project, project).length)
+      throw Error('不能在分岔时更改锁定条件')
     if (kind === 'fork') verifyProductionVersions(parent.project, project)
   }
   publishLines(
@@ -1136,6 +1137,7 @@ export class Library {
       const last = this.head(book)
       if (base !== (last ? last.base + 1 : 0)) throw Error('版本已过期，请重新载入')
       verifyProductionVersions(last?.project, result.project)
+      requireProjectChecks(result, this.registry)
       const cue = last && sceneCueIssues(last.project, result.project)[0]
       if (cue) throw Error(cue.beat + ' · ' + cue.reason)
       this.scriptIdentities(book, last, result, false)
@@ -1202,6 +1204,7 @@ export class Library {
         const head = this.head(row.book)
         if (row.base !== (head ? head.base + 1 : 0)) throw Error('版本已过期，请重新载入')
         const replay = evaluate(row.project, this.registry)
+          requireProjectChecks(replay, this.registry)
         verifyProductionVersions(head?.project, replay.project)
         const cue = head && sceneCueIssues(head.project, replay.project)[0]
         if (cue) throw Error(cue.beat + ' · ' + cue.reason)
@@ -1223,6 +1226,8 @@ export class Library {
           throw Error('推演结果变化，请重新提案')
         if (!confirmLocks && changedLocks(head?.project, replay.project).length)
           throw Error('请作者单独确认已锁定锚点的更改')
+          if (!confirmLocks && changedGates(head?.project, replay.project).length)
+            throw Error('请作者单独确认长期规则的变更')
         if (assessAnchors(replay).some((r) => r.blocked)) throw Error('违反已锁定的故事锚点，请先修订')
         if (responseProblems(replay).length) throw Error('人物回应的依据或行动未成立，请先复核')
         const issue = productionIssues(replay)[0]

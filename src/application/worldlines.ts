@@ -59,7 +59,7 @@ export function* exploreRounds(
     const project = parseProject(
       editProject({ ...source.project, horizon: until }, path.changes, 'simulation', registry)
     )
-    if (!same(source.project.storyAnchors, project.storyAnchors) || source.project.branch !== project.branch)
+    if (!same(source.project.storyAnchors, project.storyAnchors) || !same(source.project.gates, project.gates) || source.project.branch !== project.branch)
       throw Error('先在共同基线定义锚点和分支')
     const rounds = advanceRounds(scenario(project, registry), until, { budget: 5000 })
     let step = rounds.next()
@@ -160,6 +160,9 @@ export function* exploreRounds(
         },
         anchors: selected,
         valid: valid.ok,
+        ...(valid.results.length && {
+          gates: valid.results.map(({ check, ok, reason, gate }) => ({ kind: check.kind, gate, ok, reason }))
+        }),
         ...(valid.claims && { claims: valid.claims }),
         ...(valid.production && { production: valid.production }),
         blockers: blockers(view, path.changes),

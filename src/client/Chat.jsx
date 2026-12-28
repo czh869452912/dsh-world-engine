@@ -84,6 +84,8 @@ const fields = {
   promises: '伏笔',
   assets: '素材',
   storyAnchors: '故事锚点',
+  gates: '长期规则',
+  claims: '陈述与证据',
   extensions: '扩展设定',
   world: '书名',
   branch: '世界线'
@@ -421,6 +423,13 @@ export function Submission({ receipt, sessionId, send, openWorld, subscribe, ask
               {[issue.beat, issue.work, issue.unit, issue.reason].filter(Boolean).join(' · ')}
             </p>
           ))}
+          {!!card.gates?.length && (
+            <details>
+              <summary>本稿长期规则 · {card.gates.length}</summary>
+              {card.gates.map((g) => <p key={g.id}>{g.title} · {g.kind}</p>)}
+              <button onClick={() => openWorld(card.request)}>核对长期规则明细 ↗</button>
+            </details>
+          )}
           {card.locks.length > 0 && (
             <label>
               <input

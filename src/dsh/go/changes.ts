@@ -25,6 +25,8 @@ export const fieldNames: Record<string, string> = {
   script: '剧本',
   works: '作品',
   storyAnchors: '锚点',
+  gates: '长期规则',
+  claims: '陈述与证据',
   goals: '目标',
   promises: '伏笔',
   domains: '规则域',

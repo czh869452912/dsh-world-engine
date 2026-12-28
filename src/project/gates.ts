@@ -22,8 +22,27 @@ export function checkResults(view: View, checks: Check[], registry: Registry) {
   })
 }
 
+export function projectResults(view: View, registry: Registry) {
+  const gates = view.project.gates ?? []
+  return checkResults(
+    view,
+    gates.map((g) => g.check),
+    registry
+  ).map((r, i) => ({
+    ...r,
+    gate: { id: gates[i].id, title: gates[i].title }
+  }))
+}
+
+export function requireProjectChecks(view: View, registry: Registry) {
+  const failed = projectResults(view, registry).find((r) => !r.ok)
+  if (failed)
+    throw Error('长期规则未通过 · ' + failed.gate.title + ' · ' + (failed.reason ?? failed.check.kind))
+}
+
 export function gateReceipt(view: View, checks: Check[]) {
-  return { version: gateVersion, candidate: digest(view.project), rules: digest(checks) }
+  const rules = view.project.gates?.length ? { checks, gates: view.project.gates } : checks
+  return { version: gateVersion, candidate: digest(view.project), rules: digest(rules) }
 }
 
 export function requireTaskChecks(view: View, checks: Check[], registry: Registry) {

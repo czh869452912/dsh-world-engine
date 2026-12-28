@@ -32,6 +32,7 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import { z } from 'zod'
 import { applyBatch } from '../application/operations.js'
 import { claimDiagnostics } from '../project/claims.js'
+import { projectResults } from '../project/gates.js'
 import { reviewGuide } from '../application/preflight.js'
 import {
   candidate,
@@ -1153,6 +1154,9 @@ export function registerCompact(
                 '按当前设定试演，尚未写入。用 advance 推进，beat.put 的 sources 可直接引用已发生事件，避免重复创建。'
             }),
           ...(alternate.project.storyAnchors?.length && { anchors: assessAnchors(alternate) }),
+          ...(alternate.project.gates?.length && {
+            gates: projectResults(alternate, db.registry).map(({ gate, ok, reason }) => ({ gate, ok, reason }))
+          }),
           ...(alternate.project.claims?.length && {
             claims: claimDiagnostics(alternate) ?? { total: 0, items: [] }
           }),
@@ -1189,7 +1193,7 @@ export function registerCompact(
         '新档 {op:"entity.put",kind:"character",id:"lin",name:"林岚",profile:{性别:"女",身份:"水手"}}，首次可省 profile 和 id（默认名称）。局部 {op:"entity.patch",ref:"character:lin",profile:{身份:"船长"}}。关系 {op:"relation.put",from,to,label}。' +
         relationGuide +
         (hasStock ? stockGuide : '') +
-        '引文、推测、反证用 claim.put，见 world_read({capabilities:["evidence"]})。其他格式见 world_read({capabilities:[]})。',
+        '引文、推测、反证用 claim.put，详见 world_read({capabilities:["evidence"]})。单次验收用 checks，仅按作者指定用 gate.put 保留长期规则。其他格式见 world_read({capabilities:[]})。',
       parameters: {
         base: num,
         line: str,

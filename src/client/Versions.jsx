@@ -20,6 +20,7 @@ function Value({ value }) {
 const label = {
   entities: '档案',
   claims: '陈述',
+  gates: '长期规则',
   actions: '行动',
   beats: '剧本',
   passages: '正文',
@@ -132,6 +133,12 @@ function MergeSummary({ report: r }) {
           {!!r.impact.after.passages.length && <p>关联段落　{r.impact.after.passages.join('、')}</p>}
           {!!r.impact.after.promises.length && <p>关联伏笔　{r.impact.after.promises.join('、')}</p>}
           {!!checks.locks.length && <p className="dwWarnings">变更已锁定锚点　{checks.locks.join('、')}</p>}
+          {!!checks.changedGates?.length && <p className="dwWarnings">变更长期规则　{checks.changedGates.join('、')}</p>}
+          {checks.gates?.map((g) => (
+            <p key={g.gate.id} className={g.ok ? '' : 'dwWarnings'}>
+              {g.ok ? '通过' : '未通过'} · {g.gate.title}　{g.reason || g.kind}
+            </p>
+          ))}
           {!!checks.stale.length && <p role="alert">失效引用　{checks.stale.join('、')}</p>}
           {checks.anchors?.map((x) => (
             <p key={x.id}>

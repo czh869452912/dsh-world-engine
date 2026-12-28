@@ -19,7 +19,7 @@ import { proofAction } from './proof.js'
 import { sessionStep } from './journal.js'
 import { relationsAction } from './relations.js'
 import { dossierAction } from './dossier.js'
-import { changedLocks } from '../../project/anchors.js'
+import { changedGates, changedLocks } from '../../project/anchors.js'
 import { dispatch } from '../remote.js'
 import { submission } from './review.js'
 import { clip, home, type Command, type Desk, type Page, type Screen, type Flow, type Effect } from './ui.js'
@@ -375,8 +375,11 @@ export class Navigation {
           (!revision || revision.task !== cmd.revision?.task || revision.step !== cmd.revision.step)
         )
           return stale
-        const confirmLocks = approve && changedLocks(db.baseline(item).project, item.project).length > 0
-        if (confirmLocks && read('locks', 12) !== '确认变更锚点') return { toast: '请先确认锁定锚点的变更' }
+        const original = db.baseline(item).project
+        const gates = changedGates(original, item.project).length > 0
+        const confirmLocks = approve && (gates || changedLocks(original, item.project).length > 0)
+        if (confirmLocks && read('locks', 12) !== (gates ? '确认变更条件' : '确认变更锚点'))
+          return { toast: gates ? '请先确认长期规则等锁定条件的变更' : '请先确认锁定锚点的变更' }
         const note = read('note', 800)
         if (note.length > 1000) return { toast: '意见过长，请精简后再试' }
         const prompt = revise && revision ? revisionText(s, revision) : undefined

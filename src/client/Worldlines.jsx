@@ -1,5 +1,5 @@
 import React from 'react'
-import { assessAnchors, changedLocks, conditionLabel } from '../project/anchors.ts'
+import { assessAnchors, changedGates, changedLocks, conditionLabel } from '../project/anchors.ts'
 const states = {
   met: '已达成',
   pending: '窗口未结束',
@@ -11,10 +11,12 @@ const levels = { guided: '引导', preferred: '偏好', locked: '锁定', explor
 export function AnchorReview({ before, view, confirmed, onConfirm }) {
   const rows = assessAnchors(view)
   const changed = changedLocks(before, view.project)
-  if (!rows.length && !changed.length) return null
+  const gates = view.project.gates ?? []
+  const guardChanges = changedGates(before, view.project)
+  if (!rows.length && !changed.length && !gates.length && !guardChanges.length) return null
   return (
     <div className="dwBlock dwAnchors">
-      <strong>故事锚点</strong>
+      {(!!rows.length || !!changed.length) && <strong>故事锚点</strong>}
       {rows.map((r, i) => (
         <section key={r.id}>
           <div className="dwFlex">
@@ -32,8 +34,21 @@ export function AnchorReview({ before, view, confirmed, onConfirm }) {
           </small>
         </section>
       ))}
-      {!!changed.length && (
+      {!!gates.length && <strong>长期规则 · 每次采纳都将复验</strong>}
+      {gates.map((g) => (
+        <details key={g.id}>
+          <summary>{g.title} · {g.check.kind}</summary>
+          <pre>{JSON.stringify(g.check, null, 2)}</pre>
+        </details>
+      ))}
+      {(!!changed.length || !!guardChanges.length) && (
         <div className="dwWarnings">
+          {guardChanges.map((g) => (
+            <details key={g.id}>
+              <summary>原长期规则 · {g.title}（{gates.some((x) => x.id === g.id) ? '已修改' : '已移除'}）</summary>
+              <pre>{JSON.stringify(g.check, null, 2)}</pre>
+            </details>
+          ))}
           {changed.map((a) => (
             <p key={a.id}>
               原锁定条件 · {a.title}　{conditionLabel(a)}

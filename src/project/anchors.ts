@@ -46,6 +46,10 @@ export function assessAnchors(view: Pick<View, 'project' | 'events' | 'through'>
     return fact ? report(fact.value === c.equals ? 'met' : 'violated', fact.source, c.at) : report('unknown')
   })
 }
+export function changedGates(before: Project | undefined, after: Project) {
+  const next = new Map(after.gates?.map((g) => [g.id, g]))
+  return (before?.gates ?? []).filter((g) => JSON.stringify(g) !== JSON.stringify(next.get(g.id)))
+}
 export function changedLocks(before: Project | undefined, after: Project) {
   const next = new Map(after.storyAnchors?.map((a) => [a.id, a]))
   return (before?.storyAnchors ?? []).filter(

@@ -341,7 +341,7 @@ export function TaskList({ tasks, base, ask, action, inspect, fail, initial, mem
                         <details key={i}>
                           <summary>
                             {v.ok ? '通过' : '未通过'} ·{' '}
-                            {v.check.work ?? v.check.id ?? v.check.key ?? v.check.kind}{' '}
+                            {v.gate ? '长期规则 · ' + v.gate.title : v.check.work ?? v.check.id ?? v.check.key ?? v.check.kind}{' '}
                             {v.check.contains ?? String(v.check.equals ?? v.check.state ?? '')}
                           </summary>
                           <pre>{JSON.stringify(v, null, 2)}</pre>

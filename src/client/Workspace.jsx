@@ -25,7 +25,7 @@ import { TaskList } from './TaskList.jsx'
 import { LineDesk } from './LineDesk.jsx'
 import { LiveNetwork, ReviewNetwork } from './Network.jsx'
 import { AnchorReview } from './Worldlines.jsx'
-import { assessAnchors, changedLocks } from '../project/anchors.ts'
+import { assessAnchors, changedGates, changedLocks } from '../project/anchors.ts'
 import { Tracks } from './Tracks.jsx'
 import { ThreadDesk, ThreadReview } from './Threads.jsx'
 import { Production, ProductionReview } from './Production.jsx'
@@ -1435,7 +1435,8 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
                         proposal.review.stale.length > 0 ||
                         !!proposal.productionIssues?.length ||
                         assessAnchors(proposal).some((a) => a.blocked) ||
-                        (changedLocks(original, proposal.project).length > 0 && lockId !== proposal.request)
+                        ((changedLocks(original, proposal.project).length > 0 ||
+                          changedGates(original, proposal.project).length > 0) && lockId !== proposal.request)
                       }
                     />
                   </div>

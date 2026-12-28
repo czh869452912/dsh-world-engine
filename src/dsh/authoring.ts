@@ -208,7 +208,7 @@ export function normalizeRecords(changes: Change[], p: Project): Change[] {
 // every normalized operation, and the entire batch remains atomic.
 export function normalizeRecord(change: Change, project: Project): Change {
   const { op, ...fields } = change
-  if (op === 'claim.put' && !('item' in change)) return { op, item: fields }
+  if ((op === 'claim.put' || op === 'gate.put') && !('item' in change)) return { op, item: fields }
   if (op !== 'entity.put' && op !== 'relation.put' && op !== 'entity.patch') return change
   if (op === 'entity.patch') {
     // Unwrap only an unambiguous full reference. Never guess a target by name.
