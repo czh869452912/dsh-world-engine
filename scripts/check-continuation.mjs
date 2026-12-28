@@ -75,7 +75,8 @@ export async function checkContinuation(page, file) {
   const chooseMode = async (from, to) => {
     await trigger(from).click()
     await picker.waitFor()
-    assert.equal(await picker.getByRole('button').count(), 4)
+    assert.equal(await picker.getByRole('button').count(), 5)
+    assert.equal(await picker.getByRole('button', { name: /作品解析/ }).count(), 1)
     await picker.getByRole('button', { name: new RegExp(to) }).click()
     await trigger(to).waitFor()
     await picker.waitFor({ state: 'hidden' })
