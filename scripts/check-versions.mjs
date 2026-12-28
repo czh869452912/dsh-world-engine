@@ -2,6 +2,7 @@ import { Library } from '../dist/project/store.js'
 import { blank } from '../dist/project/schema.js'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
+import { editTask } from '../dist/application/tasks.js'
 
 export function seedVersions(file) {
   const db = new Library(file)
@@ -82,6 +83,44 @@ export async function checkVersions(page, file, fixture) {
       .trim()
       .split(' ')
     assert.deepEqual(parents.slice(1), [fixture.local.tip, fixture.incoming.tip])
+    const base = db.currentRevision(pending.book)
+    for (let step = 0; step < 25; step++)
+      editTask(db, pending.book, {
+        base,
+        step,
+        task: 'handover',
+        ...(step === 0 && {
+          objective: '核对北方商队',
+          checks: [{ kind: 'coverage', refs: ['claim:gate'] }]
+        }),
+        checkpoint: { stage: '取证', next: '调查第' + (step + 1) + '封信' },
+        operations: []
+      })
+    for (let i = 0; i < 21; i++)
+      editTask(db, pending.book, {
+        base,
+        step: 0,
+        task: 'later-' + i,
+        objective: '其他线索 ' + i,
+        checks: [{ kind: 'coverage', refs: ['claim:gate'] }],
+        operations: [{ op: 'claim.put', item: { id: 'clue', text: '线索' + i } }]
+      })
+    await panel.getByText('审阅 0', { exact: true }).first().click()
+    await click(panel, '任务')
+    const tasks = panel.locator('.dwTasks')
+    await tasks.getByText('1–20 / 22', { exact: true }).waitFor()
+    await click(tasks, '下一页')
+    await tasks.getByText('核对北方商队', { exact: true }).waitFor()
+    await tasks.getByLabel('筛选创作任务').selectOption('tracked')
+    await tasks.getByLabel('查找创作任务').fill('北方')
+    await click(tasks, '核对北方商队')
+    await tasks.getByText(/调查第25封信/).waitFor()
+    await tasks.getByLabel('步骤号').fill('1')
+    await click(tasks, '跳转')
+    await tasks.getByText(/调查第1封信/).waitFor()
+    await tasks.screenshot({ path: 'dist/versions-task-history.png' })
+    await click(tasks, '回到最新第 25 步')
+    await tasks.getByText(/调查第25封信/).waitFor()
     console.log(
       'Git working copy, branch, conflict resolution, narrow screen, author review and merge passed.'
     )

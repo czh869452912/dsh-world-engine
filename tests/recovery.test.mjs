@@ -7,6 +7,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { Library } from '../dist/project/store.js'
 import { blank } from '../dist/project/schema.js'
 import { authorTools } from './world-tools-fixture.mjs'
+import { dispatch } from '../dist/dsh/remote.js'
 
 function database() {
   const dir = mkdtempSync(join(tmpdir(), 'world-recovery-'))
@@ -60,6 +61,18 @@ test('after reopening, a tracked task survives unrelated drafts, an empty contex
   assert.equal(recovered.objectiveVersion, session.objectiveVersion)
   assert.equal(recovered.validation.ok, true)
   assert.deepEqual(recovered.checkpoint.open, session.checkpoint.open)
+  const directory = (options) =>
+    dispatch(b.db, {
+      session: 'one',
+      action: { op: 'taskPage', book: b.book, base: 1, offset: 0, query: '', filter: 'all', ...options }
+    })
+  assert.equal(directory({}).total, 24)
+  assert.equal(directory({ offset: 20 }).rows.length, 4)
+  assert.equal(directory({ filter: 'past' }).total, 0)
+  assert.equal(directory({ filter: 'tracked' }).rows[0].task, session.task)
+  assert.equal(directory({ query: '拆解原文' }).rows[0].step, 2)
+  assert.equal(directory({ query: '%' }).total, 0)
+  assert.throws(() => directory({ base: 3 }), /正史已更新/)
   b.db.bind('other', a.book)
   const other = authorTools(null, undefined, 'other', b.db)
   assert.equal((await other.read({ resume: true })).found, false)
@@ -71,6 +84,7 @@ test('after reopening, a tracked task survives unrelated drafts, an empty contex
   assert.equal(stale.status, 'stale')
   assert.equal(stale.head, 2)
   assert.equal(stale.base, 1)
+  assert.equal(directory({ base: 2, filter: 'past' }).total, 25)
 })
 
 test('large snapshots round trip across SQLite and portable archives including non-BMP boundaries and pending review', async (t) => {

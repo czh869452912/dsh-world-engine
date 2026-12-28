@@ -30,6 +30,9 @@ export const storyStyle = `
 .dwTerminal .dwTasks [data-state=accepted] .dwTaskRow>span{color:var(--mark)}
 .dwTasks [data-state=stale] .dwTaskRow>span{color:var(--mute)}
 .dwTerminal .dwTaskReport{border-top:1px solid var(--edge);padding:12px 14px}
+.dwTerminal .dwStepJump{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.dwTerminal .dwStepJump input{width:7em}
+.dwTerminal .dwTasks>input{width:100%;margin:8px 0}
 .dwCheckpoint,.dwClaimLedger,.dwStatement{line-height:1.65;overflow-wrap:anywhere;min-width:0}
 .dwCheckpoint{background:var(--wash);border-left:3px solid var(--accent);padding:10px 14px;margin:0 0 10px}
 .dwTerminal .dwClaims{margin:10px 0}

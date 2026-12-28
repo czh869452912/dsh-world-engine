@@ -121,7 +121,11 @@ function Checkpoint({ frame }) {
   if (!notes && !rebasedFrom && !validation.claims && !validation.results.length) return null
   return (
     <div className="dwCheckpoint">
-      {rebasedFrom && <small>从 v{rebasedFrom.base} 第 {rebasedFrom.step} 步迁入</small>}
+      {rebasedFrom && (
+        <small>
+          从 v{rebasedFrom.base} 第 {rebasedFrom.step} 步迁入
+        </small>
+      )}
       {notes && (
         <>
           <strong>进度笔记{notes.stage && ' · ' + notes.stage}</strong>
@@ -134,7 +138,9 @@ function Checkpoint({ frame }) {
       {validation.claims && <div className="dwWarnings">{validation.claims.total} 条陈述待复核</div>}
       {proof && (
         <details>
-          <summary>程序校验{validation.ok ? '通过' : '未通过'} · 第 {frame.step} 步</summary>
+          <summary>
+            程序校验{validation.ok ? '通过' : '未通过'} · 第 {frame.step} 步
+          </summary>
           <small>规则版本　{proof.version}</small>
           <small>检查条件　{proof.rules}</small>
           <small>候选内容　{proof.candidate}</small>
@@ -150,8 +156,9 @@ function Replay({ report, action, children }) {
   const [loading, load] = useState(false)
   const sequence = useRef(0)
   const strip = useRef(null)
-  const steps = report.history ?? []
-  const next = steps.find((h) => h.step > frame.step)
+  const [steps, setSteps] = useState(report.history ?? [])
+  const [jump, setJump] = useState('')
+  const next = frame.step < report.step ? frame.step + 1 : undefined
   const stop = () => {
     sequence.current++
     play(false)
@@ -164,8 +171,10 @@ function Replay({ report, action, children }) {
     const value = step === report.step ? report : await action({ op: 'task', task: report.task, step })
     if (revision !== sequence.current) return
     load(false)
-    if (value) show(value)
-    else play(false)
+    if (value) {
+      if (!steps.some((h) => h.step === step)) setSteps(value.history ?? [])
+      show(value)
+    } else play(false)
   }
   useEffect(() => {
     const el = strip.current
@@ -177,9 +186,9 @@ function Replay({ report, action, children }) {
   }, [frame.step])
   useEffect(() => {
     if (!playing || loading || !next) return
-    const timer = setTimeout(() => view(next.step, true), 3200)
+    const timer = setTimeout(() => view(next, true), 3200)
     return () => clearTimeout(timer)
-  }, [playing, loading, next?.step])
+  }, [playing, loading, next])
   useEffect(
     () => () => {
       sequence.current++
@@ -188,24 +197,52 @@ function Replay({ report, action, children }) {
   )
   return (
     <>
-      {steps.length > 1 && (
+      {!!steps.length && report.step > 1 && (
         <>
           <div className="dwFlex dwReplay">
             <small>
-              已保存步骤 · {steps[0].step}–{report.step}
+              已保存步骤 · {steps[0].step}–{steps.at(-1).step}
               {loading && '　读取中…'}
             </small>
             <button
               aria-pressed={playing}
               onClick={() => {
                 if (playing) stop()
-                else if (frame.step === report.step) view(steps[0].step, true)
+                else if (frame.step === report.step) view(1, true)
                 else play(true)
               }}
             >
               {playing ? '暂停回放' : '连续回放'}
             </button>
           </div>
+          {report.step > 20 && (
+            <div className="dwStepJump">
+              <button disabled={loading || steps[0].step === 1} onClick={() => view(steps[0].step - 1)}>
+                更早
+              </button>
+              <input
+                type="number"
+                aria-label="步骤号"
+                min={1}
+                max={report.step}
+                value={jump}
+                placeholder={'1–' + report.step}
+                onChange={(e) => setJump(e.target.value)}
+              />
+              <button
+                disabled={loading || !Number.isInteger(+jump) || +jump < 1 || +jump > report.step}
+                onClick={() => view(+jump)}
+              >
+                跳转
+              </button>
+              <button
+                disabled={loading || steps.at(-1).step === report.step}
+                onClick={() => view(Math.min(steps.at(-1).step + 20, report.step))}
+              >
+                较新
+              </button>
+            </div>
+          )}
           <div className="dwTaskPath" aria-label="修订进度" ref={strip}>
             {steps.map((h) => (
               <button
@@ -261,11 +298,42 @@ export function TaskList({ tasks, base, ask, action, inspect, fail, initial, mem
   const [report, setReport] = useState(null)
   const [filter, choose] = usePageState(memory, 'filter', 'all')
   const [expanded, expand] = usePageState(memory, 'task', initial)
-  const list = tasks.map((t) => ({ ...t, state: taskState(t, base) }))
+  const [query, search] = usePageState(memory, 'search', '')
+  const [offset, move] = usePageState(memory, 'offset', 0)
+  const [loaded, update] = useState(null)
+  const paged = tasks.length >= 20 || filter === 'tracked'
+  const token = JSON.stringify([base, filter, query, offset, tasks.map((t) => [t.task, t.step, t.status])])
+  const page = paged && loaded?.token === token ? loaded.value : null
+  useEffect(() => {
+    if (!paged) return
+    let active = true
+    const id = setTimeout(
+      () => {
+        action({ op: 'taskPage', base, filter, query, offset }).then((value) => {
+          if (!active) return
+          if (value && offset && !value.rows.length) move(0)
+          else update({ token, value: value ?? false })
+        })
+      },
+      query ? 180 : 0
+    )
+    return () => {
+      active = false
+      clearTimeout(id)
+    }
+  }, [token, paged])
+  const all = paged ? (page?.rows ?? []) : tasks
+  const list = all.map((t) => ({ ...t, state: taskState(t, base) }))
   const current = list.filter((t) => !['accepted', 'stale'].includes(t.state))
   const past = list.filter((t) => ['accepted', 'stale'].includes(t.state))
-  const items = filter === 'past' ? past : filter === 'current' ? current : [...current, ...past]
-  const selected = tasks.find((t) => t.task === expanded)
+  const rows = filter === 'past' ? past : filter === 'current' ? current : [...current, ...past]
+  const items =
+    paged || !query.trim()
+      ? rows
+      : rows.filter((t) =>
+          [t.caption, t.objective, t.task].some((s) => s?.toLowerCase().includes(query.trim().toLowerCase()))
+        )
+  const selected = items.find((t) => t.task === expanded)
   const otherChecks = report?.validation?.results.filter((v) => v.check.kind !== 'work.delivery') ?? []
   useEffect(() => {
     let live = true
@@ -290,13 +358,51 @@ export function TaskList({ tasks, base, ask, action, inspect, fail, initial, mem
     <div className="dwTasks">
       <div className="dwFlex">
         <b>创作任务</b>
-        <select value={filter} onChange={(e) => choose(e.target.value)} aria-label="筛选创作任务">
-          <option value="all">最近 {list.length} 项</option>
-          <option value="current">处理中 · {current.length}</option>
-          <option value="past">历史记录 · {past.length}</option>
+        <select
+          value={filter}
+          onChange={(e) => {
+            move(0)
+            choose(e.target.value)
+          }}
+          aria-label="筛选创作任务"
+        >
+          <option value="all">全部任务</option>
+          <option value="current">处理中</option>
+          <option value="tracked">有进度笔记</option>
+          <option value="past">历史记录</option>
         </select>
       </div>
-      {!items.length && <p>当前分类没有任务</p>}
+      <input
+        type="search"
+        aria-label="查找创作任务"
+        maxLength={200}
+        placeholder="按目标、章名或任务号查找"
+        value={query}
+        onChange={(e) => {
+          move(0)
+          search(e.target.value)
+        }}
+      />
+      {paged && page === null ? (
+        <small role="status">读取任务中…</small>
+      ) : page === false ? (
+        <p role="alert">任务目录载入失败，请重新选择分类。</p>
+      ) : (
+        !items.length && <p>当前分类没有任务</p>
+      )}
+      {page?.total > 20 && (
+        <div className="dwFlex">
+          <button disabled={offset === 0} onClick={() => move(offset - 20)}>
+            上一页
+          </button>
+          <small>
+            {offset + 1}–{offset + items.length} / {page.total}
+          </small>
+          <button disabled={offset + 20 >= page.total} onClick={() => move(offset + 20)}>
+            下一页
+          </button>
+        </div>
+      )}
       {items.map((t) => {
         const active =
           expanded === t.task &&
@@ -341,7 +447,9 @@ export function TaskList({ tasks, base, ask, action, inspect, fail, initial, mem
                         <details key={i}>
                           <summary>
                             {v.ok ? '通过' : '未通过'} ·{' '}
-                            {v.gate ? '长期规则 · ' + v.gate.title : v.check.work ?? v.check.id ?? v.check.key ?? v.check.kind}{' '}
+                            {v.gate
+                              ? '长期规则 · ' + v.gate.title
+                              : (v.check.work ?? v.check.id ?? v.check.key ?? v.check.kind)}{' '}
                             {v.check.contains ?? String(v.check.equals ?? v.check.state ?? '')}
                           </summary>
                           <pre>{JSON.stringify(v, null, 2)}</pre>

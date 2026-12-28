@@ -234,6 +234,14 @@ const request = z.object({
     z.object({ op: z.literal('read'), book: id, request: id }),
     z.object({ op: z.literal('task'), book: id, task: id, step: z.number().int().positive() }),
     z.object({
+      op: z.literal('taskPage'),
+      book: id,
+      base: z.number().int().nonnegative(),
+      query: z.string().max(200),
+      filter: z.enum(['all', 'past', 'current', 'tracked']),
+      offset: z.number().int().nonnegative()
+    }).strict(),
+    z.object({
       op: z.literal('taskClaims'),
       book: id,
       task: id,
@@ -659,6 +667,10 @@ export function dispatch(db: Library, input: unknown, returnWorkspace = true) {
       if (issue) throw Error([issue.beat, issue.work, issue.unit, issue.reason].filter(Boolean).join(' · '))
       const saved = db.propose(book, a.base, a.label, v.project, a.request, { requireScene: false })
       db.record(book, session, '剧本与作品送审', undefined, saved.request, a.base)
+    } else if (a.op === 'taskPage') {
+      if (db.currentRevision(book) !== a.base) throw Error('正史已更新，请重新读取创作任务')
+      const rows = db.tasks(book, a)
+      return { total: rows[0]?.total ?? 0, rows: rows.map(({ total, ...row }) => row) }
     } else if (a.op === 'taskClaims') {
       const row = db.task(book, a.task, a.step)
       if (!row) throw Error('没有这一步草稿')

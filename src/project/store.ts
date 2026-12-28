@@ -530,10 +530,15 @@ export class Library {
         }
       | undefined
   }
-  tasks(book: string) {
-    return this.db
-      .prepare(
-        `SELECT t.task,t.step,t.base,t.proposal,e.status,json_extract(COALESCE(c.meta,t.payload),'$.objective') objective,
+  tasks(book: string, page?: {
+    base: number
+    filter: 'all' | 'past' | 'current' | 'tracked'
+    query: string
+    offset: number
+  }) {
+    const latest = `SELECT t.rowid pos,t.task,t.step,t.base,t.proposal,e.status,
+      json_extract(c.meta,'$.tracked') tracked,
+      json_extract(COALESCE(c.meta,t.payload),'$.objective') objective,
       json_extract(COALESCE(c.meta,t.payload),'$.passed') passed,
       json_extract(COALESCE(c.meta,t.payload),'$.project.horizon') through,
       CASE WHEN json_extract(COALESCE(c.meta,t.payload),'$.objective')='创作草稿'
@@ -545,10 +550,18 @@ export class Library {
       END caption
       FROM creative_tasks t LEFT JOIN task_catalog c USING(book,task,step)
       LEFT JOIN entries e ON t.proposal=e.request
-      WHERE t.book=? AND t.step=(SELECT MAX(step) FROM creative_tasks WHERE book=t.book AND task=t.task)
-      ORDER BY t.rowid DESC LIMIT 20`
+      WHERE t.book=? AND t.step=(SELECT MAX(step) FROM creative_tasks WHERE book=t.book AND task=t.task)`
+    const columns = 'task,step,base,proposal,status,objective,passed,through,caption'
+    if (!page) return this.db.prepare(`SELECT ${columns} FROM (${latest}) ORDER BY pos DESC LIMIT 20`).all(book)
+    return this.db.prepare(`
+      WITH latest AS (${latest}), listed AS (
+        SELECT *, (base<>? OR COALESCE(status,'')='accepted') past FROM latest
       )
-      .all(book)
+      SELECT ${columns},tracked,count(*) OVER () total FROM listed
+      WHERE CASE ? WHEN 'past' THEN past WHEN 'current' THEN NOT past WHEN 'tracked' THEN tracked ELSE 1 END
+      AND instr(lower(objective || char(10) || coalesce(caption,'') || char(10) || task), lower(?))>0
+      ORDER BY past ASC, pos DESC LIMIT 20 OFFSET ?
+    `).all(book, page.base, page.filter, page.query.trim(), page.offset)
   }
   // Native history has a narrower audience than the author Web workspace.
   // Use catalogued metadata, never step payloads, for a conversation list.
