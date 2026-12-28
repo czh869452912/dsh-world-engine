@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { spawn, execFileSync } from 'node:child_process'
 import { once } from 'node:events'
 import { model } from './fixture-model.mjs'
+import { prepareAnalysis, checkAnalysis } from './check-analysis.mjs'
 import assert from 'node:assert/strict'
 import { Library } from '../dist/project/store.js'
 import { beliefs, received } from '../dist/engine/index.js'
@@ -23,6 +24,7 @@ import { bundle, cli, node, path } from './dsh.mjs'
 const live = process.argv.includes('--live')
 const workspace = process.argv.includes('--workspace')
 const projectFileTest = process.argv.includes('--project-file')
+const analysisTest = process.argv.includes('--analysis')
 const historyTest = process.argv.includes('--history')
 const { WORLD_MODEL_URL: endpoint, WORLD_MODEL: modelId, WORLD_MODEL_KEY: key } = process.env
 if (live) {
@@ -49,8 +51,14 @@ const plugin = (...args) =>
   })
 let host,
   browser,
+  analysis,
   installed = false
 try {
+  if (analysisTest) {
+    assert.ok(!live && !workspace)
+    analysis = prepareAnalysis(home)
+    delete env.DSH_WORLD_FILES
+  }
   let measure
   if (projectFileTest) {
     assert.ok(!live && !workspace)
@@ -87,7 +95,7 @@ try {
     model.listen(0, '127.0.0.1')
     await once(model, 'listening')
   }
-  plugin('add', process.env.DSH_TEST_PLUGIN || 'link:' + process.cwd())
+  plugin('add', analysis?.link || process.env.DSH_TEST_PLUGIN || 'link:' + process.cwd())
   installed = true
   writeFileSync(
     join(home, 'profiles/web/cordis.patch.yml'),
@@ -105,9 +113,11 @@ try {
           - id: ${JSON.stringify(live ? modelId : 'world-fixture')}
             name: World Fixture
             contextWindow: 65536
+${analysis ? '- id: workspace-controller\n  config:\n    documentsDirectory: '+JSON.stringify(home) : ''}
 `
   )
   host = spawn(node, [cli, 'web', '--no-open', '--port', '0'], {
+    cwd: analysis?.cwd,
     env,
     windowsHide: true,
     stdio: ['ignore', 'pipe', 'pipe']
@@ -167,7 +177,7 @@ try {
     await preset.click()
   }
   await wait('选择世界')
-  if (!process.argv.includes('--first-story')) {
+  if (!process.argv.includes('--first-story') && !analysisTest) {
     await click('选择世界')
     if (!projectFileTest) await click('手动创建世界或从样例开始')
   }
@@ -179,7 +189,10 @@ try {
     await click('探索')
     await click('资料库')
   }
-  if (workspace) {
+  if (analysisTest) {
+    await checkAnalysis(page,env.DSH_WORLD_DB)
+    assert.deepEqual(errors, [])
+  } else if (workspace) {
     await measure.check(page)
     assert.deepEqual(errors, [])
   } else if (projectFileTest) {
@@ -1339,6 +1352,7 @@ try {
   try {
     if (installed) plugin('remove', bundle)
   } finally {
+    analysis?.dispose()
     rmSync(home, { recursive: true, force: true, maxRetries: 4 })
   }
 }

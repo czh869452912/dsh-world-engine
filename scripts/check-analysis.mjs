@@ -1,0 +1,221 @@
+import { cpSync, mkdtempSync, readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs'
+import { resolve, join } from 'node:path'
+import assert from 'node:assert/strict'
+import { Library } from '../dist/project/store.js'
+
+let step = 0,
+  summaries = 0,
+  original,
+  failure
+const source = 'station.txt'
+export function prepareAnalysis(home) {
+  const cwd = join(home, 'deepseek-harness', 'default-workspace')
+  mkdirSync(cwd, { recursive: true })
+  writeFileSync(join(cwd, source), '第一章 北站\n林岚听见了钟声。\n第二章 回信\n昨夜北站的钟没有响。')
+  // The official compactor's threshold is lowered only in a disposable bundle.
+  mkdirSync(resolve('.world'), { recursive: true })
+  const dir = mkdtempSync(resolve('.world/host-analysis-'))
+  for (const part of [
+    'package.json',
+    'README.md',
+    'dist/client.js',
+    'dist/atlas.html',
+    'dist/engine',
+    'dist/dsh',
+    'dist/application',
+    'dist/knowledge',
+    'dist/plugins',
+    'dist/project',
+    'dist/sample',
+    'dist/services',
+    'dist/go-atlas',
+    'locale',
+    'docs/overview/images/icon.png',
+    'src/engine/media.ts'
+  ])
+    cpSync(resolve(part), join(dir, part), { recursive: true })
+  const config = readFileSync('cordis.patch.yml', 'utf8')
+  const marker = "name: '@deepseek-ai/dsh-compaction-basic'"
+  assert.ok(config.includes(marker))
+  writeFileSync(
+    join(dir, 'cordis.patch.yml'),
+    config.replace(
+      marker,
+      marker +
+        '\n                config:\n                  thresholdRatio: 0.3\n                  headroomTokens: 2048\n                  retainTokens: 320'
+    )
+  )
+  return {
+    cwd,
+    link: 'link:' + dir,
+    dispose: () => rmSync(dir, { recursive: true, force: true, maxRetries: 4 })
+  }
+}
+
+export function analysisResponse(request, res) {
+  const names = request.tools?.map((t) => t.function?.name) ?? []
+  const messages = request.messages
+  let call,
+    content = '风灯'
+  try {
+    if (JSON.stringify(messages.at(-1)).includes('CONTEXT CHECKPOINT COMPACTION')) {
+      summaries++
+      content = '保留原书。'
+    } else if (names.includes('world_read') && !failure) {
+      const raw = messages.findLast((m) => m.role === 'tool')?.content ?? ''
+      let result = {}
+      try {
+        result = JSON.parse(raw)
+      } catch {}
+      const stage = step++
+      switch (stage) {
+        case 0:
+          for (const tool of ['read', 'grep', 'glob', 'get_goal', 'create_goal', 'update_goal'])
+            assert.ok(names.includes(tool), tool)
+          for (const tool of ['bash', 'write', 'edit', 'apply_patch']) assert.ok(!names.includes(tool), tool)
+          assert.match(JSON.stringify(messages), /作品解析/)
+          call = ['read', { file_path: source, offset: 1, limit: 4 }]
+          break
+        case 1:
+          assert.match(raw, /钟没有响/)
+          call = ['grep', { pattern: '^第.+章', path: source }]
+          break
+        case 2:
+          assert.match(raw, /第一章/)
+          assert.match(raw, /第二章/)
+          call = [
+            'world_edit',
+            {
+              title: '钟声',
+              key: 'station',
+              objective: '比对两章证词',
+              checkpoint: { next: '核对回信' },
+              checks: [{ kind: 'coverage', refs: ['claim:heard', 'claim:letter'] }],
+              changes: [
+                {
+                  op: 'claim.put',
+                  id: 'heard',
+                  text: '她听到钟声',
+                  status: 'observed',
+                  supports: [{ source, version: 'v1', locator: '第一章', quote: '林岚听见了钟声。' }]
+                }
+              ]
+            }
+          ]
+          break
+        case 3:
+          assert.equal(result.status, 'blocked')
+          original = result.draft
+          call = ['create_goal', { objective: '补齐两章证词，核对后保留草稿。', max_goal_rounds: 2 }]
+          break
+        case 4:
+          assert.ok(result.goal)
+          content = '第一章已记录。' + '非常久以前的故事。'.repeat(9000)
+          break
+        case 5:
+          assert.match(JSON.stringify(messages), /<goal_round>/)
+          call = ['get_goal', {}]
+          break
+        case 6:
+          assert.ok(result.goal)
+          assert.ok(summaries > 0)
+          assert.ok(!JSON.stringify(messages).includes(original))
+          call = ['world_read', { resume: true }]
+          break
+        case 7:
+          assert.equal(result.draft, original)
+          assert.equal(result.checkpoint.next, '核对回信')
+          assert.deepEqual(result.validation.results[0].missing, ['claim:letter'])
+          call = [
+            'world_edit',
+            {
+              draft: result.draft,
+              changes: [
+                {
+                  op: 'claim.put',
+                  id: 'letter',
+                  text: '来信否认钟声',
+                  status: 'reported',
+                  counters: [{ ref: 'claim:heard' }],
+                  supports: [{ source, version: 'v1', locator: '第二章', quote: '昨夜北站的钟没有响。' }]
+                }
+              ]
+            }
+          ]
+          break
+        case 8:
+          assert.equal(result.status, 'validated')
+          assert.equal(result.draft, original.replace(/@1$/, '@2'))
+          call = ['world_query', { draft: result.draft, type: 'claim' }]
+          break
+        case 9:
+          assert.equal(result.total, 2)
+          call = ['get_goal', {}]
+          break
+        case 10:
+          call = [
+            'update_goal',
+            { goal_id: result.goal.id, revision: result.goal.revision, action: 'complete' }
+          ]
+          break
+        case 11:
+          assert.equal(result.goal.phase, 'complete')
+          content = '原作复核完毕。'
+          break
+        default:
+          throw Error('意外的宿主续轮')
+      }
+    }
+  } catch (error) {
+    failure = error
+    content = '原作复核出错。'
+  }
+  const delta = call
+    ? {
+        role: 'assistant',
+        tool_calls: [
+          {
+            index: 0,
+            id: 'call_' + crypto.randomUUID(),
+            type: 'function',
+            function: { name: call[0], arguments: JSON.stringify(call[1]) }
+          }
+        ]
+      }
+    : { role: 'assistant', content }
+  const chunk = (delta, finish_reason = null) => ({
+    id: 'test',
+    object: 'chat.completion.chunk',
+    created: 1,
+    model: 'world-fixture',
+    choices: [{ index: 0, delta, finish_reason }]
+  })
+  res.writeHead(200, { 'content-type': 'text/event-stream' })
+  for (const part of [chunk(delta), chunk({}, call ? 'tool_calls' : 'stop')])
+    res.write('data: ' + JSON.stringify(part) + '\n\n')
+  res.end('data: [DONE]\n\n')
+}
+
+export async function checkAnalysis(page, file) {
+  await page.getByRole('button', { name: '创作倾向 · 通用' }).first().click()
+  await page.getByText('作品解析', { exact: true }).last().click()
+  await page.getByRole('button', { name: '创作倾向 · 作品解析' }).first().waitFor()
+  await page.getByText('请选择模型', { exact: true }).first().click()
+  await page.getByText('World Fixture', { exact: true }).last().click()
+  const input = page.locator('[data-composer-input]:visible').first()
+  await input.fill('请持续解析 @station.txt 的两章证词，第二轮核对后保留草稿。')
+  await input.press('Enter')
+  await page
+    .getByText(/原作复核完毕。|原作复核出错。/)
+    .first()
+    .waitFor({ timeout: 30000 })
+  if (failure) throw failure
+  assert.equal(step, 12)
+  const db = new Library(file)
+  try {
+    assert.equal(db.list().length, 0, '不应自动送审或采纳')
+  } finally {
+    db.close()
+  }
+  console.log('Host read, grep, goal, compaction, recovery, and unsent draft passed. Summaries', summaries)
+}

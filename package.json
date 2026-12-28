@@ -140,6 +140,7 @@
     "test": "node --test tests/*.test.mjs",
     "test:scale": "npm run build && node scripts/check-script-scale.mjs",
     "test:tasks": "npm run build && node scripts/check-task-scale.mjs",
+    "test:analysis": "npm run build && node scripts/check-native.mjs --analysis",
     "test:workspace": "npm run build && node scripts/check-native.mjs --workspace",
     "test:go": "npm run build && node scripts/check-go.mjs",
     "test:go:atlas": "npm run build && node scripts/check-go-atlas.mjs",

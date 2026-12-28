@@ -251,7 +251,7 @@ export function normalizeRecord(change: Change, project: Project): Change {
   return { ...wrapped, item: { ...item, profile: { ...profileFor(item.kind), ...profile } } }
 }
 
-export function checkScriptInput(changes: Change[], project: Project) {
+export function checkScriptInput(changes: Change[], project: Project, analysis = false) {
   const pages = new Set(project.passages.map((p) => p.id))
   const actions = new Set(project.actions.map((a) => a.id))
   const { resolve } = threadNames(project)
@@ -326,7 +326,7 @@ export function checkScriptInput(changes: Change[], project: Project) {
           '] 新的场外情节请用 beat.put，threads 填登记线 ID，省略 scene。' +
           '同刻补叙可用 event.put 并在同批用 beat.put 的 sources:["event:行动ID"] 关联。'
       )
-    if (change.op === 'event.put' && record(change.item) && record(change.item.fragment)) {
+    if (!analysis && change.op === 'event.put' && record(change.item) && record(change.item.fragment)) {
       const { id, fragment } = change.item
       const track = fragment.track
       if (

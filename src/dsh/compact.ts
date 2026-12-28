@@ -1350,7 +1350,7 @@ export function registerCompact(
                 }
               : change
           })
-          if (scriptEnabled()) checkScriptInput(operations, project)
+          if (scriptEnabled()) checkScriptInput(operations, project, db.writingMode(exec.agent?.session.id) === 'analysis')
           const writes = operations.flatMap((op) => {
             if (op.op === 'passage.write') return [op.id]
             if (op.op === 'chapter.append' && Array.isArray(op.paragraphs))
