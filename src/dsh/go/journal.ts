@@ -1,3 +1,4 @@
+import { freshStatus } from '../../application/recovery.js'
 import { changeView } from './changes.js'
 import { candidate } from '../../application/tasks.js'
 import { differences, reviewRecord } from './review.js'
@@ -28,8 +29,15 @@ export function sessionStep(s: Desk, t: Target) {
   return s.db.sessionTasks(s.book, s.session, t.task, t.step)[0]
 }
 const labels = { accepted: '已采纳', rejected: '已退回', pending: '待审' }
-const status = (s: Desk, t: Task) =>
-  t.status ? labels[t.status] : t.base !== s.base ? '已过期' : t.passed ? '校验通过' : '待修订'
+const status = (s: Desk, t: Task) => {
+  if (t.status === 'accepted') return labels.accepted
+  if (t.base !== s.base) return '已过期'
+  if (t.step !== t.latest) return t.status ? labels[t.status] : t.passed ? '保存时通过' : '保存时待修订'
+  if (s.db.access.paused(s.book, t.task)) return '已暂停'
+  const check = freshStatus(s.db, s.book, t.task, t.step, t.status ?? (t.passed ? 'validated' : 'blocked'))
+  if (t.status === 'pending' && check.verified === false) return '待审 · 受阻'
+  return t.status ? labels[t.status] : check.status === 'validated' ? '校验通过' : '待修订'
+}
 const at = (version: number) => (version ? '基于 v' + version : '首稿')
 
 export function journalView(s: Screen, p: Extract<Page, { kind: 'journal' }>) {

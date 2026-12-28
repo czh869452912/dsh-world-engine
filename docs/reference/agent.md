@@ -16,6 +16,13 @@
 | `world_edit` | `changes`，可选 `base`、`draft`、`checkpoint`，首次可带 `objective`、`checks`、`key`，新会话起稿可带 `title`。另起一稿可用 `fromDraft` 代替 `draft`，旧稿可选 `rebase`，撤销某版用 `revert` | 草稿引用、验收证据及变化摘要 |
 | `world_submit` | `draft`，需复核时加 `preflight` 和要求的 `offstage`、`relations`、`effects` | 待审回执或阻塞原因。只有作者能采纳 |
 
+## 从回执决定下一步
+
+- 先看 `world_read()` 的 `mandate` 和 `drafts`。长任务用 `world_read({resume:true})` 查 `goalState`、`selection` 与 `acceptance`。出现 `readOnly`、`paused`、`selection:"required"` 时先核对，不自动改稿。检查点只记录计划和进度，不能替代作者授权。详见[恢复与交付](long-tasks.md)。
+- `world_read({capabilities:[]})` 也列尚未激活领域的检查名。按操作精读，例如 `world_read({capabilities:["claim.put","coverage"]})` 可取必填字段、样例和检查写法。例子只说明格式。读取 `source.quotes` 时按作者登记的 `resources` 固定版本，并填入实际原句与位置。
+- 组合不兼容的读法会给出 `incompatible_read` 与拆分后的 `read`。批量查询失败按 `invalid_query` 的 `index`、`path` 定位子查询，再参考 `example` 修正。写入校验失败时，错误末行的 JSON 记录原始字段路径、`saved`、`retry` 及建议读取。收到 `check_latest` 先读回最新步，避免重复创建。
+- `validated` 只报告程序能判断的部分。`acceptance.coverage` 说明是否有登记条件，`pendingReview` 记录仍需复核的陈述数，`open` 来自进度笔记。查验条件用结果中的 `read` 与 `nextRead`。提交前还要核对作者目标、剩余分歧、必要的剧情复核和 `acceptance.submission`。送审后只报告待审状态，采纳结果以作者操作为准。
+
 ## 对话倾向与指令优先级
 
 「世界创作」输入框的[创作倾向](../overview/native.md#对话中的创作倾向)按会话保存，绑定世界前也可设置。只允许 `general`、`setting`、`story`、`auto`、`analysis` 五个值。宿主给创作 Agent 注入对应的短提示。倾向不写入作品、版本或角色记忆，不更换工具集，也不启动后台循环。作者本轮的明确要求优先，包括只讨论、修改设定、控制篇幅、暂不送审等。

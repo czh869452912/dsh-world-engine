@@ -291,7 +291,7 @@ export function restoreArchive(
           }
         }
         media.reference(draft.project)
-        insertStep(sql, book, task, base, step, draft, proposal)
+        insertStep(sql, book, task, base, step, draft, proposal, { imported: true })
         break
       }
       case 'sample':

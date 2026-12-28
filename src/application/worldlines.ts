@@ -1,3 +1,4 @@
+import { claimDiagnostics, reviewDelta, type ResolveClaim } from '../project/claims.js'
 import { blockers } from './blockers.js'
 import { digest } from './lineage.js'
 import { z } from 'zod'
@@ -39,7 +40,8 @@ export function* exploreRounds(
   until: number,
   paths: unknown,
   shared: unknown = [],
-  checks?: Check[]
+  checks?: Check[],
+  resolve?: (view: View) => ResolveClaim | undefined
 ) {
   z.number().int().min(source.through).max(1000000).parse(until)
   const common = ids.parse(shared)
@@ -122,6 +124,7 @@ export function* exploreRounds(
     return { path, view, selected, valid, values: snapshot(log(view), until) }
   })
   const first = runs[0]
+  const previousReview = resolve?.(source)
   const factKeys = new Set(runs.flatMap((r) => [...r.values.keys()]))
   const differentFacts = [...factKeys].filter((k) =>
     runs.some((r) => r.values.get(k)?.value !== first.values.get(k)?.value)
@@ -149,6 +152,8 @@ export function* exploreRounds(
     differentFacts: differentFacts.slice(0, 16),
     differentMinds,
     paths: runs.map(({ path, view, valid, selected, values }) => {
+      const currentReview = resolve?.(view)
+      const claims = currentReview ? claimDiagnostics(view, currentReview) : valid.claims
       const events = view.events.filter((e) => e.at > source.through).map(brief)
       return {
         id: path.id,
@@ -162,11 +167,12 @@ export function* exploreRounds(
         },
         anchors: selected,
         valid: valid.ok,
+        reviewDelta: reviewDelta(source, view, previousReview, currentReview),
         ...trialChecks(view, checks, registry),
         ...(valid.results.length && {
           gates: valid.results.map(({ check, ok, reason, gate }) => ({ kind: check.kind, gate, ok, reason }))
         }),
-        ...(valid.claims && { claims: valid.claims }),
+        ...(claims && { claims }),
         ...(valid.production && { production: valid.production }),
         blockers: blockers(view, path.changes),
         stale: valid.stale,

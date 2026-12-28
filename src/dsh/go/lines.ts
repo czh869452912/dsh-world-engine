@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { z } from 'zod'
 import { contrast, lineDetails, planLines, recipe } from '../../application/lineage.js'
 import { explorePaths } from '../../application/worldlines.js'
+import { evidenceResolver } from '../../application/evidenceReview.js'
 import { scopedRead } from '../../knowledge/scope.js'
 import { publishedPages, publishedUnits } from '../../project/publication.js'
 import { assessAnchors, conditionLabel } from '../../project/anchors.js'
@@ -559,7 +560,10 @@ function trials(s: Desk, plan: Trial) {
           item: { id: plan.id, at: plan.until, fragment: { title, track: '正文', detail: title } }
         }
       ]
-    }))
+    })),
+    [],
+    undefined,
+    (view) => evidenceResolver(s.db, s.book, view)
   )
 }
 

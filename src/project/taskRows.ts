@@ -1,19 +1,21 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { Command } from '../services/registry.js'
 import { storeDraft } from './draftStorage.js'
+import type { Checkpoint } from './checkpoints.js'
 
 // Only opaque fingerprints in the local catalogue. No host session pointer
 // or goal text in a draft, exported project or Git snapshot.
 export type TaskContext = { key: string; objective: string; revision: number }
 
 export type TaskSummary = {
-  checkpoint?: unknown
-  derivedFrom?: unknown
+  checkpoint?: Checkpoint
+  derivedFrom?: { task: string; step: number }
   rebasedFrom?: { task: string; step?: number }
   objective: string
   session?: string
   passed: boolean
-  project: { horizon?: number }
+  project: { horizon?: number; gates?: unknown[] }
+  checks?: unknown[]
   operations: Command[]
 }
 
@@ -25,7 +27,7 @@ export function insertStep(
   step: number,
   data: TaskSummary | string,
   proposal: string | null = null,
-  context?: TaskContext
+  { context, imported = false }: { context?: TaskContext; imported?: boolean } = {}
 ) {
   const payload = typeof data === 'string' ? data : storeDraft(db, book, data)
   db.prepare('INSERT INTO creative_tasks(book,task,base,step,payload,proposal) VALUES(?,?,?,?,?,?)').run(
@@ -58,8 +60,13 @@ export function insertStep(
     const first =
       step === 1 && operations.find((o) => ['chapter.append', 'passage.write', 'work.write'].includes(o.op))
     const meta = JSON.stringify({
+      dynamicChecks: !!(data.checks?.length || data.project.gates?.length),
+      ...(!session && { importedReadOnly: imported }),
       ...(binding && { context: binding }),
       ...(tracked ? { tracked: true } : {}),
+      ...(data.derivedFrom && { origin: data.derivedFrom.task + '@' + data.derivedFrom.step }),
+      ...(data.checkpoint?.stage && { stage: data.checkpoint.stage }),
+      ...(data.checkpoint?.next && { next: Array.from(data.checkpoint.next).slice(0, 100).join('') }),
       ...(data.rebasedFrom && { rebasedFrom: { task: data.rebasedFrom.task } }),
       objective,
       passed,

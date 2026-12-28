@@ -3,14 +3,14 @@ import { fieldLayout, shortLabel, sign } from './movement.js'
 import { templates } from '../project/dossier.ts'
 
 const ink = (v) => ({ 新增: 'var(--rise)', 移除: 'var(--fall)', 改写: 'var(--shift)' })[v] || 'var(--dim)'
-export const kindOf = (node) => templates[node.ref.split(':')[0]]?.title ?? '素材'
+export const kindOf = (node) => node.kindLabel ?? templates[node.ref.split(':')[0]]?.title ?? '素材'
 const linkText = (row) => row.after?.label ?? row.before.label
 export function headline(item, name) {
   if (item.ref) return (item.change ?? '关联') + kindOf(item) + ' · ' + item.name
   if (item.rows) return name(item.from) + ' → ' + name(item.to) + ' · ' + item.rows.map(linkText).join(' / ')
   return 'T' + item.scene.at + ' · ' + item.scene.title
 }
-export function GraphPlot({ page, compact, current, hot, controls, original }) {
+export function GraphPlot({ page, compact, current, hot, controls, original, label }) {
   const { w, h, nodes, wires } = useMemo(() => fieldLayout(page, compact), [page, compact])
   const lit = hot ?? current
   const active = new Set(lit?.rows ? [lit.from, lit.to] : [lit?.id])
@@ -19,7 +19,7 @@ export function GraphPlot({ page, compact, current, hot, controls, original }) {
     <svg
       className="dwChangeSvg"
       viewBox={'0 0 ' + w + ' ' + h}
-      aria-label={original ? '改动前的关系网' : '本次变更关系网'}
+      aria-label={label ?? (original ? '改动前的关系网' : '本次变更关系网')}
     >
       <g aria-hidden="true" fill="none" stroke="var(--gridline)">
         <circle cx={w / 2} cy={h / 2} r={h * 0.4} />

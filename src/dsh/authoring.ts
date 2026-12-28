@@ -13,11 +13,13 @@ import { digest } from '../project/digest.js'
 export function sessionContext(db: Library, session: string) {
   const mode = modeGuide(db.writingMode(session))
   const book = db.bound(session)
+  const mandate = db.access.terms(book ?? '', session)
   const settings = book && db.authorSettings(session, book)
   const focus = book && (db.nodeFocus(book, session) ?? db.focus(book, session))
   return [
     mode,
-    '长期任务可用宿主目标持续推进。压缩后用 world_read({resume:true}) 找回检查点，核对原目标、基线和验收结果。',
+    mandate && '作者委托（依会话与稿件中较严格的权限执行）' + JSON.stringify(mandate),
+    '压缩后用 world_read({resume:true}) 核对目标、基线与验收。多稿待选、已暂停或授权不明时先询问作者。validated 只说明已登记的程序检查通过，按 acceptance 核对未决项和送审权限。',
     (db.writingMode(session) === 'auto' || (settings && settings.complete)) &&
       '本轮新增剧本包括场外线都要完整 scene。不得用 note 或阶段稿。新事件的 beat.put、advance 分成 changes 里两项，checks 在顶层。一步标记目标时，parallel 必须是另一场已发生的场外节点 ID，暂缓原因只填 wait。blocked 时先修 next，未达到 validated 不预检、不送审。',
     settings &&
@@ -128,6 +130,8 @@ export const historyExample = {
 
 type Change = Record<string, unknown>
 const examples: Record<string, Change> = {
+  'claim.put': { op: 'claim.put', item: { id: 'heard', text: '林岚听见钟声', status: 'reported' } },
+  'claim.patch': { op: 'claim.patch', id: 'heard', changes: { status: 'hypothesis' } },
   'beat.put': historyExample.beat,
   'beat.step': {
     op: 'beat.step',
@@ -150,6 +154,41 @@ export const hasScriptExample = (op: unknown): op is string =>
 
 // Only an explicit operation lookup pays for these details. Conditional fields
 // (e.g. replace vs remove) are still described by the registered command help.
+// Help is generated from registered schemas, including optional plugins. An
+// example shows shape, never an assertion about the author's actual story.
+export function evidenceInputs(
+  domain: Domain,
+  requested: string[],
+  resources?: ReturnType<NonNullable<Domain['resources']>>
+) {
+  const file = resources?.find((v) => typeof v.version === 'string' && typeof v.source === 'string')
+  const all = requested.includes(domain.id)
+  const checks: Record<string, object> = {
+    coverage: { kind: 'coverage', refs: ['claim:heard'] },
+    'claim.evidence': { kind: 'claim.evidence', ids: ['heard'], require: 'quote' },
+    ...(file && {
+      'source.quotes': { kind: 'source.quotes', source: file.source, version: file.version, ids: ['heard'] }
+    }),
+    'history.assert': {
+      kind: 'history.assert',
+      expected: { id: 'ring', title: '钟已响', condition: { kind: 'event', event: 'ring', before: 3 } }
+    }
+  }
+  const inputs = scriptInputs(domain, all ? Object.keys(domain.commands ?? {}) : requested)
+  const checkExamples = Object.keys(domain.checks ?? {})
+    .filter((k) => checks[k] && (all || requested.includes(k)))
+    .map((k) => checks[k])
+  return {
+    ...inputs,
+    ...(checkExamples.length && { checkExamples }),
+    ...(domain.id === 'sources' && {
+      citationGuide: file
+        ? '按实际陈述 ID 替换 heard，给该陈述的 supports 或 counters 写入同一 source、version、实际行号 locator 和原文 quote。'
+        : '没有可核对的登记文件。由作者检查 DSH_WORLD_SOURCES，未就绪前不要声称已逐字核对。'
+    })
+  }
+}
+
 export function scriptInputs(domain: Domain, requested: string[]) {
   const inputs = []
   for (const [op, command] of Object.entries(domain.commands ?? {})) {

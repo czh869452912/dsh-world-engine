@@ -76,7 +76,7 @@ export function assessClaims(view: History, at = view.through) {
     JSON.stringify([t.kind, t.at, t.key, t.kind === 'belief' && t.actor])
   for (const c of claims) {
     const t = c.test
-    if (!t || t.kind === 'event' || c.status === 'refuted') continue
+    if (!t || t.kind === 'event') continue
     const group = alternatives.get(key(t)) ?? new Map()
     const list = group.get(t.equals) ?? []
     list.push(c.id)
@@ -86,7 +86,7 @@ export function assessClaims(view: History, at = view.through) {
   return claims.map((c) => {
     const t = c.test
     const other: string[] = []
-    if (t && t.kind !== 'event' && c.status !== 'refuted')
+    if (t && t.kind !== 'event')
       for (const [value, ids] of alternatives.get(key(t)) ?? []) {
         if (value !== t.equals) other.push(...ids.slice(0, 8 - other.length))
         if (other.length >= 8) break
@@ -117,16 +117,66 @@ export function assessClaims(view: History, at = view.through) {
       alternatives: other,
       review:
         citations.some((e) => e.state === 'stale') ||
-        (!!c.counters?.length && !['refuted', 'confirmed'].includes(c.status)) ||
+        !!c.counters?.length ||
         other.length > 0 ||
         (c.status === 'refuted' ? result?.state === 'met' : result?.state === 'violated')
     }
   })
 }
 
-export function claimDiagnostics(view: History) {
-  const rows = assessClaims(view).filter((r) => r.review)
+export type ClaimReport = ReturnType<typeof assessClaims>[number]
+export type Resolution = { version: string; note: string; recorded: string; revision: string }
+export type ResolveClaim = (
+  claim: Claim,
+  report: ClaimReport
+) => { evidenceVersion: string; decision?: Resolution }
+
+function reviewed(view: History, resolve?: ResolveClaim) {
+  const byId = new Map(view.project.claims?.map((claim) => [claim.id, claim]))
+  return assessClaims(view).map((report) => {
+    const resolution = report.review && resolve ? resolve(byId.get(report.id)!, report) : undefined
+    return { ...report, ...resolution, review: report.review && !resolution?.decision }
+  })
+}
+export function claimDiagnostics(view: History, resolve?: ResolveClaim) {
+  const rows = reviewed(view, resolve).filter((r) => r.review)
   return rows.length ? { total: rows.length, items: rows.slice(0, 8) } : undefined
+}
+
+// Compare complete sets before taking samples. Removing a statement does
+// not demonstrate that a doubt was resolved.
+export function reviewDelta(
+  before: History,
+  after: History,
+  previousReview?: ResolveClaim,
+  currentReview?: ResolveClaim
+) {
+  if (!before.project.claims?.length && !after.project.claims?.length) return
+  const from = new Set(
+    reviewed(before, previousReview)
+      .filter((r) => r.review)
+      .map((r) => r.id)
+  )
+  const to = new Set(
+    reviewed(after, currentReview)
+      .filter((r) => r.review)
+      .map((r) => r.id)
+  )
+  const current = new Map(after.project.claims?.map((c) => [c.id, c.text]))
+  const previous = new Map(before.project.claims?.map((c) => [c.id, c.text]))
+  const group = (ids: string[]) => ({
+    total: ids.length,
+    items: ids.slice(0, 6).map((id) => ({
+      id,
+      text: (current.get(id) ?? previous.get(id) ?? id).slice(0, 80)
+    }))
+  })
+  return {
+    added: group([...to].filter((id) => !from.has(id))),
+    resolved: group([...from].filter((id) => !to.has(id) && current.has(id))),
+    removed: group([...from].filter((id) => !current.has(id))),
+    remaining: to.size
+  }
 }
 
 export const claimLabels = {
@@ -145,14 +195,16 @@ export function claimPage(
   before: Project | undefined,
   scope: 'all' | 'changes' | 'review' = 'all',
   query = '',
-  offset = 0
+  offset = 0,
+  resolve?: ResolveClaim,
+  target?: string
 ) {
-  const reports = new Map(assessClaims(view).map((r) => [r.id, r]))
+  const reports = new Map(reviewed(view, resolve).map((r) => [r.id, r]))
   const prior = new Map(before?.claims?.map((c) => [c.id, c]))
   const rows: {
     claim: Claim
     before?: Claim
-    report?: ReturnType<typeof assessClaims>[number]
+    report?: ReturnType<typeof reviewed>[number]
     change?: string
   }[] = []
   for (const claim of view.project.claims ?? []) {
@@ -175,6 +227,7 @@ export function claimPage(
   for (const claim of prior.values()) rows.push({ claim, change: '删除' })
   const q = query.trim().toLowerCase()
   const matches = rows.filter((row) => {
+    if (target) return row.claim.id === target
     if (scope === 'changes' && !row.change) return false
     if (scope === 'review' && !row.report?.review) return false
     return (
@@ -185,11 +238,41 @@ export function claimPage(
     (a, b) =>
       Number(!!b.report?.review) - Number(!!a.report?.review) || Number(!!b.change) - Number(!!a.change)
   )
+  const page = matches.slice(offset, offset + 6)
+  // Resolve just the direct references on this author page. A filtered or
+  // paged-out witness must not turn into an opaque ID, or leak across revisions.
+  function previews(old: boolean) {
+    const ids = new Set<string>()
+    for (const row of page) {
+      const item = old ? (row.change === '删除' ? row.claim : row.before) : row.claim
+      if (!item || (!old && row.change === '删除')) continue
+      for (const { ref } of claimLinks(item)) if (ref.startsWith('claim:')) ids.add(ref.slice(6))
+      if (!old) for (const id of row.report?.alternatives ?? []) ids.add(id)
+    }
+    if (!ids.size) return []
+    const excerpt = (text: string) => {
+      const chars = Array.from(text)
+      return chars.length > 160 ? chars.slice(0, 159).join('') + '…' : text
+    }
+    return ((old ? before : view.project)?.claims ?? [])
+      .filter((claim) => ids.has(claim.id))
+      .map(({ id, text, status, supports }) => {
+        const first = supports?.find((e) => 'quote' in e && e.quote)
+        return {
+          id,
+          status,
+          text: excerpt(text),
+          ...(first && 'quote' in first && first.quote && { quote: excerpt(first.quote) })
+        }
+      })
+  }
   return {
     total: rows.length,
     changed: rows.filter((r) => r.change).length,
     review: rows.filter((r) => r.report?.review).length,
     matched: matches.length,
-    rows: matches.slice(offset, offset + 6)
+    rows: page,
+    links: previews(false),
+    previousLinks: previews(true)
   }
 }

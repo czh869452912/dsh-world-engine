@@ -5,8 +5,8 @@ import { DraftActions } from './DraftActions.jsx'
 import { awaitingScenes } from './progress.js'
 import { Movement } from './Movement.jsx'
 import { Claims } from './Claims.jsx'
-import { CheckResults } from './CheckResults.jsx'
-import { deriveReference } from './composer.js'
+import { Mandate, TaskControls } from './Mandate.jsx'
+import { deriveReference, reference } from './composer.js'
 import { usePageState } from './usePagePosition.js'
 
 const labels = {
@@ -118,49 +118,59 @@ function FilmPreview({ frame, action }) {
 }
 
 function Checkpoint({ frame }) {
-  const { checkpoint: notes, validation, rebasedFrom, derivedFrom } = frame
-  const proof = validation.receipt
-  if (!notes && !rebasedFrom && !derivedFrom && !validation.claims && !validation.results.length) return null
+  const { checkpoint: notes, rebasedFrom, derivedFrom } = frame
+  const [more, show] = useState(false)
+  if (!notes && !rebasedFrom && !derivedFrom) return null
   return (
-    <div className="dwCheckpoint">
-      {derivedFrom && (
-        <details>
-          <summary>
-            原稿第 {derivedFrom.step} 步 · 继承 {derivedFrom.checks} 条验收条件
-          </summary>
-          <div>原目标　{derivedFrom.objective}</div>
-          <small>
-            来源　{derivedFrom.base ? 'v' + derivedFrom.base : '首稿'} · {derivedFrom.task}@{derivedFrom.step}
-          </small>
-        </details>
+    <div className="dwTaskNotes">
+      {notes?.next && (
+        <div>
+          <b>下一步</b>　{notes.next}
+        </div>
+      )}
+      {!!notes?.open?.length && (
+        <div>
+          <b>待核对</b>　{notes.open.join('、')}
+        </div>
       )}
       {rebasedFrom && (
         <small>
           从 v{rebasedFrom.base} 第 {rebasedFrom.step} 步迁入
         </small>
       )}
-      {notes && (
+      {derivedFrom || notes?.stage || notes?.done?.length || notes?.refs?.length ? (
+        <button aria-expanded={more} onClick={() => show(!more)}>
+          {derivedFrom
+            ? '原稿第 ' + derivedFrom.step + ' 步 · 继承 ' + derivedFrom.checks + ' 条验收条件'
+            : '进度笔记' + (notes.stage ? ' · ' + notes.stage : '')}
+          {more ? ' ↑' : ' ↓'}
+        </button>
+      ) : null}
+      {more && (
         <>
-          <strong>进度笔记{notes.stage && ' · ' + notes.stage}</strong>
-          {notes.next && <div>下一步　{notes.next}</div>}
-          {!!notes.open?.length && <div>待核对　{notes.open.join('、')}</div>}
-          {!!notes.done?.length && <small>已记录　{notes.done.join('、')}</small>}
-          {!!notes.refs?.length && <small>关联　{notes.refs.join('、')}</small>}
+          {derivedFrom && (
+            <>
+              <div>原目标　{derivedFrom.objective}</div>
+              <small>
+                来源　{derivedFrom.base ? 'v' + derivedFrom.base : '首稿'} · {derivedFrom.task}@
+                {derivedFrom.step}
+              </small>
+              {notes?.stage && <small>阶段　{notes.stage}</small>}
+            </>
+          )}
+          {!!notes?.done?.length && <small>已记录　{notes.done.join('、')}</small>}
+          {!!notes?.refs?.length && <small>关联　{notes.refs.join('、')}</small>}
         </>
-      )}
-      {validation.claims && <div className="dwWarnings">{validation.claims.total} 条陈述待复核</div>}
-      {proof && (
-        <details>
-          <summary>
-            程序校验{validation.ok ? '通过' : '未通过'} · 第 {frame.step} 步
-          </summary>
-          <small>规则版本　{proof.version}</small>
-          <small>检查条件　{proof.rules}</small>
-          <small>候选内容　{proof.candidate}</small>
-        </details>
       )}
     </div>
   )
+}
+
+// Saved lists describe the original check. Rereading the same step can
+// legitimately change its validation when an external source changes.
+function liveState(saved, status) {
+  const draft = (state) => state === 'validated' || state === 'blocked'
+  return draft(saved) && draft(status) ? status : saved
 }
 
 function Replay({ report, action, ask, fail, children }) {
@@ -257,44 +267,46 @@ function Replay({ report, action, ask, fail, children }) {
             </div>
           )}
           <div className="dwTaskPath" aria-label="修订进度" ref={strip}>
-            {steps.map((h) => (
-              <button
-                key={h.step}
-                data-phase={h.state}
-                aria-pressed={frame.step === h.step}
-                onClick={() => view(h.step)}
-              >
-                第 {h.step} 步 ·{' '}
-                {h.state === 'validated'
-                  ? '校验通过'
-                  : h.state === 'blocked'
-                    ? '未完成'
-                    : labels[h.state] || h.state}
-              </button>
-            ))}
+            {steps.map((h) => {
+              const inspected = h.step === frame.step ? frame : h.step === report.step ? report : undefined
+              const state = liveState(h.state, inspected?.status)
+              return (
+                <button
+                  key={h.step}
+                  data-phase={state}
+                  aria-pressed={frame.step === h.step}
+                  onClick={() => view(h.step)}
+                >
+                  第 {h.step} 步 ·{' '}
+                  {state === 'validated'
+                    ? !inspected
+                      ? '保存时通过'
+                      : inspected.acceptance?.checked === 0
+                        ? '仅结构通过'
+                        : '校验通过'
+                    : state === 'blocked'
+                      ? '未完成'
+                      : labels[state] || state}
+                </button>
+              )
+            })}
           </div>
         </>
       )}
       <React.Fragment key={frame.step}>
-        {frame.canDerive && ask && (
-          <button
-            disabled={loading}
-            title="把选中步骤引用到主对话，补充新要求后再发送。原稿和原验收条件都会保留。"
-            onClick={async () => {
-              stop()
-              try {
-                await ask(deriveReference(frame))
-              } catch (error) {
-                fail(String(error))
-              }
-            }}
-          >
-            引用第 {frame.step} 步另起一稿
-          </button>
-        )}
         <Checkpoint frame={frame} />
-        <CheckResults items={frame.validation.results.filter((v) => v.check.kind !== 'work.delivery')} />
-        {frame.hasClaims && <Claims task={frame.task} step={frame.step} action={action} />}
+        <Claims
+          task={frame.task}
+          step={frame.step}
+          hasClaims={frame.hasClaims}
+          action={action}
+          ask={ask}
+          readOnly={frame.readOnly || frame.paused || frame.step !== report.step || frame.status === 'stale'}
+          checks={frame.validation.results.filter((v) => v.check.kind !== 'work.delivery')}
+          validation={frame.validation}
+          expanded={frame.changes?.fields?.includes('claims')}
+          onSelect={playing ? stop : undefined}
+        />
         <FilmChecklist report={frame} />
         <ProductionDiff
           rows={frame.production?.diff?.changes}
@@ -312,6 +324,50 @@ function Replay({ report, action, ask, fail, children }) {
             ' 步'
           }
         />
+        {ask && frame.base === frame.head && (
+          <div className="dwTaskFork">
+            {frame.canDerive && (
+              <button
+                disabled={loading}
+                title="把选中步骤引用到主对话，补充新要求后再发送。原稿和原验收条件都会保留。"
+                onClick={async () => {
+                  stop()
+                  try {
+                    await ask(deriveReference(frame))
+                  } catch (error) {
+                    fail(String(error))
+                  }
+                }}
+              >
+                引用第 {frame.step} 步另起一稿
+              </button>
+            )}
+            <button
+              disabled={loading}
+              onClick={async () => {
+                stop()
+                try {
+                  await ask(
+                    reference(
+                      '只引用材料',
+                      frame.objective + ' · 第 ' + frame.step + ' 步',
+                      { draft: frame.task + '@' + frame.step },
+                      '仅用 world_read({line,base,draft}) 查阅该步。不要修改、派生或送审原稿。新调查先与作者确认独立目标和验收条件，未确认前不要新建任务。'
+                    )
+                  )
+                } catch (error) {
+                  fail(String(error))
+                }
+              }}
+            >
+              只引用材料
+            </button>
+            <small>
+              {frame.canDerive ? '另起一稿沿用 ' + frame.validation.results.length + ' 条验收条件。' : ''}
+              材料仅供查阅，新调查需先确认。引用后可编辑再发送。
+            </small>
+          </div>
+        )}
       </React.Fragment>
       {frame.step === report.step ? (
         !loading && children
@@ -324,7 +380,23 @@ function Replay({ report, action, ask, fail, children }) {
     </>
   )
 }
-export function TaskList({ tasks, base, ask, action, inspect, fail, initial, memory }) {
+export function TaskList({
+  tasks,
+  base,
+  ask,
+  action,
+  inspect,
+  fail,
+  initial,
+  memory,
+  refresh,
+  mandate,
+  resourceStamp
+}) {
+  const prefix = React.useId()
+  const [busy, wait] = useState(false)
+  const [revision, reload] = useState(0)
+  const mandateKey = JSON.stringify(mandate)
   const [report, setReport] = useState(null)
   const [filter, choose] = usePageState(memory, 'filter', 'all')
   const [expanded, expand] = usePageState(memory, 'task', initial)
@@ -332,8 +404,17 @@ export function TaskList({ tasks, base, ask, action, inspect, fail, initial, mem
   const [offset, move] = usePageState(memory, 'offset', 0)
   const [loaded, update] = useState(null)
   const paged = tasks.length >= 20 || filter === 'tracked'
-  const token = JSON.stringify([base, filter, query, offset, tasks.map((t) => [t.task, t.step, t.status])])
-  const page = paged && loaded?.token === token ? loaded.value : null
+  // A new task may arrive during an unrelated review. Keep the current
+  // page mounted while refreshing its rows. A new query or baseline has
+  // no reusable page. Changes to the chosen step still reload its report.
+  const pageKey = JSON.stringify([base, filter, query, offset])
+  const token = JSON.stringify([
+    pageKey,
+    resourceStamp,
+    revision,
+    tasks.map((t) => [t.task, t.step, t.status, t.passed, t.paused, t.selected])
+  ])
+  const page = paged && loaded?.pageKey === pageKey ? loaded.value : null
   useEffect(() => {
     if (!paged) return
     let active = true
@@ -342,7 +423,7 @@ export function TaskList({ tasks, base, ask, action, inspect, fail, initial, mem
         action({ op: 'taskPage', base, filter, query, offset }).then((value) => {
           if (!active) return
           if (value && offset && !value.rows.length) move(0)
-          else update({ token, value: value ?? false })
+          else update({ pageKey, value: value ?? false })
         })
       },
       query ? 180 : 0
@@ -375,16 +456,52 @@ export function TaskList({ tasks, base, ask, action, inspect, fail, initial, mem
     return () => {
       live = false
     }
-  }, [expanded, selected?.step, selected?.status, base])
+  }, [
+    expanded,
+    selected?.step,
+    selected?.status,
+    selected?.passed,
+    selected?.paused,
+    selected?.selected,
+    base,
+    revision,
+    resourceStamp,
+    mandateKey
+  ])
+  const control = async (command) => {
+    if (busy || !report) return
+    wait(true)
+    try {
+      const result =
+        command === 'refresh'
+          ? report
+          : await action({ op: 'taskControl', command, task: report.task, step: report.step })
+      await refresh()
+      if (result && command === 'copy') {
+        choose('all')
+        move(0)
+        search('')
+        expand(result.task)
+      }
+      reload((n) => n + 1)
+    } finally {
+      wait(false)
+    }
+  }
+  const settings = <Mandate {...{ ask, action, fail, base, refresh }} value={mandate} />
   if (!tasks.length)
     return (
-      <div className="dwEmpty">
-        <strong>暂无任务</strong>
-        <p>在对话里写稿后，可以在这里找回草稿和审阅意见。</p>
-      </div>
+      <>
+        {settings}
+        <div className="dwEmpty">
+          <strong>暂无任务</strong>
+          <p>在对话里写稿后，可以在这里找回草稿和审阅意见。</p>
+        </div>
+      </>
     )
   return (
     <div className="dwTasks">
+      {settings}
       <div className="dwFlex">
         <b>创作任务</b>
         <select
@@ -432,41 +549,63 @@ export function TaskList({ tasks, base, ask, action, inspect, fail, initial, mem
           </button>
         </div>
       )}
-      {items.map((t) => {
-        const active =
+      {items.map((t, i) => {
+        const id = prefix + '-' + i
+        const sameStep =
           expanded === t.task &&
           report?.task === t.task &&
           report.head === base &&
-          t.state === report.status &&
+          report.base === t.base &&
           report.step === t.step
+        const active = sameStep
+        const currentState = active ? report.status : t.state
         const name = t.caption || t.objective
         return (
-          <section key={t.task} data-state={t.state}>
+          <section key={t.task} data-state={currentState}>
             <button
               className="dwTaskRow"
               aria-label={name}
-              aria-expanded={active}
+              aria-describedby={id + ' ' + id + '-state'}
+              aria-expanded={t.task === expanded}
               onClick={() => expand(t.task === expanded ? '' : t.task)}
             >
               <div>
                 <b>{name}</b>
-                <small>
+                <small id={id}>
+                  {t.selected ? '当前稿 · ' : ''}
+                  {t.paused ? '已暂停 · ' : t.readOnly ? '其他会话 · ' : ''}
                   {t.base ? 'v' + t.base : '首稿'}
                   {t.state === 'accepted' ? ' → v' + (t.base + 1) : ''} · T{t.through} · 第 {t.step} 步
                 </small>
               </div>
               <span>
-                {labels[t.state]}　{active ? '⌃' : '›'}
+                <span id={id + '-state'}>
+                  {t.assessment === 'unverified' && !active
+                    ? '待核验'
+                    : currentState === 'validated' && t.hasChecks === 0
+                      ? '仅结构通过'
+                      : labels[currentState]}
+                  {currentState === 'pending' && !(active ? report.validation.ok : t.passed) ? ' · 受阻' : ''}
+                </span>
+                　{active ? '⌃' : '›'}
               </span>
             </button>
             {t.task === expanded && !active && (
               <small role="status">
-                {report === false ? '无法读取任务，收起后可重试。' : '正在读取任务…'}
+                {report === false
+                  ? '无法读取任务，收起后可重试。'
+                  : report && report.task === t.task
+                    ? '稿件或基线已更新，请重新打开任务。'
+                    : '正在读取任务…'}
               </small>
             )}
             {active && (
               <div className="dwTaskReport">
-                <Replay key={report.step + report.status} {...{ report, action, ask, fail }}>
+                <TaskControls {...{ report, busy, control }} />
+                <Replay
+                  key={JSON.stringify([report.step, report.status, revision])}
+                  {...{ report, action, ask, fail }}
+                >
                   {!!report.validation.stale.length && <p>失效正文 · {report.validation.stale.join('、')}</p>}
                   <DraftActions key={t.task + t.step} {...{ report, ask, action, inspect, fail }} />
                 </Replay>

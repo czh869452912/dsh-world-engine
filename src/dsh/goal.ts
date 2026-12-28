@@ -20,7 +20,7 @@ export function hostGoal(ctx: Context, agent: ToolExecution['agent']) {
   const service = ctx.get('goals')
   if (!service?.get) return
   const parsed = goal.safeParse(service.get(agent))
-  if (!parsed.success || parsed.data.phase === 'complete') return
+  if (!parsed.success) return
   const { id, objective, ...current } = parsed.data
   return {
     current,

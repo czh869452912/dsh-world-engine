@@ -13,6 +13,13 @@ export const navigationStyle = `
 .dwBranchOrigin small,.dwVersions small{display:block;color:var(--mute)}
 .dwTerminal .dwVersions fieldset{min-width:0;margin-top:12px;padding:10px 12px 14px;border:1px solid var(--edge)}
 .dwTerminal .dwVersions .dwBranchChoice{display:grid;gap:5px;font-weight:400;cursor:pointer;background:var(--wash);padding:9px 12px;border-left:3px solid transparent}
+.dwTerminal .dwVersions .dwConflict{border:1px solid var(--edge);padding:4px 0 10px}
+.dwTerminal .dwVersions .dwConflict fieldset{margin:6px 10px 0}
+.dwTerminal .dwVersions .dwConflict legend{font-size:12px;color:var(--mute);padding:0 5px}
+.dwTerminal .dwVersions .dwConflict .dwDifference{white-space:pre-wrap;overflow-wrap:anywhere}
+.dwTerminal .dwConflict mark{background:color-mix(in srgb,var(--accent) 16%,transparent);color:var(--ink);font-weight:700;text-decoration:underline 2px var(--accent);text-underline-offset:3px}
+.dwTerminal .dwConflict .dwBranchLine{flex-wrap:wrap}
+.dwTerminal .dwVersions .dwConflictText{max-height:36vh;overflow:auto;white-space:pre-wrap}
 .dwTerminal .dwVersions .dwChoiceHeading{display:flex;align-items:center;gap:6px;font-weight:600}
 .dwTerminal .dwVersions .dwBranchChoice:has(input:checked){border-color:var(--accent);background:var(--tint)}
 .dwVersions .dwBranchChoice:has(input:checked){background:var(--tint)}

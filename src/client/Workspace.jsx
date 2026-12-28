@@ -9,7 +9,6 @@ import { AuthorSettings } from './AuthorSettings.jsx'
 import { ProjectFile } from './ProjectFile.jsx'
 import { Versions, ReviewSource } from './Versions.jsx'
 import { Claims } from './Claims.jsx'
-import { CheckResults } from './CheckResults.jsx'
 import { useReviewNote } from './useReviewNote.js'
 import { requestRevision, ReviewButtons, ReviewNote, ReviewRecord } from './DraftActions.jsx'
 import { Chronology, Insertion } from './Chronology.jsx'
@@ -385,6 +384,7 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
   const request = tab === 'review' ? object : undefined
   const waiting = !!request && pending.some((entry) => entry.request === request)
   const [loaded, show] = useState(null)
+  const [checkRun, recheck] = useState(0)
   const proposal = request && loaded?.request === request ? loaded : null
   const bound = waiting && proposal?.status === 'pending'
   const activeTask = bound && proposal.base === base && proposal.revision
@@ -403,7 +403,7 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
     return () => {
       active = false
     }
-  }, [request, waiting])
+  }, [request, waiting, checkRun, data.resourceStamp, data.mandate?.mode])
   const feedbackBox = useRef(null)
   const decisionBox = useRef(null)
   const [deciding, setDeciding] = useState(false)
@@ -727,8 +727,18 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
         />
       </Masthead>
       {exporting && <ProjectFile {...{ data, send }} close={() => setExporting(false)} />}
-      {versions && <Versions key={version.request} {...{data,send,run,inspect}} close={()=>branches(false)} />}
-      {data.pendingGitSave && <p role="status" className="dwWarnings">书库已保存，Git 引用更新待完成。<button onClick={()=>branches(true)}>继续保存</button></p>}
+      {versions && (
+        <Versions
+          key={version.request}
+          {...{ data, send, run, inspect, ask }}
+          close={() => branches(false)}
+        />
+      )}
+      {data.pendingGitSave && (
+        <p role="status" className="dwWarnings">
+          书库已保存，Git 引用更新待完成。<button onClick={() => branches(true)}>继续保存</button>
+        </p>
+      )}
       {showSettings && head && (
         <AuthorSettings
           key={head.request}
@@ -840,8 +850,10 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
         />
       )}
       {active?.id === 'evidence' && head ? (
-        <Claims view={head} key={head.request} expanded />
-      ) : active?.rows && <Topic panel={active} {...{ events, open, showEvent }} />}
+        <Claims view={head} key={head.request + data.resourceStamp} {...{ action, ask }} expanded />
+      ) : (
+        active?.rows && <Topic panel={active} {...{ events, open, showEvent }} />
+      )}
       {tab === 'production' && (
         <Production
           key={head.request + '/' + screen.entry}
@@ -1183,6 +1195,9 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
           key={object}
           memory={screen.memory}
           tasks={data.tasks}
+          resourceStamp={data.resourceStamp}
+          mandate={data.mandate}
+          refresh={() => run({ op: 'state' }, fail)}
           initial={object}
           {...{ base, ask, action, inspect, fail }}
         />
@@ -1201,7 +1216,10 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
           {!pending.length && !request && (
             <EmptyState title="暂无待审提案">
               {data.tasks.length > 0 ? (
-                <button onClick={() => go('tasks')}>查看创作任务 ↗</button>
+                <>
+                  {data.draftCount > 0 && <p>另有 {data.draftCount} 份草稿尚未送审。</p>}
+                  <button onClick={() => go('tasks')}>查看创作任务 ↗</button>
+                </>
               ) : (
                 <p>在对话中请 Agent 送审，或在手稿中编辑正文。</p>
               )}
@@ -1230,8 +1248,16 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
               </header>
               <ReviewRecord notes={proposal.reviewNotes} />
               {proposal.gitReview && <ReviewSource review={proposal.gitReview} />}
-              <CheckResults key={'check-' + proposal.request} items={proposal.deliveryChecks} pending />
-              <Claims view={proposal} before={original} key={proposal.request} expanded={diff?.fields.includes('claims')} />
+              <Claims
+                key={proposal.request}
+                view={proposal}
+                {...{ action, ask }}
+                readOnly={!bound}
+                before={original}
+                checks={proposal.deliveryChecks}
+                pending
+                expanded={diff?.fields.includes('claims')}
+              />
               {proposal.pause && <p>场外暂缓 · {proposal.pause}</p>}
               {bound && proposal.base !== base && (
                 <p className="dwWarnings" role="status">
@@ -1427,6 +1453,11 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
               {proposal.feedback && <p>作者意见 · {proposal.feedback}</p>}
               {bound && (
                 <div ref={decisionBox} tabIndex={-1} className="dwReviewDecision">
+                  {!!proposal.deliveryChecks?.length && (
+                    <button disabled={deciding} onClick={() => recheck((n) => n + 1)}>
+                      重新核验交付条件
+                    </button>
+                  )}
                   <ReviewNote {...{ feedback, writeFeedback, deciding, feedbackBox }} />
                   <div className="line dwDecide">
                     <ReviewButtons

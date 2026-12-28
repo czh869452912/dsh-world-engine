@@ -1,4 +1,5 @@
 import type { Library } from '../../project/store.js'
+import { activeDraft } from '../../application/recovery.js'
 import type { Desk } from './ui.js'
 
 export function desk(db: Library, session: string): Desk {
@@ -16,6 +17,6 @@ export function desk(db: Library, session: string): Desk {
     branch: String(info.branch ?? ''),
     mode: info.writingMode,
     pending: book ? db.submissions(book, session) : [],
-    draft: book ? db.liveDraft(book, session, base) : undefined
+    draft: book ? activeDraft(db, book, session, base) : undefined
   }
 }

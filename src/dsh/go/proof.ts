@@ -47,7 +47,9 @@ function summary(r: Report) {
     r.historyChange && '影响已有时段的 ' + r.historyChange.count + ' 个事件。请核对是否需要补叙。',
     ...missing.map((e) => '待补资料　' + e.ref + ' · ' + e.fields.join('、')),
     ...(v.production ?? []).map((i) => '作品　' + i.reason),
-    ...v.results.filter((t) => !t.ok).map((t) => '未通过　' + t.check.kind),
+    !v.results.length && '尚无程序验收条件，仅核对结构。',
+    v.claims?.total && v.claims.total + ' 条陈述待复核',
+    ...v.results.filter((t) => !t.ok).map((t) => '未通过　' + (t.reason || t.check.kind)),
     v.stale.length && '待更新的正文引用　' + v.stale.length + ' 处',
     v.anchors?.filter((a) => a.blocked).length && '有锁定锚点未通过，请返回核对。',
     v.responses?.length && '消息回应仍需核对　' + v.responses.length + ' 处',
@@ -84,6 +86,7 @@ export function proofView(s: Screen, p: Extract<Page, { kind: 'proof' }>) {
   const { target } = p
   const r = check(s, target)
   if (!r) return frame(s, '校验草稿', note('已送审、已更新或已过期。请从创作记录打开最新一步。', 'warn'))
+  if (r.acceptance.paused) return frame(s, '校验草稿', note('作者已暂停写入，请在创作任务中恢复。', 'warn'))
   const resume = () => button('引用草稿修订', s.action({ op: 'resume', ...target }))
   const request = (ticket?: string) => s.goto({ kind: 'proof', step: 'submit', target, ticket })
   if (p.step === 'summary') {
@@ -227,6 +230,7 @@ export function proofAction(f: Flow, c: ProofCommand): Effect {
   const { target } = c
   const r = check(f, target)
   if (!r) throw Error('草稿已更新，请重新核对')
+  if (r.acceptance.paused) throw Error('作者已暂停写入。')
   const input = { book: f.book, ...target }
   if (c.step === 'preflight') {
     const result = f.run({ ...input, op: 'taskPreflight' }) as Check

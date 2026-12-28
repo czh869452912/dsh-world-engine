@@ -1,5 +1,6 @@
 import { setTimeout as pause } from 'node:timers/promises'
 import { exploreRounds } from './worldlines.js'
+import { evidenceResolver } from './evidenceReview.js'
 import type { Library } from '../project/store.js'
 import type { View } from '../knowledge/graph.js'
 import type { Check } from '../services/registry.js'
@@ -25,7 +26,9 @@ export async function streamSketch(
   let samples = 0,
     stride = 1
   try {
-    const rounds = exploreRounds(view, db.registry, until, paths, shared, checks)
+    const rounds = exploreRounds(view, db.registry, until, paths, shared, checks, (v) =>
+      evidenceResolver(db, book, v)
+    )
     let count = 0,
       last = 0
     while (true) {

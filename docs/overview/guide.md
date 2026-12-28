@@ -21,6 +21,7 @@
 - [Cordis 领域插件开发、能力注册和行程示例](../reference/plugins.md)
 - [Agent 探索、局部编辑、任务验收与恢复](../reference/agent.md)
 - [工作台用法、存储与 DSH 绑定](studio.md)
+- [委托、证据与多稿恢复实测](../progress/author-agent-review.md)
 - [工作台交互审查与窄栏对比](../progress/interaction-review.md)
 - [关系图布局评测](../progress/relationship-layout.md)
 - [工作台交互调研与浏览器实测](../progress/studio-research.md)

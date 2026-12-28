@@ -4,7 +4,7 @@ import { viewpointWriter, ViewpointStop } from './viewpoint.js'
 import { scriptChanges } from './editInput.js'
 import { trackJourney } from './persistence.js'
 import { authorBrief, deliverySummary } from '../application/brief.js'
-import { recoverTask, taskCheck, taskDirectory } from '../application/recovery.js'
+import { recoverTask, taskCheck, taskDirectory, proposalCheck } from '../application/recovery.js'
 import { hostGoal } from './goal.js'
 import { rebaseDraft, revertRevision } from '../application/revisions.js'
 import {
@@ -14,6 +14,7 @@ import {
   relationReview,
   scriptGuide,
   hasScriptExample,
+  evidenceInputs,
   scriptInputs,
   historyExample
 } from './authoring.js'
@@ -24,6 +25,7 @@ import { digest } from '../project/digest.js'
 import { blockers } from '../application/blockers.js'
 import { streamSketch } from '../application/live.js'
 import { contrast } from '../application/lineage.js'
+import { evidenceHandoff, evidenceResolver } from '../application/evidenceReview.js'
 import { explorePaths } from '../application/worldlines.js'
 import { assessAnchors } from '../project/anchors.js'
 import { highlights } from '../plugins/responses.js'
@@ -32,8 +34,8 @@ import type { Context } from '@deepseek-ai/cordis'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { z } from 'zod'
 import { applyBatch } from '../application/operations.js'
-import { claimDiagnostics } from '../project/claims.js'
-import { manifestKey, projectResults, trialChecks } from '../project/gates.js'
+import { claimDiagnostics, reviewDelta } from '../project/claims.js'
+import { compactChecks, projectResults, trialChecks } from '../project/gates.js'
 import { reviewGuide } from '../application/preflight.js'
 import {
   type Draft,
@@ -82,7 +84,14 @@ function decode(draft: string) {
 }
 // Give the model a corrected field path and a compact domain example instead
 // of sending the complete Zod error list back through the conversation.
-function editError(error: unknown, draft?: string, operations?: Record<string, unknown>[]) {
+function editError(
+  error: unknown,
+  draft: string | undefined,
+  operations: Record<string, unknown>[],
+  changes: Record<string, unknown>[]
+) {
+  const paths: string[] = []
+  let help: string | undefined
   let reason = error instanceof Error ? error.message : String(error)
   let rejectedRelation = false
   if (error instanceof z.ZodError) {
@@ -90,11 +99,24 @@ function editError(error: unknown, draft?: string, operations?: Record<string, u
     const op = typeof position === 'number' && operations?.[position]?.op
     rejectedRelation = op === 'relation.put' || op === 'relation.batch'
     const key = hasScriptExample(op) ? op : undefined
+    help = key
     reason =
       error.issues
         .slice(0, 4)
         .map((issue) => {
-          const path = issue.path.map((p, i) => (i === 0 && p === 'operations' ? 'changes' : p)).join('.')
+          const fields = issue.path.map((p, i) => (i === 0 && p === 'operations' ? 'changes' : p))
+          const index = fields[1]
+          if (
+            fields[0] === 'changes' &&
+            typeof index === 'number' &&
+            fields[2] === 'item' &&
+            changes[index] &&
+            !('item' in changes[index]) &&
+            operations[index]?.op === changes[index].op
+          )
+            fields.splice(2, 1)
+          const path = fields.join('.')
+          paths.push(path)
           return path + ' ' + issue.message
         })
         .join(' / ') +
@@ -151,7 +173,15 @@ function editError(error: unknown, draft?: string, operations?: Record<string, u
   return Error(
     (draft ? '修订未完成，请用原 draft 核对状态。' : '新稿未完成。请核对输入后重试，新建时省略 draft。') +
       reason.slice(0, 620) +
-      hints.join('')
+      hints.join('') +
+      '\n' +
+      JSON.stringify({
+        code: error instanceof z.ZodError ? 'invalid_input' : 'edit_rejected',
+        path: paths[0],
+        saved: false,
+        retry: 'after-correction',
+        read: draft ? { draft } : { capabilities: help ? [help] : [] }
+      })
   )
 }
 // Delivery diagnostics also serve manual writing. Preserve the cause, but
@@ -208,7 +238,8 @@ function receipt(
                 '}]}) 推演到作者要求的时刻，确认后再送审。仅预排未来行动时无需推进。'
               : preflight
                 ? ''
-                : '本步校验已通过。未完成就用最新 draft 继续，目标已达再用 world_submit({draft})，无需 pause。') +
+                : (r.acceptance.checked ? '已登记的条件通过。' : '未登记验收条件，仅完成结构检查。') +
+                  '未完成就用最新 draft 继续。目标已达且作者同意送审再用 world_submit({draft})，无需 pause。') +
             (preflight ? legacyNext : ''),
           pending: r.catchUp
             ? '已送审，等待作者决定。世界时刻不变。按 changes.paragraphTimes 说明场名与段落，有 insertion 时说明保留的原文与接点。不要用内部编号表示先后。'
@@ -346,15 +377,7 @@ function receipt(
     ...rest,
     validation: {
       ...r.validation,
-      results: r.validation.results.map((r, index) => {
-        // Large delivery manifests stay pinned to the draft. Page failures,
-        // never echo thousands of target names on every edit.
-        const key = manifestKey(r.check.kind)
-        if (!key) return r
-        const { [key]: values, ...check } = r.check
-        if (!Array.isArray(values) || values.length <= 20) return r
-        return { ...r, check: { ...check, count: values.length }, read: { draft: encode(task, step), check: index } }
-      }),
+      results: compactChecks(r.validation.results, { draft: encode(task, step) }),
       production,
       follow: brief,
       journey: !journey || phase === 'read' ? journey : pulse
@@ -369,6 +392,7 @@ function receipt(
       }
     }),
     ...(preflight &&
+      !r.acceptance.readOnly &&
       !latestStep &&
       (r.status === 'validated' || 'reviewError' in r) && {
         preflight: { ...summary, ticket: preflightTicket }
@@ -378,9 +402,23 @@ function receipt(
     ...(sent && rest.evolution && { evolution: { ...rest.evolution, candidates: undefined } }),
     draft: encode(task, step),
     step,
-    ...(latestStep && { latestDraft: encode(task, latestStep) }),
+    ...(latestStep && {
+      latestDraft: encode(task, latestStep),
+      nextRead: { draft: encode(task, latestStep) }
+    }),
+    ...(!latestStep &&
+      preflight &&
+      !r.acceptance.readOnly &&
+      r.status === 'validated' && {
+        nextRead: { draft: encode(task, step), preflight: true }
+      }),
     next:
+      (r.acceptance.readOnly && r.acceptance.guidance) ||
       ('reviewError' in r && r.reviewError) ||
+      (r.status === 'validated' &&
+        !latestStep &&
+        r.acceptance.submission === 'unavailable' &&
+        r.acceptance.guidance) ||
       priority ||
       (followNext &&
         (restricted || follow.isolated || r.validation.totalProduction === 1) &&
@@ -471,13 +509,35 @@ export function registerCompact(
     if (!Array.isArray(batch) || !batch.length || batch.length > 6)
       throw Error('batch 需要 1–6 项查询')
     if (Object.values(args as object).some((value) => value !== undefined))
-      throw Error('batch 只共用 line、base、draft、revision、since。actor 等筛选条件请写在各项内。')
+      throw Error(
+        'batch 只共用 line、base、draft、revision、since。actor 等筛选条件请写在各项内。示例 world_query({batch:[{type:"claim"}]})'
+      )
     return JSON.stringify({
       ...scope,
-      batch: batch.map((row) => {
-        const item = row as { actor?: string; limit?: number }
-        if (!item || typeof item !== 'object' || Array.isArray(item)) throw Error('每项应为查询对象')
-        return { actor: item.actor, ...run({ ...item, limit: Math.min(item.limit ?? 8, 8) }) }
+      batch: batch.map((row, index) => {
+        try {
+          const item = row as { actor?: string; limit?: number }
+          if (!item || typeof item !== 'object' || Array.isArray(item)) throw Error('每项应为查询对象')
+          if (item.limit !== undefined && (!Number.isInteger(item.limit) || item.limit < 1))
+            throw Error('limit 应为正整数')
+          return { actor: item.actor, ...run({ ...item, limit: Math.min(item.limit ?? 8, 8) }) }
+        } catch (error) {
+          const issue = error instanceof z.ZodError ? error.issues[0] : undefined
+          const at = ['batch', index, ...(issue?.path ?? [])].join('.')
+          const message = issue?.message ?? (error instanceof Error ? error.message : String(error))
+          throw Error(
+            at +
+              ' · ' +
+              message +
+              '。版本参数放在 batch 外。\n' +
+              JSON.stringify({
+                code: 'invalid_query',
+                index,
+                path: at,
+                example: { ...scope, batch: [{ type: 'claim', limit: 2 }] }
+              })
+          )
+        }
       })
     })
   }
@@ -485,11 +545,10 @@ export function registerCompact(
     defineTool({
       name: 'world_read',
       description:
-        '压缩或中断后用 resume:true 优先恢复当前目标的检查点，context 变化请核对 get_goal。tasks:true 分页查本会话所有任务，task 传稳定任务号取最新步骤。' +
-        '先用空参读当前版本、剧本、作品和 drafts。需要复核详情时用 draft 和 preflight:true。script:true 按时间读剧本，可加 thread、query、offset、draft。精读用 beat 和可选 step，原段按 event，补建按 coverage。引用带 line、base 核对版本。draft 查稿件与审阅反馈。scene:{unit,work?} 取作者侧本场写稿预览，可带 draft。' +
-        'threads:true 查故事线。actor 用人物 ID 或唯一全名查最近所知，可带 at、draft。人物、版本比较和回看可传 limit(1–20)，续读 offset=nextOffset，沿用原参数；当前版本另带 base。selected:true 读旧选段。passage 读原段。focus、sketch 分别单独读星图或草图引用。查作者原稿用 scene 加 manuscript:true，可传 shot 镜号或 offset。' +
-        '按 refs 数组读对象，另用 related 数组查生效关系，每次 1–8 个引用，可加 kind、labels、direction、fields、followKinds、query、limit、offset、at、draft。unlinked:true 查孤立档案。removal 或 removals 查删除影响。场次撤销先传 scene 加 removal:"plan"、"unbind" 或 "result"。' +
-        'lines:true 查世界线。since 查版本变化。request、at、cut、mode(reader/author/character) 回看，人物加 actor。request 和 compareTo 比较版本。capabilities:[] 列可用操作，active:false 表示该领域未在当前视图激活，列出的操作仍可使用，["script"] 或 ["beat.put"] 等领域或操作名查格式。',
+        '每次选一种读法。空参查当前版本、委托和草稿。压缩后用 resume:true，selection=required 时等待作者选稿。回执的 nextRead 可原样调用。tasks:true 分页查任务，task 取最新步。' +
+        'draft 查稿件和作者反馈，配 preflight:true 复核。引用带 line、base 核对版本。script:true 查剧本，配 beat、event、thread、query 或 coverage。scene:{unit,work?} 预览写稿，配 manuscript:true 查原稿。' +
+        'actor 查人物所知，按 at 和版本限制。refs 读对象，related 查生效关系，unlinked:true 查孤立档案，removal 或 removals 查删除影响。threads:true 查故事线。passage、selected:true、focus、sketch 分别读原段、选段、星图或草图。' +
+        'lines:true 查世界线，since 查版本变化，request 配 compareTo 比版本，配 at、cut、mode 回看。按 nextOffset 续读，limit 1–20。capabilities:[] 列操作和检查，未激活也可用。传领域或操作名查格式和示例。',
       parameters: {
         removal: str,
         removals: strings,
@@ -537,14 +596,19 @@ export function registerCompact(
         tasks: { type: 'boolean' },
         check: {
           ...num,
-          description: '配合 draft，按 validation.results 的序号从 0 起读验收条件。offset 与 limit 分页核对长清单，scope=page 只代表本页。'
+          description:
+            '配 draft 或 request。按 validation.results 序号从 0 起读条件。按 nextRead 翻页，scope=page 只代表本页。'
         },
         task: str,
         resume: { type: 'boolean' },
         base: num,
         revision: num,
         edgeOffset: num,
-        refs: { ...strings, description: '一次精读 1–8 项。人物查询所得引用需沿用同一 actor、at 和版本。' },
+        refs: {
+          ...strings,
+          description:
+            '一次读 1–8 项。陈述可配 draft 或 request 核对依据。人物引用沿用同一 actor、at 和版本。'
+        },
         related: relatedRefs,
         followKinds: strings,
         unlinked: { type: 'boolean' },
@@ -591,10 +655,22 @@ export function registerCompact(
               ? taskDirectory(db, book, session, head, args.query, offset, limit, goal?.stamp)
               : recoverTask(db, book, session, head, args.task, goal?.stamp)
           const stopped = goal && (goal.current.phase !== 'active' || goal.current.activation !== 'armed')
+          const guidance =
+            goal?.current.phase === 'complete'
+              ? '宿主目标已完成，仅核对进度。等待作者提出新的要求。'
+              : '宿主目标暂停、遇阻或尚未激活。仅核对进度，等待作者指示。'
           return JSON.stringify({
             ...result,
             hostGoal: goal?.current,
-            ...(stopped && { next: '宿主目标暂停、遇阻或尚未激活。仅核对进度，等待作者指示。' })
+            goalState: goal?.current.phase ?? 'none',
+            ...(stopped && {
+              readOnly: true,
+              next: guidance,
+              ...('acceptance' in result &&
+                result.acceptance && {
+                  acceptance: { ...result.acceptance, readOnly: true, submission: 'unavailable', guidance }
+                })
+            })
           })
         }
         if (
@@ -604,6 +680,12 @@ export function registerCompact(
           (since !== undefined || capabilities || draft)
         )
           current(resolve(exec), base)
+        if (intent === 'check' && args.request) {
+          const book = resolve(exec)
+          current(book, base)
+          const page = proposalCheck(db, book, args.request, args.check!, readWindow(offset, limit))
+          return JSON.stringify({ request: args.request, ...page })
+        }
         if (intent === 'check' && draft) {
           const { task, step } = decode(draft)
           const page = taskCheck(db, resolve(exec), task, step, args.check!, readWindow(offset, limit))
@@ -792,8 +874,22 @@ export function registerCompact(
           const book = resolve(exec)
           return JSON.stringify({ line: book, lines: db.lines(book) })
         }
-        if (fresh && intent === 'home')
-          return JSON.stringify({ base: 0, horizon: 0, passages: [], events: [], drafts: [], next: newStory })
+        if (fresh && intent === 'home') {
+          const mandate = db.access.terms('', fresh)
+          return JSON.stringify({
+            base: 0,
+            horizon: 0,
+            passages: [],
+            events: [],
+            drafts: [],
+            mandate,
+            nextRead: { capabilities: [] },
+            next:
+              mandate?.mode === 'read'
+                ? '仅查阅与讨论，不可创建书稿。使用宿主只读工具查看作者指定的材料。'
+                : newStory
+          })
+        }
         if (passage !== undefined && draft !== undefined) {
           const s = source(resolve(exec), draft, base)
           const page = s.view.project.passages.find((p) => p.id === passage)
@@ -829,10 +925,8 @@ export function registerCompact(
                   active: active.has(d) || d.id === 'script',
                   commands: Object.keys(d.commands ?? {}).filter(visibleCommand),
                   ...(d.removals && { remove: Object.keys(d.removals) }),
-                  ...((active.has(d) || d.id === 'script') && {
-                    nodes: d.nodes,
-                    checks: Object.keys(d.checks ?? {})
-                  })
+                  checks: Object.keys(d.checks ?? {}),
+                  ...((active.has(d) || d.id === 'script') && { nodes: d.nodes })
                 }))
                 .sort((a, b) => Number(b.active) - Number(a.active))
             )
@@ -853,6 +947,7 @@ export function registerCompact(
             [...requested].map((id) => {
               const d = domains.find((d) => d.id === id)!
               const all = capabilities.includes(id)
+              const resources = d.resources?.()
               const wanted = (op: string) =>
                 all ||
                 capabilities.includes(op) ||
@@ -860,7 +955,8 @@ export function registerCompact(
               return {
                 id,
                 nodes: d.nodes,
-                resources: d.resources?.(),
+                resources,
+                ...((id === 'evidence' || id === 'sources') && evidenceInputs(d, capabilities, resources)),
                 operations: Object.entries(d.commands ?? {})
                   .filter(([op]) => visibleCommand(op) && wanted(op))
                   .map(([op, c]) =>
@@ -915,13 +1011,23 @@ export function registerCompact(
         }
         const book = resolve(exec)
         if (refs) {
-          const s = source(book, draft, base, args.revision)
+          const pinned = intent === 'requestRefs' && args.request ? db.read(args.request) : undefined
+          if (pinned && (pinned.book !== book || refs.some((r) => !r.startsWith('claim:'))))
+            throw Error('仅可查阅本书指定版本的陈述。')
+          const s = pinned
+            ? { view: pinned, base: current(book, base).base + 1 }
+            : source(book, draft, base, args.revision)
           const results = readNodes(s.view, refs, at, offset, fields, db.registry, args.edgeOffset, actor)
           if (actor !== undefined)
             return JSON.stringify({ base: s.base, revision: args.revision, actor, at: at ?? s.view.through, results })
           return JSON.stringify({
             base: s.base,
             revision: args.revision,
+            ...(pinned && { request: pinned.request, status: pinned.status, readOnly: true }),
+            ...(at === undefined &&
+              !fields &&
+              !offset &&
+              !args.edgeOffset && { evidence: evidenceHandoff(db, book, s.view, refs) }),
             results,
             ...(!fields &&
               !offset &&
@@ -938,7 +1044,7 @@ export function registerCompact(
         }
         if (draft) {
           const d = decode(draft)
-          const result = review(db, book, d.task, d.step)
+          const result = review(db, book, d.task, d.step, false, exec.agent?.session.id)
           if (base !== undefined && result.base !== base) throw Error('草稿基线不一致，请核对草稿版本')
           return receipt(result, 'read', stopReason(exec.agent, book, draft))
         }
@@ -1082,7 +1188,9 @@ export function registerCompact(
               goals,
               s.checks
             )
-          const report = explorePaths(prefix, db.registry, until, paths, goals, s.checks)
+          const report = explorePaths(prefix, db.registry, until, paths, goals, s.checks, (view) =>
+            evidenceResolver(db, book, view)
+          )
           if (rewind !== undefined)
             return JSON.stringify({
               base: s.base,
@@ -1143,6 +1251,7 @@ export function registerCompact(
         )
           throw Error('试演改写了保留至 T' + from + ' 的历史，请选择更早的 rewind')
         const future = alternate.events.filter((e) => e.at > from)
+        const resolution = evidenceResolver(db, book, alternate)
         return JSON.stringify({
           base: s.base,
           rewind,
@@ -1173,12 +1282,13 @@ export function registerCompact(
                 '按当前设定试演，尚未写入。用 advance 推进，beat.put 的 sources 可直接引用已发生事件，避免重复创建。'
             }),
           ...(alternate.project.storyAnchors?.length && { anchors: assessAnchors(alternate) }),
+          reviewDelta: reviewDelta(v, alternate, evidenceResolver(db, book, v), resolution),
           ...trialChecks(alternate, s.checks, db.registry),
           ...(alternate.project.gates?.length && {
             gates: projectResults(alternate, db.registry).map(({ gate, ok, reason }) => ({ gate, ok, reason }))
           }),
           ...(alternate.project.claims?.length && {
-            claims: claimDiagnostics(alternate) ?? { total: 0, items: [] }
+            claims: claimDiagnostics(alternate, resolution) ?? { total: 0, items: [] }
           }),
           changed: diff.events.length,
           events: diff.events.slice(0, 16),
@@ -1339,8 +1449,20 @@ export function registerCompact(
           fromDraft !== undefined &&
           (!fromDraft || draft !== undefined || rebase || revert !== undefined || writeView || resume || !exec.agent?.session.id)
         )
-          throw Error('fromDraft 仅用于从指定步骤另起一稿。请省略 draft、rebase、revert、resume 与 writeView。')
-        if (choices !== undefined && !rebase && revert === undefined) throw Error('choices 仅用于迁移或撤销冲突')
+          throw Error(
+            'fromDraft 仅用于从指定步骤另起一稿。请省略 draft、rebase、revert、resume 与 writeView。'
+          )
+        if (exec.agent && unbound(exec.agent.session.id)) db.access.requireWrite('', exec.agent.session.id)
+        if (exec.agent && (draft || fromDraft || db.bound(exec.agent.session.id))) {
+          const handle = draft || fromDraft
+          db.access.requireWrite(
+            resolve(exec),
+            exec.agent.session.id,
+            handle ? decode(handle).task : undefined
+          )
+        }
+        if (choices !== undefined && !rebase && revert === undefined)
+          throw Error('choices 仅用于迁移或撤销冲突')
         if (rebase || revert !== undefined) {
           const session = exec.agent?.session.id
           if (
@@ -1528,7 +1650,20 @@ export function registerCompact(
                 : exec.agent?.session.id
             )
           } catch (error) {
-            throw editError(error, draft, operations)
+            // A failing follow-up read can happen after a successful save.
+            // Do not encourage a duplicate write when the step already exists.
+            const latest = db.taskState(book, task)
+            if (latest && latest.step > step)
+              throw Error(
+                String(error) +
+                  '\n' +
+                  JSON.stringify({
+                    code: 'check_latest',
+                    retry: 'after-read',
+                    read: { task }
+                  })
+              )
+            throw editError(error, draft, operations, changes)
           }
           if (exec.agent)
             db.record(book, exec.agent.session.id, exec.name, exec.callId, undefined, report.base)
@@ -1568,6 +1703,7 @@ export function registerCompact(
       async execute({ draft, pause, ...input }, exec) {
         const book = resolve(exec),
           { task, step } = decode(draft)
+        if (exec.agent) db.access.requireWrite(book, exec.agent.session.id, task, true)
         const report = review(db, book, task, step)
         if (report.status === 'validated' && !report.preflight && report.evolution?.check && !pause?.trim())
           return receipt(report)
@@ -1577,7 +1713,8 @@ export function registerCompact(
           task,
           step,
           !report.preflight && report.evolution?.check ? pause?.trim().slice(0, 500) : undefined,
-          input
+          input,
+          exec.agent?.session.id
         )
         if (exec.agent)
           db.record(

@@ -1,6 +1,7 @@
 import { readFileSync, statSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 import { z } from 'zod'
+import { digest } from '../project/digest.js'
 import { id } from '../project/model.js'
 import { quoteIndex } from '../services/quoteIndex.js'
 import { condition, type Domain } from '../services/registry.js'
@@ -48,7 +49,20 @@ export function sourceDomain(raw: string): Domain {
   const files = bindings(raw)
   return {
     id: 'sources',
-    // This list is only requested by the author via explicit capability help.
+    // The ordinary UI subscription checks metadata only. Hashes used for
+    // approval still come from the exact bytes read by the verifier.
+    resourceRevision: () =>
+      digest(
+        Array.from(files, ([source, file]) => {
+          try {
+            const stat = statSync(file, { bigint: true })
+            return [source, String(stat.ino), String(stat.size), String(stat.ctimeNs), String(stat.mtimeNs)]
+          } catch {
+            return [source, 'unavailable']
+          }
+        })
+      ),
+    // No local filesystem path is returned to the author or agent.
     resources: () =>
       Array.from(files, ([source, file]) => {
         try {

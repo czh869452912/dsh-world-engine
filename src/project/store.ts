@@ -1,5 +1,6 @@
 import { assessAnchors, changedGates, changedLocks } from './anchors.js'
-import { requireProjectChecks, requireTaskChecks } from './gates.js'
+import { checkResults, projectResults, requireProjectChecks, requireTaskChecks } from './gates.js'
+import { TaskAccess } from './taskAccess.js'
 import { WorldVersions } from './versions.js'
 import { describeSelection, type NodeFocus } from '../knowledge/selection.js'
 import { responseProblems } from './responses.js'
@@ -44,6 +45,7 @@ export interface LineOrigin {
 export class Library {
   private db: DatabaseSync
   readonly versions: WorldVersions
+  readonly access: TaskAccess
   constructor(
     file: string,
     readonly registry = new Registry(builtin),
@@ -132,15 +134,20 @@ export class Library {
     );
     CREATE INDEX IF NOT EXISTS samples_by_scene ON local_samples(book,work,unit);
    `)
+    this.access = new TaskAccess(this.db)
     this.versions = new WorldVersions(this, this.db, file, (fn) => this.tx(fn), gitHome)
+  }
+  resourceStamp() {
+    const resources = this.registry.domains.filter((d) => d.resourceRevision)
+    return resources.length ? digest(resources.map((d) => [d.id, d.resourceRevision!()])) : undefined
   }
   // data_version tracks commits on other connections. total_changes covers
   // this connection, including conservative invalidations after rollback.
-  changeToken() {
+  changeToken(stamp = this.resourceStamp()) {
     const row = this.db
       .prepare('SELECT data_version, total_changes() AS local FROM pragma_data_version')
       .get()!
-    return [row.data_version, row.local, this.registry.generation].join('/')
+    return [row.data_version, row.local, this.registry.generation, stamp].join('/')
   }
   close() {
     this.db.close()
@@ -530,12 +537,29 @@ export class Library {
         }
       | undefined
   }
-  tasks(book: string, page?: {
-    base: number
-    filter: 'all' | 'past' | 'current' | 'tracked'
-    query: string
-    offset: number
-  }) {
+  draftCount(book: string, base: number) {
+    return Number(
+      this.db
+        .prepare(
+          `
+      SELECT count(*) n FROM creative_tasks t LEFT JOIN entries e ON t.proposal=e.request
+      WHERE t.book=? AND t.base=? AND (t.proposal IS NULL OR e.status='rejected')
+      AND t.step=(SELECT max(step) FROM creative_tasks WHERE book=t.book AND task=t.task)
+    `
+        )
+        .get(book, base)?.n
+    )
+  }
+  tasks(
+    book: string,
+    page?: {
+      base: number
+      filter: 'all' | 'past' | 'current' | 'tracked'
+      query: string
+      offset: number
+    },
+    session?: string
+  ) {
     const latest = `SELECT t.rowid pos,t.task,t.step,t.base,t.proposal,e.status,
       json_extract(c.meta,'$.tracked') tracked,
       json_extract(COALESCE(c.meta,t.payload),'$.objective') objective,
@@ -552,16 +576,30 @@ export class Library {
       LEFT JOIN entries e ON t.proposal=e.request
       WHERE t.book=? AND t.step=(SELECT MAX(step) FROM creative_tasks WHERE book=t.book AND task=t.task)`
     const columns = 'task,step,base,proposal,status,objective,passed,through,caption'
-    if (!page) return this.db.prepare(`SELECT ${columns} FROM (${latest}) ORDER BY pos DESC LIMIT 20`).all(book)
-    return this.db.prepare(`
+    // Select before LIMIT so the author's current draft stays reachable
+    // even after a full page of newer alternatives has been saved.
+    const priority = session
+      ? `(base=? AND COALESCE(status,'') IN ('','rejected')
+      AND task IN (SELECT task FROM task_choice WHERE book=? AND session=?)) DESC,`
+      : ''
+    const bindings = session ? [page?.base ?? this.currentRevision(book) ?? 0, book, session] : []
+    if (!page)
+      return this.db
+        .prepare(`SELECT ${columns} FROM (${latest}) ORDER BY ${priority} pos DESC LIMIT 20`)
+        .all(book, ...bindings)
+    return this.db
+      .prepare(
+        `
       WITH latest AS (${latest}), listed AS (
         SELECT *, (base<>? OR COALESCE(status,'')='accepted') past FROM latest
       )
       SELECT ${columns},tracked,count(*) OVER () total FROM listed
       WHERE CASE ? WHEN 'past' THEN past WHEN 'current' THEN NOT past WHEN 'tracked' THEN tracked ELSE 1 END
       AND instr(lower(objective || char(10) || coalesce(caption,'') || char(10) || task), lower(?))>0
-      ORDER BY past ASC, pos DESC LIMIT 20 OFFSET ?
-    `).all(book, page.base, page.filter, page.query.trim(), page.offset)
+      ORDER BY past ASC, ${priority} pos DESC LIMIT 20 OFFSET ?
+    `
+      )
+      .all(book, page.base, page.filter, page.query.trim(), ...bindings, page.offset)
   }
   // Native history has a narrower audience than the author Web workspace.
   // Use catalogued metadata, never step payloads, for a conversation list.
@@ -574,6 +612,9 @@ export class Library {
         json_extract(c.meta,'$.context.key') contextKey,
         json_extract(c.meta,'$.context.objective') contextObjective,
         json_extract(c.meta,'$.context.revision') contextRevision,
+        json_extract(c.meta,'$.origin') origin,
+        json_extract(c.meta,'$.stage') stage,
+        json_extract(c.meta,'$.next') planned,
         json_extract(COALESCE(c.meta,t.payload),'$.rebasedFrom.task') supersedes,
         json_extract(COALESCE(c.meta,t.payload),'$.objective') objective,
         json_extract(COALESCE(c.meta,t.payload),'$.passed') passed,
@@ -594,6 +635,9 @@ export class Library {
       contextKey: string | null
       contextObjective: string | null
       contextRevision: number | null
+      origin: string | null
+      stage: string | null
+      planned: string | null
       supersedes: string | null
       objective: string
       passed: number
@@ -626,7 +670,17 @@ export class Library {
         throw Error('版本已更新，请重新查询任务')
       if (prior?.proposal && this.read(String(prior.proposal)).status !== 'rejected')
         throw Error('任务已送审')
-      insertStep(this.db, book, task, base, step, data, null, context)
+      insertStep(this.db, book, task, base, step, data, null, { context })
+      if (step === 1 && typeof data !== 'string' && data.session) {
+        const source = data.rebasedFrom ?? data.derivedFrom
+        const scope = this.access.terms(book, data.session)
+        const inherited = source && this.access.terms(book, data.session, source.task)
+        const terms =
+          inherited && scope?.mode === 'draft'
+            ? { ...inherited, mode: 'draft' as const }
+            : (inherited ?? scope)
+        if (terms) this.access.setTerms(book, data.session, task, terms)
+      }
     })
   }
   reviewNotes(request: string) {
@@ -984,6 +1038,7 @@ export class Library {
       writingMode,
       book,
       pending: Number(count?.n),
+      drafts: this.draftCount(book, row?.version ?? 0),
       ...(row ?? { version: 0, world: this.startingPoint(book)?.project.world, branch: '主线' }),
       ...(title && { world: title })
     }
@@ -1230,6 +1285,11 @@ export class Library {
       .get(book, request)
     const checks: Check[] = row?.checks ? JSON.parse(String(row.checks)) : []
     return { checks, needsScene: !!row?.needsScene }
+  }
+  deliveryChecks(item: ReturnType<Library['read']>) {
+    if (item.status !== 'pending') return []
+    const { checks } = this.proposalRequirements(item.book, item.request)
+    return [...checkResults(item, checks, this.registry), ...projectResults(item, this.registry)]
   }
   decide(request: string, approve: boolean, note?: string, confirmLocks = false) {
     return this.tx(() => {

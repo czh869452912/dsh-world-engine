@@ -22,11 +22,11 @@ export const chatStyle = `
 .dwTool[data-state=error] .dwStep:before{background:#d45434}
 .dwTool[data-state=running] .dwStep:before{background:var(--tone)}
 .dwTool .dwe.dwTrial{min-height:0;padding:4px 0;height:auto}
-.dwEntry{display:flex;align-items:center;gap:6px;font-size:13px;max-width:100%;color:var(--quiet)}
+.dwEntry{display:flex;align-items:center;gap:6px;font-size:13px;max-width:100%;min-width:0;flex-wrap:wrap;color:var(--quiet)}
 .dwEntry button{color:var(--tone);display:flex;align-items:center;gap:6px;min-width:0;max-width:min(36vw,230px);padding:2px 6px}
 .dwEntry b{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dwEntry span{flex:none}
-.dwEntry .dwModeTrigger{flex:none;white-space:nowrap;color:var(--tone);border:1px solid var(--hair);font-weight:500;gap:4px}
+.dwEntry .dwModeTrigger{flex:none;width:max-content;min-width:max-content;white-space:nowrap;color:var(--tone);border:1px solid var(--hair);font-weight:500;gap:4px}
 .dwEntry .dwModeTrigger[aria-expanded=true]{background:color-mix(in srgb,var(--tone) 9%,transparent)}
 .dwEntry .dwModePicker{position:fixed;inset:auto;margin:0;width:min(318px,calc(100vw - 20px));max-height:calc(100dvh - 24px);overflow:auto;
   padding:14px;box-sizing:border-box;border:1px solid var(--hair);border-top:3px solid var(--ink);border-radius:2px;

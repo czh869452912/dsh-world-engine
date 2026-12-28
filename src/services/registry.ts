@@ -88,6 +88,8 @@ export type SimulationInput = Readonly<
   >
 >
 export interface Domain {
+  /** Cheap invalidation hint only. Domain checks must still verify content. */
+  resourceRevision?: () => string
   /** Opt-in, author-only descriptions of resources for a named capability. */
   resources?: () => readonly Record<string, string | number | boolean | undefined>[]
   workModules?: WorkModule[]

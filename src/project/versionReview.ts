@@ -1,3 +1,4 @@
+import { directImpact, type ConflictRequest } from './conflict.js'
 import type { Library } from './store.js'
 import type { View } from '../knowledge/graph.js'
 import { mergeProjects, type Resolutions } from './merge.js'
@@ -16,13 +17,21 @@ export function reviewMerge(
   ancestor: View,
   head: ReturnType<Library['read']>,
   incoming: View,
-  resolutions: Resolutions = {}
+  resolutions: Resolutions = {},
+  read?: ConflictRequest
 ) {
   if ([head, incoming].some((v) => v.project.branch !== ancestor.project.branch))
     throw Error('世界线已变化，请用世界线工具处理剧情分歧')
-  const m = mergeProjects(ancestor.project, head.project, incoming.project, resolutions)
+  const m = mergeProjects(ancestor.project, head.project, incoming.project, resolutions, read)
+  const localImpact = m.conflicts.length && directImpact(head.project)
+  const sourceImpact = m.conflicts.length && directImpact(incoming.project)
   const summary = {
-    conflicts: m.conflicts,
+    ...(read && { detail: m.detail }),
+    conflicts: m.conflicts.map((c) => ({
+      ...c,
+      localImpact: localImpact && localImpact(c.path),
+      incomingImpact: sourceImpact && sourceImpact(c.path)
+    })),
     unresolved: m.unresolved,
     changes: m.changed.slice(0, 64),
     total: m.changed.length

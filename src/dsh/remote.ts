@@ -10,8 +10,12 @@ import { exportWork } from '../project/works.js'
 import { approveWriting, previewWriting, writingSource } from '../application/authorization.js'
 import { historyLens } from '../project/history.js'
 import { resolveActor } from '../knowledge/scope.js'
+import { evidenceResolver, evidenceScope, recordOpinion } from '../application/evidenceReview.js'
 import { claimPage } from '../project/claims.js'
-import { checkResults, projectResults } from '../project/gates.js'
+import { taskControl } from '../application/taskControl.js'
+import { mandate } from '../project/taskAccess.js'
+import { activeDraft, authorRows, proposalCheck, taskCheck } from '../application/recovery.js'
+import { compactChecks } from '../project/gates.js'
 import { screenPage } from './readPage.js'
 import { scriptIndex } from '../project/script.js'
 import { applyBatch } from '../application/operations.js'
@@ -31,7 +35,7 @@ import { draftPreview, previewRequest } from '../application/draftPreview.js'
 import { savedStep, candidate, editTask, reaffirmTask, confirmSuggestions } from '../application/tasks.js'
 import { randomUUID } from 'node:crypto'
 import { storyTracks, threadPreview } from '../project/threads.js'
-import { contrast, lineDetails, planLines, recipe } from '../application/lineage.js'
+import { contrast, lineDetails, planLines, recipe, saveTrialDraft } from '../application/lineage.js'
 import { observation, scopedRead } from '../knowledge/scope.js'
 import { campus } from '../sample/campus.js'
 import { authorPulse } from '../project/pulse.js'
@@ -54,6 +58,10 @@ import { blank, id } from '../project/schema.js'
 import { livingHarbor, edition } from '../sample/harbor.js'
 import { harborDossiers, sampleDossiers } from '../sample/dossiers.js'
 const attachment = z.object({ event: id, origin: id, thread: id.optional(), sync: z.boolean() })
+const evidenceTarget = z.union([
+  z.object({ task: id, step: z.number().int().positive() }).strict(),
+  z.object({ request: id }).strict()
+])
 const preferenceRequest = z
   .object({
     book: id,
@@ -77,6 +85,7 @@ const request = z.object({
     versionOpen,
     importMedia,
     previewMedia,
+    z.object({ op: z.literal('trialDraft'), book: id, recipe }).strict(),
     z.object({ op: z.literal('linePlan'), book: id, recipe, token: z.string().optional() }),
     z.object({
       op: z.literal('lineRead'),
@@ -224,6 +233,7 @@ const request = z.object({
       })
       .strict(),
     z.object({ op: z.literal('summary'), token: z.string().optional() }),
+    z.object({ op: z.literal('sources') }).strict(),
     z.object({ op: z.literal('writingMode'), mode: z.enum(modeIds) }).strict(),
     z.object({ op: z.literal('card'), call: z.string().min(1).max(1024), request: id.optional() }),
     z.object({
@@ -234,23 +244,76 @@ const request = z.object({
     z.object({ op: z.literal('bind'), book: id }),
     z.object({ op: z.literal('read'), book: id, request: id }),
     z.object({ op: z.literal('task'), book: id, task: id, step: z.number().int().positive() }),
-    z.object({
-      op: z.literal('taskPage'),
-      book: id,
-      base: z.number().int().nonnegative(),
-      query: z.string().max(200),
-      filter: z.enum(['all', 'past', 'current', 'tracked']),
-      offset: z.number().int().nonnegative()
-    }).strict(),
-    z.object({
-      op: z.literal('taskClaims'),
-      book: id,
-      task: id,
-      step: z.number().int().positive(),
-      scope: z.enum(['all', 'review', 'changes']),
-      query: z.string().max(200),
-      offset: z.number().int().nonnegative()
-    }).strict(),
+    z
+      .object({
+        op: z.literal('taskControl'),
+        book: id,
+        task: id,
+        step: z.number().int().positive(),
+        command: z.enum(['select', 'copy', 'pause', 'resume', 'draft', 'review'])
+      })
+      .strict(),
+    z
+      .object({
+        op: z.literal('mandate'),
+        book: id.optional(),
+        base: z.number().int().nonnegative(),
+        value: mandate.nullable()
+      })
+      .strict(),
+    z
+      .object({
+        op: z.literal('checkPage'),
+        book: id,
+        check: z.number().int().nonnegative(),
+        task: id.optional(),
+        step: z.number().int().positive().optional(),
+        request: id.optional(),
+        offset: z.number().int().nonnegative()
+      })
+      .strict(),
+    z
+      .object({
+        op: z.literal('taskPage'),
+        book: id,
+        base: z.number().int().nonnegative(),
+        query: z.string().max(200),
+        filter: z.enum(['all', 'past', 'current', 'tracked']),
+        offset: z.number().int().nonnegative()
+      })
+      .strict(),
+    z
+      .object({
+        op: z.literal('evidencePage'),
+        book: id,
+        target: evidenceTarget,
+        select: id.optional(),
+        scope: z.enum(['all', 'changes', 'review']),
+        query: z.string().max(200),
+        offset: z.number().int().nonnegative()
+      })
+      .strict(),
+    z
+      .object({
+        op: z.literal('claimOpinion'),
+        book: id,
+        target: evidenceTarget,
+        id,
+        version: z.string().regex(/^[a-f0-9]{64}$/),
+        note: z.string().trim().min(1).max(600).nullable()
+      })
+      .strict(),
+    z
+      .object({
+        op: z.literal('taskClaims'),
+        book: id,
+        task: id,
+        step: z.number().int().positive(),
+        scope: z.enum(['all', 'review', 'changes']),
+        query: z.string().max(200),
+        offset: z.number().int().nonnegative()
+      })
+      .strict(),
     z.object({
       op: z.literal('taskScene'),
       book: id,
@@ -319,6 +382,13 @@ export function dispatch(db: Library, input: unknown, returnWorkspace = true) {
   const { session, action: a, knownHead, workspace } = request.parse(input)
   if (a.op === 'projectFile') return transferProject(db, session, a.transfer)
   if (a.op === 'versions') return versions(db, session, a.version)
+  if (a.op === 'mandate' && !a.book) {
+    if (db.bound(session) || a.base !== 0) throw Error('当前会话的作品已变化，请重新设置委托。')
+    db.access.setTerms('', session, '', a.value ?? undefined)
+    return { saved: true }
+  }
+  if (a.op === 'sources')
+    return { sources: db.registry.domains.find((d) => d.id === 'sources')?.resources?.() ?? [] }
   if (a.op === 'writingMode') {
     db.setWritingMode(session, a.mode)
     return db.summary(session)
@@ -346,6 +416,7 @@ export function dispatch(db: Library, input: unknown, returnWorkspace = true) {
       book,
       request: key,
       label: item.label,
+      deliveryChecks: compactChecks(db.deliveryChecks(item), { request: key }),
       reviewNotes: db.reviewNotes(key),
       pause: db.pauseReason(key),
       world: item.project.world,
@@ -353,7 +424,10 @@ export function dispatch(db: Library, input: unknown, returnWorkspace = true) {
       status: item.status,
       base: item.base,
       current,
-      revision: target && { task: target.task, step: target.step, head: current, status: item.status },
+      revision:
+        target && db.access.canRevise(book, session, target.task)
+          ? { task: target.task, step: target.step, head: current, status: item.status }
+          : undefined,
       feedback: db.feedback(key),
       from: diff.from,
       to: diff.to,
@@ -427,6 +501,29 @@ export function dispatch(db: Library, input: unknown, returnWorkspace = true) {
   } else if (a.op !== 'state') {
     const book = binding(db, session)
     if (a.book !== book) throw Error('会话绑定已更新，请刷新')
+    if (a.op === 'trialDraft') return saveTrialDraft(db, book, session, a.recipe)
+    if (a.op === 'taskControl') return taskControl(db, session, book, a.task, a.step, a.command)
+    if (a.op === 'mandate') {
+      if (db.currentRevision(book) !== a.base) throw Error('正史已变化，请重新确认委托。')
+      db.access.setTerms(book, session, '', a.value ?? undefined)
+      db.record(book, session, a.value ? '更新创作委托' : '取消创作委托', undefined, undefined, a.base)
+      return { saved: true }
+    }
+    if (a.op === 'checkPage') {
+      if (a.task && a.step && !a.request)
+        return taskCheck(db, book, a.task, a.step, a.check, { offset: a.offset, limit: 20 })
+      if (!a.request || a.task || a.step) throw Error('请指定唯一任务步骤或提案。')
+      return proposalCheck(db, book, a.request, a.check, { offset: a.offset, limit: 20 })
+    }
+    if (
+      a.op === 'taskSubmit' ||
+      a.op === 'taskPreflight' ||
+      a.op === 'confirmQuotes' ||
+      a.op === 'reaffirmTask'
+    ) {
+      db.access.requireOwner(book, a.task, session)
+      if (db.access.paused(book, a.task)) throw Error('作者已暂停此稿。请先恢复。')
+    }
     if (a.op === 'retainedQuotes') {
       if (db.head(book)?.request !== a.request) throw Error('正史已更新，请重新打开旧引文')
       const { items, page } = screenPage(db.retainedQuotes(a.request), a.offset)
@@ -572,12 +669,12 @@ export function dispatch(db: Library, input: unknown, returnWorkspace = true) {
     if (a.op === 'network' || a.op === 'threads' || a.op === 'movement' || a.op === 'draftPreview') {
       const head = db.workingHead(book)
       if (!head || head.base + 1 !== a.base) throw Error('版本已变化，请刷新后重试')
-      const draft = db.liveDraft(book, session, a.base, 'agent')
+      const draft = activeDraft(db, book, session, a.base, 'agent')
       const live = draft && (!draft.status || draft.status === 'pending') ? draft : null
       if (a.op === 'draftPreview') {
         if (!live || live.task !== a.task || live.step !== a.step) return { draft: null }
         const { view, ops, paused, writes } = savedStep(db, book, live.task, live.step)
-        return { draft: { paused, ...draftPreview(head, view, ops, a, writes) } }
+        return { draft: { paused: paused || live.paused, ...draftPreview(head, view, ops, a, writes) } }
       }
       if (a.op === 'movement') {
         if (!live) return { draft: null }
@@ -670,13 +767,23 @@ export function dispatch(db: Library, input: unknown, returnWorkspace = true) {
       db.record(book, session, '剧本与作品送审', undefined, saved.request, a.base)
     } else if (a.op === 'taskPage') {
       if (db.currentRevision(book) !== a.base) throw Error('正史已更新，请重新读取创作任务')
-      const rows = db.tasks(book, a)
+      const rows = authorRows(db, book, session, a.base, db.tasks(book, a, session))
       return { total: rows[0]?.total ?? 0, rows: rows.map(({ total, ...row }) => row) }
-    } else if (a.op === 'taskClaims') {
-      const row = db.task(book, a.task, a.step)
-      if (!row) throw Error('没有这一步草稿')
-      const before = row.base ? db.baseline({ book, base: row.base }) : db.startingPoint(book)
-      return claimPage(candidate(db, book, a.task, a.step), before?.project, a.scope, a.query, a.offset)
+    } else if (a.op === 'claimOpinion') {
+      return recordOpinion(db, book, session, a.target, a.id, a.version, a.note)
+    } else if (a.op === 'taskClaims' || a.op === 'evidencePage') {
+      const target = a.op === 'evidencePage' ? a.target : { task: a.task, step: a.step }
+      const { view, before } = evidenceScope(db, book, target)
+      const resolve = evidenceResolver(db, book, view, true)
+      return claimPage(
+        view,
+        before,
+        a.scope,
+        a.query,
+        a.offset,
+        resolve,
+        a.op === 'evidencePage' ? a.select : undefined
+      )
     } else if (a.op === 'taskScene') {
       const view = candidate(db, book, a.task, a.step)
       const work = view.project.works?.find((w) => w.id === a.work)
@@ -685,14 +792,28 @@ export function dispatch(db: Library, input: unknown, returnWorkspace = true) {
         throw Error('这一步还没有对应的影视稿件')
       return { module: work.module, fps: unit.spec?.fps, rows: unit.result.blocks }
     } else if (a.op === 'task') {
-      const result = review(db, book, a.task, a.step, true)
+      const result = review(db, book, a.task, a.step, true, session)
+      const readOnly = !db.access.own(book, a.task, session)
+      const paused = db.access.paused(book, a.task)
+      const row = !readOnly && db.sessionTasks(book, session, a.task, a.step)[0]
       const own =
+        !result.acceptance.readOnly &&
         result.base === result.head &&
         !result.followPause &&
         !result.validation.journey?.hold &&
-        db.sessionTasks(book, session, a.task, a.step).length > 0
+        !!row
       return {
         ...result,
+        readOnly,
+        paused,
+        canManage: !!row,
+        selected:
+          !!row &&
+          db.access.selected(book, session, result.base, row.contextKey, row.contextObjective) === a.task,
+        validation: {
+          ...result.validation,
+          results: compactChecks(result.validation.results, { draft: a.task + '@' + a.step })
+        },
         ...(own && { canDerive: true }),
         history: db.taskHistory(book, a.task, a.step)
       }
@@ -715,17 +836,17 @@ export function dispatch(db: Library, input: unknown, returnWorkspace = true) {
       if (a.op === 'read') {
         const baseline = item.base ? db.baseline(item) : db.startingPoint(book)
         const diff = baseline && compare(baseline, item)
-        const checks = item.status === 'pending'
-          ? [
-              ...checkResults(item, db.proposalRequirements(book, item.request).checks, db.registry),
-              ...projectResults(item, db.registry)
-            ]
-          : []
+        const checks = compactChecks(db.deliveryChecks(item), { request: a.request })
         return {
           ...item,
           ...(checks.length && { deliveryChecks: checks }),
           gitReview: db.versions.review(item.request),
-          revision: item.status === 'pending' && db.revisionTarget(book, item.request),
+          revision:
+            item.status === 'pending' &&
+            (() => {
+              const target = db.revisionTarget(book, item.request)
+              return target && db.access.canRevise(book, session, target.task) ? target : undefined
+            })(),
           productionIssues: productionIssues(item),
           movement: baseline && diff && reviewMap(baseline, item, diff),
           reviewNotes: db.reviewNotes(item.request),
@@ -746,6 +867,7 @@ export function dispatch(db: Library, input: unknown, returnWorkspace = true) {
       if (a.call && db.submitted(book, session, a.call) !== a.request)
         throw Error('审阅卡片与本会话的送审记录不符，请刷新。')
       if (a.revise) {
+        db.access.requireWrite(book, session, a.revise.task)
         const target = db.revisionTarget(book, a.request)
         if (
           a.approve ||
@@ -776,7 +898,8 @@ export function dispatch(db: Library, input: unknown, returnWorkspace = true) {
   }
   // Native surfaces reload a small projection and never need the Web workspace.
   if (!returnWorkspace) return
-  const token = db.changeToken()
+  const resourceStamp = db.resourceStamp()
+  const token = db.changeToken(resourceStamp)
   const recent = observed.get(db) ?? new Map<string, { token: string; stamp: string }>()
   const prior = recent.get(session)
   if (
@@ -799,7 +922,9 @@ export function dispatch(db: Library, input: unknown, returnWorkspace = true) {
   )
   const pending = entries.filter((v) => v.book === book && v.status === 'pending')
   const trace = book ? db.trace(book) : []
-  const tasks = book ? db.tasks(book) : []
+  const tasks = book
+    ? authorRows(db, book, session, db.currentRevision(book) ?? 0, db.tasks(book, undefined, session))
+    : []
   for (const item of pending) {
     const task = tasks.find((t) => t.proposal === item.request)
     if (task?.caption) item.label = task.caption
@@ -812,12 +937,17 @@ export function dispatch(db: Library, input: unknown, returnWorkspace = true) {
     db.snapshotBytes(accepted) >= 256 * 1024
   const focus = book ? db.focus(book, session) : null
   const nodeFocus = book ? db.nodeFocus(book, session) : null
+  const writingMode = db.writingMode(session)
+  const scope = db.access.terms(book ?? '', session)
   const parts = [
+    resourceStamp,
+    scope && digest(scope),
+    writingMode,
     db.registry.generation,
     lines.map((l) => [l.book, l.versions.length]),
     nodeFocus,
     focus,
-    tasks.map((t) => [t.task, t.step, t.status]),
+    tasks.map((t) => [t.task, t.step, t.status, t.passed, t.paused, t.selected]),
     book,
     library,
     accepted,
@@ -830,15 +960,27 @@ export function dispatch(db: Library, input: unknown, returnWorkspace = true) {
   observed.set(db, recent)
   if (a.op === 'state' && a.stamp === stamp) return { unchanged: true }
   const head = book ? db.workingHead(book) : null
-  const latest = head && book && tasks.length ? db.liveDraft(book, session, head.base + 1, 'agent') : undefined
-  const liveDraft = latest && (!latest.status || latest.status === 'pending') ? latest : undefined
+  const latest =
+    head && book && tasks.length ? db.liveDraft(book, session, head.base + 1, 'agent') : undefined
+  const liveDraft =
+    latest && (!latest.status || latest.status === 'pending')
+      ? {
+          ...latest,
+          paused: db.access.paused(book!, latest.task),
+          passed:
+            tasks.find((row) => row.task === latest.task)?.passed ??
+            activeDraft(db, book!, session, head!.base + 1, 'agent')?.passed
+        }
+      : undefined
   const reuse = !!head && !!knownHead && knownHead.book === book && knownHead.request === head.request
   const directory = compact && !reuse && head ? workspaceDirectory(head, focus ?? undefined) : undefined
   const panels = head ? db.registry.panels(head, authorContext(db, head, session, tasks)) : []
   const retained = head && db.retainedCount(head.request)
   return {
     stamp,
-    ...(book && db.versions.hasPendingSave(book) && { pendingGitSave:true }),
+    resourceStamp,
+    writingMode,
+    ...(book && db.versions.hasPendingSave(book) && { pendingGitSave: true }),
     shelfName: book ? db.shelfName(book) : undefined,
     ...(retained ? { retained } : {}),
     // The directory needs counts and the previous version for navigation.
@@ -854,10 +996,12 @@ export function dispatch(db: Library, input: unknown, returnWorkspace = true) {
           }),
     tasks,
     liveDraft,
+    draftCount: book ? db.draftCount(book, db.currentRevision(book) ?? 0) : 0,
     library: directory ? [] : library,
     book,
     samples: book ? db.sampleCounts(book) : [],
     authorSettings: book ? db.authorSettings(session, book) : undefined,
+    mandate: scope,
     requireScene: !!(head && book && db.sceneRequired(session, book, head.base + 1)),
     workModules: db.registry.workModules.map(({ id, version, prose }) => ({ id, version, prose })),
     panels: directory ? panels.map(({ rows, ...p }) => ({ ...p, count: rows?.length })) : panels,

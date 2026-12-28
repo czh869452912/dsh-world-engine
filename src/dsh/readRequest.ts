@@ -6,7 +6,22 @@ export function checkReadRequest(args: Record<string, unknown>) {
   const any = (...fields: string[]) => fields.some((k) => Object.hasOwn(args, k))
   const only = <T extends string>(mode: T, allowed: string[], hint: string) => {
     const extra = keys.filter((k) => !allowed.includes(k))
-    if (extra.length) throw Error(hint + '。不能同时使用 ' + extra.join('、'))
+    if (extra.length) {
+      const example = Object.fromEntries(allowed.filter((k) => any(k)).map((k) => [k, args[k]]))
+      const read = JSON.stringify(example).length <= 460 ? example : {}
+      throw Error(
+        hint +
+          '。不能同时使用 ' +
+          extra.join('、') +
+          '。请拆开读取。\n' +
+          JSON.stringify({
+            code: 'incompatible_read',
+            mode,
+            extra,
+            read
+          })
+      )
+    }
     return mode
   }
   if (args.draft !== undefined && !args.draft) throw Error('读取草稿须提供有效的 draft')
@@ -24,8 +39,10 @@ export function checkReadRequest(args: Record<string, unknown>) {
   if (any('resume', 'task'))
     return only('resume', ['resume', 'task', 'base'], '按任务恢复只需 task 或 resume:true')
   if (any('check')) {
-    if (!args.draft || !Number.isSafeInteger(args.check) || Number(args.check) < 0)
-      throw Error('用 draft 和从 0 开始的 check 查看验收条件')
+    if (!!args.request === !!args.draft || !Number.isSafeInteger(args.check) || Number(args.check) < 0)
+      throw Error('用 draft 和从 0 开始的 check 查看验收条件。提案用 request 代替 draft。')
+    if (args.request)
+      return only('check', ['request', 'base', 'check', 'limit', 'offset'], '提案验收清单请单独读取')
     return only('check', ['draft', 'base', 'check', 'limit', 'offset'], '验收清单请单独读取')
   }
   if (any('preflight')) {
@@ -94,6 +111,12 @@ export function checkReadRequest(args: Record<string, unknown>) {
     !any('request', 'actor', 'cut', 'at')
   )
     return only('scene', [...page, 'scene', 'mode'], '作者草稿不能混入回看参数')
+  if (any('request') && any('refs'))
+    return only(
+      'requestRefs',
+      ['request', 'refs', 'base', 'fields', 'offset', 'edgeOffset'],
+      '请按指定稿件读取陈述'
+    )
   if (any('request', 'mode', 'cut')) {
     only(
       'observation',

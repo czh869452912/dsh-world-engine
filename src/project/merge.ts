@@ -1,3 +1,4 @@
+import { difference, conflictPage, type ConflictRequest } from './conflict.js'
 import type { Project } from './model.js'
 import { digest } from './digest.js'
 
@@ -7,13 +8,9 @@ export type Resolutions = Record<string, Choice>
 export type MergeConflict = {
   key: string
   path: string[]
-  base?: string
-  local?: string
-  incoming?: string
   choice?: Choice
-}
+} & ReturnType<typeof difference>
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
-const sample = (x: unknown) => (x === undefined ? undefined : JSON.stringify(x).slice(0, 480))
 const members = (...rows: Row[]) => [...new Set(rows.flatMap(Object.keys))]
 const get = (row: Row, key: string) => (Object.hasOwn(row, key) ? row[key] : undefined)
 const identity = (row: Row) => (typeof row.id === 'string' ? row.id : undefined)
@@ -37,13 +34,21 @@ const groups: Record<string, (r: Row) => string | undefined> = {
 // Values are compared as saved. In particular, a passage and its version,
 // a beat and its evidence, and a work unit and its result are indivisible.
 // Never fall back to row numbers for legacy objects without stable identity.
-export function mergeProjects(base: Project, local: Project, incoming: Project, choices: Resolutions = {}) {
+export function mergeProjects(
+  base: Project,
+  local: Project,
+  incoming: Project,
+  choices: Resolutions = {},
+  read?: ConflictRequest
+) {
+  let detail: ReturnType<typeof conflictPage> | undefined
   const conflicts: MergeConflict[] = []
   const changed: string[][] = []
   function conflict(path: string[], a: unknown, b: unknown, c: unknown) {
-    const key = digest(path)
+    const key = digest([path, a, b, c])
+    if (read?.key === key) detail = conflictPage(read, [a, b, c])
     const choice = Object.hasOwn(choices, key) ? choices[key] : undefined
-    conflicts.push({ key, path, base: sample(a), local: sample(b), incoming: sample(c), choice })
+    conflicts.push({ key, path, ...difference(a, b, c), choice })
     return choice === 'incoming' ? c : b
   }
   function value(path: string[], a: unknown, b: unknown, c: unknown, both?: () => unknown): unknown {
@@ -159,6 +164,7 @@ export function mergeProjects(base: Project, local: Project, incoming: Project, 
   return {
     project: structuredClone(merged) as Project,
     conflicts,
+    detail,
     changed,
     unresolved: conflicts.filter((v) => !v.choice).length
   }

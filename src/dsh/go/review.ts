@@ -204,7 +204,9 @@ export function review(s: Screen, page: ReviewPage) {
   const gates = changedGates(baseline.project, item.project)
   const stale = item.base !== s.base
   const blocked = assessAnchors(item).filter((x) => x.blocked)
-  const canApprove = !stale && !blocked.length && !item.review.stale.length
+  const checks = s.db.deliveryChecks(item)
+  const failed = checks.filter((v) => !v.ok)
+  const canApprove = !stale && !blocked.length && !item.review.stale.length && !failed.length
   const canRevise = !stale && !!revision
   const info =
     s.title +
@@ -263,6 +265,14 @@ export function review(s: Screen, page: ReviewPage) {
     item.label,
     caption(info),
     stale && note('当前正史已到 v' + s.base + '。本稿可以查阅或退回，无法采纳。', 'warn'),
+    !!failed.length &&
+      note(
+        failed.length +
+          ' 项验收未通过 · ' +
+          (failed[0].reason ?? failed[0].check.kind) +
+          '。核对来源或退回修订。',
+        'bad'
+      ),
     !!blocked.length && note('违反已锁定锚点　' + blocked.map((x) => x.title).join('、'), 'bad'),
     !!locks.length && note('涉及已锁定锚点　' + locks.map((x) => x.title).join('、'), 'warn'),
     !!gates.length && note('涉及长期规则　' + gates.map((x) => x.title).join('、'), 'warn'),

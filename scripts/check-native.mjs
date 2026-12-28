@@ -155,7 +155,7 @@ ${analysis ? '- id: workspace-controller\n  config:\n    documentsDirectory: '+J
   const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1480, height: 900 } })
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
-  if (historyTest || projectFileTest) {
+  if (historyTest || projectFileTest || analysisTest || versionTest) {
     page.on('console', (m) => {
       if (m.type() === 'error') errors.push(m.text().replace(/token=[^\s]+/g, 'token=…'))
     })
@@ -200,7 +200,7 @@ ${analysis ? '- id: workspace-controller\n  config:\n    documentsDirectory: '+J
     await checkVersions(page,env.DSH_WORLD_DB,branches)
     assert.deepEqual(errors, [])
   } else if (analysisTest) {
-    await checkAnalysis(page,env.DSH_WORLD_DB)
+    await checkAnalysis(page, env.DSH_WORLD_DB, analysis.cwd)
     assert.deepEqual(errors, [])
   } else if (workspace) {
     await measure.check(page)
@@ -600,6 +600,13 @@ ${analysis ? '- id: workspace-controller\n  config:\n    documentsDirectory: '+J
       await desk.getByText(/已创建「直说」/).waitFor()
       await desk.getByText('关闭').click()
       assert.match(await panel.innerText(), /正史 v1 · T3/)
+      await paths.getByText('保存选中路径 ↗').click()
+      await desk.getByRole('button', { name: '另存为候选稿' }).click()
+      await desk.waitFor({ state: 'hidden' })
+      await panel.locator('.dwTaskReport').getByText('只留草稿', { exact: true }).waitFor()
+      await panel.getByRole('button', { name: '试演 · 直说', exact: true }).waitFor()
+      assert.match(await panel.innerText(), /正史 v1 · T3/)
+      await panel.locator('.dwTasks').screenshot({ path: 'dist/dsh-trial-draft.png' })
     }
     await click('审阅 1')
     await page.locator('.dwProposal').filter({ hasText: '对比基线 v1' }).first().waitFor()

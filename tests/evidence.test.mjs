@@ -97,10 +97,15 @@ test('author evidence pages flag opposing accounts, preserve removals and page o
   assert.equal(page().rows.length, 6)
   assert.equal(page({ scope: 'review' }).matched, 2)
   assert.equal(page({ query: '推测' }).rows[0].claim.id, 'guess')
+  assert.deepEqual(page({ query: '推测' }).links, [
+    { id: 'witness', text: witness.text, status: witness.status, quote: '铁门落锁' }
+  ])
   assert.equal(page({ query: 'witness' }).rows[0].before.text, '老人的证言')
   assert.equal(page({ offset: 6 }).rows.at(-1).change, '删除')
   await edit([{ op: 'claim.patch', id: 'guess', changes: { status: 'refuted' } }], { draft: one.draft })
-  assert.equal(page({ step: 2, scope: 'review' }).matched, 0)
+  // A model label cannot resolve either the counterevidence or the incompatible claims.
+  assert.equal(page({ step: 2, scope: 'review' }).matched, 2)
+  assert.deepEqual(page({ step: 2, query: '不存在的陈述' }).links, [])
   assert.equal(page({ scope: 'review' }).matched, 2)
   assert.throws(() => page({ book: 'another' }), /绑定/)
 })

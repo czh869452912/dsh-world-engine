@@ -1,5 +1,5 @@
-import { review, type Draft } from './tasks.js'
-import { checkResults, gateReceipt, manifestKey } from '../project/gates.js'
+import { review, verifySavedStep, type Draft } from './tasks.js'
+import { checkResults, compactChecks, gateReceipt, manifestKey } from '../project/gates.js'
 import { evaluate } from '../project/schema.js'
 import type { Library } from '../project/store.js'
 import type { Checkpoint } from '../project/checkpoints.js'
@@ -32,8 +32,79 @@ function summary(row: RecordRow, head: number, context?: TaskContext) {
     status,
     ...(context && { context: association(row, context), savedRevision: row.contextRevision }),
     ...(row.supersedes && { supersedes: row.supersedes }),
+    ...(row.origin && { fromDraft: row.origin }),
+    ...(row.stage && { stage: row.stage }),
+    ...(row.planned && { planned: row.planned }),
     tracked: !!row.tracked
   }
+}
+
+// Catalog flags describe the save, never a proof of current file contents.
+// Re-read at most one screen of immutable steps, and only for active checks.
+export function freshStatus(db: Library, book: string, task: string, step: number, saved: string) {
+  if (!['validated', 'blocked', 'pending'].includes(saved) || !db.access.shouldRecheck(book, task, step))
+    return { status: saved, assessment: 'saved', verified: undefined }
+  try {
+    return { ...verifySavedStep(db, book, task, step), assessment: 'current', savedStatus: saved }
+  } catch {
+    return {
+      status: saved === 'pending' ? saved : 'blocked',
+      assessment: 'unverified',
+      savedStatus: saved,
+      verified: false
+    }
+  }
+}
+
+export function activeDraft(
+  db: Library,
+  book: string,
+  session: string,
+  base: number,
+  scope: 'session' | 'agent' = 'session'
+) {
+  const live = db.liveDraft(book, session, base, scope)
+  if (!live) return
+  const current = freshStatus(
+    db,
+    book,
+    live.task,
+    live.step,
+    live.status ?? (live.passed ? 'validated' : 'blocked')
+  )
+  return {
+    ...live,
+    passed: current.verified === undefined ? live.passed : Number(current.verified),
+    paused: db.access.paused(book, live.task)
+  }
+}
+
+export function authorRows(
+  db: Library,
+  book: string,
+  session: string,
+  base: number,
+  rows: ReturnType<Library['tasks']>
+) {
+  return rows.map((row): (typeof rows)[number] => {
+    const task = String(row.task)
+    const saved = String(row.status ?? (row.passed ? 'validated' : 'blocked'))
+    const live = freshStatus(db, book, task, Number(row.step), row.base !== base ? 'stale' : saved)
+    return {
+      ...row,
+      savedPassed: row.passed,
+      passed: live.verified === undefined ? row.passed : Number(live.verified),
+      assessment: live.assessment,
+      readOnly: Number(!db.access.own(book, task, session)),
+      hasChecks: Number(db.access.shouldRecheck(book, task, Number(row.step))),
+      selected: Number(
+        row.base === base &&
+          (!row.status || row.status === 'rejected') &&
+          db.access.isSelected(book, session, task)
+      ),
+      paused: Number(db.access.paused(book, task))
+    }
+  })
 }
 
 export function taskDirectory(
@@ -47,17 +118,30 @@ export function taskDirectory(
   context?: TaskContext
 ) {
   const q = query?.trim().toLowerCase()
+  // Only a status search needs to recheck beyond this page. A name or
+  // task-id search can continue to work from the lightweight catalog.
+  const statusQuery = q && ['validated', 'blocked'].some((label) => label.includes(q))
   const rows = db
     .sessionTasks(book, session)
     .map((row) => summary(row, base, context))
+    .map((row) => (statusQuery ? { ...row, ...freshStatus(db, book, row.task, row.step, row.status) } : row))
     .filter((row) => !q || [row.task, row.objective, row.status].some((s) => s.toLowerCase().includes(q)))
-  const results = rows.slice(offset, offset + Math.min(limit, 20))
+  const results = rows.slice(offset, offset + Math.min(limit, 20)).map((row) => ({
+    ...row,
+    ...(!statusQuery && freshStatus(db, book, row.task, row.step, row.status)),
+    selected: row.base === base && db.access.isSelected(book, session, row.task),
+    paused: db.access.paused(book, row.task),
+    read: { task: row.task }
+  }))
   return {
     line: book,
     base,
     total: rows.length,
     results,
-    nextOffset: offset + results.length < rows.length ? offset + results.length : null
+    nextOffset: offset + results.length < rows.length ? offset + results.length : null,
+    ...(offset + results.length < rows.length && {
+      nextRead: { tasks: true, query, limit, offset: offset + results.length }
+    })
   }
 }
 
@@ -72,8 +156,44 @@ export function taskCheck(
   const row = db.task(book, task, step)
   if (!row) throw Error('当前世界线没有这个任务步骤')
   const data = JSON.parse(row.payload) as Draft
-  const checks = data.checks ?? []
-  const gate = data.project.gates?.[index - checks.length]
+  return checkPage(
+    db,
+    book,
+    row.base,
+    evaluate(data.project, db.registry),
+    data.checks ?? [],
+    { draft: task + '@' + step },
+    index,
+    offset,
+    limit
+  )
+}
+
+export function proposalCheck(
+  db: Library,
+  book: string,
+  request: string,
+  index: number,
+  { offset, limit }: { offset: number; limit: number }
+) {
+  const item = db.read(request)
+  if (item.book !== book) throw Error('提案不属于本书')
+  const { checks } = db.proposalRequirements(book, request)
+  return checkPage(db, book, item.base, item, checks, { request }, index, offset, limit)
+}
+
+function checkPage(
+  db: Library,
+  book: string,
+  base: number,
+  view: ReturnType<typeof evaluate>,
+  checks: Draft['checks'],
+  owner: { draft: string } | { request: string },
+  index: number,
+  offset: number,
+  limit: number
+) {
+  const gate = view.project.gates?.[index - checks.length]
   const check = checks[index] ?? gate?.check
   if (!check) throw Error('未找到此项条件，check 使用 validation.results 从 0 开始的序号')
   const key = manifestKey(check.kind)
@@ -82,9 +202,8 @@ export function taskCheck(
   if (offset >= total) throw Error('超出清单范围，请按 nextOffset 翻页')
   const page =
     key && Array.isArray(values) ? { ...check, [key]: values.slice(offset, offset + limit) } : check
-  const view = evaluate(data.project, db.registry)
   return {
-    base: row.base,
+    base,
     head: db.currentRevision(book),
     index,
     ...(gate && { gate: { id: gate.id, title: gate.title } }),
@@ -92,6 +211,7 @@ export function taskCheck(
     total,
     offset,
     nextOffset: offset + limit < total ? offset + limit : null,
+    ...(offset + limit < total && { nextRead: { ...owner, check: index, offset: offset + limit, limit } }),
     scope: page !== check && (offset > 0 || limit < total) ? 'page' : 'check',
     result: checkResults(view, [page], db.registry)[0]
   }
@@ -123,12 +243,39 @@ export function recoverTask(
       : matching?.length
         ? matching
         : available.filter((r) => !r.contextKey)
+  const viable = rows.filter((r) => r.base === base && r.status !== 'accepted' && !superseded.has(r.task))
+  const selected = db.access.selected(book, session, base, context?.key, context?.objective)
+  const chosen = viable.filter((r) => db.access.isSelected(book, session, r.task))
+  // A choice among pre-goal drafts is useful for inspection. It cannot
+  // establish that the author wants this new goal applied to that draft.
+  const choice = viable.find((r) => r.task === selected) ?? (chosen.length === 1 ? chosen[0] : undefined)
+  if (task === undefined && context && viable.length > 1 && !choice) {
+    return {
+      line: book,
+      base,
+      found: false,
+      selection: 'required',
+      readOnly: true,
+      total: viable.length,
+      candidates: viable.slice(0, 12).map((v) => ({
+        ...summary(v, base, context),
+        ...freshStatus(db, book, v.task, v.step, summary(v, base, context).status),
+        paused: db.access.paused(book, v.task),
+        read: { task: v.task }
+      })),
+      nextRead: { tasks: true },
+      next: '同一目标存在多份稿件。只读核对各稿，等待作者在创作任务中选定当前稿，不要按保存顺序续写。'
+    }
+  }
   const row =
     task !== undefined
       ? rows[0]
-      : (rows.find((r) => r.tracked && r.status !== 'accepted' && !superseded.has(r.task)) ??
-        rows.find((r) => r.base === base && r.status !== 'accepted') ??
-        rows[0])
+      : choice
+        ? choice
+        : (viable.find((r) => r.tracked) ??
+          viable[0] ??
+          rows.find((r) => r.tracked && r.status !== 'accepted' && !superseded.has(r.task)) ??
+          rows[0])
   if (!row || row.step !== row.latest) {
     if (task !== undefined) throw Error('当前会话没有该任务，请用 world_read({tasks:true}) 查询')
     return {
@@ -145,14 +292,29 @@ export function recoverTask(
   if (data.session !== session) throw Error('任务不属于当前会话')
   const r = review(db, book, row.task, row.step)
   const { journey, follow, results, anchors, production, claims, stale, receipt, ok } = r.validation
-  const paused = journey?.hold || r.followPause
+  const paused = db.access.paused(book, row.task) ? '作者已暂停' : journey?.hold || r.followPause
+  const mismatch = context && association(row, context) !== 'matched'
+  const acceptance =
+    mismatch && !r.acceptance.readOnly
+      ? {
+          ...r.acceptance,
+          readOnly: true,
+          submission: 'unavailable',
+          guidance: '本稿未关联当前目标或目标内容已改变。先核对宿主目标、原范围和验收条件，再决定是否续接。'
+        }
+      : r.acceptance
   return {
     ...summary(row, base, context),
     line: book,
+    selection: task !== undefined ? 'explicit' : choice ? 'author' : context ? 'unique' : 'recent',
     found: true,
     head: base,
     status: r.status,
     objectiveVersion: digest([r.objective, data.checks]),
+    mandate: db.access.terms(book, session, row.task) ?? db.access.terms(book, session),
+    acceptance,
+    ...(acceptance.readOnly && { readOnly: true }),
+    nextRead: { draft: row.task + '@' + row.step },
     ...(r.derivedFrom && { derivedFrom: r.derivedFrom }),
     checkpoint: data.checkpoint,
     feedback: r.feedback,
@@ -163,7 +325,10 @@ export function recoverTask(
     validation: {
       ok,
       receipt,
-      results: results.map(({ check, ...v }) => ({ kind: check.kind, ...v })),
+      results: compactChecks(results, { draft: row.task + '@' + row.step }).map((v) => ({
+        kind: v.check.kind,
+        ...v
+      })),
       blockedAnchors: anchors?.filter((a) => a.blocked).slice(0, 8),
       production: production?.slice(0, 6),
       stale: stale.slice(0, 12),
@@ -173,15 +338,14 @@ export function recoverTask(
       }),
       ...(follow && { follow: { remaining: follow.remaining, work: follow.work, blocked: follow.blocked } })
     },
-    next:
-      context && association(row, context) !== 'matched'
-        ? '本稿未关联当前目标或目标内容已改变。先核对宿主目标、原范围和验收条件，再决定是否续接。'
-        : r.status === 'stale'
-          ? '基线已变化。核对差异后用 world_edit({draft,base:head,rebase:true,changes:[]}) 迁移至新稿。原稿保留。'
-          : paused
-            ? '已暂停，等待作者要求继续。'
-            : r.status === 'validated'
-              ? '校验通过。核对原目标与 checkpoint，确认交付范围后再送审。'
-              : r.next
+    next: acceptance.readOnly
+      ? acceptance.guidance
+      : r.status === 'stale'
+        ? '基线已变化。核对差异后用 world_edit({draft,base:head,rebase:true,changes:[]}) 迁移至新稿。原稿保留。'
+        : paused
+          ? '已暂停，等待作者要求继续。'
+          : r.status === 'validated'
+            ? r.acceptance.guidance
+            : r.next
   }
 }

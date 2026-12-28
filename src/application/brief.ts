@@ -1,3 +1,4 @@
+import { authorRows } from './recovery.js'
 import { manuscriptFollow } from './follow.js'
 import { pointOfView, activeViews } from '../project/preferences.js'
 import { workReview } from '../project/workReview.js'
@@ -222,6 +223,7 @@ export function authorBrief(db: Library, head: NonNullable<ReturnType<Library['h
     branch: p.branch,
     line: book,
     base,
+    ...(session && { mandate: db.access.terms(book, session) }),
     horizon: through,
     ...publicationCounts(p.passages.length, p.works),
     ...(db.registry.domains.some((d) => d.id === 'script') && {
@@ -289,8 +291,16 @@ export function authorBrief(db: Library, head: NonNullable<ReturnType<Library['h
   }
   // Keep actionable work ahead of the wider author context.
   // Retain the most recent historical draft as a handle for follow-up questions.
-  const history = db.tasks(book)
-  const tasks = history.filter((t) => t.base === base && t.status !== 'accepted')
+  const history = session
+    ? authorRows(db, book, session, base, db.tasks(book, undefined, session))
+    : db.tasks(book)
+  const tasks = history
+    .filter((t) => t.base === base && t.status !== 'accepted')
+    .sort((a, b) => Number(!!b.selected) - Number(!!a.selected))
+  if (session && tasks.length) {
+    const live = db.liveDraft(book, session, base)
+    if (live && live.status !== 'accepted') result.nextRead = { resume: true }
+  }
   const previous = history.find((t) => t.status === 'accepted' || t.base !== base)
   if (previous) tasks.push(previous)
   const upcoming = recent(head)
@@ -306,6 +316,10 @@ export function authorBrief(db: Library, head: NonNullable<ReturnType<Library['h
     'drafts',
     tasks.map((t) => ({
       draft: t.task + '@' + t.step,
+      ...(t.readOnly && { access: 'read-only', next: '请作者在创作任务中复制为本会话稿件' }),
+      ...(t.paused && { paused: true }),
+      ...(t.selected && { selected: true }),
+      assessment: t.assessment,
       objective: t.objective,
       base: t.base,
       status:

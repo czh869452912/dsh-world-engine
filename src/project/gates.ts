@@ -11,6 +11,21 @@ export function manifestKey(kind: string) {
   if (kind === 'coverage') return 'refs'
   if (kind === 'claim.evidence' || kind === 'source.quotes') return 'ids'
 }
+// Paged manifests always refer to the immutable original. Never run a
+// check on the shortened definition.
+export function compactChecks<T extends Verdict & { check: Check }>(
+  items: T[],
+  owner: { draft: string } | { request: string }
+) {
+  return items.map((item, index) => {
+    const key = manifestKey(item.check.kind)
+    if (!key) return item
+    const { [key]: values, ...check } = item.check
+    if (!Array.isArray(values) || values.length <= 20) return item
+    return { ...item, check: { ...check, count: values.length }, read: { ...owner, check: index } }
+  })
+}
+
 export function checkResults(view: View, checks: Check[], registry: Registry) {
   return checks.map((check): Verdict & { check: Check } => {
     try {

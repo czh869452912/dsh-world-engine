@@ -16,7 +16,13 @@ import type { View } from '../knowledge/graph.js'
 
 type Link = { repository: string; branch: string; cursor: string | null; saved: string | null }
 type Write = { request: string; expected: string | null; commitId: string }
-type Source = { request: string; branch: string; commit: string; choices?: Resolutions }
+type Source = {
+  request: string
+  branch: string
+  commit: string
+  choices?: Resolutions
+  read?: { key: string; page: number }
+}
 type Review = {
   book: string
   repository: string
@@ -301,7 +307,7 @@ export class WorldVersions {
     if (snapshot.draft)
       throw Error('来源包含尚未采纳的工作稿，请先在新会话打开该分支，修订、采纳后保存正式版本')
     if (link.saved !== head.request) snapshotFiles(this.db, book, repo, head)
-    const result = reviewMerge(this.db, base.view, head, snapshot.view, args.choices)
+    const result = reviewMerge(this.db, base.view, head, snapshot.view, args.choices, args.read)
     const identity = {
       book,
       repository: link.repository,
@@ -333,6 +339,11 @@ export class WorldVersions {
   }
   preview(session: string, book: string, args: Source) {
     return this.compare(session, book, args).report
+  }
+  conflict(session: string, book: string, args: Source & { key: string; page: number; stamp: string }) {
+    const { report } = this.compare(session, book, { ...args, read: { key: args.key, page: args.page } })
+    if (report.stamp !== args.stamp || !report.detail) throw Error('冲突或版本已变化，请重新比较。')
+    return report.detail
   }
   propose(session: string, book: string, args: Source & { proof: string }) {
     const { report, head, repo, identity, snapshot, view } = this.compare(session, book, args)

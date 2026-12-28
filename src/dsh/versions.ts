@@ -34,6 +34,17 @@ export const versionAction = z
         .object({ kind: z.literal('fork'), ...target, name: branchName, draft: draftSelection.optional() })
         .strict(),
       z.object({ kind: z.literal('compare'), ...candidate }).strict(),
+      z
+        .object({
+          kind: z.literal('conflict'),
+          ...target,
+          branch: branchRef,
+          commit: oid,
+          stamp: sha,
+          key: sha,
+          page: z.number().int().min(0).max(1000000)
+        })
+        .strict(),
       z.object({ kind: z.literal('propose'), ...candidate, proof: sha }).strict()
     ])
   })
@@ -65,6 +76,8 @@ export function versions(db: Library, session: string, a: z.infer<typeof version
       return api.save(session, a.book, a.request, a.message)
     case 'fork':
       return api.fork(session, a.book, a.request, a.name, a.draft)
+    case 'conflict':
+      return api.conflict(session, a.book, a)
     case 'compare':
       return api.preview(session, a.book, a)
     case 'propose':

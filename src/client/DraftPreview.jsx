@@ -60,7 +60,15 @@ function Preview({ live, section, send, inspect, go, book, base, compact }) {
   const item = draft?.item
   const active = query.section
   const loading = result?.step !== step || result?.query !== query
-  const status = proposal ? '待审' : draft?.paused ? '已暂停' : live.passed ? '已校验 · 未送审' : '变更中'
+  const status = proposal
+    ? live.passed
+      ? '待审'
+      : '待审 · 复验受阻'
+    : live.paused || draft?.paused
+      ? '已暂停'
+      : live.passed
+        ? '已校验 · 未送审'
+        : '变更中'
   const pin = (key, prior = false, offset = 0) =>
     select({ section: active, work: query.work, key, prior, offset })
   const pages = query.offsets ?? []

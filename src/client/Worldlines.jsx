@@ -99,6 +99,24 @@ export function Worldlines({ report: r, save, onSelect, choice }) {
           <small>{p.valid ? p.totalEvents + ' 件事' : '校验受阻'}</small>
         </button>
       ))}
+      {path.reviewDelta && (
+        <div>
+          <strong>待复核 {path.reviewDelta.remaining} 条</strong>
+          {Object.entries({ added: '新增疑点', resolved: '不再提示', removed: '已移除陈述' }).map(
+            ([key, label]) => {
+              const group = path.reviewDelta[key]
+              return group.total ? (
+                <div key={key}>
+                  {label} {group.total} · {group.items.map((item) => item.text).join('、')}
+                  {group.total > group.items.length && '…'}
+                </div>
+              ) : null
+            }
+          )}
+          <small>以上为试演结果，不代表作者已确认。</small>
+        </div>
+      )}
+      {path.taskChecks && <div>草稿条件 · {path.taskChecks.ok ? '通过' : '未通过'}</div>}
       {path.events.map((e) => (
         <div key={e.id}>
           <small>T{e.at}</small>　{e.actor}　{e.title}
