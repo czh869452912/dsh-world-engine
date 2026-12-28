@@ -43,9 +43,30 @@ world_read({task})
 
 - `resume:true` 只看当前会话和当前世界。优先找已跟踪的未采纳任务。需要在几份稿间切换时，按 `tasks:true` 检索任务号、目标和状态，指定 `task` 精确恢复。Web「审阅 → 任务」还可检索书内其他稿件、翻页和跳至早期步骤。
 - 作者在活跃的 DSH 目标下保存检查点时，本机目录记录目标标识、目标文字的摘要值与修订号。`context` 为 `matched` 时命中了目标。`changed` 表示目标文字已变，即便中途又存了一步，仍会提示重核。仅调整轮次上限不改变目标文字。`unbound` 表示未关联，`other` 表示另一目标，不能据此直接续接。当前目标查不到对应稿时，按提示核对其他任务。暂停或未激活的目标只读进度，等待作者指示。
-- `world_read({resume:true})` 读取记录。作者明确要求恢复已暂停的推进稿时，用 `world_edit({draft,resume:true,changes:[]})` 解除稿内暂停。宿主暂停需要在宿主恢复。修改目标文字不会重写旧稿验收条件，确需替换交付要求时保留旧任务并另起新任务。
+- `world_read({resume:true})` 读取记录。作者明确要求恢复已暂停的推进稿时，用 `world_edit({draft,resume:true,changes:[]})` 解除稿内暂停。宿主暂停需要在宿主恢复。修改目标文字不会重写旧稿验收条件。相同目标标识下有多个不同要求时，优先恢复与当前目标文字匹配的任务。
 - `stale` 表示基线推进。核对 `head` 与 `world_query({since:旧基线})`，用 `world_edit({draft,base:head,rebase:true,changes:[]})` 三方迁移为新稿。冲突时用返回的键逐项传 `choices:{[key]:"local"}` 取当前正史，或 `"incoming"` 取旧稿的修改。原稿保留，重新检查权限、完整性、跟随范围与交付条件。独立视角的授权不能直接迁到另一个会话。
 - 目标很长时按实际成果分段保存，检查点记录接下来要读的章节、证据位置和未决问题。`done` 和 `open` 各最多 24 项，`refs` 最多 32 项。全量作品与证据留在世界对象中。反复遇到同一阻塞且没有新材料时，记下原因并暂停。
+
+### 从之前的一步再写一版
+
+Web 的「审阅 → 任务」打开本会话的稿件，选中某一步，点击「引用第 N 步另起一稿」。操作只在输入框放入引用，补充新要求后再发送。也可直接调用工具，例如从留下第一份口供的步骤另查一个证人。
+
+```js
+world_edit({
+  fromDraft: earlierDraft,
+  key:"station-second-witness",
+  objective:"调查另一个证人，保留原有证词",
+  checks:[{kind:"coverage",refs:["claim:witness"]}],
+  checkpoint:{next:"核对证人当时在哪里"},
+  changes:[{op:"claim.put",id:"witness",text:"站长可能也听见了钟声",status:"hypothesis"}]
+})
+```
+
+- `fromDraft` 是本会话当前基线上某一步的完整引用（含 `@步骤号`），可选早期步骤。和 `draft` 二选一。允许 `changes:[]`。保存为另一项任务，原稿仍可修改，后续用新返回的 `draft`。`derivedFrom` 可查来源、原目标和继承的条件数。
+- 已有条件保留，`checks` 只追加，合计上限 20 条。省略 `objective` 沿用原目标和进度笔记。目标改写时重新记录进度，旧稿的已完成清单不会自动带入。原有推进与视角约束仍须遵守。需要撤换原条件时请单独建立任务，保留旧稿作对照。
+- 基线变化时，先核对差异并迁移最新稿。暂停的步骤、其他会话或已变更的跟随授权不能直接沿用。完整工程包会带走两份稿件并核验来源。仅用 Git 携带所选在写稿时只保留该步和验收条件，旧稿不随之转移。
+
+### 按页复核
 
 清单很长时，编辑回执用 `count` 和 `read` 参数代替整份清单。用 `world_read({draft,check:0,offset:0,limit:20})` 按 `validation.results` 从 0 开始的序号查看原条件。`coverage`、`claim.evidence`、`source.quotes` 支持沿 `nextOffset` 逐页复验。`scope:"page"` 只说明该页的结果，整稿仍以最新步骤的 `validation` 为准。旧步骤依据自己的候选版本检查，外部文件按当前本机内容核对。
 

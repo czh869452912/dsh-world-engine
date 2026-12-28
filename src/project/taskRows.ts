@@ -8,6 +8,7 @@ export type TaskContext = { key: string; objective: string; revision: number }
 
 export type TaskSummary = {
   checkpoint?: unknown
+  derivedFrom?: unknown
   rebasedFrom?: { task: string; step?: number }
   objective: string
   session?: string
@@ -39,9 +40,10 @@ export function insertStep(
   // and new summaries so a mixed database needs no backfill.
   if (typeof data !== 'string') {
     const { objective, passed, session, project, operations } = data
-    let binding = data.checkpoint && session ? context : undefined
+    const tracked = !!(data.checkpoint || data.derivedFrom)
+    let binding = tracked && session ? context : undefined
     const prior = step > 1 ? { task, step: step - 1 } : data.rebasedFrom
-    if (data.checkpoint && session && prior?.step) {
+    if (tracked && session && prior?.step) {
       const row = db
         .prepare(
           "SELECT json_extract(meta,'$.context') stamp FROM task_catalog WHERE book=? AND task=? AND step=? AND json_extract(meta,'$.session')=?"
@@ -57,7 +59,7 @@ export function insertStep(
       step === 1 && operations.find((o) => ['chapter.append', 'passage.write', 'work.write'].includes(o.op))
     const meta = JSON.stringify({
       ...(binding && { context: binding }),
-      ...(data.checkpoint ? { tracked: true } : {}),
+      ...(tracked ? { tracked: true } : {}),
       ...(data.rebasedFrom && { rebasedFrom: { task: data.rebasedFrom.task } }),
       objective,
       passed,

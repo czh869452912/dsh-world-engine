@@ -13,7 +13,7 @@
 | `world_read` | 空参数、`line`、`base`、`focus`、`sketch`、`manuscript`、`shot`、`scene`、`script`、`thread`、`threads`、`selected`、`actor`、`passage`、`refs`、`related`、`unlinked`、`removal`、`removals`、`since`、`draft`、`preflight`、`revision`、`resume`、`tasks`、`task`、`check` 或 `capabilities` | 当前场景与最近五个任务、作品简报、线索、选段、角色投影、对象、当前联系、独立档案、删除影响、版本增量、审核状态或能力说明 |
 | `world_query` | `query`、`type`、`types`、`refs`、`state`、`from`、`to`、`depth`、`at`、`draft`、`revision`、`since`、`fields`、`where`、`sort`、`order`、`actor` 或 `batch` | 每页最多 20 条，过大的 `limit` 按 20 返回。用 `offset=nextOffset` 继续 |
 | `world_simulate` | `until`、`draft`、`rewind`、`assumptions` 或 `paths` | 下一次变化，或将假设与原方案推演至同一时刻并比较 |
-| `world_edit` | `changes`，可选 `base`、`draft`、`checkpoint`，首次可带 `objective`、`checks`、`key`，新会话起稿可带 `title`。旧稿可选 `rebase`，撤销某版用 `revert` | 草稿引用、验收证据及变化摘要 |
+| `world_edit` | `changes`，可选 `base`、`draft`、`checkpoint`，首次可带 `objective`、`checks`、`key`，新会话起稿可带 `title`。另起一稿可用 `fromDraft` 代替 `draft`，旧稿可选 `rebase`，撤销某版用 `revert` | 草稿引用、验收证据及变化摘要 |
 | `world_submit` | `draft`，需复核时加 `preflight` 和要求的 `offstage`、`relations`、`effects` | 待审回执或阻塞原因。只有作者能采纳 |
 
 ## 对话倾向与指令优先级

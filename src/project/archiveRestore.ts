@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 import type { DatabaseSync } from 'node:sqlite'
 import { z } from 'zod'
 import { draftReader } from './archiveDraft.js'
@@ -13,8 +14,21 @@ import { viewCards, type AuthorSettings } from './preferences.js'
 import { sketchInput, sketchPlan } from './sketchPlan.js'
 import type { Library, LineOrigin } from './store.js'
 import { insertStep } from './taskRows.js'
+import type { Check } from '../services/registry.js'
 
 type Entry = ReturnType<Library['read']>
+
+// Film delivery can bind a previously unknown work or fill a missing
+// requested duration or speech constraint. No other inherited field changes.
+function inheritedChecks(source: Check[], checks: Check[]) {
+  return source.every((check, i) => {
+    if (!checks[i]) return false
+    if (check.kind !== 'work.delivery') return isDeepStrictEqual(check, checks[i])
+    const copy = { ...checks[i] }
+    for (const field of ['work', 'seconds', 'speech']) if (!Object.hasOwn(check, field)) delete copy[field]
+    return isDeepStrictEqual(check, copy)
+  })
+}
 type Row<K extends ArchiveRow['type']> = Extract<ArchiveRow, { type: K }>
 
 function restoreMedia(sql: DatabaseSync, root: string, media: ArchiveMedia, item: Row<'media'>) {
@@ -234,6 +248,28 @@ export function restoreArchive(
         )
           throw Error('工程中的草稿基线或步骤不连续')
         const draft = readDraft(item.data, item.own ? session : undefined)
+        if (draft.derivedFrom) {
+          const origin = draft.derivedFrom
+          const original = taskId(book, origin.task)
+          const parent = sql
+            .prepare(
+              "SELECT base,json_extract(payload,'$.objective') objective,json_extract(payload,'$.checks') checks FROM creative_tasks WHERE book=? AND task=? AND step=?"
+            )
+            .get(book, original, origin.step)
+          const checks = parent && (JSON.parse(String(parent.checks)) as Check[])
+          if (
+            original === task ||
+            !parent ||
+            parent.base !== origin.base ||
+            origin.base > base ||
+            parent.objective !== origin.objective ||
+            !checks ||
+            checks.length !== origin.checks ||
+            !inheritedChecks(checks, draft.checks)
+          )
+            throw Error('工程中另起稿件的来源、目标或验收条件无效')
+          origin.task = original
+        }
         if (draft.rebasedFrom) {
           const original = taskId(book, draft.rebasedFrom.task)
           const row = db.task(book, original, draft.rebasedFrom.step)

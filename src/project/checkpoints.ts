@@ -14,3 +14,13 @@ export const checkpoint = z
   .strict()
   .refine((v) => Object.keys(v).length > 0, '检查点至少需要一个字段')
 export type Checkpoint = z.infer<typeof checkpoint>
+
+// A source describes one immutable step. It has no author grants and does
+// not retire the original task, even when the two objectives now differ.
+export const draftStep = z.object({ task: id, step: z.number().int().positive() }).strict()
+export const draftOrigin = draftStep.extend({
+  base: z.number().int().nonnegative(),
+  objective: id,
+  checks: z.number().int().nonnegative()
+})
+export type DraftOrigin = z.infer<typeof draftOrigin>

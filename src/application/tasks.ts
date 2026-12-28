@@ -27,7 +27,7 @@ import { checkCatchUp, followTargets, insertionPages, manuscriptFollow, protectV
 import { sceneReview, ticketFor, reviewNotes, type ReviewNotes, type ReviewInput } from './preflight.js'
 import { sceneCueIssues } from '../project/sceneChecks.js'
 import { digest } from '../project/digest.js'
-import { checkpoint, type Checkpoint } from '../project/checkpoints.js'
+import { checkpoint, draftStep, type Checkpoint, type DraftOrigin } from '../project/checkpoints.js'
 import type { TaskContext } from '../project/taskRows.js'
 import { changedGates } from '../project/anchors.js'
 import { entityBlockers } from '../project/removal.js'
@@ -40,6 +40,7 @@ const edit = (db: Library) =>
       step: z.number().int().nonnegative(),
       base: z.number().int().nonnegative(),
       objective: id.optional(),
+      fromDraft: draftStep.optional(),
       checkpoint: checkpoint.optional(),
       checks: z.array(db.registry.parser('kind')).min(1).max(20).optional(),
       ...journeyFields,
@@ -50,7 +51,14 @@ const edit = (db: Library) =>
     .strict()
     .refine(
       (a) =>
-        a.operations.length || a.milestones || a.reached || a.hold || a.catchUp || a.resume || a.checkpoint,
+        a.operations.length ||
+        a.milestones ||
+        a.reached ||
+        a.hold ||
+        a.catchUp ||
+        a.resume ||
+        a.checkpoint ||
+        a.fromDraft,
       '请提供 changes、推进目标或补写请求'
     )
 // Author-only counts. Neither raw queries nor private lookup results are persisted here.
@@ -80,6 +88,7 @@ export function viewProof(u: Unit, revisions: Map<string, string>) {
   return digest([u.version, u.result, u.result?.pages?.map((id) => revisions.get(id))])
 }
 export type Draft = {
+  derivedFrom?: DraftOrigin
   reverted?: number
   rebasedFrom?: { task: string; step: number; base: number }
   checkpoint?: Checkpoint
@@ -270,6 +279,9 @@ export function editTask(
   const head = db.workingHead(book)
   if (!head || head.base + 1 !== base) throw Error('基线过期，请读取 world_changes 后在最新版本新建任务')
   const prior = db.task(book, task)
+  const from = args.fromDraft
+  if (from && (!session || step || from.task === task || args.resume || writer || written))
+    throw Error('从旧步骤另起稿件需要当前作者会话和新的任务标识。')
   const retry = writer ? { ...args, writer } : args
   const encoded = digest(retry)
   if (prior?.step === step + 1) {
@@ -280,7 +292,21 @@ export function editTask(
     throw Error(
       automatic ? '草稿步骤已变化。请用 world_read({draft}) 查看 latestDraft。' : '请先读取任务最新 step'
     )
-  const old = prior ? (JSON.parse(prior.payload) as Draft) : undefined
+  const original = from && load(db, book, from.task, from.step)
+  if (original) {
+    const { data, row } = original
+    if (data.session !== session) throw Error('只能从本会话保存的步骤另起一稿。')
+    if (row.base !== base) throw Error('原稿基线已更新，请先核对版本差异并迁移草稿。')
+    if (data.journey?.hold || data.followPause)
+      throw Error('原步骤处于暂停状态，请由作者核对后使用已恢复的步骤。')
+    const now = db.authorSettings(session!, book)
+    if (
+      (data.settings?.follow || now.follow || data.viewWrites?.length) &&
+      digest(now) !== digest(data.settings ?? null)
+    )
+      throw Error('跟随或独立视角授权已变化，不能沿用原稿授权。请核对本会话设置。')
+  }
+  const old = prior ? (JSON.parse(prior.payload) as Draft) : original?.data
   if (args.checkpoint && old?.session && old.session !== session)
     throw Error('此任务检查点属于其他会话，请回到原会话修订')
   if (prior && prior.base !== base) throw Error('任务基线过期，请新建任务')
@@ -289,17 +315,22 @@ export function editTask(
   if (prior?.proposal && db.read(prior.proposal).status === 'pending')
     throw Error('任务已送审。请作者在审阅卡片点“退回并修订”后沿用原 draft，勿另建同名草稿。')
   if (
+    prior &&
     old &&
     (args.checks || (args.objective !== undefined && (!automatic || args.objective !== old.objective)))
   )
     throw Error('修订不可更换原目标与验收条件。请保留原 draft，仅传 changes。')
-  const objective = old?.objective ?? args.objective,
-    checks = old?.checks ?? args.checks ?? (automatic ? [] : undefined)
+  const objective = original
+    ? (args.objective ?? original.data.objective)
+    : (old?.objective ?? args.objective)
+  const checks = original
+    ? [...original.data.checks, ...(args.checks ?? [])]
+    : (old?.checks ?? args.checks ?? (automatic ? [] : undefined))
   if (!objective || !checks) throw Error('首步请指定 objective 和 checks')
-  if (!old && automatic && session) {
+  if (!prior && automatic && session) {
     const primary = db.authorSettings(session, book).primary
     if (primary && primary !== 'main')
-      for (const c of checks) if (c.kind === 'scenes' && !c.work) c.work = primary
+      for (const c of args.checks ?? []) if (c.kind === 'scenes' && !c.work) c.work = primary
   }
   // Once an author explicitly requests a draft, preserve its status through
   // acceptance and export. A later final delivery rewrites the reviewed scene.
@@ -317,9 +348,14 @@ export function editTask(
   const view = applyBatch(old?.project ?? head.project, prepared, randomUUID(), db.registry)
   if (prepared.some((op) => op.op === 'work.write'))
     retainOriginalEvidence(head, old?.project ?? head.project, view)
-  bindDeliveries(checks, operations, view.project, db.registry, old ? undefined : objective)
+  bindDeliveries(checks, operations, view.project, db.registry, prior ? undefined : objective)
+  if (original && checks.length > 20) throw Error('继承与新增的任务条件合计超过 20 条，请减少本次新增条件。')
   const requireScene =
-    old?.requireScene ?? (requestedHistory(objective) || (!!session && db.sceneRequired(session, book, base)))
+    prior && old?.requireScene !== undefined
+      ? old.requireScene
+      : old?.requireScene ||
+        requestedHistory(objective) ||
+        (!!session && db.sceneRequired(session, book, base))
   const settings = old
     ? taskSettings(old, head.through)
     : automatic && !writer && db.registry.domains.some((d) => d.id === 'script')
@@ -397,10 +433,14 @@ export function editTask(
       throw Error('不能删除或解绑本稿独立视角已经写出的场次。请按 validation.follow 核对原稿。')
     viewWrites = next
   }
+  const inherited = original && objective !== old?.objective ? undefined : old?.checkpoint
   const data: Draft = {
-    rebasedFrom: old?.rebasedFrom,
+    derivedFrom: original
+      ? { ...from!, base, objective: original.data.objective, checks: original.data.checks.length }
+      : old?.derivedFrom,
+    rebasedFrom: original ? undefined : old?.rebasedFrom,
     reverted: old?.reverted,
-    checkpoint: args.checkpoint ? { ...old?.checkpoint, ...args.checkpoint } : old?.checkpoint,
+    checkpoint: args.checkpoint ? { ...inherited, ...args.checkpoint } : inherited,
     viewWrites,
     auto,
     journey,
@@ -423,7 +463,7 @@ export function editTask(
     passed: test.ok,
     input: encoded
   }
-  const context = typeof caller === 'object' && args.checkpoint ? caller.context : undefined
+  const context = typeof caller === 'object' && (args.checkpoint || original) ? caller.context : undefined
   db.saveStep(book, task, base, step + 1, data, context)
   // The saved step already has a parsed project and a complete validation.
   // Only this synchronous response may reuse it. Later reads and submission
@@ -755,12 +795,15 @@ function reviewStep(
   return {
     task,
     preflight,
-    ...(preflight && status === 'validated' && row.step === latestStep && {
-      preflightTicket: ticketFor(book, task, row.base, row.step, preflight)
-    }),
+    ...(preflight &&
+      status === 'validated' &&
+      row.step === latestStep && {
+        preflightTicket: ticketFor(book, task, row.base, row.step, preflight)
+      }),
     review: data.review,
     ...(latestStep > row.step && { latestStep }),
     objective: data.objective,
+    ...(data.derivedFrom && { derivedFrom: data.derivedFrom }),
     ...(data.rebasedFrom && { rebasedFrom: data.rebasedFrom }),
     ...(data.reverted && { reverted: data.reverted }),
     ...(data.catchUp && { catchUp: true }),

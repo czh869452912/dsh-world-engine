@@ -188,6 +188,31 @@ export function analysisResponse(request, res) {
           assert.equal(result.goal.phase, 'complete')
           content = '原作复核完毕。'
           break
+        case 14: {
+          const next = messages.findLast((m) => m.role === 'user')
+          const quote = JSON.stringify(next)
+          assert.ok(quote.includes('fromDraft') && quote.includes(original))
+          assert.ok(quote.includes('调查另一个证人'))
+          call = [
+            'world_edit',
+            {
+              fromDraft: original,
+              objective: '调查另一个证人',
+              checkpoint: { next: '去货场问站长' },
+              changes: [{ op: 'claim.put', id: 'station', text: '站长可能听见钟声', status: 'hypothesis' }]
+            }
+          ]
+          break
+        }
+        case 15:
+          assert.equal(result.status, 'blocked')
+          assert.equal(result.derivedFrom.step, 1)
+          assert.equal(result.derivedFrom.checks, 2)
+          assert.equal(result.derivedFrom.objective, '比对两章证词')
+          assert.deepEqual(result.validation.results[0].missing, ['claim:letter'])
+          assert.notEqual(result.draft, original)
+          content = '已另存证人调查稿。'
+          break
         default:
           throw Error('意外的宿主续轮')
       }
@@ -256,6 +281,8 @@ export async function checkAnalysis(page, file) {
   await ledger.getByLabel('陈述范围').selectOption('review')
   await ledger.getByText(/1 条匹配/).waitFor()
   assert.equal(await ledger.locator('.dwStatement').count(), 1)
+  const left = page.getByRole('button', { name: /收起侧边栏|展开／收起左侧栏/ }).first()
+  if (await left.isVisible()) await left.click()
   await page.setViewportSize({ width: 360, height: 850 })
   assert.ok(await ledger.evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
   await page.setViewportSize({ width: 1460, height: 1050 })
@@ -270,6 +297,27 @@ export async function checkAnalysis(page, file) {
     .locator('.dwCheckpoint')
     .getByText(/程序校验未通过/)
     .waitFor()
+  await panel.getByRole('button', { name: '引用第 1 步另起一稿' }).click()
+  await input.getByRole('button', { name: '移除引用' }).waitFor()
+  assert.equal(step, 14, '插入引用不能发消息')
+  await page.keyboard.insertText('调查另一个证人，保留原稿。')
+  await input.press('Enter')
+  await page
+    .getByText(/已另存证人调查稿。|原作复核出错。/)
+    .first()
+    .waitFor()
+  if (failure) throw failure
+  assert.equal(step, 16)
+  await panel.getByRole('button', { name: '调查另一个证人', exact: true }).first().click()
+  const origin = panel.locator('.dwCheckpoint')
+  await origin.getByText(/继承 2 条验收条件/).click()
+  await origin.getByText(/原目标.*比对两章证词/).waitFor()
+  await origin.getByText(/去货场问站长/).waitFor()
+  await panel.locator('.dwTaskReport').screenshot({ path: 'dist/analysis-branch.png' })
+  await page.setViewportSize({ width: 360, height: 850 })
+  await origin.getByText(/继承 2 条验收条件/).click({ trial: true, position: { x: 20, y: 8 } })
+  assert.ok(await origin.evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
+  await panel.locator('.dwTaskReport').screenshot({ path: 'dist/analysis-branch-narrow.png' })
   const db = new Library(file)
   try {
     assert.equal(db.list().length, 0, '不应自动送审或采纳')

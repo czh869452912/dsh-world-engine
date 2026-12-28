@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { checkpoint } from './checkpoints.js'
+import { checkpoint, draftOrigin } from './checkpoints.js'
 import { authorSettings } from './preferenceSchema.js'
 import { evaluate, id } from './schema.js'
 import type { Project } from './model.js'
@@ -40,6 +40,7 @@ export function draftReader(registry: Registry) {
       project: z.unknown(),
       objective: id,
       checkpoint: checkpoint.optional(),
+      derivedFrom: draftOrigin.optional(),
       reverted: count.positive().optional(),
       rebasedFrom: z.object({ task: id, step: count.positive(), base: count }).strict().optional(),
       passed: z.boolean(),

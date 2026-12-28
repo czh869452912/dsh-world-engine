@@ -4,6 +4,15 @@ export function reference(label, body, context, guidance = '') {
   return { label, body, context, guidance }
 }
 
+export function deriveReference({ task, step, objective }) {
+  return reference(
+    '另起一稿',
+    objective + ' · 第 ' + step + ' 步',
+    { fromDraft: task + '@' + step },
+    '先用 world_read({line,base,draft:fromDraft}) 核对选中步骤。按本次要求用 world_edit({line,base,fromDraft,changes}) 另起一稿，勿改原稿。可补充新目标 objective、进度 checkpoint 和新增检查 checks，已有检查会保留。只讨论时不改稿，未经要求不送审。'
+  )
+}
+
 export function followReference(body) {
   return reference(
     '补齐手稿',

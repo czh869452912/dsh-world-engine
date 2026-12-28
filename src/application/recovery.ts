@@ -112,7 +112,11 @@ export function recoverTask(
   // available by id, without accidentally resuming it after compaction.
   const superseded = new Set(all.map((r) => r.supersedes).filter(Boolean))
   const available = all.filter((r) => !superseded.has(r.task))
-  const matching = context && available.filter((r) => r.contextKey === context.key)
+  // Two branches may serve different versions of the same host goal. A
+  // recent note on an older branch cannot move recovery off the live goal.
+  const related = context && available.filter((r) => r.contextKey === context.key)
+  const exact = related?.filter((r) => r.contextObjective === context?.objective)
+  const matching = exact?.length ? exact : related
   const rows =
     task !== undefined || !context
       ? all
@@ -149,6 +153,7 @@ export function recoverTask(
     head: base,
     status: r.status,
     objectiveVersion: digest([r.objective, data.checks]),
+    ...(r.derivedFrom && { derivedFrom: r.derivedFrom }),
     checkpoint: data.checkpoint,
     feedback: r.feedback,
     paused,

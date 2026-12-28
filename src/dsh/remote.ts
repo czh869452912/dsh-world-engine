@@ -685,8 +685,15 @@ export function dispatch(db: Library, input: unknown, returnWorkspace = true) {
         throw Error('这一步还没有对应的影视稿件')
       return { module: work.module, fps: unit.spec?.fps, rows: unit.result.blocks }
     } else if (a.op === 'task') {
+      const result = review(db, book, a.task, a.step, true)
+      const own =
+        result.base === result.head &&
+        !result.followPause &&
+        !result.validation.journey?.hold &&
+        db.sessionTasks(book, session, a.task, a.step).length > 0
       return {
-        ...review(db, book, a.task, a.step, true),
+        ...result,
+        ...(own && { canDerive: true }),
         history: db.taskHistory(book, a.task, a.step)
       }
     } else if (a.op === 'taskSubmit') {

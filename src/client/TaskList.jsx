@@ -6,6 +6,7 @@ import { awaitingScenes } from './progress.js'
 import { Movement } from './Movement.jsx'
 import { Claims } from './Claims.jsx'
 import { CheckResults } from './CheckResults.jsx'
+import { deriveReference } from './composer.js'
 import { usePageState } from './usePagePosition.js'
 
 const labels = {
@@ -117,11 +118,22 @@ function FilmPreview({ frame, action }) {
 }
 
 function Checkpoint({ frame }) {
-  const { checkpoint: notes, validation, rebasedFrom } = frame
+  const { checkpoint: notes, validation, rebasedFrom, derivedFrom } = frame
   const proof = validation.receipt
-  if (!notes && !rebasedFrom && !validation.claims && !validation.results.length) return null
+  if (!notes && !rebasedFrom && !derivedFrom && !validation.claims && !validation.results.length) return null
   return (
     <div className="dwCheckpoint">
+      {derivedFrom && (
+        <details>
+          <summary>
+            原稿第 {derivedFrom.step} 步 · 继承 {derivedFrom.checks} 条验收条件
+          </summary>
+          <div>原目标　{derivedFrom.objective}</div>
+          <small>
+            来源　{derivedFrom.base ? 'v' + derivedFrom.base : '首稿'} · {derivedFrom.task}@{derivedFrom.step}
+          </small>
+        </details>
+      )}
       {rebasedFrom && (
         <small>
           从 v{rebasedFrom.base} 第 {rebasedFrom.step} 步迁入
@@ -151,7 +163,7 @@ function Checkpoint({ frame }) {
   )
 }
 
-function Replay({ report, action, children }) {
+function Replay({ report, action, ask, fail, children }) {
   const [frame, show] = useState(report)
   const [playing, play] = useState(false)
   const [loading, load] = useState(false)
@@ -264,6 +276,22 @@ function Replay({ report, action, children }) {
         </>
       )}
       <React.Fragment key={frame.step}>
+        {frame.canDerive && ask && (
+          <button
+            disabled={loading}
+            title="把选中步骤引用到主对话，补充新要求后再发送。原稿和原验收条件都会保留。"
+            onClick={async () => {
+              stop()
+              try {
+                await ask(deriveReference(frame))
+              } catch (error) {
+                fail(String(error))
+              }
+            }}
+          >
+            引用第 {frame.step} 步另起一稿
+          </button>
+        )}
         <Checkpoint frame={frame} />
         <CheckResults items={frame.validation.results.filter((v) => v.check.kind !== 'work.delivery')} />
         {frame.hasClaims && <Claims task={frame.task} step={frame.step} action={action} />}
@@ -369,7 +397,7 @@ export function TaskList({ tasks, base, ask, action, inspect, fail, initial, mem
         >
           <option value="all">全部任务</option>
           <option value="current">处理中</option>
-          <option value="tracked">有进度笔记</option>
+          <option value="tracked">已跟踪任务</option>
           <option value="past">历史记录</option>
         </select>
       </div>
@@ -438,7 +466,7 @@ export function TaskList({ tasks, base, ask, action, inspect, fail, initial, mem
             )}
             {active && (
               <div className="dwTaskReport">
-                <Replay key={report.step + report.status} {...{ report, action }}>
+                <Replay key={report.step + report.status} {...{ report, action, ask, fail }}>
                   {!!report.validation.stale.length && <p>失效正文 · {report.validation.stale.join('、')}</p>}
                   <DraftActions key={t.task + t.step} {...{ report, ask, action, inspect, fail }} />
                 </Replay>

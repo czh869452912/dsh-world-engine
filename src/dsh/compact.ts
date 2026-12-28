@@ -1218,6 +1218,10 @@ export function registerCompact(
         base: num,
         line: str,
         draft: { ...str, description: '仅修订时原样传回上次返回的 draft。新建请省略。' },
+        fromDraft: {
+          ...str,
+          description: '可从本会话当前基线的任一步另起一稿。传原步骤引用，省略 draft。保留原稿与原验收，可另给 objective、追加 checks 并直接修改。'
+        },
         ...(sessions && {
           title: {
             ...str,
@@ -1311,6 +1315,7 @@ export function registerCompact(
           line,
           base,
           draft,
+          fromDraft,
           objective,
           rebase,
           revert,
@@ -1330,6 +1335,11 @@ export function registerCompact(
         },
         exec
       ) {
+        if (
+          fromDraft !== undefined &&
+          (!fromDraft || draft !== undefined || rebase || revert !== undefined || writeView || resume || !exec.agent?.session.id)
+        )
+          throw Error('fromDraft 仅用于从指定步骤另起一稿。请省略 draft、rebase、revert、resume 与 writeView。')
         if (choices !== undefined && !rebase && revert === undefined) throw Error('choices 仅用于迁移或撤销冲突')
         if (rebase || revert !== undefined) {
           const session = exec.agent?.session.id
@@ -1427,7 +1437,8 @@ export function registerCompact(
             if (existing && (existing.base !== head.base + 1 || existing.step > 1))
               throw Error('任务已继续或基线已更新。用 world_read({task:"' + task + '"}) 找回最新进度。')
           }
-          const project = draft ? source(book, draft, base).view.project : head.project
+          const seed = draft ?? fromDraft
+          const project = seed ? source(book, seed, base).view.project : head.project
           const operations = normalizeRecords(
             scriptEnabled() ? scriptChanges(changes, project) : changes,
             project
@@ -1484,7 +1495,7 @@ export function registerCompact(
           })
           let report
           try {
-            const goal = sessions && checkpoint ? hostGoal(ctx, exec.agent) : undefined
+            const goal = sessions && (checkpoint || fromDraft) ? hostGoal(ctx, exec.agent) : undefined
             report = editTask(
               db,
               book,
@@ -1492,15 +1503,16 @@ export function registerCompact(
                 base: head.base + 1,
                 task,
                 step,
+                fromDraft: fromDraft ? decode(fromDraft) : undefined,
                 // Session models often repeat the latest subgoal. The saved objective and checks stay immutable.
-                objective: draft
-                  ? sessions
-                    ? undefined
-                    : objective
-                  : (objective ??
-                    (catchUp
-                      ? '补齐所选视角手稿'
-                      : (milestones?.at(-1) ?? draftObjective(operations, writes.length > 0)))),
+                objective: draft && sessions
+                  ? undefined
+                  : seed
+                    ? objective
+                    : (objective ??
+                      (catchUp
+                        ? '补齐所选视角手稿'
+                        : (milestones?.at(-1) ?? draftObjective(operations, writes.length > 0)))),
                 checks: criteria,
                 checkpoint,
                 milestones,
@@ -1530,7 +1542,7 @@ export function registerCompact(
           )
         }
         const session = unbound(exec.agent?.session.id)
-        if (session && !draft && line === undefined && (base === undefined || base === 0))
+        if (session && !draft && !fromDraft && line === undefined && (base === undefined || base === 0))
           return db.startDraft(session, title ?? '未命名故事', save)
         const book = resolve(exec)
         if (title !== undefined && title.trim() !== current(book).project.world)
