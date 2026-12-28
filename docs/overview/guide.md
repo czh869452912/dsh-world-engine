@@ -2,6 +2,9 @@
 
 [回到项目首页](../../README.md)
 
+- [作品解析、时间线、推测与反证](../reference/reconstruction.md)
+- [长任务、检查点、引文与交付条件](../reference/long-tasks.md)
+- [工作分支、版本回退、跨机同步与审阅](../reference/world-git.md)
 - [世界工作台导览、关系沙盘与功能索引](workbench.md)
 - [在 DSH Go 里选书、创作、阅读与审稿](dsh-go.md)
 - [导入和导出整个世界，换机后继续写作](native.md#导入和导出工程)
