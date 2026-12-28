@@ -28,6 +28,8 @@ import { sceneReview, ticketFor, reviewNotes, type ReviewNotes, type ReviewInput
 import { sceneCueIssues } from '../project/sceneChecks.js'
 import { digest } from '../project/digest.js'
 import { checkpoint, type Checkpoint } from '../project/checkpoints.js'
+import { mergeProjects, type Resolutions } from '../project/merge.js'
+import { entityBlockers } from '../project/removal.js'
 import { unitById } from '../project/script.js'
 
 const edit = (db: Library) =>
@@ -77,6 +79,7 @@ export function viewProof(u: Unit, revisions: Map<string, string>) {
   return digest([u.version, u.result, u.result?.pages?.map((id) => revisions.get(id))])
 }
 type Draft = {
+  rebasedFrom?: { task: string; step: number; base: number }
   checkpoint?: Checkpoint
   settings?: AuthorSettings
   viewWrites?: ViewWrite[]
@@ -391,6 +394,7 @@ export function editTask(
     viewWrites = next
   }
   const data: Draft = {
+    rebasedFrom: old?.rebasedFrom,
     checkpoint: args.checkpoint ? { ...old?.checkpoint, ...args.checkpoint } : old?.checkpoint,
     viewWrites,
     auto,
@@ -425,6 +429,102 @@ export function editTask(
     current: view,
     validation: test
   })
+}
+// Restore content, never the previous review decision or preflight ticket.
+export function restoreWorkingDraft(
+  db: Library,
+  book: string,
+  session: string,
+  data: Draft,
+  task: string = randomUUID(),
+  expected?: string
+) {
+  const head = db.workingHead(book)
+  if (!head || db.bound(session) !== book || (expected !== undefined && head.request !== expected))
+    throw Error('工作副本已切换')
+  const view = evaluate(data.project, db.registry)
+  const settings = taskSettings(data, head.through)
+  if (data.preserveHistory) {
+    protectPast(head, view, settings)
+    if (settings?.follow) protectVolumes(head, view)
+  }
+  const available = new Set(view.project.entities?.map((e) => e.kind + ':' + e.id))
+  const removed = new Set(
+    head.project.entities?.map((e) => e.kind + ':' + e.id).filter((ref) => !available.has(ref))
+  )
+  if (removed.size) {
+    const issue = entityBlockers(view.project, removed, db.registry, head.project)[0]
+    if (issue) throw Error('工作稿将删除仍被引用的对象 ' + issue.ref + ' · ' + issue.source)
+  }
+  const test = validTask(db, head, view, data.checks, data.requireScene, settings, data.journey, data.catchUp)
+  const next: Draft = {
+    ...data,
+    session,
+    project: view.project,
+    passed: test.ok,
+    operations: [],
+    input: '',
+    review: undefined,
+    pause: undefined,
+    confirmed: undefined,
+    suggestions: undefined,
+    removed: undefined
+  }
+  db.saveStep(book, task, head.base + 1, 1, next)
+  return task
+}
+export function rebaseDraft(
+  db: Library,
+  book: string,
+  session: string,
+  task: string,
+  step: number,
+  base: number,
+  choices: Resolutions = {}
+) {
+  const { row, data } = load(db, book, task)
+  const head = db.workingHead(book)
+  if (
+    !head ||
+    db.bound(session) !== book ||
+    row.step !== step ||
+    head.base + 1 !== base ||
+    data.session !== session
+  )
+    throw Error('请在原会话中核对最新草稿、世界线和基线后再迁移。')
+  if (row.proposal && db.read(row.proposal).status !== 'rejected')
+    throw Error('已采纳或待审的稿件不能迁移。待审稿请先由作者退回。')
+  if (row.base >= base) throw Error('草稿已在当前版本上，请直接传 draft 修改。')
+  const old = db.baseline({ book, base: row.base })
+  const merged = mergeProjects(old.project, head.project, data.project, choices)
+  if (merged.unresolved)
+    return {
+      status: 'conflict' as const,
+      base,
+      conflicts: merged.conflicts.filter((r) => !r.choice).slice(0, 12),
+      total: merged.unresolved,
+      next: 'local 保留当前正史，incoming 采用原稿。按 key 指定 choices 后再用同一 draft 与 base 迁移。原稿未变。'
+    }
+  const newId = digest([book, task, step, base, head.request, merged.project])
+  if (!db.taskState(book, newId)) {
+    const existing = new Set(merged.project.entities?.map((e) => e.kind + ':' + e.id))
+    const removed = new Set(
+      old.project.entities?.map((e) => e.kind + ':' + e.id).filter((ref) => !existing.has(ref))
+    )
+    if (removed.size) {
+      const issue = entityBlockers(merged.project, removed, db.registry, old.project)[0]
+      if (issue) throw Error('合并后对象仍被引用 ' + issue.ref + ' · ' + issue.source)
+    }
+    restoreWorkingDraft(
+      db,
+      book,
+      session,
+      { ...data, project: merged.project, rebasedFrom: { task, step, base: row.base } },
+      newId,
+      head.request
+    )
+  }
+  return review(db, book, newId)
 }
 export function savedStep(db: Library, book: string, task: string, step: number) {
   const { data } = load(db, book, task, step)
@@ -700,6 +800,7 @@ function reviewStep(
     review: data.review,
     ...(latestStep > row.step && { latestStep }),
     objective: data.objective,
+    ...(data.rebasedFrom && { rebasedFrom: data.rebasedFrom }),
     ...(data.catchUp && { catchUp: true }),
     ...(data.followPause && { followPause: data.followPause }),
     ...(data.requireScene && { requireScene: true }),

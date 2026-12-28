@@ -242,6 +242,9 @@ function OpenBranch({ catalog, call, work, run, busy }) {
                   {preview.events} 件事 · {preview.entities} 份档案 · {preview.claims} 条陈述 ·{' '}
                   {preview.passages} 段正文 · {preview.assets} 份素材
                 </small>
+                {preview.draft && (
+                  <p>另含未采纳草稿「{preview.draft}」。只恢复工作进度，不会自动继续或采纳。</p>
+                )}
               </section>
               <label>
                 本机书架名称
@@ -280,6 +283,7 @@ function OpenBranch({ catalog, call, work, run, busy }) {
 }
 
 function ManageBranches({ state: s, work, call, refresh, inspect, busy }) {
+  const [draft, carry] = useState('')
   const [message, describe] = useState('')
   const [name, setName] = useState('')
   const [source, select] = useState('')
@@ -321,7 +325,13 @@ function ManageBranches({ state: s, work, call, refresh, inspect, busy }) {
     })
   const fork = () =>
     work(async () => {
-      const result = await call('fork', { name: name.trim() })
+      const selected = s.drafts?.find((d) => d.task + '@' + d.step === draft)
+      if (draft && !selected) throw Error('草稿已变化，请重新选择')
+      const result = await call('fork', {
+        name: name.trim(),
+        draft: selected && { task: selected.task, step: selected.step }
+      })
+      carry('')
       reset()
       setName('')
       await refresh()
@@ -378,6 +388,29 @@ function ManageBranches({ state: s, work, call, refresh, inspect, busy }) {
           {!report && (
             <section>
               <h4>从当前正式版本新建分支</h4>
+              {!!s.drafts?.length && (
+                <label>
+                  可携带一份本会话的在写稿
+                  <select
+                    aria-label="携带草稿"
+                    disabled={busy}
+                    value={draft}
+                    onChange={(e) => carry(e.target.value)}
+                  >
+                    <option value="">只保存已采纳版本</option>
+                    {s.drafts.map((d) => (
+                      <option key={d.task} value={d.task + '@' + d.step}>
+                        {d.objective} · 第 {d.step} 步
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {draft && (
+                <p className="dwWarnings">
+                  草稿、目标、证据和待办将保留在 Git 历史中。请只在可信的私有仓库中共享。
+                </p>
+              )}
               <div className="dwBranchLine">
                 <input
                   aria-label="新工作分支名"

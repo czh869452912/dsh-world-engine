@@ -34,6 +34,7 @@ export function draftReader(registry: Registry) {
       project: z.unknown(),
       objective: id,
       checkpoint: checkpoint.optional(),
+      rebasedFrom: z.object({ task: id, step: count.positive(), base: count }).strict().optional(),
       passed: z.boolean(),
       checks: z.array(registry.parser('kind')),
       // The original commands are audit data. Never execute them on import.

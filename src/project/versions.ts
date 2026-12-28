@@ -3,6 +3,8 @@ import type { DatabaseSync } from 'node:sqlite'
 import { dirname, resolve } from 'node:path'
 import { GitRepository, branchName, branchRef, oid } from './gitRepository.js'
 import { readSnapshot, snapshotFiles, type Snapshot } from './gitSnapshot.js'
+import { captureTask, type DraftSelection } from './portableTask.js'
+import { restoreWorkingDraft } from '../application/tasks.js'
 import { reviewMerge } from './versionReview.js'
 import { digest } from './digest.js'
 import { gateVersion } from './gates.js'
@@ -133,6 +135,10 @@ export class WorldVersions {
       ...link,
       directory: repo.directory,
       branches,
+      drafts: this.db
+        .sessionTasks(book, session)
+        .filter((d) => d.base === head.base + 1 && (!d.proposal || d.status === 'rejected'))
+        .map(({ task, step, objective }) => ({ task, step, objective })),
       tip,
       advanced: tip !== link.cursor,
       dirty: request !== link.saved,
@@ -142,13 +148,14 @@ export class WorldVersions {
   inspect(repository: string, branch: string, commit: string) {
     const repo = new GitRepository(this.location(), repository)
     if (repo.tip(branch) !== oid.parse(commit)) throw Error('所选分支已变化，请重新载入')
-    const { view } = readSnapshot(this.db, repo, commit)
+    const { view, draft } = readSnapshot(this.db, repo, commit)
     const p = view.project
     return {
       repository,
       branch,
       commit,
       title: p.world,
+      draft: draft?.objective,
       storyline: p.branch,
       through: view.through,
       events: view.events.length,
@@ -172,23 +179,30 @@ export class WorldVersions {
       const head = this.db.head(book)!
       if (replayDigest(head) !== replayDigest(source.view)) throw Error('分支重放结果不一致')
       this.addMedia(book, source, head)
+      if (source.draft) {
+        this.addMedia(book, source, { ...source.view, project: source.draft.project })
+        restoreWorkingDraft(this.db, book, session, { ...source.draft, session })
+      }
       this.sql.prepare('INSERT INTO world_titles(root,title) VALUES(?,?)').run(book, name)
       this.bind(book, repo, branch, commit, head.request)
       this.db.record(book, session, '打开工作分支', undefined, head.request, 0)
       return book
     })
   }
-  fork(session: string, book: string, request: string, name: string) {
+  fork(session: string, book: string, request: string, name: string, selection?: DraftSelection) {
     const head = this.head(session, book, request)
     const link = this.ready(book)
     const branch = branchName.parse(name)
     const repo = new GitRepository(this.location(), link.repository)
     if (repo.tip(branch)) throw Error('工作分支已存在')
+    const task = selection && captureTask(this.db, book, session, head, selection)
     const commit =
-      link.saved === request
+      !task && link.saved === request && !readSnapshot(this.db, repo, link.cursor, false).draft
         ? link.cursor
-        : repo.commit(snapshotFiles(this.db, book, repo, head), [link.cursor], '建立工作分支 ' + branch)
+        : repo.commit(snapshotFiles(this.db, book, repo, head, task), [link.cursor], '建立工作分支 ' + branch)
     this.head(session, book, request)
+    if (selection && digest(captureTask(this.db, book, session, head, selection)) !== digest(task))
+      throw Error('草稿已更新，请重新选择要携带的版本')
     repo.update(branch, commit)
     return { branch, commit }
   }
@@ -265,6 +279,8 @@ export class WorldVersions {
     const ancestor = repo.common(link.cursor, incoming)
     const base = readSnapshot(this.db, repo, ancestor, false)
     const snapshot = readSnapshot(this.db, repo, incoming)
+    if (snapshot.draft)
+      throw Error('来源包含尚未采纳的工作稿，请先在新会话打开该分支，修订、采纳后保存正式版本')
     const result = reviewMerge(this.db, base.view, head, snapshot.view, args.choices)
     const identity = {
       book,

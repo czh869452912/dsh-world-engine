@@ -5,6 +5,7 @@ import { scriptChanges } from './editInput.js'
 import { trackJourney } from './persistence.js'
 import { authorBrief, deliverySummary } from '../application/brief.js'
 import { recoverTask, taskDirectory } from '../application/recovery.js'
+import { rebaseDraft } from '../application/tasks.js'
 import {
   checkScriptInput,
   draftObjective,
@@ -219,7 +220,8 @@ function receipt(
             (r.validation.production?.length
               ? '用 world_read({script:true,beat,draft}) 查步骤和版本。若仅调整幕后信息，请作者在任务中复核原稿。'
               : ''),
-          stale: '正史已更新。用 world_read({since:base}) 核对后另建草稿。'
+          stale:
+            '正史已更新。用 world_query({since:旧基线}) 核对后，world_edit({draft,base:当前版本,rebase:true,changes:[]}) 可迁移至新稿。'
         } as Record<string, string>
       )[r.status] ?? legacyNext)
   // Setting edits need no list of possible offstage events. After successful
@@ -1176,6 +1178,16 @@ export function registerCompact(
           }
         }),
         objective: { ...str, description: '仅首步填写本轮目标，后续沿用。' },
+        rebase: {
+          type: 'boolean',
+          description:
+            '旧稿过期时用 draft、当前 base、rebase:true 和 changes:[] 三方合并至新稿。保留原验收条件。'
+        },
+        choices: {
+          type: 'object',
+          additionalProperties: true,
+          description: '迁移冲突的 key 对应 local（当前正史）或 incoming（原草稿）。'
+        },
         key: {
           ...str,
           description: '可选。首次新建长任务指定本会话内唯一的重试键。完全相同的请求重复提交不会另建草稿。'
@@ -1249,6 +1261,8 @@ export function registerCompact(
           base,
           draft,
           objective,
+          rebase,
+          choices,
           key,
           checkpoint,
           checks,
@@ -1264,6 +1278,44 @@ export function registerCompact(
         },
         exec
       ) {
+        if (choices !== undefined && !rebase) throw Error('choices 仅用于迁移冲突')
+        if (rebase) {
+          const session = exec.agent?.session.id
+          if (
+            !draft ||
+            base === undefined ||
+            !session ||
+            changes.length ||
+            title ||
+            objective ||
+            checkpoint ||
+            checks ||
+            key ||
+            milestones ||
+            reached ||
+            hold ||
+            resume ||
+            catchUp ||
+            chapter ||
+            unheard ||
+            writeView
+          )
+            throw Error('迁移需要原 draft、当前 base、rebase:true、changes:[] 和可选的 choices。')
+          const book = resolve(exec)
+          if (line !== undefined && line !== book) throw Error('请重新核对世界线')
+          const { task, step } = decode(draft)
+          const result = rebaseDraft(
+            db,
+            book,
+            session,
+            task,
+            step,
+            base,
+            z.record(z.string().regex(/^[0-9a-f]{64}$/), z.enum(['local', 'incoming'])).parse(choices ?? {})
+          )
+          if ('conflicts' in result) return JSON.stringify({ ...result, draft })
+          return receipt(result, 'edit')
+        }
         if (key !== undefined && (draft || !exec.agent?.session.id || !key.trim() || key.length > 200))
           throw Error('key 仅用于当前会话首步新建任务，修订请使用 draft。')
         if (unheard !== undefined && !writeView) throw Error('unheard 仅用于独立视角写稿。')
@@ -1350,7 +1402,8 @@ export function registerCompact(
                 }
               : change
           })
-          if (scriptEnabled()) checkScriptInput(operations, project, db.writingMode(exec.agent?.session.id) === 'analysis')
+          if (scriptEnabled())
+            checkScriptInput(operations, project, db.writingMode(exec.agent?.session.id) === 'analysis')
           const writes = operations.flatMap((op) => {
             if (op.op === 'passage.write') return [op.id]
             if (op.op === 'chapter.append' && Array.isArray(op.paragraphs))

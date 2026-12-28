@@ -96,7 +96,7 @@ export function recoverTask(db: Library, book: string, session: string, base: nu
     },
     next:
       r.status === 'stale'
-        ? '基线已变化。先用 world_query({since:旧版本}) 比较，保留原稿。'
+        ? '基线已变化。核对差异后用 world_edit({draft,base:head,rebase:true,changes:[]}) 迁移至新稿。原稿保留。'
         : paused
           ? '已暂停，等待作者要求继续。'
           : r.status === 'validated'

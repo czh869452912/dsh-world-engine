@@ -3,6 +3,7 @@ import { ArchiveMedia } from './archive.js'
 import { replayDigest } from './archiveExport.js'
 import { digest } from './digest.js'
 import { gateVersion } from './gates.js'
+import { decodeTask, type Handoff } from './portableTask.js'
 import { localUri, mediaLimit } from './media.js'
 import { evaluate, type Project } from './schema.js'
 import { repositoryId, type GitRepository } from './gitRepository.js'
@@ -18,11 +19,12 @@ const manifest = z
     digest: sha,
     replay: sha,
     project: z.unknown(),
+    draft: sha.optional(),
     media: z.array(z.object({ hash: sha, mime: z.string().max(96) }).strict()).max(256)
   })
   .strict()
 type Media = { mime: string; data: Buffer }
-export type Snapshot = { view: View; media: Map<string, Media> }
+export type Snapshot = { view: View; media: Map<string, Media>; draft?: ReturnType<typeof decodeTask> }
 const limit = 128 * 1024 * 1024
 
 function referenced(p: Project) {
@@ -45,13 +47,19 @@ function referenced(p: Project) {
   return hashes
 }
 
-export function snapshotFiles(db: Library, book: string, repo: GitRepository, view: View) {
+export function snapshotFiles(db: Library, book: string, repo: GitRepository, view: View, draft?: Handoff) {
   const files = new Map<string, Buffer>()
   const verify = new ArchiveMedia()
   const media = []
   verify.reference(view.project)
+  const wanted = referenced(view.project)
+  if (draft) {
+    verify.reference(draft.data.project)
+    for (const hash of referenced(draft.data.project)) wanted.add(hash)
+    files.set('draft.json', Buffer.from(JSON.stringify(draft, null, 2) + '\n'))
+  }
   let bytes = 0
-  for (const hash of [...referenced(view.project)].sort()) {
+  for (const hash of [...wanted].sort()) {
     const row = db.media(book, hash)
     if (!row) throw Error('工程中缺失素材 ' + hash)
     const data = Buffer.from(row.content)
@@ -69,6 +77,7 @@ export function snapshotFiles(db: Library, book: string, repo: GitRepository, vi
     digest: digest(view.project),
     replay: replayDigest(view),
     project: view.project,
+    draft: draft && digest(draft),
     media
   })
   files.set('world.json', Buffer.from(JSON.stringify(data, null, 2) + '\n'))
@@ -83,10 +92,18 @@ export function readSnapshot(db: Library, repo: GitRepository, commit: string, l
   if (digest(view.project) !== data.digest || replayDigest(view) !== data.replay)
     throw Error('版本内容或重放结果与清单不符，无法打开')
   const wanted = referenced(view.project)
+  let draft: Snapshot['draft']
+  if (data.draft) {
+    const packet = JSON.parse(repo.blob(commit, 'draft.json').toString('utf8'))
+    if (digest(packet) !== data.draft) throw Error('工作稿与清单不一致')
+    draft = decodeTask(db, view.project, packet)
+    for (const hash of referenced(draft.project)) wanted.add(hash)
+  }
   const media = new Map<string, Media>()
   if (loadMedia) {
     const verify = new ArchiveMedia()
     verify.reference(view.project)
+    if (draft) verify.reference(draft.project)
     let bytes = 0
     for (const { hash, mime } of data.media) {
       if (!wanted.has(hash)) throw Error('版本包含未引用的素材')
@@ -98,5 +115,5 @@ export function readSnapshot(db: Library, repo: GitRepository, commit: string, l
     }
     verify.check()
   }
-  return { view, media }
+  return { view, media, draft }
 }

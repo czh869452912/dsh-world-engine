@@ -28,7 +28,7 @@ const zero = '0'.repeat(40)
 const maxBlob = 64 * 1024 * 1024
 const refName = (name: string) => 'refs/heads/' + branchName.parse(name)
 const fileName = (name: string) => {
-  if (!/^(world\.json|[0-9a-f]{64}\.media)$/.test(name)) throw Error('版本文件名无效')
+  if (!/^(world\.json|draft\.json|[0-9a-f]{64}\.media)$/.test(name)) throw Error('版本文件名无效')
   return name
 }
 export type Branch = { name: string; commit: string }

@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { id } from '../project/model.js'
+import { draftSelection } from '../project/portableTask.js'
 import { oid, branchName, branchRef, repositoryId } from '../project/gitRepository.js'
 import type { Library } from '../project/store.js'
 
@@ -20,7 +21,9 @@ export const versionAction = z
       z.object({ kind: z.literal('inspect'), ...selection }).strict(),
       z.object({ kind: z.literal('status'), ...target }).strict(),
       z.object({ kind: z.literal('save'), ...target, message: id.optional() }).strict(),
-      z.object({ kind: z.literal('fork'), ...target, name: branchName }).strict(),
+      z
+        .object({ kind: z.literal('fork'), ...target, name: branchName, draft: draftSelection.optional() })
+        .strict(),
       z.object({ kind: z.literal('compare'), ...candidate }).strict(),
       z.object({ kind: z.literal('propose'), ...candidate, proof: sha }).strict()
     ])
@@ -50,7 +53,7 @@ export function versions(db: Library, session: string, a: z.infer<typeof version
     case 'save':
       return api.save(session, a.book, a.request, a.message)
     case 'fork':
-      return api.fork(session, a.book, a.request, a.name)
+      return api.fork(session, a.book, a.request, a.name, a.draft)
     case 'compare':
       return api.preview(session, a.book, a)
     case 'propose':
