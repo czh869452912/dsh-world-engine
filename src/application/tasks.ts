@@ -28,6 +28,7 @@ import { sceneReview, ticketFor, reviewNotes, type ReviewNotes, type ReviewInput
 import { sceneCueIssues } from '../project/sceneChecks.js'
 import { digest } from '../project/digest.js'
 import { checkpoint, type Checkpoint } from '../project/checkpoints.js'
+import type { TaskContext } from '../project/taskRows.js'
 import { changedGates } from '../project/anchors.js'
 import { entityBlockers } from '../project/removal.js'
 import { unitById } from '../project/script.js'
@@ -259,10 +260,11 @@ export function editTask(
   book: string,
   input: unknown,
   automatic = false,
-  session?: string,
+  caller?: string | { id: string; context?: TaskContext },
   writer?: WriterSuggestions,
   written?: Omit<ViewWrite, 'proof'>
 ) {
+  const session = typeof caller === 'string' ? caller : caller?.id
   const args = edit(db).parse(input)
   const { task, step, base, operations } = args
   const head = db.workingHead(book)
@@ -421,7 +423,8 @@ export function editTask(
     passed: test.ok,
     input: encoded
   }
-  db.saveStep(book, task, base, step + 1, data)
+  const context = typeof caller === 'object' && args.checkpoint ? caller.context : undefined
+  db.saveStep(book, task, base, step + 1, data, context)
   // The saved step already has a parsed project and a complete validation.
   // Only this synchronous response may reuse it. Later reads and submission
   // validate the stored step again against its original accepted revision.

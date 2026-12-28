@@ -5,6 +5,7 @@ import { scriptChanges } from './editInput.js'
 import { trackJourney } from './persistence.js'
 import { authorBrief, deliverySummary } from '../application/brief.js'
 import { recoverTask, taskDirectory } from '../application/recovery.js'
+import { hostGoal } from './goal.js'
 import { rebaseDraft, revertRevision } from '../application/revisions.js'
 import {
   checkScriptInput,
@@ -484,7 +485,7 @@ export function registerCompact(
     defineTool({
       name: 'world_read',
       description:
-        '压缩或中断后用 resume:true 恢复最新跟踪任务，tasks:true 分页查本会话所有任务，task 传稳定任务号取最新步骤。' +
+        '压缩或中断后用 resume:true 优先恢复当前目标的检查点，context 变化请核对 get_goal。tasks:true 分页查本会话所有任务，task 传稳定任务号取最新步骤。' +
         '先用空参读当前版本、剧本、作品和 drafts。需要复核详情时用 draft 和 preflight:true。script:true 按时间读剧本，可加 thread、query、offset、draft。精读用 beat 和可选 step，原段按 event，补建按 coverage。引用带 line、base 核对版本。draft 查稿件与审阅反馈。scene:{unit,work?} 取作者侧本场写稿预览，可带 draft。' +
         'threads:true 查故事线。actor 用人物 ID 或唯一全名查最近所知，可带 at、draft。人物、版本比较和回看可传 limit(1–20)，续读 offset=nextOffset，沿用原参数；当前版本另带 base。selected:true 读旧选段。passage 读原段。focus、sketch 分别单独读星图或草图引用。查作者原稿用 scene 加 manuscript:true，可传 shot 镜号或 offset。' +
         '按 refs 数组读对象，另用 related 数组查生效关系，每次 1–8 个引用，可加 kind、labels、direction、fields、followKinds、query、limit、offset、at、draft。unlinked:true 查孤立档案。removal 或 removals 查删除影响。场次撤销先传 scene 加 removal:"plan"、"unbind" 或 "result"。' +
@@ -580,11 +581,17 @@ export function registerCompact(
           if (!session) throw Error('任务恢复需要当前会话')
           const book = resolve(exec)
           const head = current(book, base).base + 1
-          return JSON.stringify(
+          const goal = sessions ? hostGoal(ctx, exec.agent) : undefined
+          const result =
             intent === 'tasks'
-              ? taskDirectory(db, book, session, head, args.query, offset, limit)
-              : recoverTask(db, book, session, head, args.task)
-          )
+              ? taskDirectory(db, book, session, head, args.query, offset, limit, goal?.stamp)
+              : recoverTask(db, book, session, head, args.task, goal?.stamp)
+          const stopped = goal && (goal.current.phase !== 'active' || goal.current.activation !== 'armed')
+          return JSON.stringify({
+            ...result,
+            hostGoal: goal?.current,
+            ...(stopped && { next: '宿主目标暂停、遇阻或尚未激活。仅核对进度，等待作者指示。' })
+          })
         }
         if (
           !fresh &&
@@ -1467,6 +1474,7 @@ export function registerCompact(
           })
           let report
           try {
+            const goal = sessions && checkpoint ? hostGoal(ctx, exec.agent) : undefined
             report = editTask(
               db,
               book,
@@ -1493,7 +1501,9 @@ export function registerCompact(
                 operations
               },
               true,
-              exec.agent?.session.id
+              goal?.current.phase === 'active' && goal.current.activation === 'armed' && exec.agent
+                ? { id: exec.agent.session.id, context: goal.stamp }
+                : exec.agent?.session.id
             )
           } catch (error) {
             throw editError(error, draft, operations)

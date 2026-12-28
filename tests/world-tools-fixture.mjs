@@ -3,12 +3,12 @@ import { registerCompact } from '../dist/dsh/compact.js'
 import { binding } from '../dist/dsh/binding.js'
 import { checked } from './preflight-fixture.mjs'
 
-export function authorTools(t, project, session = 'author', db = new Library(':memory:')) {
+export function authorTools(t, project, session = 'author', db = new Library(':memory:'), services = {}) {
   if (t) t.after(() => db.close())
   if (project) db.createBound(session, project)
   const tools = new Map()
   registerCompact(
-    { tools: { register: (tool) => tools.set(tool.name, tool) } },
+    { tools: { register: (tool) => tools.set(tool.name, tool) }, get: (name) => services[name] },
     db,
     (exec) => binding(db, exec.agent.session.id),
     true

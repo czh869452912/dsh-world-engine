@@ -11,7 +11,7 @@ import { sceneCueIssues } from './sceneChecks.js'
 import { viewCards } from './preferences.js'
 import { pinSettings } from './settingGrants.js'
 import { digest } from './digest.js'
-import { insertStep, type TaskSummary } from './taskRows.js'
+import { insertStep, type TaskContext, type TaskSummary } from './taskRows.js'
 import { expandDraft } from './draftStorage.js'
 import { exportArchive } from './archiveExport.js'
 import { restoreArchive } from './archiveRestore.js'
@@ -571,6 +571,9 @@ export class Library {
         `
       SELECT t.task,t.step,t.base,t.proposal,e.status,
         json_extract(c.meta,'$.tracked') tracked,
+        json_extract(c.meta,'$.context.key') contextKey,
+        json_extract(c.meta,'$.context.objective') contextObjective,
+        json_extract(c.meta,'$.context.revision') contextRevision,
         json_extract(COALESCE(c.meta,t.payload),'$.rebasedFrom.task') supersedes,
         json_extract(COALESCE(c.meta,t.payload),'$.objective') objective,
         json_extract(COALESCE(c.meta,t.payload),'$.passed') passed,
@@ -588,6 +591,9 @@ export class Library {
       base: number
       latest: number
       tracked: number | null
+      contextKey: string | null
+      contextObjective: string | null
+      contextRevision: number | null
       supersedes: string | null
       objective: string
       passed: number
@@ -606,14 +612,21 @@ export class Library {
       .all(book, task, step)
       .reverse()
   }
-  saveStep<T extends TaskSummary | string>(book: string, task: string, base: number, step: number, data: T) {
+  saveStep<T extends TaskSummary | string>(
+    book: string,
+    task: string,
+    base: number,
+    step: number,
+    data: T,
+    context?: TaskContext
+  ) {
     return this.tx(() => {
       const prior = this.taskState(book, task)
       if (this.currentRevision(book) !== base || (prior?.step ?? 0) !== step - 1)
         throw Error('版本已更新，请重新查询任务')
       if (prior?.proposal && this.read(String(prior.proposal)).status !== 'rejected')
         throw Error('任务已送审')
-      insertStep(this.db, book, task, base, step, data)
+      insertStep(this.db, book, task, base, step, data, null, context)
     })
   }
   reviewNotes(request: string) {

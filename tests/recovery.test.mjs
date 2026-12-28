@@ -9,6 +9,56 @@ import { blank } from '../dist/project/schema.js'
 import { authorTools } from './world-tools-fixture.mjs'
 import { dispatch } from '../dist/dsh/remote.js'
 
+test('session recovery matches the live objective after compaction, warns on changes and never borrows another goal', async (t) => {
+  let goal = {
+    id: 'goal-one',
+    objective: 'private first objective',
+    revision: 1,
+    phase: 'active',
+    activation: 'armed',
+    roundsStarted: 0,
+    maxGoalRounds: 10
+  }
+  const { db, book, read, edit } = authorTools(t, blank('目标'), 'here', undefined, {
+    goals: { get: () => goal }
+  })
+  const make = (name) =>
+    edit([{ op: 'claim.put', id: name, text: '缺口' }], { objective: name, checkpoint: { next: '补录' } })
+  const one = await make('one')
+  const same = await read({ resume: true })
+  assert.equal(same.context, 'matched')
+  assert.equal(same.savedRevision, 1)
+  assert.equal(same.hostGoal.maxGoalRounds, 10)
+  assert.doesNotMatch(JSON.stringify(same), /private first objective|goal-one/)
+  assert.doesNotMatch(db.task(book, same.task).payload, /private first objective|goal-one|contextKey/)
+
+  goal = { ...goal, id: 'goal-two', objective: 'second objective' }
+  assert.equal((await read({ resume: true })).found, false)
+  const two = await make('two')
+  assert.equal((await read({ resume: true })).draft, two.draft)
+  assert.equal((await read({ task: same.task })).context, 'other')
+
+  goal = { ...goal, id: 'goal-one', objective: 'private first objective', revision: 2, maxGoalRounds: 30 }
+  assert.equal((await read({ resume: true })).draft, one.draft)
+  assert.equal((await read({ resume: true })).context, 'matched')
+  goal = { ...goal, objective: 'revised objective', revision: 3 }
+  const edited = await edit([], { draft: one.draft, checkpoint: { next: '新要求另行核对' } })
+  const changed = await read({ resume: true })
+  assert.equal(changed.draft, edited.draft)
+  assert.equal(changed.context, 'changed')
+  assert.equal(changed.savedRevision, 1)
+  assert.equal(changed.hostGoal.revision, 3)
+  assert.match(changed.next, /验收条件/)
+  goal = { ...goal, activation: 'disarmed', phase: 'paused', revision: 4 }
+  assert.match((await read({ resume: true })).next, /等待作者/)
+  assert.deepEqual(
+    (await read({ tasks: true })).results.map((r) => r.context),
+    ['changed', 'other']
+  )
+  goal = undefined
+  assert.equal((await read({ resume: true })).draft, edited.draft)
+})
+
 function database() {
   const dir = mkdtempSync(join(tmpdir(), 'world-recovery-'))
   return { file: join(dir, 'library.db'), clean: () => rmSync(dir, { recursive: true, force: true }) }

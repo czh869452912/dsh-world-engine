@@ -124,6 +124,8 @@ export function analysisResponse(request, res) {
           break
         case 7:
           assert.equal(result.draft, original)
+          assert.equal(result.hostGoal.phase, 'active')
+          assert.equal(result.context, 'unbound')
           assert.equal(result.checkpoint.next, '核对回信')
           assert.deepEqual(result.validation.results[0].missing, ['claim:letter'])
           call = [
@@ -152,19 +154,25 @@ export function analysisResponse(request, res) {
         case 8:
           assert.equal(result.status, 'validated')
           assert.equal(result.draft, original.replace(/@1$/, '@2'))
-          call = ['world_query', { draft: result.draft, type: 'claim' }]
+          call = ['world_read', { resume: true }]
           break
         case 9:
+          assert.equal(result.context, 'matched')
+          assert.equal(result.draft, original.replace(/@1$/, '@2'))
+          assert.equal(result.hostGoal.maxGoalRounds, 2)
+          call = ['world_query', { draft: result.draft, type: 'claim' }]
+          break
+        case 10:
           assert.equal(result.total, 2)
           call = ['get_goal', {}]
           break
-        case 10:
+        case 11:
           call = [
             'update_goal',
             { goal_id: result.goal.id, revision: result.goal.revision, action: 'complete' }
           ]
           break
-        case 11:
+        case 12:
           assert.equal(result.goal.phase, 'complete')
           content = '原作复核完毕。'
           break
@@ -216,7 +224,7 @@ export async function checkAnalysis(page, file) {
     .first()
     .waitFor({ timeout: 30000 })
   if (failure) throw failure
-  assert.equal(step, 12)
+  assert.equal(step, 13)
   await page.locator('.dwEntry [title="打开世界动态"]:visible').first().click()
   const panel = page.locator('.dwTerminal').last()
   await panel.getByText('审阅 0', { exact: true }).first().click()
