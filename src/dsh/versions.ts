@@ -6,7 +6,7 @@ import type { Library } from '../project/store.js'
 
 const target = { book: id, request: id }
 const sha = z.string().regex(/^[a-f0-9]{64}$/)
-const selection = { repository: repositoryId, branch: branchName, commit: oid }
+const selection = { repository: repositoryId, branch: branchRef, commit: oid, tip: oid.optional() }
 const candidate = {
   ...target,
   branch: branchRef,
@@ -18,6 +18,15 @@ export const versionAction = z
     op: z.literal('versions'),
     version: z.discriminatedUnion('kind', [
       z.object({ kind: z.literal('catalog') }).strict(),
+      z
+        .object({
+          kind: z.literal('history'),
+          repository: repositoryId,
+          branch: branchRef,
+          tip: oid,
+          offset: z.number().int().nonnegative().optional()
+        })
+        .strict(),
       z.object({ kind: z.literal('inspect'), ...selection }).strict(),
       z.object({ kind: z.literal('status'), ...target }).strict(),
       z.object({ kind: z.literal('save'), ...target, message: id.optional() }).strict(),
@@ -33,6 +42,7 @@ export const versionOpen = z
   .object({
     op: z.literal('versionOpen'),
     ...selection,
+    localBranch: branchName.optional(),
     title: id.optional()
   })
   .strict()
@@ -41,10 +51,11 @@ export const versionOpen = z
 // character, model or viewpoint worker gets no Git/path control surface.
 export function versions(db: Library, session: string, a: z.infer<typeof versionAction>['version']) {
   if (process.env.DSH_WORLD_VIEWER) throw Error('仅限本机作者')
-  if (a.kind === 'catalog' || a.kind === 'inspect') {
+  if (a.kind === 'catalog' || a.kind === 'inspect' || a.kind === 'history') {
     if (db.bound(session)) throw Error('请在新会话中打开工作分支')
     if (a.kind === 'catalog') return { repositories: db.versions.catalog() }
-    return db.versions.inspect(a.repository, a.branch, a.commit)
+    if (a.kind === 'history') return db.versions.history(a.repository, a.branch, a.tip, a.offset)
+    return db.versions.inspect(a.repository, a.branch, a.commit, a.tip)
   }
   const api = db.versions
   switch (a.kind) {

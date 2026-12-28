@@ -117,12 +117,13 @@ export class GitRepository {
   branches(): Branch[] {
     const lines = this.text([
       'for-each-ref',
-      '--format=%(refname) %(objectname) %(objecttype)',
+      '--format=%(refname) %(objectname) %(objecttype) %(symref)',
       'refs/heads/',
       'refs/remotes/origin/'
     ])
     return lines.split('\n').flatMap((line) => {
-      const [ref, commit, type] = line.trim().split(' ')
+      const [ref, commit, type, symbolic] = line.trim().split(' ')
+      if (symbolic) return []
       const remote = ref.startsWith('refs/remotes/origin/')
       const short = ref.slice(remote ? 'refs/remotes/origin/'.length : 'refs/heads/'.length)
       if (type !== 'commit' || !branchName.safeParse(short).success || !oid.safeParse(commit).success)
@@ -133,6 +134,34 @@ export class GitRepository {
   tip(name: string) {
     branchRef.parse(name)
     return this.branches().find((b) => b.name === name)?.commit
+  }
+  history(commit: string, offset = 0) {
+    if (!Number.isSafeInteger(offset) || offset < 0) throw Error('版本分页无效')
+    const output = this.run([
+      'log',
+      '-z',
+      '--first-parent',
+      '--no-color',
+      '--no-decorate',
+      '--no-show-signature',
+      '--format=%H%x00%ct%x00%s',
+      '--skip=' + offset,
+      '--max-count=21',
+      oid.parse(commit),
+      '--'
+    ])
+      .stdout.toString('utf8')
+      .split('\0')
+    const rows = []
+    for (let i = 0; i + 2 < output.length; i += 3) {
+      const seconds = Number(output[i + 1])
+      rows.push({
+        commit: oid.parse(output[i]),
+        time: Number.isSafeInteger(seconds) ? seconds : undefined,
+        message: output[i + 2].slice(0, 200)
+      })
+    }
+    return { rows: rows.slice(0, 20), nextOffset: rows.length > 20 ? offset + 20 : null }
   }
   common(a: string, b: string) {
     const bases = this.text(['merge-base', '--all', oid.parse(a), oid.parse(b)]).split(/\s+/)
@@ -162,6 +191,7 @@ export class GitRepository {
   update(branch: string, next: string, expected?: string) {
     const args = [
       'update-ref',
+      '--no-deref',
       refName(branch),
       oid.parse(next),
       expected === undefined ? zero : oid.parse(expected)

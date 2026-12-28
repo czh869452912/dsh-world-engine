@@ -127,6 +127,38 @@ test('two independent SQLite libraries clone, push, fetch and review through nat
   change(a, book, (p) => p.claims.push(claim('A', '后记')))
   const latest = saveA()
   git(secondRepo, 'fetch', 'origin', 'refs/heads/main:refs/remotes/origin/main')
+  const history = b.versions.history(first.repository, 'origin/main', latest.tip)
+  assert.deepEqual(
+    history.rows.map((r) => r.commit),
+    [latest.tip, record.tip, first.tip]
+  )
+  assert.match(history.rows[0].message, /已采纳/)
+  assert.equal(history.nextOffset, null)
+  assert.equal(b.versions.history(first.repository, 'origin/main', latest.tip, 1).rows[0].commit, record.tip)
+  assert.throws(() => b.versions.history(first.repository, 'origin/main', first.tip), /已变化/)
+  const fromHistory = (...args) =>
+    b.versions.open('earlier', first.repository, 'origin/main', first.tip, '旧稿', latest.tip, ...args)
+  assert.throws(() => fromHistory(), /新.*分支/)
+  assert.throws(() => fromHistory('main'), /已存在/)
+  const copy = fromHistory('回看')
+  assert.equal(b.head(copy).project.claims.length, 1)
+  assert.equal(b.versions.status('earlier', copy, b.head(copy).request).branch, '回看')
+  const newest = b.versions.open(
+    'fresh',
+    first.repository,
+    'origin/main',
+    latest.tip,
+    '他机副本',
+    latest.tip,
+    '同步'
+  )
+  assert.deepEqual(b.head(newest).project, a.head(book).project)
+  assert.equal(git(secondRepo, 'rev-parse', 'refs/heads/main'), record.tip)
+  git(secondRepo, 'symbolic-ref', 'refs/heads/alias', 'refs/heads/main')
+  assert.equal(
+    b.versions.catalog()[0].branches.some((r) => r.name === 'alias'),
+    false
+  )
   const remote = { request: b.head(source).request, branch: 'origin/main', commit: latest.tip }
   const next = b.versions.preview('B', source, remote)
   assert.ok(next.canPropose)

@@ -145,9 +145,19 @@ export class WorldVersions {
       unfinished: pending?.commitId
     }
   }
-  inspect(repository: string, branch: string, commit: string) {
+  history(repository: string, branch: string, tip: string, offset = 0) {
     const repo = new GitRepository(this.location(), repository)
-    if (repo.tip(branch) !== oid.parse(commit)) throw Error('所选分支已变化，请重新载入')
+    if (repo.tip(branch) !== oid.parse(tip)) throw Error('所选分支已变化，请重新载入')
+    return repo.history(tip, offset)
+  }
+  private selected(repository: string, branch: string, tip: string, commit: string) {
+    const repo = new GitRepository(this.location(), repository)
+    if (repo.tip(branch) !== oid.parse(tip)) throw Error('所选分支已变化，请重新载入')
+    if (tip !== commit && !repo.ancestor(oid.parse(commit), tip)) throw Error('版本不属于所选分支')
+    return repo
+  }
+  inspect(repository: string, branch: string, commit: string, tip = commit) {
+    const repo = this.selected(repository, branch, tip, commit)
     const { view, draft } = readSnapshot(this.db, repo, commit)
     const p = view.project
     return {
@@ -155,6 +165,7 @@ export class WorldVersions {
       branch,
       commit,
       title: p.world,
+      gates: p.gates?.map((g) => g.title),
       draft: draft?.objective,
       storyline: p.branch,
       through: view.through,
@@ -165,14 +176,24 @@ export class WorldVersions {
       assets: p.assets.length
     }
   }
-  open(session: string, repository: string, branch: string, commit: string, title?: string) {
-    const repo = new GitRepository(this.location(), repository)
-    branchName.parse(branch)
-    oid.parse(commit)
+  open(
+    session: string,
+    repository: string,
+    branch: string,
+    commit: string,
+    title?: string,
+    tip = commit,
+    localBranch?: string
+  ) {
+    const repo = this.selected(repository, branch, tip, commit)
+    const local = localBranch === undefined ? undefined : branchName.parse(localBranch)
+    if (!local && (branch.startsWith('origin/') || tip !== commit))
+      throw Error('请为远端版本或历史版本指定新的本地分支')
+    if (local && repo.tip(local)) throw Error('本地工作分支已存在，请另取分支名')
     if (this.db.bound(session)) throw Error('请在未绑定世界的新会话中打开分支')
     const source = readSnapshot(this.db, repo, commit)
     return this.tx(() => {
-      if (this.db.bound(session) || repo.tip(branch) !== commit) throw Error('会话或分支已变化，请重新载入')
+      if (this.db.bound(session) || repo.tip(branch) !== tip) throw Error('会话或分支已变化，请重新载入')
       const name = this.db.availableTitle(id.parse(title ?? source.view.project.world))
       this.db.createBound(session, source.view.project)
       const book = this.db.bound(session)!
@@ -184,8 +205,9 @@ export class WorldVersions {
         restoreWorkingDraft(this.db, book, session, { ...source.draft, session })
       }
       this.sql.prepare('INSERT INTO world_titles(root,title) VALUES(?,?)').run(book, name)
-      this.bind(book, repo, branch, commit, head.request)
+      this.bind(book, repo, local ?? branch, commit, head.request)
       this.db.record(book, session, '打开工作分支', undefined, head.request, 0)
+      if (local) repo.update(local, commit)
       return book
     })
   }

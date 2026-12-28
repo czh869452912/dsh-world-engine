@@ -133,7 +133,9 @@ function MergeSummary({ report: r }) {
           {!!r.impact.after.passages.length && <p>关联段落　{r.impact.after.passages.join('、')}</p>}
           {!!r.impact.after.promises.length && <p>关联伏笔　{r.impact.after.promises.join('、')}</p>}
           {!!checks.locks.length && <p className="dwWarnings">变更已锁定锚点　{checks.locks.join('、')}</p>}
-          {!!checks.changedGates?.length && <p className="dwWarnings">变更长期规则　{checks.changedGates.join('、')}</p>}
+          {!!checks.changedGates?.length && (
+            <p className="dwWarnings">变更长期规则　{checks.changedGates.join('、')}</p>
+          )}
           {checks.gates?.map((g) => (
             <p key={g.gate.id} className={g.ok ? '' : 'dwWarnings'}>
               {g.ok ? '通过' : '未通过'} · {g.gate.title}　{g.reason || g.kind}
@@ -174,14 +176,32 @@ function OpenBranch({ catalog, call, work, run, busy }) {
   const [name, setName] = useState('')
   const [preview, show] = useState()
   const [title, rename] = useState('')
+  const [history, list] = useState()
+  const [revision, pick] = useState('')
+  const [local, create] = useState('')
   const item = catalog.find((r) => r.repository === repository)
-  const branches = item?.branches?.filter((b) => !b.name.startsWith('origin/')) ?? []
+  const branches = item?.branches ?? []
   const branch = branches.find((b) => b.name === name)
+  const asNew = name.startsWith('origin/') || (revision && revision !== branch?.commit)
+  const readHistory = (offset = 0) =>
+    work(async () => {
+      const result = await call('history', { repository, branch: name, tip: branch.commit, offset })
+      list({ ...result, offset })
+      pick('')
+      show()
+    })
   const inspect = () =>
     work(async () => {
-      const p = await call('inspect', { repository, branch: name, commit: branch.commit })
+      const p = await call('inspect', {
+        repository,
+        branch: name,
+        commit: revision || branch.commit,
+        tip: branch.commit
+      })
       show(p)
       rename(p.title)
+      const suggested = name.replace(/^origin\//, '')
+      create(asNew && !branches.some((b) => b.name === suggested) ? suggested : '')
     })
   return (
     <>
@@ -200,6 +220,8 @@ function OpenBranch({ catalog, call, work, run, busy }) {
               onChange={(e) => {
                 select(e.target.value)
                 setName('')
+                list()
+                pick('')
                 show()
               }}
             >
@@ -220,6 +242,8 @@ function OpenBranch({ catalog, call, work, run, busy }) {
                 disabled={busy}
                 onChange={(e) => {
                   setName(e.target.value)
+                  list()
+                  pick('')
                   show()
                 }}
               >
@@ -232,8 +256,51 @@ function OpenBranch({ catalog, call, work, run, busy }) {
               </select>
             </label>
           )}
+          {branch && history && (
+            <>
+              <label>
+                Git 提交
+                <select
+                  value={revision}
+                  aria-label="Git 提交"
+                  disabled={busy}
+                  onChange={(e) => {
+                    pick(e.target.value)
+                    show()
+                  }}
+                >
+                  <option value="">最新提交 · {short(branch.commit)}</option>
+                  {history.rows
+                    .filter((r) => r.commit !== branch.commit)
+                    .map((r) => (
+                      <option key={r.commit} value={r.commit}>
+                        {short(r.commit)} · {r.message}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              {(history.offset > 0 || history.nextOffset !== null) && (
+                <div className="dwBranchLine">
+                  <button disabled={busy || !history.offset} onClick={() => readHistory(history.offset - 20)}>
+                    较新提交
+                  </button>
+                  <button
+                    disabled={busy || history.nextOffset === null}
+                    onClick={() => readHistory(history.nextOffset)}
+                  >
+                    更早提交
+                  </button>
+                </div>
+              )}
+            </>
+          )}
           {branch && !preview && (
             <footer>
+              {!history && (
+                <button disabled={busy} onClick={() => readHistory()}>
+                  浏览历史
+                </button>
+              )}
               <button disabled={busy} onClick={inspect}>
                 预览工作副本
               </button>
@@ -252,14 +319,27 @@ function OpenBranch({ catalog, call, work, run, busy }) {
                 {preview.draft && (
                   <p>另含未采纳草稿「{preview.draft}」。只恢复工作进度，不会自动继续或采纳。</p>
                 )}
+                {!!preview.gates?.length && <p>长期规则　{preview.gates.join('、')}</p>}
               </section>
+              {asNew && (
+                <label>
+                  新本地分支名
+                  <input
+                    aria-label="新本地分支名"
+                    maxLength={100}
+                    value={local}
+                    onChange={(e) => create(e.target.value)}
+                  />
+                  <small>从 {short(preview.commit)} 创建，原分支和已采纳版本保持不变。</small>
+                </label>
+              )}
               <label>
                 本机书架名称
                 <input value={title} maxLength={200} onChange={(e) => rename(e.target.value)} />
               </label>
               <footer>
                 <button
-                  disabled={busy || !title.trim()}
+                  disabled={busy || !title.trim() || !!(asNew && !local.trim())}
                   className="primary"
                   onClick={() =>
                     work(async () => {
@@ -269,6 +349,8 @@ function OpenBranch({ catalog, call, work, run, busy }) {
                           repository,
                           branch: name,
                           commit: preview.commit,
+                          tip: branch.commit,
+                          localBranch: asNew ? local.trim() : undefined,
                           title: title.trim()
                         },
                         (msg) => {

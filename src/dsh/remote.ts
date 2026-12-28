@@ -397,7 +397,7 @@ export function dispatch(db: Library, input: unknown, returnWorkspace = true) {
     confirmProject(db, session, a)
   } else if (a.op === 'versionOpen') {
     if(process.env.DSH_WORLD_VIEWER) throw Error('仅限本机作者')
-    db.versions.open(session,a.repository,a.branch,a.commit,a.title)
+    db.versions.open(session, a.repository, a.branch, a.commit, a.title, a.tip, a.localBranch)
   } else if (a.op === 'create') {
     const p =
       a.sample === 'campus'
