@@ -797,6 +797,9 @@ function reviewStep(
   return {
     task,
     preflight,
+    ...(preflight && status === 'validated' && row.step === latestStep && {
+      preflightTicket: ticketFor(book, task, row.base, row.step, preflight)
+    }),
     review: data.review,
     ...(latestStep > row.step && { latestStep }),
     objective: data.objective,
@@ -819,7 +822,7 @@ function reviewStep(
         rejected: '根据反馈继续 world_edit',
         blocked: '根据证据修订 world_edit',
         validated: preflight
-          ? '先用 world_read({draft,preflight:true}) 复核场外、关系、事实与消息。修订后重新复核。'
+          ? '复核场外、关系、事实与消息。按需用 world_read({draft,preflight:true}) 展开依据。送审时传本步 preflight.ticket 和 required 各项理由。'
           : 'world_submit 送审'
       } as Record<string, string>
     )[status],

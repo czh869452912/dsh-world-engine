@@ -4,6 +4,13 @@ import { resolveActor } from './scope.js'
 import { historyLens } from '../project/history.js'
 import { scriptIndex } from '../project/script.js'
 
+const localTypes = new Set(['observation', 'belief', 'trust', 'attitude', 'perception'])
+
+export function assertCharacterRefs(refs: string[]) {
+  if (refs.some((ref) => !localTypes.has(ref.split(':', 1)[0])))
+    throw Error('人物视角只支持本人的 observation、belief、trust、attitude、perception 引用。')
+}
+
 // This projection is built independently of the author graph. Its local row
 // numbers, search text and counts depend only on material the actor perceived.
 export function characterGraph(v: View, actor: string, at = v.through): Graph {

@@ -111,6 +111,8 @@ export function checkReadRequest(args: Record<string, unknown>) {
   if (any('selected')) return only('selected', ['selected'], '请单独读取工作台选择')
   if (any('capabilities')) return only('capabilities', [...version, 'capabilities'], '请单独读取操作说明')
   if (any('actor')) {
+    if (any('refs'))
+      return only('refs', [...page, 'actor', 'refs', 'at', 'fields', 'revision'], '人物视角仅支持本人所知的引用')
     if (any('passage'))
       return only(
         'passage',

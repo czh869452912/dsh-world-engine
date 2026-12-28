@@ -1,7 +1,7 @@
 import { defaults } from '../plugins/index.js'
 import { z } from 'zod'
 import { graph, type View, type Edge, type Node } from './graph.js'
-import { characterGraph } from './characterGraph.js'
+import { assertCharacterRefs, characterGraph } from './characterGraph.js'
 import { beliefs } from '../engine/index.js'
 import { isEntityKind, pendingFields, type Profile } from '../project/dossier.js'
 const ref = z.string().min(1).max(1200)
@@ -229,12 +229,17 @@ export function readNodes(
   offset = 0,
   fields?: string[],
   registry = defaults,
-  edgeOffset = 0
+  edgeOffset = 0,
+  actor?: string
 ) {
   z.array(ref).min(1).max(8).parse(refs)
   z.number().int().nonnegative().parse(offset)
   z.number().int().nonnegative().parse(edgeOffset)
-  const g = graph(view, at, registry)
+  if (actor !== undefined) {
+    z.string().trim().min(1).max(200).parse(actor)
+    assertCharacterRefs(refs)
+  }
+  const g = actor === undefined ? graph(view, at, registry) : characterGraph(view, actor.trim(), at)
   return refs.map((key) => {
     const n = g.nodes.get(key)
     if (!n) return { ref: key, missing: true }

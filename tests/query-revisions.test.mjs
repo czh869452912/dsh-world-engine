@@ -88,8 +88,34 @@ test('version guards stay current while selected fields, additions, edits and de
   await assert.rejects(read({ revision: 3, actor: 'lan' }), /已采纳/)
 })
 
+test('batch slices share a guarded version, with independent visibility and pagination', async (t) => {
+  const { query, book, edit } = authorTools(t, base)
+  const { draft } = await edit([{ op: 'claim.put', id: 'new', text: '新推测' }])
+  const belief = { actor: 'lan', type: 'belief', fields: ['value'] }
+  const batch = [
+    { ...belief, at: 2 },
+    { ...belief, at: 3 },
+    { ...belief, at: 13 },
+    { type: 'claim', limit: 100 }
+  ]
+  const report = await query({ batch, line: book, base: 1, draft })
+  assert.equal(report.draft, draft)
+  assert.equal(report.batch[0].total, 0)
+  assert.equal(report.batch[1].results[0].data.value, false)
+  assert.ok(!JSON.stringify(report.batch.slice(0, 2)).match(/绝密|secret|claim/))
+  assert.equal(report.batch[2].results[0].data.value, true)
+  assert.equal(report.batch[3].total, 15)
+  assert.equal(report.batch[3].nextOffset, 8)
+  assert.deepEqual((await query({ batch, draft, since: 1 })).batch.map((q) => q.total), [0, 0, 0, 1])
+  await assert.rejects(query({ batch, actor: 'lan' }), /batch/)
+  await assert.rejects(query({ batch: [...batch, ...batch] }), /batch/)
+  await assert.rejects(query({ batch: [{ draft }] }))
+  await assert.rejects(query({ batch, line: 'other' }), /世界线/)
+  await assert.rejects(query({ batch, base: 7 }), /已更新/)
+})
+
 test('actor filters, totals, fields and local references cannot reveal undisclosed records', async (t) => {
-  const { query } = authorTools(t, base)
+  const { query, read } = authorTools(t, base)
   const comparison = authorTools(t, { ...base, claims: [], actions: base.actions.slice(1) }, 'elsewhere')
   const args = { actor: 'lan', at: 8, sort: 'time', fields: ['value', 'via', 'fragment', 'beliefs'] }
   const result = await query(args)
@@ -97,6 +123,14 @@ test('actor filters, totals, fields and local references cannot reveal undisclos
   assert.equal(result.total, 2)
   assert.equal(result.results.find((r) => r.type === 'belief').data.value, false)
   const hidden = await query({ ...args, query: '绝密' })
+  const refs = ['observation:1', 'observation:2', 'belief:key']
+  const detail = await read({ actor: 'lan', at: 8, refs })
+  assert.deepEqual(detail, await comparison.read({ actor: 'lan', at: 8, refs }))
+  assert.equal(detail.results[0].data.via, '口信')
+  assert.equal(detail.results[1].missing, true)
+  assert.equal(detail.results[2].data.value, false)
+  assert.ok(!JSON.stringify(detail).match(/绝密|secret|claim|character:/))
+  await assert.rejects(read({ actor: 'lan', at: 8, refs: ['event:secret'] }), /人物视角/)
   assert.equal(hidden.total, 0)
   assert.ok(!JSON.stringify(hidden).includes('claim'))
   assert.equal((await query({ ...args, at: 13, type: 'belief' })).results[0].data.value, true)

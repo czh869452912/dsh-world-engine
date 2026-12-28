@@ -167,7 +167,7 @@ function receipt(
   phase: 'read' | 'edit' | 'submit' = 'read',
   stopped?: string
 ) {
-  const { task, step, next: legacyNext, latestStep, preflight, ...rest } = r
+  const { task, step, next: legacyNext, latestStep, preflight, preflightTicket, ...rest } = r
   const { details: _details, ...summary } = preflight ?? {}
   const clock = r.changes
   const scheduled =
@@ -368,7 +368,9 @@ function receipt(
     }),
     ...(preflight &&
       !latestStep &&
-      (r.status === 'validated' || 'reviewError' in r) && { preflight: summary }),
+      (r.status === 'validated' || 'reviewError' in r) && {
+        preflight: { ...summary, ticket: preflightTicket }
+      }),
     ...(sent && rest.production && { production: { ...rest.production, next: undefined, beats: undefined } }),
     ...((sent || isolated.size > 0) && rest.writing && { writing: { ...rest.writing, ending: undefined } }),
     ...(sent && rest.evolution && { evolution: { ...rest.evolution, candidates: undefined } }),
@@ -444,22 +446,35 @@ export function registerCompact(
     base: number | undefined,
     args: unknown,
     revision?: number,
-    since?: number
+    since?: number,
+    batch?: unknown[]
   ) {
     const s = source(book, draft, base, revision)
     if (since !== undefined && (!Number.isSafeInteger(since) || since < 1 || since > (revision ?? s.base)))
       throw Error('since 必须是本线不晚于查询版本的已采纳版本号')
     const prior = since !== undefined ? db.baseline({ book, base: since }) : undefined
-    const { types, ...result } = query(s.view, args, db.registry, true, undefined, prior)
+    const run = (input: unknown) => {
+      const { types, ...result } = query(s.view, input, db.registry, true, undefined, prior)
+      return {
+        ...result,
+        ...(!result.results.length && {
+          types,
+          hint: '本次未匹配，types 是此时有记录的节点类型。可放宽筛选或仅用关键词查询。'
+        })
+      }
+    }
+    const scope = { base: s.base, revision, since, draft }
+    if (batch === undefined) return JSON.stringify({ ...scope, ...run(args) })
+    if (!Array.isArray(batch) || !batch.length || batch.length > 6)
+      throw Error('batch 需要 1–6 项查询')
+    if (Object.values(args as object).some((value) => value !== undefined))
+      throw Error('batch 只共用 line、base、draft、revision、since。actor 等筛选条件请写在各项内。')
     return JSON.stringify({
-      base: s.base,
-      revision,
-      since,
-      draft,
-      ...result,
-      ...(!result.results.length && {
-        types,
-        hint: '本次未匹配，types 是此时有记录的节点类型。可放宽筛选或仅用关键词查询。'
+      ...scope,
+      batch: batch.map((row) => {
+        const item = row as { actor?: string; limit?: number }
+        if (!item || typeof item !== 'object' || Array.isArray(item)) throw Error('每项应为查询对象')
+        return { actor: item.actor, ...run({ ...item, limit: Math.min(item.limit ?? 8, 8) }) }
       })
     })
   }
@@ -468,7 +483,7 @@ export function registerCompact(
       name: 'world_read',
       description:
         '压缩或中断后用 resume:true 恢复最新跟踪任务，tasks:true 分页查本会话所有任务，task 传稳定任务号取最新步骤。' +
-        '先用空参读当前版本、剧本、作品和 drafts。预检仅当最新稿 status 为 validated 且回执要求时用 draft 和 preflight:true。script:true 按时间读剧本，可加 thread、query、offset、draft。精读用 beat 和可选 step，原段按 event，补建按 coverage。引用带 line、base 核对版本。draft 查稿件与审阅反馈。scene:{unit,work?} 取作者侧本场写稿预览，可带 draft。' +
+        '先用空参读当前版本、剧本、作品和 drafts。需要复核详情时用 draft 和 preflight:true。script:true 按时间读剧本，可加 thread、query、offset、draft。精读用 beat 和可选 step，原段按 event，补建按 coverage。引用带 line、base 核对版本。draft 查稿件与审阅反馈。scene:{unit,work?} 取作者侧本场写稿预览，可带 draft。' +
         'threads:true 查故事线。actor 用人物 ID 或唯一全名查最近所知，可带 at、draft。人物、版本比较和回看可传 limit(1–20)，续读 offset=nextOffset，沿用原参数；当前版本另带 base。selected:true 读旧选段。passage 读原段。focus、sketch 分别单独读星图或草图引用。查作者原稿用 scene 加 manuscript:true，可传 shot 镜号或 offset。' +
         '按 refs 数组读对象，另用 related 数组查生效关系，每次 1–8 个引用，可加 kind、labels、direction、fields、followKinds、query、limit、offset、at、draft。unlinked:true 查孤立档案。removal 或 removals 查删除影响。场次撤销先传 scene 加 removal:"plan"、"unbind" 或 "result"。' +
         'lines:true 查世界线。since 查版本变化。request、at、cut、mode(reader/author/character) 回看，人物加 actor。request 和 compareTo 比较版本。capabilities:[] 列可用操作，active:false 表示该领域未在当前视图激活，列出的操作仍可使用，["script"] 或 ["beat.put"] 等领域或操作名查格式。',
@@ -522,7 +537,7 @@ export function registerCompact(
         base: num,
         revision: num,
         edgeOffset: num,
-        refs: strings,
+        refs: { ...strings, description: '一次精读 1–8 项。人物查询所得引用需沿用同一 actor、at 和版本。' },
         related: relatedRefs,
         followKinds: strings,
         unlinked: { type: 'boolean' },
@@ -882,7 +897,9 @@ export function registerCompact(
         const book = resolve(exec)
         if (refs) {
           const s = source(book, draft, base, args.revision)
-          const results = readNodes(s.view, refs, at, offset, fields, db.registry, args.edgeOffset)
+          const results = readNodes(s.view, refs, at, offset, fields, db.registry, args.edgeOffset, actor)
+          if (actor !== undefined)
+            return JSON.stringify({ base: s.base, revision: args.revision, actor, at: at ?? s.view.through, results })
           return JSON.stringify({
             base: s.base,
             revision: args.revision,
@@ -923,9 +940,12 @@ export function registerCompact(
     defineTool({
       name: 'world_query',
       description:
+        'batch:[{actor,at,type},…] 可一次并排查 1–6 组，各组最多 8 条，仅共用版本与草稿。' +
         '可组合 types、refs、起止时刻 start/end、where 字段等值（数组含值）、fields、sort:time|title|ref 与 order:desc。revision 查旧版，since 对比已采纳版本。actor 仅查人物可知的 observation、belief、perception、attitude、trust。' +
         '按名称、正文、节点类型或关系路径查询。路径包括旧记录，当前关系、持有物、地点用 world_read({related:[ref]})。from/to 用 type:id，depth 1..6，draft 可查询草稿。每页 limit 为 1–20，超出上限按 20 条返回，下一页传 offset=nextOffset。返回引用、摘要和路径。type=signal 可找场外线索，state=open 尚无回应，按需读 refs。',
       parameters: {
+        line: str,
+        batch: objects,
         query: str,
         type: str,
         types: strings,
@@ -953,15 +973,18 @@ export function registerCompact(
         draft: str
       },
       output: { ...output, presentationMeta: toolCard('查找资料') },
-      async execute({ base, draft, revision, since, ...args }, exec) {
+      async execute({ line, base, draft, revision, since, batch, ...args }, exec) {
         if (!draft && unbound(exec.agent?.session.id)) return JSON.stringify({ results: [], hint: newStory })
+        const book = resolve(exec)
+        if (line !== undefined && line !== book) throw Error('引用来自其他世界线，请切回原线或重新引用。')
         return search(
-          resolve(exec),
+          book,
           draft,
           base,
           args.limit !== undefined && args.limit > 20 ? { ...args, limit: 20 } : args,
           revision,
-          since
+          since,
+          batch
         )
       }
     })
@@ -1489,10 +1512,10 @@ export function registerCompact(
     defineTool({
       name: 'world_submit',
       description:
-        '有 preflight 时先 world_read({draft,preflight:true})。把复核码和 required 中各项理由随草稿送给作者审阅。pending 等待作者决定，正史尚未改变。',
+        '有 preflight 时核对场外、关系、事实和消息，详情可用 world_read({draft,preflight:true})。传本步 preflight.ticket 和 required 各项理由送审。pending 等待作者决定，正史尚未改变。',
       parameters: {
         draft: { ...str, required: true },
-        preflight: { ...str, description: '复核回执 preflightReport.preflight。改稿后重新读取。' },
+        preflight: { ...str, description: '最新稿 preflight.ticket 或详情中的 preflightReport.preflight。' },
         offstage: { ...str, description: '场外和未动故事线为何暂缓' },
         relations: { ...str, description: '关系或态度未改变的原因，区分初始设定' },
         effects: { ...str, description: '事实与消息未改变的依据' },
