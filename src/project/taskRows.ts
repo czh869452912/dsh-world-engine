@@ -1,7 +1,9 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { Command } from '../services/registry.js'
+import { storeDraft } from './draftStorage.js'
 
 export type TaskSummary = {
+  checkpoint?: unknown
   objective: string
   session?: string
   passed: boolean
@@ -18,7 +20,7 @@ export function insertStep(
   data: TaskSummary | string,
   proposal: string | null = null
 ) {
-  const payload = typeof data === 'string' ? data : JSON.stringify(data)
+  const payload = typeof data === 'string' ? data : storeDraft(db, book, data)
   db.prepare('INSERT INTO creative_tasks(book,task,base,step,payload,proposal) VALUES(?,?,?,?,?,?)').run(
     book,
     task,
@@ -34,6 +36,7 @@ export function insertStep(
     const first =
       step === 1 && operations.find((o) => ['chapter.append', 'passage.write', 'work.write'].includes(o.op))
     const meta = JSON.stringify({
+      ...(data.checkpoint ? { tracked: true } : {}),
       objective,
       passed,
       session,

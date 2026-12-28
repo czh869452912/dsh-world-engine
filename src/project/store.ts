@@ -11,6 +11,7 @@ import { viewCards } from './preferences.js'
 import { pinSettings } from './settingGrants.js'
 import { digest } from './digest.js'
 import { insertStep, type TaskSummary } from './taskRows.js'
+import { expandDraft } from './draftStorage.js'
 import { exportArchive } from './archiveExport.js'
 import { restoreArchive } from './archiveRestore.js'
 import { Registry } from '../services/registry.js'
@@ -62,6 +63,9 @@ export class Library {
       book TEXT NOT NULL, task TEXT NOT NULL, step INTEGER NOT NULL, base INTEGER NOT NULL,
       payload TEXT NOT NULL, proposal TEXT UNIQUE, PRIMARY KEY(book,task,step)
     );
+    CREATE TABLE IF NOT EXISTS draft_chunks(
+      book TEXT NOT NULL, hash TEXT NOT NULL, content BLOB NOT NULL, PRIMARY KEY(book,hash)
+    ) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS task_catalog(
       book TEXT NOT NULL, task TEXT NOT NULL, step INTEGER NOT NULL, meta TEXT NOT NULL,
       PRIMARY KEY(book,task,step)
@@ -451,13 +455,15 @@ export class Library {
     }
   }
   task(book: string, task: string, step?: number) {
-    return this.db
+    const row = this.db
       .prepare(
         'SELECT * FROM creative_tasks WHERE book=? AND task=? AND (? IS NULL OR step=?) ORDER BY step DESC LIMIT 1'
       )
       .get(book, task, step ?? null, step ?? null) as
       | { book: string; task: string; step: number; base: number; payload: string; proposal: string | null }
       | undefined
+    if (row) row.payload = expandDraft(this.db, book, row.payload)
+    return row
   }
   taskState(book: string, task: string) {
     return this.db
@@ -489,11 +495,11 @@ export class Library {
     if (!step || step.step === 1) return
     const prior = this.db
       .prepare(
-        `SELECT json_extract(payload, '$.project') project FROM creative_tasks
+        `SELECT payload FROM creative_tasks
        WHERE book=? AND task=? AND step<? AND proposal IS NOT NULL ORDER BY step DESC LIMIT 1`
       )
       .get(book, step.task, step.step)
-    if (prior) return JSON.parse(String(prior.project)) as ReturnType<typeof blank>
+    if (prior) return JSON.parse(expandDraft(this.db, book, String(prior.payload))).project as ReturnType<typeof blank>
   }
   // A panel-authored thread revision belongs in the author's history and
   // review queue. It must not displace the agent currently followed by Web.
@@ -547,6 +553,7 @@ export class Library {
       .prepare(
         `
       SELECT t.task,t.step,t.base,t.proposal,e.status,
+        json_extract(c.meta,'$.tracked') tracked,
         json_extract(COALESCE(c.meta,t.payload),'$.objective') objective,
         json_extract(COALESCE(c.meta,t.payload),'$.passed') passed,
         (SELECT MAX(n.step) FROM creative_tasks n WHERE n.book=t.book AND n.task=t.task) latest
@@ -562,6 +569,7 @@ export class Library {
       step: number
       base: number
       latest: number
+      tracked: number | null
       objective: string
       passed: number
       status: 'accepted' | 'pending' | 'rejected' | null

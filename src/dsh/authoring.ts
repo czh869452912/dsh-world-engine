@@ -17,6 +17,7 @@ export function sessionContext(db: Library, session: string) {
   const focus = book && (db.nodeFocus(book, session) ?? db.focus(book, session))
   return [
     mode,
+    '长期任务可用宿主目标持续推进。压缩后用 world_read({resume:true}) 找回检查点，核对原目标、基线和验收结果。',
     (db.writingMode(session) === 'auto' || (settings && settings.complete)) &&
       '本轮新增剧本包括场外线都要完整 scene。不得用 note 或阶段稿。新事件的 beat.put、advance 分成 changes 里两项，checks 在顶层。一步标记目标时，parallel 必须是另一场已发生的场外节点 ID，暂缓原因只填 wait。blocked 时先修 next，未达到 validated 不预检、不送审。',
     settings &&

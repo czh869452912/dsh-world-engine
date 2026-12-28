@@ -12,13 +12,17 @@ export function checkReadRequest(args: Record<string, unknown>) {
   if (args.draft !== undefined && !args.draft) throw Error('读取草稿须提供有效的 draft')
   if (args.base !== undefined && (!Number.isSafeInteger(args.base) || Number(args.base) < 0))
     throw Error('base 须为非负整数')
-  for (const key of ['selected', 'lines', 'threads', 'script', 'preflight']) {
+  for (const key of ['selected', 'lines', 'threads', 'script', 'preflight', 'resume', 'tasks']) {
     if (any(key) && args[key] !== true) throw Error(key + ' 须为 true，或省略此参数')
   }
   if (any('offset', 'limit')) readWindow(args.offset as number | undefined, args.limit as number | undefined)
   for (const key of ['actor', 'passage', 'request', 'compareTo', 'beat', 'event', 'thread', 'step', 'shot']) {
     if (any(key) && !String(args[key]).trim()) throw Error(key + ' 不能为空')
   }
+  if (any('tasks'))
+    return only('tasks', ['tasks', 'query', 'offset', 'limit', 'base'], '任务检索仅限当前会话')
+  if (any('resume', 'task'))
+    return only('resume', ['resume', 'task', 'base'], '按任务恢复只需 task 或 resume:true')
   if (any('preflight')) {
     if (!args.draft) throw Error('复核需要最新 draft')
     return only('preflight', ['draft', 'base', 'preflight'], '复核仅供作者查看，请单独读取')

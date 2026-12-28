@@ -27,6 +27,7 @@ import { checkCatchUp, followTargets, insertionPages, manuscriptFollow, protectV
 import { sceneReview, ticketFor, reviewNotes, type ReviewNotes, type ReviewInput } from './preflight.js'
 import { sceneCueIssues } from '../project/sceneChecks.js'
 import { digest } from '../project/digest.js'
+import { checkpoint, type Checkpoint } from '../project/checkpoints.js'
 import { unitById } from '../project/script.js'
 
 const edit = (db: Library) =>
@@ -36,6 +37,7 @@ const edit = (db: Library) =>
       step: z.number().int().nonnegative(),
       base: z.number().int().nonnegative(),
       objective: id.optional(),
+      checkpoint: checkpoint.optional(),
       checks: z.array(db.registry.parser('kind')).min(1).max(20).optional(),
       ...journeyFields,
       catchUp: z.literal(true).optional(),
@@ -44,7 +46,8 @@ const edit = (db: Library) =>
     })
     .strict()
     .refine(
-      (a) => a.operations.length || a.milestones || a.reached || a.hold || a.catchUp || a.resume,
+      (a) =>
+        a.operations.length || a.milestones || a.reached || a.hold || a.catchUp || a.resume || a.checkpoint,
       '请提供 changes、推进目标或补写请求'
     )
 // Author-only counts. Neither raw queries nor private lookup results are persisted here.
@@ -74,6 +77,7 @@ export function viewProof(u: Unit, revisions: Map<string, string>) {
   return digest([u.version, u.result, u.result?.pages?.map((id) => revisions.get(id))])
 }
 type Draft = {
+  checkpoint?: Checkpoint
   settings?: AuthorSettings
   viewWrites?: ViewWrite[]
   followVersion?: 2
@@ -259,14 +263,22 @@ export function editTask(
   const head = db.workingHead(book)
   if (!head || head.base + 1 !== base) throw Error('基线过期，请读取 world_changes 后在最新版本新建任务')
   const prior = db.task(book, task)
-  const encoded = JSON.stringify(writer ? { ...args, writer } : args)
-  if (prior?.step === step + 1 && JSON.parse(prior.payload).input === encoded) return review(db, book, task)
+  const retry = writer ? { ...args, writer } : args
+  const encoded = digest(retry)
+  if (prior?.step === step + 1) {
+    const previous = JSON.parse(prior.payload).input
+    if (previous === encoded || previous === JSON.stringify(retry)) return review(db, book, task)
+  }
   if ((prior?.step ?? 0) !== step)
     throw Error(
       automatic ? '草稿步骤已变化。请用 world_read({draft}) 查看 latestDraft。' : '请先读取任务最新 step'
     )
   const old = prior ? (JSON.parse(prior.payload) as Draft) : undefined
+  if (args.checkpoint && old?.session && old.session !== session)
+    throw Error('此任务检查点属于其他会话，请回到原会话修订')
   if (prior && prior.base !== base) throw Error('任务基线过期，请新建任务')
+  if (args.checkpoint && (old?.journey?.hold || old?.followPause) && !args.resume)
+    throw Error('此稿已暂停，按作者要求恢复后再更新检查点。')
   if (prior?.proposal && db.read(prior.proposal).status === 'pending')
     throw Error('任务已送审。请作者在审阅卡片点“退回并修订”后沿用原 draft，勿另建同名草稿。')
   if (
@@ -379,6 +391,7 @@ export function editTask(
     viewWrites = next
   }
   const data: Draft = {
+    checkpoint: args.checkpoint ? { ...old?.checkpoint, ...args.checkpoint } : old?.checkpoint,
     viewWrites,
     auto,
     journey,
@@ -722,6 +735,7 @@ function reviewStep(
     writing: writingSummary(original, current, diff.passages),
     // Keep the author's full passages and graph out of model tool receipts.
     ...(authorDetails && {
+      ...(data.checkpoint && { checkpoint: data.checkpoint }),
       ...(status === 'blocked' &&
         row.step === latestStep &&
         !row.proposal &&
@@ -881,6 +895,7 @@ function reviewStep(
         .slice(0, 12)
         .map((e) => ({ id: e.id, status: e.after?.status ?? 'removed', issues: e.after?.issues })),
       passages: diff.passages.slice(0, 12).map((e) => e.id),
+      totalPassages: diff.passages.length,
       totalEvents: diff.events.length
     }
   }

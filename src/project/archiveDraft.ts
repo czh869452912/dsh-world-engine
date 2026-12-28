@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { checkpoint } from './checkpoints.js'
 import { authorSettings } from './preferenceSchema.js'
 import { evaluate, id } from './schema.js'
 import type { Registry } from '../services/registry.js'
@@ -32,6 +33,7 @@ export function draftReader(registry: Registry) {
     .object({
       project: z.unknown(),
       objective: id,
+      checkpoint: checkpoint.optional(),
       passed: z.boolean(),
       checks: z.array(registry.parser('kind')),
       // The original commands are audit data. Never execute them on import.

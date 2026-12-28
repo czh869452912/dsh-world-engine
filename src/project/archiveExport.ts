@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { Library } from './store.js'
 import { ArchiveMedia, packArchive } from './archive.js'
 import { portableDraft } from './archiveDraft.js'
+import { expandDraft } from './draftStorage.js'
 import { digest } from './digest.js'
 
 // Export a single family, even when invoked on a derived line. In particular,
@@ -43,7 +44,7 @@ function* records(sql: DatabaseSync, root: string, session: string) {
     `SELECT t.book,t.task,t.step,t.base,t.proposal,t.payload
        FROM creative_tasks t JOIN family USING(book) ORDER BY t.rowid`
   )) {
-    const step = portableDraft(String(payload), session)
+    const step = portableDraft(expandDraft(sql, String(meta.book), String(payload)), session)
     media.reference(step.data.project)
     yield { type: 'step', ...meta, ...step }
   }

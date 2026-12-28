@@ -1,0 +1,116 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { Library } from '../dist/project/store.js'
+import { blank } from '../dist/project/schema.js'
+import { authorTools } from './world-tools-fixture.mjs'
+
+function database() {
+  const dir = mkdtempSync(join(tmpdir(), 'world-recovery-'))
+  return { file: join(dir, 'library.db'), clean: () => rmSync(dir, { recursive: true, force: true }) }
+}
+
+test('after reopening, a tracked task survives unrelated drafts, an empty context and retries, without trusting notes', async (t) => {
+  const { file, clean } = database()
+  const db = new Library(file)
+  const a = authorTools(null, blank('夜航'), 'one', db)
+  const start = () =>
+    a.edit([{ op: 'claim.put', id: 'c1', text: '谁带走钥匙？' }], {
+      objective: '拆解原文两章',
+      key: 'chapters',
+      checks: [{ kind: 'coverage', refs: ['claim:c1', 'claim:c2'] }],
+      checkpoint: {
+        stage: '拆解',
+        next: '读第二章',
+        open: ['人物去向待核'],
+        done: ['全书完成'],
+        refs: ['claim:c1']
+      }
+    })
+  const first = await start()
+  assert.equal((await start()).draft, first.draft)
+  assert.equal(db.sessionTasks(a.book, 'one').length, 1)
+  for (let i = 0; i < 23; i++)
+    await a.edit([{ op: 'claim.put', id: 'other', text: '其他稿 ' + i }], { objective: '新稿 ' + i })
+  assert.ok(!(await a.read()).drafts.some((r) => r.draft === first.draft))
+  db.close()
+  const b = authorTools(t, undefined, 'one', new Library(file))
+  t.after(clean)
+  const session = await b.read({ resume: true })
+  assert.equal(session.draft, first.draft)
+  assert.equal(session.checkpoint.next, '读第二章')
+  assert.equal(session.validation.ok, false)
+  assert.deepEqual(session.validation.results[0].missing, ['claim:c2'])
+  assert.equal((await b.read({ tasks: true, query: '原文' })).results[0].draft, first.draft)
+  assert.equal((await b.read({ tasks: true, offset: 20 })).results.length, 4)
+  const saved = await b.edit([{ op: 'claim.put', id: 'c2', text: '有人在等候。' }], {
+    draft: session.draft,
+    checkpoint: { next: '复核' }
+  })
+  const repeated = await b.edit([{ op: 'claim.put', id: 'c2', text: '有人在等候。' }], {
+    draft: session.draft,
+    checkpoint: { next: '复核' }
+  })
+  assert.equal(repeated.draft, saved.draft)
+  const recovered = await b.read({ task: session.task })
+  assert.equal(recovered.draft, saved.draft)
+  assert.equal(recovered.objectiveVersion, session.objectiveVersion)
+  assert.equal(recovered.validation.ok, true)
+  assert.deepEqual(recovered.checkpoint.open, session.checkpoint.open)
+  b.db.bind('other', a.book)
+  const other = authorTools(null, undefined, 'other', b.db)
+  assert.equal((await other.read({ resume: true })).found, false)
+  await assert.rejects(other.read({ task: session.task }), /当前会话/)
+  await assert.rejects(other.edit([], { draft: saved.draft, checkpoint: { next: '越界' } }), /其他会话/)
+  const separate = await other.edit([{ op: 'claim.put', id: 'another', text: '支线' }])
+  b.db.decide((await other.submit(separate.draft)).request, true)
+  const stale = await b.read({ resume: true })
+  assert.equal(stale.status, 'stale')
+  assert.equal(stale.head, 2)
+  assert.equal(stale.base, 1)
+})
+
+test('large snapshots round trip across SQLite and portable archives including non-BMP boundaries and pending review', async (t) => {
+  const { file, clean } = database()
+  const text = '🏮渡口'.repeat(4200)
+  const p = { ...blank('夜航'), actions: [{ id: 'go', at: 0 }] }
+  for (let i = 1; i <= 8; i++)
+    p.passages.push({
+      id: 'p' + i,
+      chapter: '第一章',
+      event: 'go',
+      text: text + i,
+      version: 'v1',
+      reveals: []
+    })
+  const a = authorTools(t, p, 'one', new Library(file))
+  const changes = [{ op: 'claim.put', id: 'one', text: '本章待核' }]
+  const first = await a.edit(changes, { checkpoint: { next: '对照原文' } })
+  const updated = await a.edit([], { draft: first.draft, checkpoint: { next: '核对结尾' } })
+  const task = first.draft.split('@')[0]
+  assert.equal(JSON.parse(a.db.task(a.book, task, 1).payload).project.passages[0].text, text + 1)
+  const side = new DatabaseSync(file)
+  t.after(() => side.close())
+  t.after(clean)
+  const stored = side.prepare('select count(*) count from draft_chunks').get().count
+  assert.ok(stored >= 2)
+  assert.ok(side.prepare('select length(payload) size from creative_tasks where step=2').get().size < 5000)
+  const proposal = await a.submit(updated.draft)
+  assert.equal(proposal.status, 'pending')
+  const archive = a.db.exportProject('one', a.book, a.db.head(a.book).request).file
+  const fresh = new Library(':memory:')
+  t.after(() => fresh.close())
+  const book = fresh.importProject('new', archive, '夜航副本')
+  const b = authorTools(null, undefined, 'new', fresh)
+  const current = await b.read({ resume: true })
+  assert.equal(current.checkpoint.next, '核对结尾')
+  assert.equal(current.status, 'pending')
+  assert.equal(fresh.decide(current.request, true).project.passages[7].text, text + 8)
+  assert.equal(fresh.head(book).base, 1)
+  assert.equal(a.db.head(a.book).base, 0)
+  side.prepare('delete from draft_chunks where book=?').run(a.book)
+  assert.throws(() => a.db.task(a.book, task, 1), /缺失数据块/)
+})

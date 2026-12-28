@@ -4,6 +4,7 @@ import { viewpointWriter, ViewpointStop } from './viewpoint.js'
 import { scriptChanges } from './editInput.js'
 import { trackJourney } from './persistence.js'
 import { authorBrief, deliverySummary } from '../application/brief.js'
+import { recoverTask, taskDirectory } from '../application/recovery.js'
 import {
   checkScriptInput,
   draftObjective,
@@ -464,6 +465,7 @@ export function registerCompact(
     defineTool({
       name: 'world_read',
       description:
+        '压缩或中断后用 resume:true 恢复最新跟踪任务，tasks:true 分页查本会话所有任务，task 传稳定任务号取最新步骤。' +
         '先用空参读当前版本、剧本、作品和 drafts。预检仅当最新稿 status 为 validated 且回执要求时用 draft 和 preflight:true。script:true 按时间读剧本，可加 thread、query、offset、draft。精读用 beat 和可选 step，原段按 event，补建按 coverage。引用带 line、base 核对版本。draft 查稿件与审阅反馈。scene:{unit,work?} 取作者侧本场写稿预览，可带 draft。' +
         'threads:true 查故事线。actor 用人物 ID 或唯一全名查最近所知，可带 at、draft。人物、版本比较和回看可传 limit(1–20)，续读 offset=nextOffset，沿用原参数；当前版本另带 base。selected:true 读旧选段。passage 读原段。focus、sketch 分别单独读星图或草图引用。查作者原稿用 scene 加 manuscript:true，可传 shot 镜号或 offset。' +
         '按 refs 数组读对象，另用 related 数组查生效关系，每次 1–8 个引用，可加 kind、labels、direction、fields、followKinds、query、limit、offset、at、draft。unlinked:true 查孤立档案。removal 或 removals 查删除影响。场次撤销先传 scene 加 removal:"plan"、"unbind" 或 "result"。' +
@@ -512,6 +514,9 @@ export function registerCompact(
           additionalProperties: false
         },
         sketch: str,
+        tasks: { type: 'boolean' },
+        task: str,
+        resume: { type: 'boolean' },
         base: num,
         revision: num,
         edgeOffset: num,
@@ -551,6 +556,17 @@ export function registerCompact(
           throw Error('此会话没有对应资料。' + newStory)
         if (fresh && base !== undefined && base !== 0) throw Error('此会话尚未绑定世界。')
         const limit = args.limit
+        if (intent === 'resume' || intent === 'tasks') {
+          const session = exec.agent?.session.id
+          if (!session) throw Error('任务恢复需要当前会话')
+          const book = resolve(exec)
+          const head = current(book, base).base + 1
+          return JSON.stringify(
+            intent === 'tasks'
+              ? taskDirectory(db, book, session, head, args.query, offset, limit)
+              : recoverTask(db, book, session, head, args.task)
+          )
+        }
         if (
           !fresh &&
           base !== undefined &&
@@ -1160,6 +1176,16 @@ export function registerCompact(
           }
         }),
         objective: { ...str, description: '仅首步填写本轮目标，后续沿用。' },
+        key: {
+          ...str,
+          description: '可选。首次新建长任务指定本会话内唯一的重试键。完全相同的请求重复提交不会另建草稿。'
+        },
+        checkpoint: {
+          type: 'object',
+          properties: { stage: str, next: str, done: strings, open: strings, refs: strings },
+          additionalProperties: false,
+          description: '长期任务按需记录阶段、下一步、完成项、待决项、引用。只替换给定字段。笔记不计入验收。'
+        },
         milestones: {
           ...strings,
           description: '自动推进首次按顺序列出本轮要发生的变化，末项为作者预期停笔处。每项可跨多场。'
@@ -1223,6 +1249,8 @@ export function registerCompact(
           base,
           draft,
           objective,
+          key,
+          checkpoint,
           checks,
           changes,
           milestones,
@@ -1236,11 +1264,14 @@ export function registerCompact(
         },
         exec
       ) {
+        if (key !== undefined && (draft || !exec.agent?.session.id || !key.trim() || key.length > 200))
+          throw Error('key 仅用于当前会话首步新建任务，修订请使用 draft。')
         if (unheard !== undefined && !writeView) throw Error('unheard 仅用于独立视角写稿。')
         if (chapter !== undefined && !writeView) throw Error('普通写稿请把 chapter 放在 work.write 操作内。')
         if (writeView) {
           if (
             !write ||
+            checkpoint ||
             !draft ||
             changes.length ||
             milestones ||
@@ -1282,7 +1313,17 @@ export function registerCompact(
             throw Error(
               '草稿的验收条件不可更换。修订请仅传 draft 和 changes，省略 objective 和 checks。核对进度可用 world_read({draft})。'
             )
-          const { task, step } = draft ? decode(draft) : { task: randomUUID(), step: 0 }
+          const { task, step } = draft
+            ? decode(draft)
+            : {
+                task: key ? digest([book, exec.agent!.session.id, key]) : randomUUID(),
+                step: 0
+              }
+          if (key) {
+            const existing = db.taskState(book, task)
+            if (existing && (existing.base !== head.base + 1 || existing.step > 1))
+              throw Error('任务已继续或基线已更新。用 world_read({task:"' + task + '"}) 找回最新进度。')
+          }
           const project = draft ? source(book, draft, base).view.project : head.project
           const operations = normalizeRecords(
             scriptEnabled() ? scriptChanges(changes, project) : changes,
@@ -1301,7 +1342,7 @@ export function registerCompact(
             }
             return change.op === 'passage.write'
               ? {
-                  id: randomUUID(),
+                  id: 'p-' + digest([task, step, index]).slice(0, 32),
                   chapter:
                     project.passages.find((p) => p.id === change.id)?.chapter ??
                     continuationTitle(project.passages),
@@ -1356,6 +1397,7 @@ export function registerCompact(
                       ? '补齐所选视角手稿'
                       : (milestones?.at(-1) ?? draftObjective(operations, writes.length > 0)))),
                 checks: criteria,
+                checkpoint,
                 milestones,
                 reached,
                 hold,
