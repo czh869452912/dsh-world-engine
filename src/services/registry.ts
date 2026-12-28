@@ -88,6 +88,8 @@ export type SimulationInput = Readonly<
   >
 >
 export interface Domain {
+  /** Opt-in, author-only descriptions of resources for a named capability. */
+  resources?: () => readonly Record<string, string | number | boolean | undefined>[]
   workModules?: WorkModule[]
   /** Limit projections to relevant projects. Commands and replay stay available. */
   appliesTo?: (view: View, at: number) => boolean

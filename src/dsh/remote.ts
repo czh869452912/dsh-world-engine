@@ -11,6 +11,7 @@ import { approveWriting, previewWriting, writingSource } from '../application/au
 import { historyLens } from '../project/history.js'
 import { resolveActor } from '../knowledge/scope.js'
 import { claimPage } from '../project/claims.js'
+import { checkResults, projectResults } from '../project/gates.js'
 import { screenPage } from './readPage.js'
 import { scriptIndex } from '../project/script.js'
 import { applyBatch } from '../application/operations.js'
@@ -707,8 +708,15 @@ export function dispatch(db: Library, input: unknown, returnWorkspace = true) {
       if (a.op === 'read') {
         const baseline = item.base ? db.baseline(item) : db.startingPoint(book)
         const diff = baseline && compare(baseline, item)
+        const checks = item.status === 'pending'
+          ? [
+              ...checkResults(item, db.proposalRequirements(book, item.request).checks, db.registry),
+              ...projectResults(item, db.registry)
+            ]
+          : []
         return {
           ...item,
+          ...(checks.length && { deliveryChecks: checks }),
           gitReview: db.versions.review(item.request),
           revision: item.status === 'pending' && db.revisionTarget(book, item.request),
           productionIssues: productionIssues(item),

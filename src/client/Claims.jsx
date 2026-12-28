@@ -9,7 +9,7 @@ const results = {
   dormant: '条件未触发',
   unknown: '缺少依据'
 }
-const states = { verified: '逐字吻合', stale: '引文失效', external: '外部出处待核', linked: '关联' }
+const states = { verified: '逐字吻合', stale: '引文失效', external: '外部出处', linked: '关联' }
 
 function Statement({ claim, report }) {
   const entries = (field) =>

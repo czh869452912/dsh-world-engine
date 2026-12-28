@@ -15,7 +15,7 @@ import { insertStep, type TaskContext, type TaskSummary } from './taskRows.js'
 import { expandDraft } from './draftStorage.js'
 import { exportArchive } from './archiveExport.js'
 import { restoreArchive } from './archiveRestore.js'
-import { Registry } from '../services/registry.js'
+import { Registry, type Check } from '../services/registry.js'
 import { builtin } from '../plugins/index.js'
 import { DatabaseSync } from 'node:sqlite'
 import { randomUUID } from 'node:crypto'
@@ -1222,6 +1222,15 @@ export class Library {
       | string
       | undefined
   }
+  proposalRequirements(book: string, request: string) {
+    const row = this.db
+      .prepare(
+        "SELECT json_extract(payload,'$.requireScene') needsScene, json_extract(payload,'$.checks') checks FROM creative_tasks WHERE book=? AND proposal=?"
+      )
+      .get(book, request)
+    const checks: Check[] = row?.checks ? JSON.parse(String(row.checks)) : []
+    return { checks, needsScene: !!row?.needsScene }
+  }
   decide(request: string, approve: boolean, note?: string, confirmLocks = false) {
     return this.tx(() => {
       const row = this.read(request)
@@ -1232,17 +1241,13 @@ export class Library {
         const head = this.head(row.book)
         if (row.base !== (head ? head.base + 1 : 0)) throw Error('版本已过期，请重新载入')
         const replay = evaluate(row.project, this.registry)
-          requireProjectChecks(replay, this.registry)
+        requireProjectChecks(replay, this.registry)
         verifyProductionVersions(head?.project, replay.project)
         const cue = head && sceneCueIssues(head.project, replay.project)[0]
         if (cue) throw Error(cue.beat + ' · ' + cue.reason)
-        const task = this.db
-          .prepare(
-            "SELECT json_extract(payload,'$.requireScene') needsScene, json_extract(payload,'$.checks') checks FROM creative_tasks WHERE book=? AND proposal=?"
-          )
-          .get(row.book, row.request)
-        if (task?.checks) requireTaskChecks(replay, JSON.parse(String(task.checks)), this.registry)
-        if (task?.needsScene) {
+        const task = this.proposalRequirements(row.book, row.request)
+        requireTaskChecks(replay, task.checks, this.registry)
+        if (task.needsScene) {
           const gap = completeHistory(head?.project, replay)
           if (gap) throw Error(gap)
         }
@@ -1254,8 +1259,8 @@ export class Library {
           throw Error('推演结果变化，请重新提案')
         if (!confirmLocks && changedLocks(head?.project, replay.project).length)
           throw Error('请作者单独确认已锁定锚点的更改')
-          if (!confirmLocks && changedGates(head?.project, replay.project).length)
-            throw Error('请作者单独确认长期规则的变更')
+        if (!confirmLocks && changedGates(head?.project, replay.project).length)
+          throw Error('请作者单独确认长期规则的变更')
         if (assessAnchors(replay).some((r) => r.blocked)) throw Error('违反已锁定的故事锚点，请先修订')
         if (responseProblems(replay).length) throw Error('人物回应的依据或行动未成立，请先复核')
         const issue = productionIssues(replay)[0]

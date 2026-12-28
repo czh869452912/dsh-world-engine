@@ -4,6 +4,69 @@ import { spawnSync } from 'node:child_process'
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { sourceDomain } from '../dist/dsh/sources.js'
+import { blank } from '../dist/project/schema.js'
+import { authorTools } from './world-tools-fixture.mjs'
+import { dispatch } from '../dist/dsh/remote.js'
+
+test('a manifest cannot select files and an edited or missing source invalidates even a pending approval', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'world-source-'))
+  t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 4 }))
+  const path = join(root, '作者私藏.txt')
+  const text = '第一章\r\n青鸟归巢\r\n'
+  writeFileSync(path, text)
+  const { db, book, read, edit, submit } = authorTools(t, blank('风井'))
+  await assert.rejects(read({ capabilities: ['source.quotes'] }), /未知领域/)
+  const provider = sourceDomain(JSON.stringify({ 手稿: path, 旧稿: join(root, 'missing') }))
+  db.registry.register(provider)
+  const [caps] = await read({ capabilities: ['source.quotes'] })
+  assert.doesNotMatch(JSON.stringify(caps), /私藏|青鸟|world-source-/)
+  assert.equal(caps.resources[1].state, 'unavailable')
+  const { source, version, lines } = caps.resources[0]
+  assert.equal(lines, 2)
+  assert.equal(JSON.parse(run(['--version', path]).stdout).version, version)
+  const check = { kind: 'source.quotes', source, version, ids: ['bird'] }
+  const quote = { source, version, quote: '青鸟', locator: 'L2' }
+  const first = await edit(
+    [
+      {
+        op: 'claim.put',
+        id: 'bird',
+        text: '归巢',
+        supports: [quote],
+        counters: [{ ...quote, locator: 'L1' }]
+      }
+    ],
+    { checks: [check] }
+  )
+  assert.equal(first.status, 'blocked')
+  assert.deepEqual(first.validation.results[0].issues, [
+    { id: 'bird', field: 'counters', index: 0, state: 'quote-mismatch' }
+  ])
+  const fix = (draft, changes) => edit([{ op: 'claim.patch', id: 'bird', changes }], { draft })
+  const empty = await fix(first.draft, { supports: [], counters: [] })
+  assert.equal(empty.validation.results[0].issues[0].state, 'missing-citation')
+  const fixed = await fix(empty.draft, { supports: [quote] })
+  assert.equal(fixed.status, 'validated')
+  const arbitrary = provider.checks['source.quotes'].run(db.head(book), { ...check, source: path })
+  assert.equal(arbitrary.state, 'unverified')
+  assert.doesNotMatch(JSON.stringify(arbitrary), /私藏/)
+  const pending = await submit(fixed.draft)
+  assert.equal(pending.status, 'pending')
+  const inspect = () =>
+    dispatch(db, { session: 'author', action: { op: 'read', book, request: pending.request } })
+      .deliveryChecks[0]
+  assert.equal(inspect().verified, 1)
+  writeFileSync(path, text + '增订\n')
+  assert.equal(inspect().state, 'version-mismatch')
+  assert.throws(() => db.decide(pending.request, true), /版本已改变/)
+  assert.equal(db.head(book).project.claims, undefined)
+  rmSync(path)
+  assert.throws(() => db.decide(pending.request, true), /本机来源配置/)
+  writeFileSync(path, text)
+  assert.equal(db.decide(pending.request, true).project.claims[0].id, 'bird')
+  assert.throws(() => sourceDomain('{"原文":"../别处"}'), /DSH_WORLD_SOURCES/)
+})
 
 const run = (args, input) =>
   spawnSync(process.execPath, ['scripts/check-source.mjs', ...args], {

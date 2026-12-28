@@ -6,6 +6,7 @@ import { Library } from '../dist/project/store.js'
 let step = 0,
   summaries = 0,
   original,
+  version,
   failure
 const source = 'station.txt'
 export function prepareAnalysis(home) {
@@ -47,6 +48,7 @@ export function prepareAnalysis(home) {
   )
   return {
     cwd,
+    sources: JSON.stringify({ [source]: join(cwd, source) }),
     link: 'link:' + dir,
     dispose: () => rmSync(dir, { recursive: true, force: true, maxRetries: 4 })
   }
@@ -83,6 +85,12 @@ export function analysisResponse(request, res) {
         case 2:
           assert.match(raw, /第一章/)
           assert.match(raw, /第二章/)
+          call = ['world_read', { capabilities: ['source.quotes'] }]
+          break
+        case 3:
+          assert.equal(result[0].resources[0].lines, 4)
+          version = result[0].resources[0].version
+          assert.match(version, /^sha256:/)
           call = [
             'world_edit',
             {
@@ -90,39 +98,42 @@ export function analysisResponse(request, res) {
               key: 'station',
               objective: '比对两章证词',
               checkpoint: { next: '核对回信' },
-              checks: [{ kind: 'coverage', refs: ['claim:heard', 'claim:letter'] }],
+              checks: [
+                { kind: 'coverage', refs: ['claim:heard', 'claim:letter'] },
+                { kind: 'source.quotes', source, version, ids: ['heard', 'letter'] }
+              ],
               changes: [
                 {
                   op: 'claim.put',
                   id: 'heard',
                   text: '她听到钟声',
                   status: 'observed',
-                  supports: [{ source, version: 'v1', locator: '第一章', quote: '林岚听见了钟声。' }]
+                  supports: [{ source, version, locator: 'L2', quote: '林岚听见了钟声。' }]
                 }
               ]
             }
           ]
           break
-        case 3:
+        case 4:
           assert.equal(result.status, 'blocked')
           original = result.draft
           call = ['create_goal', { objective: '补齐两章证词，核对后保留草稿。', max_goal_rounds: 2 }]
           break
-        case 4:
+        case 5:
           assert.ok(result.goal)
           content = '第一章已记录。' + '非常久以前的故事。'.repeat(9000)
           break
-        case 5:
+        case 6:
           assert.match(JSON.stringify(messages), /<goal_round>/)
           call = ['get_goal', {}]
           break
-        case 6:
+        case 7:
           assert.ok(result.goal)
           assert.ok(summaries > 0)
           assert.ok(!JSON.stringify(messages).includes(original))
           call = ['world_read', { resume: true }]
           break
-        case 7:
+        case 8:
           assert.equal(result.draft, original)
           assert.equal(result.hostGoal.phase, 'active')
           assert.equal(result.context, 'unbound')
@@ -145,34 +156,35 @@ export function analysisResponse(request, res) {
                   text: '来信否认钟声',
                   status: 'reported',
                   counters: [{ ref: 'claim:heard' }],
-                  supports: [{ source, version: 'v1', locator: '第二章', quote: '昨夜北站的钟没有响。' }]
+                  supports: [{ source, version, locator: 'L4', quote: '昨夜北站的钟没有响。' }]
                 }
               ]
             }
           ]
           break
-        case 8:
+        case 9:
           assert.equal(result.status, 'validated')
+          assert.equal(result.validation.results[1].verified, 2)
           assert.equal(result.draft, original.replace(/@1$/, '@2'))
           call = ['world_read', { resume: true }]
           break
-        case 9:
+        case 10:
           assert.equal(result.context, 'matched')
           assert.equal(result.draft, original.replace(/@1$/, '@2'))
           assert.equal(result.hostGoal.maxGoalRounds, 2)
           call = ['world_query', { draft: result.draft, type: 'claim' }]
           break
-        case 10:
+        case 11:
           assert.equal(result.total, 2)
           call = ['get_goal', {}]
           break
-        case 11:
+        case 12:
           call = [
             'update_goal',
             { goal_id: result.goal.id, revision: result.goal.revision, action: 'complete' }
           ]
           break
-        case 12:
+        case 13:
           assert.equal(result.goal.phase, 'complete')
           content = '原作复核完毕。'
           break
@@ -224,12 +236,15 @@ export async function checkAnalysis(page, file) {
     .first()
     .waitFor({ timeout: 30000 })
   if (failure) throw failure
-  assert.equal(step, 13)
+  assert.equal(step, 14)
   await page.locator('.dwEntry [title="打开世界动态"]:visible').first().click()
   const panel = page.locator('.dwTerminal').last()
   await panel.getByText('审阅 0', { exact: true }).first().click()
   await panel.getByRole('button', { name: '任务', exact: true }).first().click()
   await panel.locator('.dwTaskRow').first().click()
+  const verification = panel.locator('.dwDeliveryChecks')
+  await verification.locator(':scope > summary').click()
+  await verification.getByText(/外部引文.*逐字吻合 2 处/).waitFor()
   await panel
     .locator('.dwCheckpoint')
     .getByText(/寻找独立证人/)
@@ -246,6 +261,7 @@ export async function checkAnalysis(page, file) {
   await page.setViewportSize({ width: 1460, height: 1050 })
   await panel.locator('.dwTaskReport').screenshot({ path: 'dist/analysis-checkpoint.png' })
   await panel.locator('.dwTaskPath button').first().click()
+  await verification.getByText(/外部引文.*尚无这条陈述/).waitFor()
   await panel
     .locator('.dwCheckpoint')
     .getByText(/核对回信/)

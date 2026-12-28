@@ -1,39 +1,11 @@
-import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { z } from 'zod'
 import { claim, id } from '../dist/project/model.js'
 
-// The author supplies every path. A citation is data, never a file to open.
-// Retain only line offsets and the original text, not every quoted span.
-function read(path) {
-  const bytes = readFileSync(path)
-  return {
-    text: new TextDecoder('utf-8', { fatal: true }).decode(bytes),
-    version: 'sha256:' + createHash('sha256').update(bytes).digest('hex')
-  }
-}
-function index(path) {
-  const file = read(path)
-  const text = file.text.replace(/\r\n?/g, '\n')
-  const starts = [0]
-  for (let i = text.indexOf('\n'); i >= 0; i = text.indexOf('\n', i + 1)) starts.push(i + 1)
-  if (starts.at(-1) === text.length) starts.pop()
-  return {
-    version: file.version,
-    lines: starts.length,
-    check(citation) {
-      if (citation.version !== file.version) return 'version-mismatch'
-      const m = /^L([1-9]\d*)(?:-L?([1-9]\d*))?$/.exec(citation.locator)
-      const from = Number(m?.[1])
-      const to = Number(m?.[2] ?? m?.[1])
-      if (!m || from > to || to > starts.length) return 'invalid-locator'
-      if (!citation.quote) return 'missing-quote'
-      const end = to < starts.length ? starts[to] - 1 : text.length
-      const span = text.slice(starts[from - 1], end)
-      return span.includes(citation.quote.replace(/\r\n?/g, '\n')) ? 'verified' : 'quote-mismatch'
-    }
-  }
-}
+import { decodeText, quoteIndex } from '../dist/services/quoteIndex.js'
+
+// Paths come exclusively from the operator, never from a citation.
+const index = (path) => quoteIndex(readFileSync(path))
 function run([snapshot, ...args]) {
   if (snapshot === '--version' && args.length === 1) {
     const { version, lines } = index(args[0])
@@ -46,7 +18,7 @@ function run([snapshot, ...args]) {
     if (sources.has(key)) throw Error('duplicate')
     sources.set(key, index(args[i + 1]))
   }
-  const file = read(snapshot === '-' ? 0 : snapshot)
+  const file = decodeText(readFileSync(snapshot === '-' ? 0 : snapshot))
   const manifest = JSON.parse(file.text)
   const project =
     manifest.format === 'world-git/1'

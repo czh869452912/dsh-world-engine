@@ -2,6 +2,7 @@ import { registerViewpoint } from './viewpoint.js'
 import { readScene } from './scene.js'
 import { sessionContext } from './authoring.js'
 import { registerCompact } from './compact.js'
+import { authorDomains } from './sources.js'
 import { registerWriter, type WriterBinding } from './writer.js'
 import { authorContext } from '../services/context.js'
 import { registerAgent } from './agent.js'
@@ -55,7 +56,11 @@ export async function apply(
     return
   }
   if (config.host) {
-    await mountWorld(ctx, config.database ?? database(), selectDomains(config.disabledDomains))
+    await mountWorld(
+      ctx,
+      config.database ?? database(),
+      authorDomains(selectDomains(config.disabledDomains), config.viewer)
+    )
     await ctx.plugin(WorldRemote)
     if (!config.viewer && !process.env.DSH_WORLD_VIEWER) installGo(ctx)
     return
@@ -64,7 +69,8 @@ export async function apply(
   const fixed = config.book ?? process.env.DSH_WORLD_BOOK
   const viewer = config.viewer ?? process.env.DSH_WORLD_VIEWER
   if (file && (fixed || config.sessions)) {
-    if (!config.sessions) await mountWorld(ctx, file, selectDomains(config.disabledDomains))
+    if (!config.sessions)
+      await mountWorld(ctx, file, authorDomains(selectDomains(config.disabledDomains), viewer))
     ctx.inject(['worldProject'], (ctx) => {
       const db = ctx.worldProject.db
       const resolve = (exec: { agent?: { session: { id: string } } }) =>

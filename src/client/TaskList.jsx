@@ -5,6 +5,7 @@ import { DraftActions } from './DraftActions.jsx'
 import { awaitingScenes } from './progress.js'
 import { Movement } from './Movement.jsx'
 import { Claims } from './Claims.jsx'
+import { CheckResults } from './CheckResults.jsx'
 import { usePageState } from './usePagePosition.js'
 
 const labels = {
@@ -264,6 +265,7 @@ function Replay({ report, action, children }) {
       )}
       <React.Fragment key={frame.step}>
         <Checkpoint frame={frame} />
+        <CheckResults items={frame.validation.results.filter((v) => v.check.kind !== 'work.delivery')} />
         {frame.hasClaims && <Claims task={frame.task} step={frame.step} action={action} />}
         <FilmChecklist report={frame} />
         <ProductionDiff
@@ -334,7 +336,6 @@ export function TaskList({ tasks, base, ask, action, inspect, fail, initial, mem
           [t.caption, t.objective, t.task].some((s) => s?.toLowerCase().includes(query.trim().toLowerCase()))
         )
   const selected = items.find((t) => t.task === expanded)
-  const otherChecks = report?.validation?.results.filter((v) => v.check.kind !== 'work.delivery') ?? []
   useEffect(() => {
     let live = true
     setReport(null)
@@ -438,25 +439,6 @@ export function TaskList({ tasks, base, ask, action, inspect, fail, initial, mem
             {active && (
               <div className="dwTaskReport">
                 <Replay key={report.step + report.status} {...{ report, action }}>
-                  {otherChecks.length > 0 && (
-                    <details>
-                      <summary>
-                        验收通过 {otherChecks.filter((v) => v.ok).length} / {otherChecks.length}
-                      </summary>
-                      {otherChecks.map((v, i) => (
-                        <details key={i}>
-                          <summary>
-                            {v.ok ? '通过' : '未通过'} ·{' '}
-                            {v.gate
-                              ? '长期规则 · ' + v.gate.title
-                              : (v.check.work ?? v.check.id ?? v.check.key ?? v.check.kind)}{' '}
-                            {v.check.contains ?? String(v.check.equals ?? v.check.state ?? '')}
-                          </summary>
-                          <pre>{JSON.stringify(v, null, 2)}</pre>
-                        </details>
-                      ))}
-                    </details>
-                  )}
                   {!!report.validation.stale.length && <p>失效正文 · {report.validation.stale.join('、')}</p>}
                   <DraftActions key={t.task + t.step} {...{ report, ask, action, inspect, fail }} />
                 </Replay>

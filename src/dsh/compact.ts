@@ -851,6 +851,7 @@ export function registerCompact(
               return {
                 id,
                 nodes: d.nodes,
+                resources: d.resources?.(),
                 operations: Object.entries(d.commands ?? {})
                   .filter(([op]) => visibleCommand(op) && wanted(op))
                   .map(([op, c]) =>
