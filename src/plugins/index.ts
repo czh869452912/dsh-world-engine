@@ -1,4 +1,5 @@
 import { anchors } from './anchors.js'
+import { evidence } from './evidence.js'
 import { script } from './script.js'
 import { novel, comic, storyboard } from './works.js'
 import { screenplay, shootingBoard } from './film.js'
@@ -21,6 +22,7 @@ import { Registry, type Domain } from '../services/registry.js'
 export const builtin: Domain[] = [
   simulation,
   anchors,
+  evidence,
   perspectivesDomain,
   responses,
   characters,

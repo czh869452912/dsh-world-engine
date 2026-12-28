@@ -1,5 +1,6 @@
 import { defaults } from '../plugins/index.js'
 import { checkStructure } from './script.js'
+import { checkClaimLinks } from './claims.js'
 import type { Project } from './model.js'
 import type { SimulationInput } from '../services/registry.js'
 import { schema, compiledActions, assetId } from './model.js'
@@ -58,6 +59,7 @@ export function parseProject(input: unknown) {
   const { promises } = project
   const refs = [
     ...(project.beats ?? []).map((b) => 'beat:' + b.id),
+    ...(project.claims ?? []).map((c) => 'claim:' + c.id),
     ...(project.works ?? []).map((w) => 'work:' + w.id),
     ...(project.relations ?? []).map((r) => 'relation:' + r.id),
     ...(project.entities ?? []).map((e) => e.kind + ':' + e.id),
@@ -89,5 +91,6 @@ export function finishProject(project: Project, run: Run) {
   if (run.paused) throw Error('推演超出 5000 轮，请缩短范围')
   const { events, through, waiting } = run
   const review = readWork({ id: world, world, branch, passages, promises }, run)
+  checkClaimLinks({ project, events, through })
   return { project, events, through, waiting, review }
 }

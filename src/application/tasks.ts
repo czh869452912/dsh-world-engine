@@ -933,6 +933,9 @@ export function submit(
 ) {
   const { data, row } = load(db, book, task)
   if (step !== row.step) throw Error('请提交最新任务步骤')
+  // Keep the public submit contract for a removed provider. A read of the
+  // same draft remains possible and marks the unavailable check unverified.
+  if (!row.proposal) for (const check of data.checks) db.registry.check(check.kind)
   const report = review(db, book, task)
   if (!row.proposal && report.status === 'validated') {
     let notes: ReviewNotes | undefined

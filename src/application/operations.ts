@@ -1,4 +1,6 @@
 import { assessAnchors } from '../project/anchors.js'
+import { claimDiagnostics } from '../project/claims.js'
+import { checkResults, gateReceipt } from '../project/gates.js'
 import { pinSelection, scriptIndex } from '../project/script.js'
 import { digest } from '../project/digest.js'
 import { productionIssues } from '../project/productionReview.js'
@@ -79,11 +81,14 @@ export function editProject(source: Project, ops: Command[], version: string, re
   return p
 }
 export function validate(view: ReturnType<typeof evaluate>, checks: Check[], registry = defaults) {
-  const results = checks.map((c) => ({ check: c, ...registry.check(c.kind).run(view, c) }))
+  const results = checkResults(view, checks, registry)
   const anchors = assessAnchors(view)
   const problems = responseProblems(view)
   const production = productionIssues(view)
+  const claims = claimDiagnostics(view)
   return {
+    ...(checks.length && { receipt: gateReceipt(view, checks) }),
+    ...(claims && { claims }),
     ...(production.length && { production: production.slice(0, 12), totalProduction: production.length }),
     ...(problems.length && { responses: problems }),
     ...(anchors.length && { anchors }),

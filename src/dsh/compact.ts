@@ -29,6 +29,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { z } from 'zod'
 import { applyBatch } from '../application/operations.js'
+import { claimDiagnostics } from '../project/claims.js'
 import { reviewGuide } from '../application/preflight.js'
 import {
   candidate,
@@ -340,6 +341,15 @@ function receipt(
     ...rest,
     validation: {
       ...r.validation,
+      results: r.validation.results.map((r) => {
+        // Large delivery manifests stay pinned to the draft. Page failures,
+        // never echo thousands of target names on every edit.
+        if (!['coverage', 'claim.evidence'].includes(r.check.kind)) return r
+        const { refs, ids, ...check } = r.check
+        const values = refs ?? ids
+        if (!Array.isArray(values) || values.length <= 20) return r
+        return { ...r, check: { ...check, count: values.length } }
+      }),
       production,
       follow: brief,
       journey: !journey || phase === 'read' ? journey : pulse
@@ -1035,6 +1045,7 @@ export function registerCompact(
               '按当前设定试演，尚未写入。用 advance 推进，beat.put 的 sources 可直接引用已发生事件，避免重复创建。'
           }),
           ...(alternate.project.storyAnchors?.length && { anchors: assessAnchors(alternate) }),
+          ...(alternate.project.claims?.length && { claims: claimDiagnostics(alternate) ?? { total: 0, items: [] } }),
           changed: diff.events.length,
           events: diff.events.slice(0, 16),
           trust: diff.trust.slice(0, 12),
@@ -1068,7 +1079,7 @@ export function registerCompact(
         '新档 {op:"entity.put",kind:"character",id:"lin",name:"林岚",profile:{性别:"女",身份:"水手"}}。局部 {op:"entity.patch",ref:"character:lin",profile:{身份:"船长"}}。关系 {op:"relation.put",id,from,to,label}。' +
         relationGuide +
         (hasStock ? stockGuide : '') +
-        '其他格式见 world_read({capabilities:[]})。',
+        '引文、推测、反证用 claim.put，见 world_read({capabilities:["evidence"]})。其他格式见 world_read({capabilities:[]})。',
       parameters: {
         base: num,
         line: str,

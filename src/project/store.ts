@@ -1,4 +1,5 @@
 import { assessAnchors, changedLocks } from './anchors.js'
+import { requireTaskChecks } from './gates.js'
 import { describeSelection, type NodeFocus } from '../knowledge/selection.js'
 import { responseProblems } from './responses.js'
 import { productionIssues, verifyProductionVersions } from './productionReview.js'
@@ -612,9 +613,12 @@ export class Library {
       const row = this.task(book, task)
       if (!row || row.step !== step) throw Error('任务步骤已更新')
       if (row.proposal) return this.read(row.proposal)
+      const draft = JSON.parse(row.payload)
+      if (digest(draft.project) !== digest(project)) throw Error('送审版本与原草稿不符')
       const saved = this.propose(book, row.base, label, project, undefined, {
-        requireScene: !!JSON.parse(row.payload).requireScene
+        requireScene: !!draft.requireScene
       })
+      requireTaskChecks(saved, draft.checks ?? [], this.registry)
       this.db
         .prepare(
           'UPDATE creative_tasks SET proposal=?,payload=json_patch(payload,?) WHERE book=? AND task=? AND step=?'
@@ -1189,12 +1193,13 @@ export class Library {
         verifyProductionVersions(head?.project, replay.project)
         const cue = head && sceneCueIssues(head.project, replay.project)[0]
         if (cue) throw Error(cue.beat + ' · ' + cue.reason)
-        const needsScene = this.db
+        const task = this.db
           .prepare(
-            "SELECT 1 FROM creative_tasks WHERE book=? AND proposal=? AND json_extract(payload,'$.requireScene')=1"
+            "SELECT json_extract(payload,'$.requireScene') needsScene, json_extract(payload,'$.checks') checks FROM creative_tasks WHERE book=? AND proposal=?"
           )
           .get(row.book, row.request)
-        if (needsScene) {
+        if (task?.checks) requireTaskChecks(replay, JSON.parse(String(task.checks)), this.registry)
+        if (task?.needsScene) {
           const gap = completeHistory(head?.project, replay)
           if (gap) throw Error(gap)
         }
