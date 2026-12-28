@@ -3,6 +3,8 @@ dist/
 *.log
 .env*
 .world/
+world-git/
+*.bundle
 *.dshworld
 *.db
 *.db-*

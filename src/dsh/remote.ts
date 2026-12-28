@@ -19,6 +19,7 @@ import { authorSettings } from '../project/preferenceSchema.js'
 import { modeIds } from '../project/preferences.js'
 import { importMedia, previewMedia, proposeMedia, readMedia } from './media.js'
 import { confirmProject, projectFile, projectImport, transferProject } from './projectFile.js'
+import { versionAction, versionOpen, versions } from './versions.js'
 import { deliveryChanges } from '../project/deliveries.js'
 import { createSketch, sketchInput } from '../application/sketch.js'
 import { trajectory } from '../knowledge/trajectory.js'
@@ -70,6 +71,8 @@ const request = z.object({
   action: z.discriminatedUnion('op', [
     projectFile,
     projectImport,
+    versionAction,
+    versionOpen,
     importMedia,
     previewMedia,
     z.object({ op: z.literal('linePlan'), book: id, recipe, token: z.string().optional() }),
@@ -296,6 +299,7 @@ const observed = new WeakMap<Library, Map<string, { token: string; stamp: string
 export function dispatch(db: Library, input: unknown, returnWorkspace = true) {
   const { session, action: a, knownHead, workspace } = request.parse(input)
   if (a.op === 'projectFile') return transferProject(db, session, a.transfer)
+  if (a.op === 'versions') return versions(db, session, a.version)
   if (a.op === 'writingMode') {
     db.setWritingMode(session, a.mode)
     return db.summary(session)
@@ -369,6 +373,9 @@ export function dispatch(db: Library, input: unknown, returnWorkspace = true) {
   }
   if (a.op === 'projectImport') {
     confirmProject(db, session, a)
+  } else if (a.op === 'versionOpen') {
+    if(process.env.DSH_WORLD_VIEWER) throw Error('仅限本机作者')
+    db.versions.open(session,a.repository,a.branch,a.commit,a.title)
   } else if (a.op === 'create') {
     const p =
       a.sample === 'campus'
@@ -671,6 +678,7 @@ export function dispatch(db: Library, input: unknown, returnWorkspace = true) {
         const diff = baseline && compare(baseline, item)
         return {
           ...item,
+          gitReview: db.versions.review(item.request),
           revision: item.status === 'pending' && db.revisionTarget(book, item.request),
           productionIssues: productionIssues(item),
           movement: baseline && diff && reviewMap(baseline, item, diff),
@@ -703,6 +711,7 @@ export function dispatch(db: Library, input: unknown, returnWorkspace = true) {
           throw Error('草稿状态或基线已变化，请刷新后再修订。')
       }
       const decision = db.decide(a.request, a.approve, a.note, a.confirmLocks)
+      if (a.approve) db.versions.finishApproved(book,a.request)
       if (item.status === 'pending')
         db.record(book, session, a.approve ? '采纳' : '拒绝', undefined, a.request, item.base)
       if (a.call) return { status: decision.status, feedback: db.feedback(a.request) }
@@ -783,6 +792,7 @@ export function dispatch(db: Library, input: unknown, returnWorkspace = true) {
   const retained = head && db.retainedCount(head.request)
   return {
     stamp,
+    ...(book && db.versions.hasPendingSave(book) && { pendingGitSave:true }),
     shelfName: book ? db.shelfName(book) : undefined,
     ...(retained ? { retained } : {}),
     // The directory needs counts and the previous version for navigation.

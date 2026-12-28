@@ -1,0 +1,389 @@
+import { randomUUID } from 'node:crypto'
+import type { DatabaseSync } from 'node:sqlite'
+import { dirname, resolve } from 'node:path'
+import { GitRepository, branchName, branchRef, oid } from './gitRepository.js'
+import { readSnapshot, snapshotFiles, type Snapshot } from './gitSnapshot.js'
+import { reviewMerge } from './versionReview.js'
+import { digest } from './digest.js'
+import { gateVersion } from './gates.js'
+import { id } from './model.js'
+import { replayDigest } from './archiveExport.js'
+import type { Library } from './store.js'
+import type { Resolutions } from './merge.js'
+import type { View } from '../knowledge/graph.js'
+
+type Link = { repository: string; branch: string; cursor: string | null; saved: string | null }
+type Write = { request: string; expected: string | null; commitId: string }
+type Source = { request: string; branch: string; commit: string; choices?: Resolutions }
+type Review = {
+  book: string
+  repository: string
+  branch: string
+  cursor: string
+  target: string
+  source: string
+  incoming: string
+  ancestor: string
+  candidate: string
+  checker: string
+  baseRequest: string
+}
+type Head = ReturnType<Library['read']>
+type Tx = <T>(fn: () => T) => T
+
+// A book is one working copy of exactly one story line. Git branches are
+// editorial copies. They never create narrative forks or copy session grants.
+export class WorldVersions {
+  readonly root: string | undefined
+  constructor(
+    private db: Library,
+    private sql: DatabaseSync,
+    file: string,
+    private tx: Tx,
+    root?: string
+  ) {
+    const location = root ?? process.env.DSH_WORLD_GIT_HOME
+    this.root = location
+      ? resolve(location)
+      : file === ':memory:'
+        ? undefined
+        : resolve(dirname(file), 'world-git')
+    sql.exec(
+      'CREATE TABLE IF NOT EXISTS world_git_links(book TEXT PRIMARY KEY,repository TEXT NOT NULL,branch TEXT NOT NULL,cursor TEXT,saved TEXT);' +
+        'CREATE TABLE IF NOT EXISTS world_git_writes(book TEXT PRIMARY KEY,request TEXT NOT NULL,expected TEXT,commitId TEXT NOT NULL);' +
+        'CREATE TABLE IF NOT EXISTS world_git_reviews(request TEXT PRIMARY KEY,book TEXT NOT NULL,repository TEXT NOT NULL,branch TEXT NOT NULL,cursor TEXT NOT NULL,target TEXT NOT NULL,source TEXT NOT NULL,incoming TEXT NOT NULL,ancestor TEXT NOT NULL,candidate TEXT NOT NULL,checker TEXT NOT NULL,baseRequest TEXT NOT NULL);'
+    )
+  }
+  private location() {
+    if (!this.root) throw Error('内存书库未指定 Git 存储目录')
+    return this.root
+  }
+  private head(session: string, book: string, request: string) {
+    const head = this.db.head(book)
+    if (!head || head.request !== request || this.db.bound(session) !== book)
+      throw Error('书库版本或会话已更新，请刷新后再操作')
+    return head
+  }
+  private link(book: string) {
+    return this.sql
+      .prepare('SELECT repository,branch,cursor,saved FROM world_git_links WHERE book=?')
+      .get(book) as Link | undefined
+  }
+  private pending(book: string) {
+    return this.sql
+      .prepare('SELECT request,expected,commitId FROM world_git_writes WHERE book=?')
+      .get(book) as Write | undefined
+  }
+  hasPendingSave(book: string) {
+    return !!this.pending(book)
+  }
+  finishApproved(book: string, request: string) {
+    if (this.pending(book)?.request !== request) return
+    try {
+      this.finish(book)
+    } catch {
+      // The SQLite decision has committed. Leave the journal intact and
+      // surface it on the next workspace load, never send a false rejection.
+    }
+  }
+  private ready(book: string) {
+    const link = this.link(book)
+    if (!link?.cursor || this.pending(book)) throw Error('请先保存当前正式版本或完成上次中断的 Git 保存')
+    return { ...link, cursor: link.cursor }
+  }
+  private bind(book: string, repo: GitRepository, branch: string, cursor?: string, saved?: string) {
+    this.sql
+      .prepare('INSERT INTO world_git_links(book,repository,branch,cursor,saved) VALUES(?,?,?,?,?)')
+      .run(book, repo.id, branch, cursor ?? null, saved ?? null)
+  }
+  private addMedia(book: string, source: Snapshot, view: View) {
+    const insert = this.sql.prepare(
+      'INSERT OR IGNORE INTO world_media(root,hash,mime,content) VALUES(?,?,?,?)'
+    )
+    const needed = new Set(view.project.assets.map((a) => a.uri))
+    for (const [hash, file] of source.media)
+      if (needed.has('world-media:' + hash)) insert.run(this.db.family(book), hash, file.mime, file.data)
+  }
+  catalog() {
+    if (!this.root) return []
+    return GitRepository.list(this.root).map((repository) => {
+      try {
+        const repo = new GitRepository(this.location(), repository)
+        const branches = repo.branches()
+        const first = branches.find((b) => b.name === 'main') ?? branches[0]
+        const title = first ? readSnapshot(this.db, repo, first.commit, false).view.project.world : undefined
+        return { repository, title, branches }
+      } catch {
+        return { repository, branches: [], unavailable: true }
+      }
+    })
+  }
+  status(session: string, book: string, request: string) {
+    const head = this.head(session, book, request)
+    const link = this.link(book)
+    if (!link) return { linked: false as const, request, revision: head.base + 1 }
+    const repo = new GitRepository(this.location(), link.repository)
+    const branches = repo.branches()
+    const tip = branches.find((b) => b.name === link.branch)?.commit
+    const pending = this.pending(book)
+    return {
+      linked: true as const,
+      request,
+      revision: head.base + 1,
+      ...link,
+      directory: repo.directory,
+      branches,
+      tip,
+      advanced: tip !== link.cursor,
+      dirty: request !== link.saved,
+      unfinished: pending?.commitId
+    }
+  }
+  inspect(repository: string, branch: string, commit: string) {
+    const repo = new GitRepository(this.location(), repository)
+    if (repo.tip(branch) !== oid.parse(commit)) throw Error('所选分支已变化，请重新载入')
+    const { view } = readSnapshot(this.db, repo, commit)
+    const p = view.project
+    return {
+      repository,
+      branch,
+      commit,
+      title: p.world,
+      storyline: p.branch,
+      through: view.through,
+      events: view.events.length,
+      passages: p.passages.length,
+      entities: p.entities?.length ?? 0,
+      claims: p.claims?.length ?? 0,
+      assets: p.assets.length
+    }
+  }
+  open(session: string, repository: string, branch: string, commit: string, title?: string) {
+    const repo = new GitRepository(this.location(), repository)
+    branchName.parse(branch)
+    oid.parse(commit)
+    if (this.db.bound(session)) throw Error('请在未绑定世界的新会话中打开分支')
+    const source = readSnapshot(this.db, repo, commit)
+    return this.tx(() => {
+      if (this.db.bound(session) || repo.tip(branch) !== commit) throw Error('会话或分支已变化，请重新载入')
+      const name = this.db.availableTitle(id.parse(title ?? source.view.project.world))
+      this.db.createBound(session, source.view.project)
+      const book = this.db.bound(session)!
+      const head = this.db.head(book)!
+      if (replayDigest(head) !== replayDigest(source.view)) throw Error('分支重放结果不一致')
+      this.addMedia(book, source, head)
+      this.sql.prepare('INSERT INTO world_titles(root,title) VALUES(?,?)').run(book, name)
+      this.bind(book, repo, branch, commit, head.request)
+      this.db.record(book, session, '打开工作分支', undefined, head.request, 0)
+      return book
+    })
+  }
+  fork(session: string, book: string, request: string, name: string) {
+    const head = this.head(session, book, request)
+    const link = this.ready(book)
+    const branch = branchName.parse(name)
+    const repo = new GitRepository(this.location(), link.repository)
+    if (repo.tip(branch)) throw Error('工作分支已存在')
+    const commit =
+      link.saved === request
+        ? link.cursor
+        : repo.commit(snapshotFiles(this.db, book, repo, head), [link.cursor], '建立工作分支 ' + branch)
+    this.head(session, book, request)
+    repo.update(branch, commit)
+    return { branch, commit }
+  }
+  private enqueue(book: string, request: string, expected: string | null, commit: string) {
+    this.sql
+      .prepare('INSERT INTO world_git_writes(book,request,expected,commitId) VALUES(?,?,?,?)')
+      .run(book, request, expected, commit)
+  }
+  // An immutable commit and the SQLite journal precede the ref movement.
+  // A retry after a crash on either side of update-ref is idempotent.
+  private finish(book: string) {
+    const write = this.pending(book)
+    if (!write) return
+    const link = this.link(book)!
+    const repo = new GitRepository(this.location(), link.repository)
+    const tip = repo.tip(link.branch)
+    if ((tip ?? null) === write.expected && tip !== write.commitId)
+      repo.update(link.branch, write.commitId, tip)
+    else if (tip !== write.commitId && (!tip || !repo.ancestor(write.commitId, tip))) {
+      // A concurrent checkout advanced after approval. Preserve our accepted
+      // snapshot without force-pushing either writer. Reconcile the live tip
+      // with this cursor via an ordinary three-way review.
+      repo.update('recovery/' + write.commitId, write.commitId)
+    }
+    this.tx(() => {
+      if (this.pending(book)?.commitId !== write.commitId) return
+      this.sql
+        .prepare('UPDATE world_git_links SET cursor=?,saved=? WHERE book=?')
+        .run(write.commitId, write.request, book)
+      this.sql.prepare('DELETE FROM world_git_writes WHERE book=?').run(book)
+    })
+  }
+  save(session: string, book: string, request: string, message?: string) {
+    const head = this.head(session, book, request)
+    this.finish(book)
+    const link = this.link(book)
+    if (link?.saved === request) return this.status(session, book, request)
+    const repo = link
+      ? new GitRepository(this.location(), link.repository)
+      : new GitRepository(this.location(), randomUUID(), true)
+    const branch = link?.branch ?? 'main'
+    if ((repo.tip(branch) ?? null) !== (link?.cursor ?? null))
+      throw Error('工作分支已有新提交，请先比较本分支或另存为新分支')
+    const files = snapshotFiles(this.db, book, repo, head)
+    const next = repo.commit(
+      files,
+      link?.cursor ? [link.cursor] : [],
+      id.parse(message ?? '保存已采纳版本 ' + (head.base + 1))
+    )
+    this.tx(() => {
+      this.head(session, book, request)
+      if (this.pending(book) || digest(this.link(book) ?? null) !== digest(link ?? null))
+        throw Error('保存状态已变化，请刷新')
+      if (!link) this.bind(book, repo, branch)
+      this.enqueue(book, request, link?.cursor ?? null, next)
+    })
+    this.finish(book)
+    return this.status(session, book, request)
+  }
+
+  private compare(session: string, book: string, args: Source) {
+    const head = this.head(session, book, args.request)
+    const link = this.ready(book)
+    const repo = new GitRepository(this.location(), link.repository)
+    const refs = repo.branches()
+    const tip = (name: string) => refs.find((b) => b.name === name)?.commit
+    const target = tip(link.branch)
+    const incoming = oid.parse(args.commit)
+    const source = branchRef.parse(args.branch)
+    if (!target || tip(source) !== incoming) throw Error('分支已变化，请刷新后再比较')
+    if (target !== link.cursor && target !== incoming)
+      throw Error('目标分支已推进，请先与 ' + link.branch + ' 的新提交比较')
+    if (target === link.cursor && repo.ancestor(incoming, link.cursor)) throw Error('所选分支已合入当前版本')
+    const ancestor = repo.common(link.cursor, incoming)
+    const base = readSnapshot(this.db, repo, ancestor, false)
+    const snapshot = readSnapshot(this.db, repo, incoming)
+    const result = reviewMerge(this.db, base.view, head, snapshot.view, args.choices)
+    const identity = {
+      book,
+      repository: link.repository,
+      branch: link.branch,
+      cursor: link.cursor,
+      target,
+      source,
+      incoming,
+      ancestor,
+      baseRequest: args.request,
+      checker: gateVersion
+    }
+    const stamp = digest(identity)
+    const proof = digest([stamp, result.candidate?.project ?? null, args.choices ?? {}])
+    return {
+      head,
+      repo,
+      identity,
+      snapshot,
+      view: result.candidate,
+      report: {
+        ...identity,
+        stamp,
+        proof,
+        ...result.summary,
+        canPropose: !!result.candidate && !!('checks' in result.summary && result.summary.checks?.ok)
+      }
+    }
+  }
+  preview(session: string, book: string, args: Source) {
+    return this.compare(session, book, args).report
+  }
+  propose(session: string, book: string, args: Source & { proof: string }) {
+    const { report, head, repo, identity, snapshot, view } = this.compare(session, book, args)
+    if (!report.canPropose || !view) throw Error('仍有合并冲突或检查未通过，请先修订')
+    if (report.proof !== args.proof) throw Error('候选版本已变化，请重新比较')
+    return this.tx(() => {
+      this.head(session, book, args.request)
+      const l = this.ready(book)
+      if (l.repository !== identity.repository || l.cursor !== identity.cursor)
+        throw Error('目标工作副本已更新')
+      this.validateRefs(repo, identity)
+      const existing = this.sql
+        .prepare(
+          "SELECT r.request FROM world_git_reviews r JOIN entries e USING(request) WHERE r.book=? AND r.baseRequest=? AND r.source=? AND r.incoming=? AND r.candidate=? AND e.status='pending'"
+        )
+        .get(book, args.request, identity.source, identity.incoming, digest(view.project))
+      if (existing) return { request: String(existing.request) }
+      const entry = this.db.propose(
+        book,
+        head.base + 1,
+        '合并工作分支 ' + identity.source,
+        view.project,
+        undefined,
+        { requireScene: false }
+      )
+      this.addMedia(book, snapshot, view)
+      this.sql
+        .prepare(
+          'INSERT INTO world_git_reviews(request,book,repository,branch,cursor,target,source,incoming,ancestor,candidate,checker,baseRequest) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)'
+        )
+        .run(
+          entry.request,
+          book,
+          l.repository,
+          l.branch,
+          l.cursor,
+          identity.target,
+          identity.source,
+          identity.incoming,
+          identity.ancestor,
+          digest(entry.project),
+          gateVersion,
+          head.request
+        )
+      this.db.record(book, session, '工作分支送审', undefined, entry.request, entry.base)
+      return { request: entry.request }
+    })
+  }
+  private validateRefs(repo: GitRepository, r: Pick<Review, 'branch' | 'target' | 'source' | 'incoming'>) {
+    const refs = repo.branches()
+    if (
+      !refs.some((b) => b.name === r.branch && b.commit === r.target) ||
+      !refs.some((b) => b.name === r.source && b.commit === r.incoming)
+    )
+      throw Error('来源或目标分支已更新，请退回旧提案并重新比较')
+  }
+  review(request: string) {
+    return this.sql.prepare('SELECT * FROM world_git_reviews WHERE request=?').get(request) as
+      | Review
+      | undefined
+  }
+  // Called only by Library.decide inside the same write transaction. A normal
+  // tool proposal has no Git binding, so no Git executable or network is needed.
+  approve(row: Head, prior: Head | null, view: View) {
+    const review = this.review(row.request)
+    if (!review) return
+    const link = this.ready(row.book)
+    if (
+      !prior ||
+      prior.request !== review.baseRequest ||
+      review.book !== row.book ||
+      link.branch !== review.branch ||
+      link.repository !== review.repository ||
+      link.cursor !== review.cursor ||
+      review.checker !== gateVersion ||
+      digest(view.project) !== review.candidate
+    )
+      throw Error('工作分支审查依据已变化，请重新比较')
+    const repo = new GitRepository(this.location(), link.repository)
+    this.validateRefs(repo, review)
+    const remote = readSnapshot(this.db, repo, review.incoming)
+    const files = snapshotFiles(this.db, row.book, repo, view)
+    const fastForward =
+      digest(remote.view.project) === review.candidate && repo.ancestor(link.cursor, review.incoming)
+    const parents = [link.cursor, review.incoming]
+    const next = fastForward ? review.incoming : repo.commit(files, parents, '合并 ' + review.source)
+    this.validateRefs(repo, review)
+    this.enqueue(row.book, row.request, review.target, next)
+  }
+}

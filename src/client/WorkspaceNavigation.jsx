@@ -64,6 +64,11 @@ export function More({ panels, navigate, tab, preferences }) {
         >
           导出工程
         </button>
+        <button aria-haspopup="dialog" onClick={()=>{
+          ref.current.open=false
+          ref.current.querySelector('summary').focus()
+          navigate('versions')
+        }}>版本与分支</button>
         {panels
           .filter((p) => p.placement === 'diagnostics')
           .map((p) => (

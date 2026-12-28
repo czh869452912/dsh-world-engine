@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import { Masthead } from './Observatory.jsx'
 import { FileMark, ProjectFile } from './ProjectFile.jsx'
+import { Versions } from './Versions.jsx'
 
 const starts = [
   [false, '空白世界', '用自己的故事开篇'],
@@ -12,6 +13,7 @@ const starts = [
 
 export function Library({ library, mode, run, send }) {
   const [importing, open] = useState(false)
+  const [versions, branches] = useState(false)
   const [name, rename] = useState('')
   const [choice, choose] = useState(0)
   const [query, find] = useState('')
@@ -65,6 +67,8 @@ export function Library({ library, mode, run, send }) {
           {!books.length && <p>没有找到匹配的作品</p>}
         </div>
       )}
+      <button className="dwImportButton" disabled={busy} aria-haspopup="dialog" onClick={()=>branches(true)}>打开工作分支</button>
+      {versions && <Versions {...{send,run}} close={()=>branches(false)} />}
       <details className="dwManualStart">
         <summary>手动创建世界或从样例开始</summary>
         <form

@@ -1,4 +1,26 @@
 export const navigationStyle = `
+.dwTerminal .dwIndex.dwVersions{width:min(580px,94vw);overflow-wrap:anywhere}
+.dwTerminal .dwVersions header{display:flex;gap:12px;align-items:center;padding-bottom:12px}
+.dwTerminal .dwVersions header strong{flex:1;font-size:17px}
+.dwTerminal .dwVersions h4{margin:0 0 8px;font-size:15px}
+.dwTerminal .dwVersions section{border:0;border-top:1px solid var(--edge);padding:16px 0 0;margin:16px 0}
+.dwTerminal .dwVersions label,.dwTerminal .dwVersions details{margin-top:12px}
+.dwTerminal .dwVersions summary{cursor:pointer;color:var(--accent)}
+.dwTerminal .dwVersions input:not([type=radio]),.dwTerminal .dwVersions select{min-width:0;width:100%;box-sizing:border-box;font-size:14px;padding:8px;color:var(--ink);background:var(--card);border:1px solid var(--edge)}
+.dwBranchLine{display:flex;align-items:center;gap:10px;margin:8px 0}
+.dwTerminal .dwBranchLine button{flex:none}
+.dwBranchOrigin{background:var(--wash);border-left:3px solid var(--accent);padding:12px 14px;margin:10px 0;overflow-wrap:anywhere}
+.dwBranchOrigin small,.dwVersions small{display:block;color:var(--mute)}
+.dwTerminal .dwVersions fieldset{min-width:0;margin-top:12px;padding:10px 12px 14px;border:1px solid var(--edge)}
+.dwTerminal .dwVersions .dwBranchChoice{display:grid;gap:5px;font-weight:400;cursor:pointer;background:var(--wash);padding:9px 12px;border-left:3px solid transparent}
+.dwTerminal .dwVersions .dwChoiceHeading{display:flex;align-items:center;gap:6px;font-weight:600}
+.dwTerminal .dwVersions .dwBranchChoice:has(input:checked){border-color:var(--accent);background:var(--tint)}
+.dwVersions .dwBranchChoice:has(input:checked){background:var(--tint)}
+.dwTerminal .dwVersions pre,.dwVersions code,.dwBranchOrigin code{font:12px/1.6 var(--mono);overflow-wrap:anywhere;white-space:pre-wrap;user-select:text}
+.dwTerminal .dwVersions pre{background:var(--wash);padding:8px}
+.dwTerminal .dwVersions .dwBranchChoice input[type=radio]{display:inline-block;padding:0;flex:none;width:15px;min-width:15px;height:15px;min-height:15px;margin:0;accent-color:var(--accent)}
+.dwTerminal .dwVersions footer{padding-top:12px}
+.dwTerminal .dwVersions [role=alert]{white-space:pre-wrap}
 .dwe.dwTerminal .dwHeadTools{align-items:center}
 .dwTerminal .dwHeadTools .dwIndexButton{height:31px;font-size:13px;padding:0 9px;letter-spacing:.08em;color:var(--ink);background:var(--card);border-color:var(--edge)}
 .dwIndexButton:before{content:"";display:inline-block;width:12px;height:12px;vertical-align:-1px;margin-right:6px;background:conic-gradient(var(--accent) 0 0) top left/5px 5px space}

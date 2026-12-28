@@ -7,6 +7,7 @@ import { spawn, execFileSync } from 'node:child_process'
 import { once } from 'node:events'
 import { model } from './fixture-model.mjs'
 import { prepareAnalysis, checkAnalysis } from './check-analysis.mjs'
+import { seedVersions, checkVersions } from './check-versions.mjs'
 import assert from 'node:assert/strict'
 import { Library } from '../dist/project/store.js'
 import { beliefs, received } from '../dist/engine/index.js'
@@ -25,6 +26,7 @@ const live = process.argv.includes('--live')
 const workspace = process.argv.includes('--workspace')
 const projectFileTest = process.argv.includes('--project-file')
 const analysisTest = process.argv.includes('--analysis')
+const versionTest = process.argv.includes('--versions')
 const historyTest = process.argv.includes('--history')
 const { WORLD_MODEL_URL: endpoint, WORLD_MODEL: modelId, WORLD_MODEL_KEY: key } = process.env
 if (live) {
@@ -42,6 +44,7 @@ const env = {
   WORLD_FIXTURE_KEY: live ? key : 'test-only'
 }
 delete env.DSH_WORLD_VIEWER
+delete env.DSH_WORLD_GIT_HOME
 if (workspace) env.WORLD_QA_TIMING = '1'
 const plugin = (...args) =>
   execFileSync(node, [cli, 'plugin', '--profile', 'web', ...args], {
@@ -54,6 +57,7 @@ let host,
   analysis,
   installed = false
 try {
+  const branches = versionTest && !live ? seedVersions(env.DSH_WORLD_DB) : undefined
   if (analysisTest) {
     assert.ok(!live && !workspace)
     analysis = prepareAnalysis(home)
@@ -179,7 +183,7 @@ ${analysis ? '- id: workspace-controller\n  config:\n    documentsDirectory: '+J
   await wait('选择世界')
   if (!process.argv.includes('--first-story') && !analysisTest) {
     await click('选择世界')
-    if (!projectFileTest) await click('手动创建世界或从样例开始')
+    if (!projectFileTest && !versionTest) await click('手动创建世界或从样例开始')
   }
   const example = async (name) => {
     await page.getByLabel('创作起点').selectOption({ label: name + '样例' })
@@ -189,7 +193,10 @@ ${analysis ? '- id: workspace-controller\n  config:\n    documentsDirectory: '+J
     await click('探索')
     await click('资料库')
   }
-  if (analysisTest) {
+  if (branches) {
+    await checkVersions(page,env.DSH_WORLD_DB,branches)
+    assert.deepEqual(errors, [])
+  } else if (analysisTest) {
     await checkAnalysis(page,env.DSH_WORLD_DB)
     assert.deepEqual(errors, [])
   } else if (workspace) {

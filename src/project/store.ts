@@ -1,5 +1,6 @@
 import { assessAnchors, changedLocks } from './anchors.js'
 import { requireTaskChecks } from './gates.js'
+import { WorldVersions } from './versions.js'
 import { describeSelection, type NodeFocus } from '../knowledge/selection.js'
 import { responseProblems } from './responses.js'
 import { productionIssues, verifyProductionVersions } from './productionReview.js'
@@ -42,9 +43,11 @@ export interface LineOrigin {
 }
 export class Library {
   private db: DatabaseSync
+  readonly versions: WorldVersions
   constructor(
     file: string,
-    readonly registry = new Registry(builtin)
+    readonly registry = new Registry(builtin),
+    gitHome?: string
   ) {
     mkdirSync(dirname(file), { recursive: true })
     this.db = new DatabaseSync(file)
@@ -129,6 +132,7 @@ export class Library {
     );
     CREATE INDEX IF NOT EXISTS samples_by_scene ON local_samples(book,work,unit);
    `)
+    this.versions = new WorldVersions(this, this.db, file, (fn) => this.tx(fn), gitHome)
   }
   // data_version tracks commits on other connections. total_changes covers
   // this connection, including conservative invalidations after rollback.
@@ -1227,6 +1231,7 @@ export class Library {
         if (replay.review.stale.length)
           throw Error('正文引用缺失或未成功的事件 ' + replay.review.stale.join('、'))
         this.scriptIdentities(row.book, head, replay, true)
+        this.versions.approve(row, head, replay)
       }
       if (note?.trim())
         this.db.prepare('INSERT INTO review_notes(request,note) VALUES(?,?)').run(request, note.trim())

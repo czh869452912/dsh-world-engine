@@ -1,0 +1,59 @@
+import { z } from 'zod'
+import { id } from '../project/model.js'
+import { oid, branchName, branchRef, repositoryId } from '../project/gitRepository.js'
+import type { Library } from '../project/store.js'
+
+const target = { book: id, request: id }
+const sha = z.string().regex(/^[a-f0-9]{64}$/)
+const selection = { repository: repositoryId, branch: branchName, commit: oid }
+const candidate = {
+  ...target,
+  branch: branchRef,
+  commit: oid,
+  choices: z.record(sha, z.enum(['local', 'incoming'])).optional()
+}
+export const versionAction = z
+  .object({
+    op: z.literal('versions'),
+    version: z.discriminatedUnion('kind', [
+      z.object({ kind: z.literal('catalog') }).strict(),
+      z.object({ kind: z.literal('inspect'), ...selection }).strict(),
+      z.object({ kind: z.literal('status'), ...target }).strict(),
+      z.object({ kind: z.literal('save'), ...target, message: id.optional() }).strict(),
+      z.object({ kind: z.literal('fork'), ...target, name: branchName }).strict(),
+      z.object({ kind: z.literal('compare'), ...candidate }).strict(),
+      z.object({ kind: z.literal('propose'), ...candidate, proof: sha }).strict()
+    ])
+  })
+  .strict()
+export const versionOpen = z
+  .object({
+    op: z.literal('versionOpen'),
+    ...selection,
+    title: id.optional()
+  })
+  .strict()
+
+// Exposed solely on the local-author Web remote. A connected principal,
+// character, model or viewpoint worker gets no Git/path control surface.
+export function versions(db: Library, session: string, a: z.infer<typeof versionAction>['version']) {
+  if (process.env.DSH_WORLD_VIEWER) throw Error('仅限本机作者')
+  if (a.kind === 'catalog' || a.kind === 'inspect') {
+    if (db.bound(session)) throw Error('请在新会话中打开工作分支')
+    if (a.kind === 'catalog') return { repositories: db.versions.catalog() }
+    return db.versions.inspect(a.repository, a.branch, a.commit)
+  }
+  const api = db.versions
+  switch (a.kind) {
+    case 'status':
+      return api.status(session, a.book, a.request)
+    case 'save':
+      return api.save(session, a.book, a.request, a.message)
+    case 'fork':
+      return api.fork(session, a.book, a.request, a.name)
+    case 'compare':
+      return api.preview(session, a.book, a)
+    case 'propose':
+      return api.propose(session, a.book, a)
+  }
+}

@@ -7,6 +7,7 @@ import { More, WorkspaceNavigation } from './WorkspaceNavigation.jsx'
 import { usePagePosition, reveal } from './usePagePosition.js'
 import { AuthorSettings } from './AuthorSettings.jsx'
 import { ProjectFile } from './ProjectFile.jsx'
+import { Versions, ReviewSource } from './Versions.jsx'
 import { useReviewNote } from './useReviewNote.js'
 import { requestRevision, ReviewButtons, ReviewNote, ReviewRecord } from './DraftActions.jsx'
 import { Chronology, Insertion } from './Chronology.jsx'
@@ -613,9 +614,11 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
   const preferences = () => (head ? setSettings(true) : expand({ settings: true }))
   const [showIndex, setIndex] = useState(false)
   const [exporting, setExporting] = useState(false)
+  const [versions, branches] = useState(false)
   const navigate = (id, term) => {
     setIndex(false)
     if (id === 'exportProject') return setExporting(true)
+    if (id === 'versions') return branches(true)
     if (deskPages.includes(id)) {
       openDesk({ kind: id === 'desk' ? 'read' : id })
       return
@@ -722,6 +725,8 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
         />
       </Masthead>
       {exporting && <ProjectFile {...{ data, send }} close={() => setExporting(false)} />}
+      {versions && <Versions key={version.request} {...{data,send,run,inspect}} close={()=>branches(false)} />}
+      {data.pendingGitSave && <p role="status" className="dwWarnings">书库已保存，Git 引用更新待完成。<button onClick={()=>branches(true)}>继续保存</button></p>}
       {showSettings && head && (
         <AuthorSettings
           key={head.request}
@@ -1220,6 +1225,7 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
                 )}
               </header>
               <ReviewRecord notes={proposal.reviewNotes} />
+              {proposal.gitReview && <ReviewSource review={proposal.gitReview} />}
               {proposal.pause && <p>场外暂缓 · {proposal.pause}</p>}
               {bound && proposal.base !== base && (
                 <p className="dwWarnings" role="status">
