@@ -7,6 +7,7 @@ import { Library } from '../dist/project/store.js'
 import { blank } from '../dist/project/schema.js'
 import { editTask } from '../dist/application/tasks.js'
 import { recoverTask } from '../dist/application/recovery.js'
+import { inspectArchive } from '../dist/project/archive.js'
 
 // Exercise the storage and replay path directly. Synthetic material has no
 // literary significance. No DSH credentials or model calls are needed.
@@ -88,6 +89,47 @@ try {
     })
   )
   assert.ok(stored < expanded * 0.5)
+  if (process.argv.includes('--archive')) {
+    const exporting = performance.now()
+    const { file: archive } = db.exportProject(session, book, db.head(book).request)
+    const exportMs = Math.round(performance.now() - exporting)
+    const inspecting = performance.now()
+    const info = inspectArchive(archive)
+    assert.equal(info.steps, steps)
+    assert.equal(info.tasks, 1)
+    const inspectMs = Math.round(performance.now() - inspecting)
+    console.log(
+      JSON.stringify({
+        format: archive.subarray(0, 10).toString(),
+        archiveBytes: archive.length,
+        exportMs,
+        inspectMs
+      })
+    )
+    const restoring = performance.now()
+    const target = new Library(join(dir, 'second.db'))
+    try {
+      const copy = target.importProject('other', archive, '测试副本')
+      assert.notEqual(copy, book)
+      const restoreMs = Math.round(performance.now() - restoring)
+      for (const n of [1, Math.floor(steps / 2), steps]) {
+        const draft = JSON.parse(target.task(copy, task, n).payload)
+        assert.deepEqual(
+          draft.project.passages.map((p) => p.text),
+          pages.slice(0, n)
+        )
+      }
+      const resumed = recoverTask(target, copy, 'other', 1)
+      assert.equal(resumed.validation.ok, true)
+      assert.equal(resumed.step, steps)
+      assert.equal(resumed.objectiveVersion, result.objectiveVersion)
+      assert.deepEqual(resumed.checkpoint, result.checkpoint)
+      assert.deepEqual(resumed.validation.receipt, result.validation.receipt)
+      console.log(JSON.stringify({ restoreMs, restoredSteps: resumed.step, verified: true }))
+    } finally {
+      target.close()
+    }
+  }
 } finally {
   db.close()
   rmSync(dir, { recursive: true, force: true })

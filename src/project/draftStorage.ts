@@ -6,16 +6,11 @@ import type { TaskSummary } from './taskRows.js'
 // Immutable draft rows are still independently addressable. Share repeated
 // chunks within one book, without replaying edits or following a delta chain.
 // Keep SQL-searchable fields in the row, and export ordinary project JSON.
-const maxBlock = 32768
-const minBlock = 6144
+export const maxBlock = 32768
+export const minBlock = 6144
 const tag = '$worldDraft'
 const hashOf = (data: Uint8Array) => createHash('sha256').update(data).digest('hex')
-export function storeDraft(db: DatabaseSync, book: string, data: TaskSummary) {
-  const bytes = Buffer.from(JSON.stringify(data.project))
-  if (bytes.length < 16384) return JSON.stringify(data)
-  const has = db.prepare('SELECT 1 FROM draft_chunks WHERE book=? AND hash=?')
-  const save = db.prepare('INSERT INTO draft_chunks(book,hash,content) VALUES(?,?,?)')
-  const blocks: string[] = []
+export function* snapshotChunks(bytes: Buffer) {
   let cursor = 0
   while (cursor < bytes.length) {
     const bound = Math.min(cursor + maxBlock, bytes.length)
@@ -24,11 +19,21 @@ export function storeDraft(db: DatabaseSync, book: string, data: TaskSummary) {
     // a large individual paragraph spans a fallback boundary.
     const end = bytes.subarray(cursor, bound).indexOf('},{', minBlock)
     const stop = end < 0 ? bound : cursor + end + 2
-    const chunk = bytes.subarray(cursor, stop)
+    yield bytes.subarray(cursor, stop)
+    cursor = stop
+  }
+}
+
+export function storeDraft(db: DatabaseSync, book: string, data: TaskSummary) {
+  const bytes = Buffer.from(JSON.stringify(data.project))
+  if (bytes.length < 16384) return JSON.stringify(data)
+  const has = db.prepare('SELECT 1 FROM draft_chunks WHERE book=? AND hash=?')
+  const save = db.prepare('INSERT INTO draft_chunks(book,hash,content) VALUES(?,?,?)')
+  const blocks: string[] = []
+  for (const chunk of snapshotChunks(bytes)) {
     const hash = hashOf(chunk)
     if (!has.get(book, hash)) save.run(book, hash, deflateRawSync(chunk, { level: 3 }))
     blocks.push(hash)
-    cursor = stop
   }
   return JSON.stringify({
     ...data,
@@ -36,21 +41,42 @@ export function storeDraft(db: DatabaseSync, book: string, data: TaskSummary) {
   })
 }
 
+// A reader belongs to one SQLite snapshot. During an export most adjacent
+// steps share almost every chunk. Cache verified bytes for that read only.
+export function snapshotReader(db: DatabaseSync, cache = false) {
+  const fetch = db.prepare('SELECT content FROM draft_chunks WHERE book=? AND hash=?')
+  const verified = new Map<string, Buffer>()
+  let owner: string | undefined
+  return (book: string, payload: string) => {
+    const data = JSON.parse(payload)
+    if (data.project?.[tag] !== 1) return data
+    if (book !== owner) {
+      owner = book
+      verified.clear()
+    }
+    const { blocks, size } = data.project
+    const chunks = blocks.map((hash: string) => {
+      const existing = verified.get(hash)
+      if (existing) return existing
+      const row = fetch.get(book, hash)
+      if (!row) throw Error('草稿缺失数据块 ' + hash)
+      const chunk = inflateRawSync(row.content as Uint8Array, { maxOutputLength: maxBlock })
+      if (hashOf(chunk) !== hash) throw Error('草稿数据块校验失败 ' + hash)
+      if (cache) {
+        // At most 1024 blocks, each no larger than 32 KiB.
+        if (verified.size >= 1024) verified.delete(verified.keys().next().value!)
+        verified.set(hash, chunk)
+      }
+      return chunk
+    })
+    const bytes = Buffer.concat(chunks)
+    if (bytes.length !== size) throw Error('草稿数据长度不符')
+    data.project = JSON.parse(bytes.toString('utf8'))
+    return data
+  }
+}
+
 export function expandDraft(db: DatabaseSync, book: string, payload: string) {
   if (!payload.includes('"$worldDraft":1')) return payload
-  const data = JSON.parse(payload)
-  if (data.project?.[tag] !== 1) return payload
-  const { blocks, size } = data.project
-  const fetch = db.prepare('SELECT content FROM draft_chunks WHERE book=? AND hash=?')
-  const chunks = blocks.map((hash: string) => {
-    const row = fetch.get(book, hash)
-    if (!row) throw Error('草稿缺失数据块 ' + hash)
-    const chunk = inflateRawSync(row.content as Uint8Array, { maxOutputLength: maxBlock })
-    if (hashOf(chunk) !== hash) throw Error('草稿数据块校验失败 ' + hash)
-    return chunk
-  })
-  const bytes = Buffer.concat(chunks)
-  if (bytes.length !== size) throw Error('草稿数据长度不符')
-  data.project = JSON.parse(bytes.toString('utf8'))
-  return JSON.stringify(data)
+  return JSON.stringify(snapshotReader(db)(book, payload))
 }
