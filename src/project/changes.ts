@@ -5,6 +5,20 @@ import type { evaluate } from './schema.js'
 
 type Snapshot = ReturnType<typeof evaluate>
 
+export function impactSummary(impact: ReturnType<typeof revisionImpact>) {
+  const scan = (side: typeof impact.before) => ({
+    count: side.affected.length,
+    events: side.affected.slice(0, 16),
+    paths: side.paths.slice(0, 12),
+    passages: side.passages.slice(0, 12).map((p) => p.passage),
+    beats: side.beats?.slice(0, 12),
+    units: side.units?.slice(0, 12).map(({ work, unit }) => ({ work, unit })),
+    promises: side.promises.slice(0, 8).map((p) => p.question),
+    assets: side.assets.slice(0, 8).map((a) => a.name)
+  })
+  return { before: scan(impact.before), after: scan(impact.after) }
+}
+
 // Persisted outcomes are JSON. Missing optional fields and undefined compare equal.
 export function changes<T extends { id: string }>(before: T[], after: T[]) {
   const old = new Map(before.map((item) => [item.id, item]))

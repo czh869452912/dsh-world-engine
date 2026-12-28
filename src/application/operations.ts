@@ -41,6 +41,7 @@ export function editProject(source: Project, ops: Command[], version: string, re
     if (op.op !== 'work.write') index = undefined
     registry.command(op.op).run(p, op, version, context)
     if (op.op === 'remove' && op.type === 'entity') removed.add(String(op.id).trim())
+    if (op.op === 'entity.merge') removed.add(String(op.from).trim())
   }
   // Check the final draft, so corrections can be made in either order and a
   // later command in the batch cannot quietly recreate an implicit node.

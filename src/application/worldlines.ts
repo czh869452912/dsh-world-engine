@@ -160,6 +160,8 @@ export function* exploreRounds(
         },
         anchors: selected,
         valid: valid.ok,
+        ...(valid.claims && { claims: valid.claims }),
+        ...(valid.production && { production: valid.production }),
         blockers: blockers(view, path.changes),
         stale: valid.stale,
         responses: valid.responses,

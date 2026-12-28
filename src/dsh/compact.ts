@@ -7,7 +7,7 @@ import { authorBrief, deliverySummary } from '../application/brief.js'
 import {
   checkScriptInput,
   draftObjective,
-  normalizeRecord,
+  normalizeRecords,
   relationReview,
   scriptGuide,
   hasScriptExample,
@@ -48,7 +48,7 @@ import { continuationTitle, passageTimes } from '../project/chapters.js'
 import { writingBrief, authorManuscript } from '../project/works.js'
 import { newStory } from './binding.js'
 import { blank, evaluate, scenario } from '../project/schema.js'
-import { compare } from '../project/changes.js'
+import { compare, impactSummary } from '../project/changes.js'
 import { threadPage } from '../project/threads.js'
 import { actorScene, observationPage, readScene } from './scene.js'
 import { checkReadRequest, readWindow } from './readRequest.js'
@@ -435,15 +435,24 @@ export function registerCompact(
       throw Error('本线没有这份可修订的草稿，请用 world_read() 查看 drafts。新建草稿时省略 draft。')
     return { view: candidate(db, book, task, step), base: row.base }
   }
-  function search(book: string, draft: string | undefined, base: number | undefined, args: unknown, revision?:number, since?:number) {
+  function search(
+    book: string,
+    draft: string | undefined,
+    base: number | undefined,
+    args: unknown,
+    revision?: number,
+    since?: number
+  ) {
     const s = source(book, draft, base, revision)
     if (since !== undefined && (!Number.isSafeInteger(since) || since < 1 || since > (revision ?? s.base)))
       throw Error('since 必须是本线不晚于查询版本的已采纳版本号')
-    const prior = since !== undefined ? db.baseline({book,base:since}) : undefined
+    const prior = since !== undefined ? db.baseline({ book, base: since }) : undefined
     const { types, ...result } = query(s.view, args, db.registry, true, undefined, prior)
     return JSON.stringify({
       base: s.base,
-      revision, since, draft,
+      revision,
+      since,
+      draft,
       ...result,
       ...(!result.results.length && {
         types,
@@ -904,7 +913,7 @@ export function registerCompact(
         types: strings,
         refs: strings,
         fields: strings,
-        where: {type:'object',additionalProperties:true},
+        where: { type: 'object', additionalProperties: true },
         start: num,
         end: num,
         sort: str,
@@ -933,7 +942,8 @@ export function registerCompact(
           draft,
           base,
           args.limit !== undefined && args.limit > 20 ? { ...args, limit: 20 } : args,
-          revision, since
+          revision,
+          since
         )
       }
     })
@@ -942,12 +952,14 @@ export function registerCompact(
     defineTool({
       name: 'world_simulate',
       description:
+        '校订历史可传 rewind（保留至该时刻）和 assumptions 或 paths。用 event.patch 或 history.shift 试改，impact 返回受影响的后文。' +
         '可传 related:[完整引用] 一次查 1–8 个对象，查看试演截至 until 时的关系与相关档案，可同 world_read 加 kind、labels、direction、fields、followKinds、query、limit、offset。只作为假设，不与 paths 混用。' +
         '只读试演。until 为绝对时刻，默认只找下一次变化。传 assumptions:[] 一次看截至 until 的时间线，不要在试演中用 advance。传 assumptions 操作数组可试演自由行动 event.put（含主观 expects、客观 needs）等假设，与原方案对照。支持草稿。signals 是本次变化涉及的收信人、消息依据和最近行动。多世界线传 paths:[{id,anchors:[锚点ID],changes:[操作]}] 及 shared:[共同锚点ID]。2 至 4 条路径从同一版本独立试演，变化须在分岔后。锚点只验证，不生成行动。blockers 标出受阻的行动与依据。expects 取决于行动时已送达的消息，needs 取决于客观状态。',
       parameters: {
         base: num,
         draft: str,
         until: { ...num, required: true },
+        rewind: num,
         assumptions: objects,
         related: relatedRefs,
         followKinds: strings,
@@ -962,11 +974,20 @@ export function registerCompact(
         shared: strings
       },
       output: { ...output, presentationMeta: toolCard('试演世界') },
-      async execute({ base, draft, until, assumptions, paths, shared, related, ...options }, exec) {
+      async execute({ base, draft, until, rewind, assumptions, paths, shared, related, ...options }, exec) {
         const book = resolve(exec),
           s = source(book, draft, base),
           v = s.view
-        z.number().int().min(v.through).max(1000000).parse(until)
+        const from = rewind === undefined ? v.through : z.number().int().min(0).max(v.through).parse(rewind)
+        z.number().int().min(from).max(1000000).parse(until)
+        const prefix =
+          rewind === undefined
+            ? v
+            : {
+                ...v,
+                through: from,
+                events: v.events.filter((e) => e.at <= from)
+              }
         if (!related && Object.keys(options).length) throw Error('请用 related 指定试演后要核对的对象。')
         if (related && !db.registry.forView(v).some((d) => d.id === 'characters'))
           throw Error('尚未启用档案与关系领域。')
@@ -977,6 +998,8 @@ export function registerCompact(
           const session = exec.agent?.session.id
           const sketch =
             session && draft?.endsWith('@1') ? db.sketch(session, book, request, decode(draft).task) : null
+          if (sketch && rewind !== undefined)
+            throw Error('已绑定的推演草图不能更换分岔时刻，请在普通稿上试演')
           if (sketch && until !== sketch.plan.until) throw Error('草图要求推演至 T' + sketch.plan.until)
           const goals = sketch
             ? Array.from(
@@ -998,12 +1021,23 @@ export function registerCompact(
               paths,
               goals
             )
-          const report = explorePaths(v, db.registry, until, paths, goals)
+          const report = explorePaths(prefix, db.registry, until, paths, goals)
+          if (rewind !== undefined)
+            return JSON.stringify({
+              base: s.base,
+              draft,
+              source: request,
+              book,
+              ...report,
+              rewind,
+              hypothetical: true,
+              paths: report.paths.map(({ recipe, ...row }) => row)
+            })
           const json = JSON.stringify({ base: s.base, draft, source: request, book, ...report })
           return json
         }
         if (shared !== undefined) throw Error('shared 需要 paths')
-        if (!assumptions && !related) {
+        if (!assumptions && !related && rewind === undefined) {
           const result = forecast(scenario(v.project, db.registry), v.through, until)
           const events = [...v.events, ...result.events]
           const arrivals = result.deliveries.slice(0, 8).map(({ source, to, at, via }) => {
@@ -1033,7 +1067,7 @@ export function registerCompact(
         const ops = z
           .array(db.registry.parser('op'))
           .max(50)
-          .parse(assumptions ?? [])
+          .parse(normalizeRecords(assumptions ?? [], v.project))
         if (ops.some((o) => o.op === 'advance')) throw Error('请用 until 设置试演范围')
         const test = (list: typeof ops) =>
           applyBatch({ ...v.project, horizon: until }, list, 'simulation', db.registry)
@@ -1042,9 +1076,16 @@ export function registerCompact(
           diff = ops.length
             ? compare(original, alternate)
             : { events: [], trust: [], waiting: [], stale: alternate.review.stale }
-        const future = alternate.events.filter((e) => e.at > v.through)
+        if (
+          rewind !== undefined &&
+          JSON.stringify(prefix.events) !== JSON.stringify(alternate.events.filter((e) => e.at <= from))
+        )
+          throw Error('试演改写了保留至 T' + from + ' 的历史，请选择更早的 rewind')
+        const future = alternate.events.filter((e) => e.at > from)
         return JSON.stringify({
           base: s.base,
+          rewind,
+          ...('impact' in diff && diff.impact && { impact: impactSummary(diff.impact) }),
           until,
           ...(related && {
             projection: {
@@ -1063,14 +1104,17 @@ export function registerCompact(
             changes: e.sets
           })),
           remainingEvents: Math.max(0, future.length - 20),
-          ...deliverySummary(alternate.events, v.through, until),
+          ...deliverySummary(alternate.events, from, until),
           ...leads(alternate.events, until),
-          ...(!ops.length && {
-            guidance:
-              '按当前设定试演，尚未写入。用 advance 推进，beat.put 的 sources 可直接引用已发生事件，避免重复创建。'
-          }),
+          ...(!ops.length &&
+            rewind === undefined && {
+              guidance:
+                '按当前设定试演，尚未写入。用 advance 推进，beat.put 的 sources 可直接引用已发生事件，避免重复创建。'
+            }),
           ...(alternate.project.storyAnchors?.length && { anchors: assessAnchors(alternate) }),
-          ...(alternate.project.claims?.length && { claims: claimDiagnostics(alternate) ?? { total: 0, items: [] } }),
+          ...(alternate.project.claims?.length && {
+            claims: claimDiagnostics(alternate) ?? { total: 0, items: [] }
+          }),
           changed: diff.events.length,
           events: diff.events.slice(0, 16),
           trust: diff.trust.slice(0, 12),
@@ -1101,7 +1145,7 @@ export function registerCompact(
         '原子保存。首次省略 draft，修订用最新 draft 和 changes。自动推进另给 milestones 或 reached。只更新进度、暂停或补写起步可用 changes:[]。' +
         scriptGuide +
         '新行动给 attempt，已有事件用 sources:["event:pass"]，步骤 links:[{ref,role}] 标明对象和道具。普通卷可用 work.write，独立卷仅用 writeView:true。passage.write 只改原段。' +
-        '新档 {op:"entity.put",kind:"character",id:"lin",name:"林岚",profile:{性别:"女",身份:"水手"}}。局部 {op:"entity.patch",ref:"character:lin",profile:{身份:"船长"}}。关系 {op:"relation.put",id,from,to,label}。' +
+        '新档 {op:"entity.put",kind:"character",id:"lin",name:"林岚",profile:{性别:"女",身份:"水手"}}，首次可省 profile 和 id（默认名称）。局部 {op:"entity.patch",ref:"character:lin",profile:{身份:"船长"}}。关系 {op:"relation.put",from,to,label}。' +
         relationGuide +
         (hasStock ? stockGuide : '') +
         '引文、推测、反证用 claim.put，见 world_read({capabilities:["evidence"]})。其他格式见 world_read({capabilities:[]})。',
@@ -1240,31 +1284,31 @@ export function registerCompact(
             )
           const { task, step } = draft ? decode(draft) : { task: randomUUID(), step: 0 }
           const project = draft ? source(book, draft, base).view.project : head.project
-          const operations = (scriptEnabled() ? scriptChanges(changes, project) : changes).map(
-            (raw, index) => {
-              const change = normalizeRecord(raw, project)
-              if (!change.op || (change.op === 'entity.patch' && 'item' in change)) {
-                const path =
-                  'changes[' + index + '] ' + (!change.op ? '缺少 op。' : 'entity.patch 不接收 item。')
-                const item = change.item
-                if (item && typeof item === 'object' && 'from' in item && 'to' in item)
-                  throw Error(path + '记录关系用 {op:"relation.put",item:{id,from,to,label}}。')
-                throw Error(
-                  path +
-                    '新建用 {op:"entity.put",kind,id,name,profile}，局部修改用 {op:"entity.patch",ref:"character:lin",profile:{身份:"船长"}}。缺 ref 时先用 world_query({query:"名称"}) 查找，改草稿加 draft。'
-                )
-              }
-              return change.op === 'passage.write'
-                ? {
-                    id: randomUUID(),
-                    chapter:
-                      project.passages.find((p) => p.id === change.id)?.chapter ??
-                      continuationTitle(project.passages),
-                    ...change
-                  }
-                : change
+          const operations = normalizeRecords(
+            scriptEnabled() ? scriptChanges(changes, project) : changes,
+            project
+          ).map((change, index) => {
+            if (!change.op || (change.op === 'entity.patch' && 'item' in change)) {
+              const path =
+                'changes[' + index + '] ' + (!change.op ? '缺少 op。' : 'entity.patch 不接收 item。')
+              const item = change.item
+              if (item && typeof item === 'object' && 'from' in item && 'to' in item)
+                throw Error(path + '记录关系用 {op:"relation.put",item:{id,from,to,label}}。')
+              throw Error(
+                path +
+                  '新建用 {op:"entity.put",kind,id,name,profile}，局部修改用 {op:"entity.patch",ref:"character:lin",profile:{身份:"船长"}}。缺 ref 时先用 world_query({query:"名称"}) 查找，改草稿加 draft。'
+              )
             }
-          )
+            return change.op === 'passage.write'
+              ? {
+                  id: randomUUID(),
+                  chapter:
+                    project.passages.find((p) => p.id === change.id)?.chapter ??
+                    continuationTitle(project.passages),
+                  ...change
+                }
+              : change
+          })
           if (scriptEnabled()) checkScriptInput(operations, project)
           const writes = operations.flatMap((op) => {
             if (op.op === 'passage.write') return [op.id]

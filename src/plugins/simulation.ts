@@ -52,7 +52,7 @@ export const simulation: Domain = {
       for (const issue of e.issues)
         if (issue.kind === 'busy' && issue.source) edge('event:' + issue.source, ref, 'blocks', issue.source)
       for (const from of e.causes) edge('event:' + from, ref, 'cause', ref)
-      if(e.fragment?.origin) edge('event:' + e.fragment.origin,ref,'parallel',ref)
+      if (e.fragment?.origin) edge('event:' + e.fragment.origin, ref, 'parallel', ref)
       for (const from of e.informedBy) edge('event:' + from, ref, 'observation', ref)
       for (const k of Object.keys(e.sets)) edge(ref, 'fact:' + k, 'writes', ref)
     }
@@ -70,10 +70,14 @@ export const simulation: Domain = {
     domain: removeDomain
   },
   commands: {
-    advance: operation(z.object({ op: z.literal('advance'), to: time }).strict(), 'advance(to) 真正推进草稿世界时刻，晚于此时刻的 event.put 只是未来安排', (p, op) => {
-      if (op.to < p.horizon) throw Error('不能倒退正史时刻')
-      p.horizon = op.to
-    }),
+    advance: operation(
+      z.object({ op: z.literal('advance'), to: time }).strict(),
+      'advance(to) 真正推进草稿世界时刻，晚于此时刻的 event.put 只是未来安排',
+      (p, op) => {
+        if (op.to < p.horizon) throw Error('不能倒退正史时刻')
+        p.horizon = op.to
+      }
+    ),
     'domain.set': operation(
       z.object({ op: z.literal('domain.set'), key: id, values: z.array(value).nonempty() }).strict(),
       'domain.set(key,values) values 必须为可枚举值的非空数组，如 [true,false] 或 ["开","关"]。只定义取值范围，初始状态由 event.put 的 sets 设定。',
@@ -83,15 +87,37 @@ export const simulation: Domain = {
       }
     ),
     'event.patch': operation(
-      z.object({
-        op: z.literal('event.patch'), event: id, actor: id.nullable().optional(),
-        relation: z.tuple([id, id, id]).nullable().optional(), track: id.optional()
-      }).strict().refine((o) => o.actor !== undefined || o.relation !== undefined || o.track !== undefined,
-        '请指定 actor、relation 或 track'),
-      'event.patch(event,actor?,relation?,track?) 修正已安排事件。actor:null 清除行动者，relation:null 清除场景内简写关系，track 改挂故事线。保留正文、摘要和其他效果。',
+      z
+        .object({
+          op: z.literal('event.patch'),
+          event: id,
+          actor: id.nullable().optional(),
+          at: time.optional(),
+          changes: fields.actions.element
+            .omit({ id: true })
+            .partial()
+            .strict()
+            .refine((c) => Object.keys(c).length > 0, '请指定要修改的行动字段')
+            .optional(),
+          relation: z.tuple([id, id, id]).nullable().optional(),
+          track: id.optional()
+        })
+        .strict()
+        .refine((o) => Object.keys(o).length > 2, '请指定 at、changes、actor、relation 或 track'),
+      'event.patch(event,at?,changes?,actor?,relation?,track?) 修正已有行动。changes 按字段替换并保留其余定义。actor:null 清除行动者，relation:null 清除场景内简写关系，track 改挂故事线。',
       (p, op) => {
         const a = p.actions.find((a) => a.id === op.event)
         if (!a) throw Error('找不到预设事件 ' + op.event)
+        if (op.changes) {
+          if (
+            (op.at !== undefined && op.changes.at !== undefined) ||
+            (op.actor !== undefined && op.changes.actor !== undefined) ||
+            ((op.relation !== undefined || op.track !== undefined) && op.changes.fragment)
+          )
+            throw Error('请勿同时在 changes 和外层填写同一字段')
+          Object.assign(a, op.changes)
+        }
+        if (op.at !== undefined) a.at = op.at
         if (op.actor === null && (a.duration || a.response || a.expects || a.consume))
           throw Error('该行动需要行动者，请指定替代人物或用 event.put 核对整条定义 ' + op.event)
         if (op.actor === null) delete a.actor
@@ -102,6 +128,34 @@ export const simulation: Domain = {
           else if (op.relation) a.fragment.relation = op.relation
           if (op.track) a.fragment.track = op.track
         }
+      }
+    ),
+    'history.shift': operation(
+      z
+        .object({
+          op: z.literal('history.shift'),
+          events: z
+            .array(id)
+            .min(1)
+            .max(5000)
+            .refine((v) => new Set(v).size === v.length, '行动编号重复'),
+          by: z
+            .number()
+            .int()
+            .min(-1000000)
+            .max(1000000)
+            .refine((v) => v !== 0, '请给出非零时差')
+        })
+        .strict(),
+      'history.shift(events:[行动ID],by:带正负号的时差) 同步平移所选行动的 at 和 until。相对送达延迟不变，绝对锚点和回应依据不移动。按回执复查受影响的后文。',
+      (p, op) => {
+        const ids = new Set(op.events)
+        for (const a of p.actions)
+          if (ids.delete(a.id)) {
+            a.at = time.parse(a.at + op.by)
+            if (a.until !== undefined) a.until = time.parse(a.until + op.by)
+          }
+        if (ids.size) throw Error('未登记的行动 ' + [...ids].slice(0, 8).join('、'))
       }
     ),
     'event.put': operation(

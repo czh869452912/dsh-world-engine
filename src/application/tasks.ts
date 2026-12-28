@@ -9,7 +9,7 @@ import type { Library } from '../project/store.js'
 import { id, evaluate, type Project } from '../project/schema.js'
 import { writingSummary } from './manuscript.js'
 import { productionSummary, productionDelta } from './production.js'
-import { compare } from '../project/changes.js'
+import { compare, impactSummary } from '../project/changes.js'
 import { assetId, type Unit } from '../project/model.js'
 import { pendingFields } from '../project/dossier.js'
 import { reviewMap } from '../knowledge/reviewMap.js'
@@ -113,7 +113,8 @@ function removedReferences(before: Project, after: Project) {
       ...p.rules.map((r) => 'rule:' + r.id),
       ...(p.beats ?? []).map((b) => 'beat:' + b.id),
       ...(p.works ?? []).map((w) => 'work:' + w.id),
-      ...(p.storyAnchors ?? []).map((a) => 'anchor:' + a.id)
+      ...(p.storyAnchors ?? []).map((a) => 'anchor:' + a.id),
+      ...(p.claims ?? []).map((c) => 'claim:' + c.id)
     ]
   }
   const next = new Set(refs(after))
@@ -389,7 +390,7 @@ export function editTask(
     checks,
     operations,
     removed:
-      old && operations.some((o) => o.op === 'remove')
+      old && operations.some((o) => o.op === 'remove' || o.op === 'entity.merge')
         ? removedReferences(old.project, view.project)
         : undefined,
     project: view.project,
@@ -826,12 +827,19 @@ function reviewStep(
     ...(past.length && {
       historyChange: {
         through: diff.from,
+        impact: impactSummary(diff.impact),
         count: past.length,
         events: past.slice(0, 6).map((e) => e.id),
         hint: '本稿影响既有时段。若只续写，先 advance 到新时刻再追加段落，并核对 event.put 的时刻。若有意补叙，请向作者说明。'
       }
     }),
     changes: {
+      ...(data.operations.some((op) => op.op === 'relation.put') && {
+        relations: data.operations
+          .filter((op) => op.op === 'relation.put')
+          .map((op) => 'relation:' + (op.item as { id: string }).id)
+          .slice(0, 20)
+      }),
       ...(edited.size && { entities: [...edited].slice(0, 20), totalEntities: edited.size }),
       ...(clues && { unlinked: clues }),
       ...(incomplete.length && {

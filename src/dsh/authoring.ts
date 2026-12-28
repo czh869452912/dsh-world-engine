@@ -5,6 +5,7 @@ import { isEntityKind, profileFor, stockGuide, templates } from '../project/doss
 import type { Library } from '../project/store.js'
 import { modeGuide, pointOfView, activeViews } from '../project/preferences.js'
 import { threadNames } from '../project/threads.js'
+import { digest } from '../project/digest.js'
 
 // DSH appends a complete runtime snapshot whenever its text changes, even
 // between two tool calls. Draft state and the head revision belong in reads
@@ -167,6 +168,40 @@ export function scriptInputs(domain: Domain, requested: string[]) {
 
 const record = (value: unknown): value is Change =>
   !!value && typeof value === 'object' && !Array.isArray(value)
+
+// Omitted identifiers are create-only shorthand. An ambiguous name or a
+// duplicate in the same batch cannot turn a creation into a replacement.
+export function normalizeRecords(changes: Change[], p: Project): Change[] {
+  const reserved = new Set<string>(),
+    generated = new Set<string>()
+  for (const e of p.entities ?? [])
+    for (const name of [e.id, e.name, ...(e.aliases ?? [])]) reserved.add(e.kind + ':' + name)
+  for (const r of p.relations ?? []) reserved.add('relation:' + r.id)
+  return changes.map((change) => {
+    const { op, ...fields } = change
+    if (op === 'event.put' && !('item' in change)) return { op, item: fields }
+    if (op !== 'entity.put' && op !== 'relation.put') return normalizeRecord(change, p)
+    const item = 'item' in change ? change.item : fields
+    if (!record(item)) return normalizeRecord(change, p)
+    const kind = op === 'entity.put' ? item.kind : 'relation'
+    const implicit = item.id === undefined && change.id === undefined
+    const id = implicit
+      ? op === 'entity.put'
+        ? item.name
+        : 'rel-' + digest([item.from, item.to, item.label, item.event]).slice(0, 16)
+      : (item.id ?? change.id)
+    if (typeof kind !== 'string' || typeof id !== 'string') return normalizeRecord(change, p)
+    const ref = kind + ':' + id.trim()
+    if ((implicit && reserved.has(ref)) || generated.has(ref))
+      throw Error('名称或编号已占用 ' + ref + '。同名新建请指定不同 id，修改请用 patch。')
+    reserved.add(ref)
+    if (op === 'entity.put' && typeof item.name === 'string') reserved.add(kind + ':' + item.name.trim())
+    if (!implicit) return normalizeRecord(change, p)
+    generated.add(ref)
+    const entry = { ...item, id }
+    return normalizeRecord('item' in change ? { ...change, item: entry } : { op, item: entry }, p)
+  })
+}
 
 // Accept shallow records at the tool boundary. The registry still validates
 // every normalized operation, and the entire batch remains atomic.

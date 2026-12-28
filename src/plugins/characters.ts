@@ -6,6 +6,7 @@ import { plan, received } from '../engine/index.js'
 import { put, byId, removeById } from './shared.js'
 import { entityBlockers, entityRef, removeEntity } from '../project/removal.js'
 import { relationBatch, applyRelations } from '../project/relationBatch.js'
+import { consolidate } from '../project/consolidate.js'
 const fields = schema.shape
 const time = z.number().int().nonnegative().max(1000000)
 
@@ -154,6 +155,41 @@ export const characters: Domain = {
           else profile[key] = value
         }
         Object.assign(old, entity.parse({ ...old, ...fields, profile }))
+      }
+    ),
+    'entity.merge': operation(
+      z
+        .object({
+          op: z.literal('entity.merge'),
+          from: z.string().regex(entityRef),
+          into: z.string().regex(entityRef),
+          prefer: z.enum(['from', 'into']).optional()
+        })
+        .strict(),
+      'entity.merge(from,into,prefer?) 合并同类重复档案，保留 into 编号与名称，迁移别名、关系、陈述引用。冲突请明确 prefer:from|into 或先逐项修正。不会暗改历史。',
+      (p, op) => consolidate(p, op.from, op.into, op.prefer)
+    ),
+    'relation.patch': operation(
+      z
+        .object({
+          op: z.literal('relation.patch'),
+          id,
+          changes: relation
+            .omit({ id: true })
+            .partial()
+            .extend({ event: id.nullable().optional() })
+            .strict()
+            .refine((c) => Object.keys(c).length > 0, '缺少关系修改字段')
+        })
+        .strict(),
+      'relation.patch(id,changes:{from?,to?,label?,membership?,event?,ended?}) 只改指定字段。event:null 解除事件依据。可与 entity.put 同批拆分误合并的关系。',
+      (p, op) => {
+        const r = p.relations?.find((r) => r.id === op.id)
+        if (!r) throw Error('未登记关系 relation:' + op.id)
+        const { event, ...fields } = op.changes
+        Object.assign(r, fields)
+        if (event === null) delete r.event
+        else if (event !== undefined) r.event = event
       }
     ),
     'message.add': operation(
