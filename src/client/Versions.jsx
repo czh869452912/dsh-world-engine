@@ -44,6 +44,7 @@ export function ReviewSource({ review: r }) {
       <small>
         共同祖先 {short(r.ancestor)} · 检查规则 {r.checker} · 候选 {short(r.candidate)}
       </small>
+      <small>采纳时，Git 历史会同时保留合并前的本机正式版和来源版本。</small>
     </div>
   )
 }
@@ -434,11 +435,13 @@ function ManageBranches({ state: s, work, call, refresh, inspect, busy }) {
           <small>
             {s.unfinished
               ? '引用更新待完成'
-              : s.advanced
-                ? '此分支有新提交，请比较后合入'
-                : s.dirty
-                  ? '有已采纳内容尚未保存至 Git'
-                  : '已与本地分支一致'}
+              : !s.tip
+                ? '本地分支已移除。可从当前正式版新建分支。'
+                : s.advanced
+                  ? '此分支有新提交，请比较后合入'
+                  : s.dirty
+                    ? '有已采纳内容尚未保存至 Git'
+                    : '已与本地分支一致'}
           </small>
         </div>
       ) : (
@@ -516,6 +519,7 @@ function ManageBranches({ state: s, work, call, refresh, inspect, busy }) {
           )}
           <section>
             <h4>合并到 {s.branch}</h4>
+            {s.dirty && <p>本机正式版尚未保存。采纳合并提案时，这一版也会完整保留在 Git 历史中。</p>}
             <div className="dwBranchLine">
               <select
                 aria-label="来源工作分支"

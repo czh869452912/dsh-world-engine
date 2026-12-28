@@ -244,6 +244,48 @@ test('source advance invalidates review, target advance rejects saving over anot
   assert.equal(a.head(book).project.claims.length, 3)
   assert.ok(saveA().tip !== ctip.tip)
 })
+test('a concurrent save keeps the unseen local edition as a parent even when every choice favours the other device', (t) => {
+  const { a, book, open, saveA, review, send } = workspace(t)
+  const first = saveA()
+  const b = open('B')
+  const other = b.versions.open('B', first.repository, 'main', first.tip)
+  change(a, book, (p) => {
+    p.claims[0].text = '只保存在甲的书库'
+  })
+  change(b, other, (p) => {
+    p.claims[0].text = '最终采用乙'
+  })
+  const incoming = b.versions.save('B', other, b.head(other).request)
+  const args = review('main', incoming.tip)
+  const diff = a.versions.preview('session-A', book, args)
+  args.choices = { [diff.conflicts[0].key]: 'incoming' }
+  const pending = send(args)
+  assert.equal(git(first.directory, 'rev-list', '--all', '--count'), '2')
+  a.decide(pending.request, true)
+  const saved = saveA()
+  assert.notEqual(saved.tip, incoming.tip)
+  assert.equal(git(first.directory, 'rev-parse', 'main^2'), incoming.tip)
+  assert.equal(git(first.directory, 'rev-parse', 'main^1^1'), first.tip)
+  const read = (ref) => JSON.parse(git(first.directory, 'show', ref + ':world.json')).project
+  assert.equal(read('main^1').claims[0].text, '只保存在甲的书库')
+  assert.equal(read('main').claims[0].text, '最终采用乙')
+})
+
+test('a failed first snapshot leaves no empty repository behind', (t) => {
+  const { a, dir, saveA } = workspace(t, {
+    ...blank('本地书'),
+    claims: [
+      {
+        ...claim('local', '原文'),
+        supports: [{ source: 'C:/private/book.txt', version: 'v1', locator: 'L2' }]
+      }
+    ]
+  })
+  assert.throws(saveA, /原著出处/)
+  assert.deepEqual(a.versions.catalog(), [])
+  assert.deepEqual(GitRepository.list(dir), [])
+})
+
 test('paths and refs are never interpreted as free-form commands, malformed snapshots and missing media fail closed', (t) => {
   const { dir, a, book, head, saveA } = workspace(t)
   const first = saveA()

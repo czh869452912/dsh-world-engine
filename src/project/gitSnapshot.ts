@@ -47,7 +47,13 @@ function referenced(p: Project) {
   return hashes
 }
 
-export function snapshotFiles(db: Library, book: string, repo: GitRepository, view: View, draft?: Handoff) {
+export function snapshotFiles(
+  db: Library,
+  book: string,
+  repo: Pick<GitRepository, 'id'>,
+  view: View,
+  draft?: Handoff
+) {
   requireProjectChecks(view, db.registry)
   const files = new Map<string, Buffer>()
   const verify = new ArchiveMedia()

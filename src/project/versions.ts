@@ -262,18 +262,15 @@ export class WorldVersions {
     this.finish(book)
     const link = this.link(book)
     if (link?.saved === request) return this.status(session, book, request)
-    const repo = link
-      ? new GitRepository(this.location(), link.repository)
-      : new GitRepository(this.location(), randomUUID(), true)
+    const repository = link?.repository ?? randomUUID()
+    const title = id.parse(message ?? '保存已采纳版本 ' + (head.base + 1))
+    // Validate portability before initializing a directory in the catalogue.
+    const files = snapshotFiles(this.db, book, { id: repository }, head)
+    const repo = new GitRepository(this.location(), repository, !link)
     const branch = link?.branch ?? 'main'
     if ((repo.tip(branch) ?? null) !== (link?.cursor ?? null))
       throw Error('工作分支已有新提交，请先比较本分支或另存为新分支')
-    const files = snapshotFiles(this.db, book, repo, head)
-    const next = repo.commit(
-      files,
-      link?.cursor ? [link.cursor] : [],
-      id.parse(message ?? '保存已采纳版本 ' + (head.base + 1))
-    )
+    const next = repo.commit(files, link?.cursor ? [link.cursor] : [], title)
     this.tx(() => {
       this.head(session, book, request)
       if (this.pending(book) || digest(this.link(book) ?? null) !== digest(link ?? null))
@@ -303,6 +300,7 @@ export class WorldVersions {
     const snapshot = readSnapshot(this.db, repo, incoming)
     if (snapshot.draft)
       throw Error('来源包含尚未采纳的工作稿，请先在新会话打开该分支，修订、采纳后保存正式版本')
+    if (link.saved !== head.request) snapshotFiles(this.db, book, repo, head)
     const result = reviewMerge(this.db, base.view, head, snapshot.view, args.choices)
     const identity = {
       book,
@@ -417,9 +415,20 @@ export class WorldVersions {
     this.validateRefs(repo, review)
     const remote = readSnapshot(this.db, repo, review.incoming)
     const files = snapshotFiles(this.db, row.book, repo, view)
+    // A concurrent writer can advance the same branch before this device
+    // saves. Retain the approved local edition even if every conflict resolves
+    // to the incoming side. This parent never contains pending task data.
+    const local =
+      link.saved === prior.request
+        ? link.cursor
+        : repo.commit(
+            snapshotFiles(this.db, row.book, repo, prior),
+            [link.cursor],
+            '合并前的本地正式版 ' + (prior.base + 1)
+          )
     const fastForward =
-      digest(remote.view.project) === review.candidate && repo.ancestor(link.cursor, review.incoming)
-    const parents = [link.cursor, review.incoming]
+      digest(remote.view.project) === review.candidate && repo.ancestor(local, review.incoming)
+    const parents = [local, review.incoming]
     const next = fastForward ? review.incoming : repo.commit(files, parents, '合并 ' + review.source)
     this.validateRefs(repo, review)
     this.enqueue(row.book, row.request, review.target, next)
