@@ -135,6 +135,52 @@ test('card returns and unlocks exactly its own step, resubmits the same draft an
   assert.notEqual(before, context())
 })
 
+test('a locked deadline blocks submission until the same draft is repaired and only the author adopts it', async (t) => {
+  const handover = { id: 'hand', actor: '青禾', at: 20, sets: { 持有: '听证官' } }
+  const deadline = {
+    id: 'receipt',
+    title: '封港前交付原件',
+    strength: 'locked',
+    condition: { kind: 'event', event: 'hand', before: 20 }
+  }
+  const { db, book, read, edit, submit, accept } = fixture(t, {
+    ...blank('听证'),
+    horizon: 18,
+    domains: { 持有: ['听证官', '青禾'] },
+    actions: [handover],
+    storyAnchors: [deadline]
+  })
+  const blocked = await edit([{ op: 'advance', to: 20 }], { objective: '封港前交付原件' })
+  assert.equal(blocked.status, 'blocked')
+  const [issue] = blocked.validation.anchors
+  assert.equal(issue.id, deadline.id)
+  assert.equal(issue.state, 'violated')
+  assert.equal(issue.blocked, true)
+  assert.equal(issue.end, 19)
+  const refused = await submit(blocked.draft, 'late')
+  assert.equal(refused.status, 'blocked')
+  assert.equal(refused.request, null)
+
+  const fixed = await edit([{ op: 'event.put', item: { ...handover, at: issue.end } }], {
+    draft: blocked.draft
+  })
+  assert.equal(fixed.status, 'validated')
+  assert.equal((await read({ draft: blocked.draft })).latestDraft, fixed.draft)
+  await assert.rejects(submit(blocked.draft, 'superseded'), /最新任务步骤/)
+  const [proof] = fixed.validation.anchors
+  assert.equal(proof.state, 'met')
+  assert.equal(proof.evidence, handover.id)
+  assert.equal(proof.when, 19)
+  const pending = await submit(fixed.draft, 'on-time')
+  assert.equal(pending.status, 'pending')
+  assert.equal(db.head(book()).through, 18)
+  assert.equal(db.head(book()).project.actions[0].at, 20)
+  accept(pending.request, 'on-time')
+  const head = db.head(book())
+  assert.equal(head.events.find((event) => event.id === handover.id).at, 19)
+  assert.equal(head.project.storyAnchors[0].condition.before, 20)
+})
+
 test('revision target survives the recent task limit, and a stale card cannot unlock a different version', async (t) => {
   const { db, book, edit, submit, run, accept } = fixture(t, blank('渡口'))
   const first = await edit([person])

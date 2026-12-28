@@ -24,6 +24,8 @@
 - [工作台设计提案、信息展示与验收](../progress/studio-design.md)
 
 - [产品体验与样例](experience.md)
+- [长期设计原则、确定性门禁与评审清单](../reference/design-principles.md)
+- [长期创作的工作分支与审查（Git 方案提案）](../progress/long-task-review.md)
 - [历代设计评审、开源调研与六个反例](../progress/engine-review.md)
 - [世界引擎内核设计提案](../reference/engine-kernel.md)
 - [场外行动、下一次变化与修订影响](../reference/offstage.md)
