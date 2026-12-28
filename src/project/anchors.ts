@@ -1,4 +1,4 @@
-import { beliefs, snapshot } from '../engine/index.js'
+import { evidenceIndex, firstAtOrAfter } from '../engine/evidenceIndex.js'
 import type { View } from '../knowledge/graph.js'
 import type { Project, StoryAnchor } from './model.js'
 
@@ -9,6 +9,7 @@ export function assessAnchors(view: Pick<View, 'project' | 'events' | 'through'>
   const log = { ...view, world: view.project.world, branch: view.project.branch }
   const events = view.events.filter((e) => e.at <= at && e.status === 'success')
   const byId = new Map(events.map((e) => [e.id, e]))
+  const index = evidenceIndex(log, events)
   return list.map((anchor) => {
     const { id, title, strength, condition: c, after } = anchor
     const end = c.kind === 'event' ? c.before - 1 : c.at
@@ -27,20 +28,21 @@ export function assessAnchors(view: Pick<View, 'project' | 'events' | 'through'>
     if (after && !trigger) return report('dormant')
     if (c.kind === 'event') {
       const from = Math.max(c.from, trigger ? trigger.at + 1 : 0)
-      const found = events.find(
-        (e) =>
-          e.at >= from &&
-          e.at < c.before &&
-          (!c.event || e.id === c.event) &&
-          (!c.actor || e.actor === c.actor) &&
-          Object.entries(c.sets ?? {}).every(([key, value]) => e.sets[key] === value)
-      )
-      if (found) return report(c.forbid ? 'violated' : 'met', found.id, found.at)
+      const matches = Object.entries(c.sets ?? {})
+      const candidates = c.event ? [byId.get(c.event)] : events
+      const start = c.event ? 0 : firstAtOrAfter(events, from)
+      for (let i = start; i < candidates.length; i++) {
+        const e = candidates[i]
+        if (!e || e.at >= c.before) break
+        if (e.at < from || (c.actor && e.actor !== c.actor)) continue
+        if (matches.every(([key, value]) => e.sets[key] === value))
+          return report(c.forbid ? 'violated' : 'met', e.id, e.at)
+      }
       return report(at < end ? 'pending' : c.forbid ? 'met' : 'violated')
     }
     if (at < c.at) return report('pending')
     if (trigger && trigger.at >= c.at) return report('unknown')
-    const fact = (c.kind === 'fact' ? snapshot(log, c.at) : beliefs(events, c.actor, c.at)).get(c.key)
+    const fact = c.kind === 'fact' ? index.fact(c.key, c.at) : index.belief(c.actor, c.key, c.at)
     return fact ? report(fact.value === c.equals ? 'met' : 'violated', fact.source, c.at) : report('unknown')
   })
 }
