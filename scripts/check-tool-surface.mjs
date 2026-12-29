@@ -11,7 +11,8 @@ let step = 0,
   problem,
   metrics,
   original,
-  derived
+  derived,
+  relation
 function decide(tools, messages) {
   const previous = () => JSON.parse(messages.findLast((m) => m.role === 'tool').content)
   switch (++step) {
@@ -77,7 +78,7 @@ function decide(tools, messages) {
         {
           draft: derived,
           refs: ['character:林岚'],
-          include: ['related', 'event'],
+          include: ['related', 'event', 'edit'],
           labels: ['借阅']
         }
       ]
@@ -86,13 +87,48 @@ function decide(tools, messages) {
       const joined = previous()
       assert.equal(joined.draft, derived)
       assert.equal(joined.results[0].data.name, '林岚')
+      assert.equal(joined.results[0].edit.fields.title, 'name')
       assert.equal(joined.relations[0].to, 'object:信')
       assert.equal(joined.results[0].neighbors.total, 0)
       return ['world_read', { draft: original, unlinked: true }]
     }
     case 6:
       assert.equal(previous().entities[0].ref, 'character:林岚')
+      return ['world_query', { draft: derived, type: 'relation', query: '借阅', include: ['edit'] }]
+    case 7: {
+      const { results, line, base, draft } = previous()
+      assert.equal(draft, derived)
+      assert.equal(results.length, 1)
+      const { ref, edit } = results[0]
+      relation = ref
+      assert.equal(edit.mode, 'patch')
+      assert.equal(edit.fields.title, 'changes.label')
+      assert.equal(edit.target.op, 'relation.patch')
+      assert.equal('relation:' + edit.target.id, ref)
+      return ['world_edit', { line, base, draft, changes: [{ ...edit.target, changes: { title: '代管' } }] }]
+    }
+    case 8: {
+      const { status, draft } = previous()
+      assert.equal(status, 'validated')
+      assert.notEqual(draft, derived)
+      return ['world_read', { draft, refs: [relation], include: ['edit'] }]
+    }
+    case 9: {
+      const [edited] = previous().results
+      assert.equal(edited.title, '代管')
+      assert.equal(edited.data.label, '代管')
+      assert.equal(edited.data.from, 'character:林岚')
+      assert.equal(edited.data.to, 'object:信')
+      assert.equal(edited.data.title, undefined)
+      return ['world_read', { draft: derived, refs: [relation], include: ['edit'] }]
+    }
+    case 10: {
+      const [prior] = previous().results
+      assert.equal(prior.title, '借阅')
+      assert.equal(prior.edit.mode, 'readOnly')
+      assert.equal(prior.edit.target, undefined)
       return null
+    }
     default:
       throw Error('unexpected call')
   }
@@ -120,13 +156,15 @@ try {
   await page.getByText('请选择模型', { exact: true }).first().click()
   await page.getByText('World Fixture', { exact: true }).last().click()
   const input = page.locator('[data-composer-input]:visible').first()
-  await input.fill('在测试库建人物，再另起一稿补上借阅关系，核对两稿，无需送审。')
+  await input.fill(
+    '在测试库建人物，再另起一稿补上借阅关系。查出关系后将标题改为代管，核对新旧步骤，无需送审。'
+  )
   await input.press('Enter')
   await page.getByText(done, { exact: true }).first().waitFor({ timeout: 30000 })
   if (problem) throw problem
-  assert.equal(step, 6)
+  assert.equal(step, 10)
   assert.deepEqual(errors, [])
-  console.log(JSON.stringify({ ...metrics, calls: step - 1, forkAndRead: true }))
+  console.log(JSON.stringify({ ...metrics, calls: step - 1, forkAndRead: true, relationTitle: true }))
 } finally {
   await fixture.close()
   model.close()
