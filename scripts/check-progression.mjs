@@ -268,7 +268,10 @@ export async function checkProgression(page, file) {
     await revision.locator('.dwPriorBeat h3').getByText('找到缺口', { exact: true }).waitFor()
     await shot(revision, 'script-compare')
     await revision.locator('.dwOriginalScene>summary').click()
-    await revision.locator('.dwSceneRecord>summary').click()
+    // The original has its own record until the native toggle event is
+    // processed. Verify it collapsed and open only the current draft.
+    await revision.locator('.dwPriorBeat').waitFor({ state: 'detached' })
+    await revision.locator(':scope > .dwSceneRecord > summary').click()
     assert.equal(await revision.getByRole('button').count(), 0)
     const detail = revision.locator('.dwHistoryRow').first()
     await detail.locator('summary').click()
