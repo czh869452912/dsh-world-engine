@@ -91,6 +91,10 @@ export function analysisResponse(request, res) {
           assert.equal(result[0].resources[0].lines, 4)
           version = result[0].resources[0].version
           assert.match(version, /^sha256:/)
+          call = ['create_goal', { objective: '补齐两章证词，核对后保留草稿。', max_goal_rounds: 2 }]
+          break
+        case 4:
+          assert.ok(result.goal)
           call = [
             'world_edit',
             {
@@ -114,13 +118,9 @@ export function analysisResponse(request, res) {
             }
           ]
           break
-        case 4:
+        case 5:
           assert.equal(result.status, 'blocked')
           original = result.draft
-          call = ['create_goal', { objective: '补齐两章证词，核对后保留草稿。', max_goal_rounds: 2 }]
-          break
-        case 5:
-          assert.ok(result.goal)
           content = '第一章已记录。' + '非常久以前的故事。'.repeat(9000)
           break
         case 6:
@@ -136,7 +136,8 @@ export function analysisResponse(request, res) {
         case 8:
           assert.equal(result.draft, original)
           assert.equal(result.hostGoal.phase, 'active')
-          assert.equal(result.context, 'unbound')
+          assert.equal(result.context, 'matched')
+          assert.equal(result.acceptance.readOnly, false)
           assert.equal(result.checkpoint.next, '核对回信')
           assert.deepEqual(result.validation.results[0].missing, ['claim:letter'])
           call = [

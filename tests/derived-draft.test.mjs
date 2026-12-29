@@ -32,6 +32,7 @@ test('branch an earlier draft while a host objective changes, keeping both works
   goal.objective = 'expanded goal'
   goal.revision++
   assert.equal((await a.read({ resume: true })).context, 'changed')
+  a.turn(1)
   const args = {
     fromDraft: one.draft,
     key: 'trial',

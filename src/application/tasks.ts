@@ -469,7 +469,7 @@ export function editTask(
     passed: test.ok,
     input: encoded
   }
-  const context = typeof caller === 'object' && (args.checkpoint || original) ? caller.context : undefined
+  const context = typeof caller === 'object' && (args.checkpoint || !prior) ? caller.context : undefined
   db.saveStep(book, task, base, step + 1, data, context)
   // The saved step already has a parsed project and a complete validation.
   // Only this synchronous response may reuse it. Later reads and submission

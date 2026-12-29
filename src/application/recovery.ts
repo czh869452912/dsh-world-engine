@@ -293,16 +293,7 @@ export function recoverTask(
   const r = review(db, book, row.task, row.step)
   const { journey, follow, results, anchors, production, claims, stale, receipt, ok } = r.validation
   const paused = db.access.paused(book, row.task) ? '作者已暂停' : journey?.hold || r.followPause
-  const mismatch = context && association(row, context) !== 'matched'
-  const acceptance =
-    mismatch && !r.acceptance.readOnly
-      ? {
-          ...r.acceptance,
-          readOnly: true,
-          submission: 'unavailable',
-          guidance: '本稿未关联当前目标或目标内容已改变。先核对宿主目标、原范围和验收条件，再决定是否续接。'
-        }
-      : r.acceptance
+  const acceptance = r.acceptance
   return {
     ...summary(row, base, context),
     line: book,

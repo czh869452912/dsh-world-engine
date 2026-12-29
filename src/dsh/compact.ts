@@ -5,7 +5,7 @@ import { scriptChanges } from './editInput.js'
 import { trackJourney } from './persistence.js'
 import { authorBrief, deliverySummary } from '../application/brief.js'
 import { recoverTask, taskCheck, taskDirectory, proposalCheck } from '../application/recovery.js'
-import { hostGoal } from './goal.js'
+import { goalRounds, hostGoal, type GoalPolicy } from './goal.js'
 import { rebaseDraft, revertRevision } from '../application/revisions.js'
 import {
   checkScriptInput,
@@ -197,8 +197,13 @@ function independentIssue(reason: string) {
 function receipt(
   r: ReturnType<typeof review> & { relationReview?: string },
   phase: 'read' | 'edit' | 'submit' = 'read',
-  stopped?: string
+  stopped?: string,
+  policy?: GoalPolicy
 ) {
+  const guidance = policy?.blocked
+  const acceptance = guidance
+    ? { ...r.acceptance, readOnly: true, submission: 'unavailable', guidance }
+    : r.acceptance
   const { task, step, next: legacyNext, latestStep, preflight, preflightTicket, ...rest } = r
   const { details: _details, ...summary } = preflight ?? {}
   const clock = r.changes
@@ -375,6 +380,9 @@ function receipt(
     rest.production = { ...rest.production, next: { work: target.work, unit: target.unit } }
   return JSON.stringify({
     ...rest,
+    acceptance,
+    ...(policy?.hold && { automaticHold: policy.hold }),
+    ...(guidance && { readOnly: true }),
     validation: {
       ...r.validation,
       results: compactChecks(r.validation.results, { draft: encode(task, step) }),
@@ -392,7 +400,7 @@ function receipt(
       }
     }),
     ...(preflight &&
-      !r.acceptance.readOnly &&
+      !acceptance.readOnly &&
       !latestStep &&
       (r.status === 'validated' || 'reviewError' in r) && {
         preflight: { ...summary, ticket: preflightTicket }
@@ -408,12 +416,12 @@ function receipt(
     }),
     ...(!latestStep &&
       preflight &&
-      !r.acceptance.readOnly &&
+      !acceptance.readOnly &&
       r.status === 'validated' && {
         nextRead: { draft: encode(task, step), preflight: true }
       }),
     next:
-      (r.acceptance.readOnly && r.acceptance.guidance) ||
+      (acceptance.readOnly && acceptance.guidance) ||
       ('reviewError' in r && r.reviewError) ||
       (r.status === 'validated' &&
         !latestStep &&
@@ -443,7 +451,8 @@ export function registerCompact(
   sessions = false
 ) {
   const write = sessions ? viewpointWriter(ctx, db) : undefined
-  const track = sessions && typeof ctx.on === 'function' ? trackJourney(ctx, db) : undefined
+  const rounds = sessions ? goalRounds(ctx, db) : undefined
+  const track = rounds && typeof ctx.on === 'function' ? trackJourney(ctx, db, rounds) : undefined
   // Keep a terminal child failure local to the live caller and exact step.
   // A corrected draft or an explicit pause/resume starts a new attempt.
   const stopped = new WeakMap<object, { book: string; draft: string; reason: string }>()
@@ -654,16 +663,14 @@ export function registerCompact(
             intent === 'tasks'
               ? taskDirectory(db, book, session, head, args.query, offset, limit, goal?.stamp)
               : recoverTask(db, book, session, head, args.task, goal?.stamp)
-          const stopped = goal && (goal.current.phase !== 'active' || goal.current.activation !== 'armed')
-          const guidance =
-            goal?.current.phase === 'complete'
-              ? '宿主目标已完成，仅核对进度。等待作者提出新的要求。'
-              : '宿主目标暂停、遇阻或尚未激活。仅核对进度，等待作者指示。'
+          const policy = rounds?.inspect(exec.agent, book, 'task' in result ? result.task : undefined)
+          const guidance = policy?.blocked
           return JSON.stringify({
             ...result,
             hostGoal: goal?.current,
             goalState: goal?.current.phase ?? 'none',
-            ...(stopped && {
+            ...(policy?.hold && { automaticHold: policy.hold }),
+            ...(guidance && {
               readOnly: true,
               next: guidance,
               ...('acceptance' in result &&
@@ -693,6 +700,8 @@ export function registerCompact(
         }
         if (intent === 'preflight' && draft) {
           const { task, step } = decode(draft)
+          const hold = rounds?.inspect(exec.agent, resolve(exec), task)?.blocked
+          if (hold) return JSON.stringify({ draft, readOnly: true, automaticHold: hold, next: hold })
           const preflightReport = preflightTask(
             db,
             resolve(exec),
@@ -1046,7 +1055,7 @@ export function registerCompact(
           const d = decode(draft)
           const result = review(db, book, d.task, d.step, false, exec.agent?.session.id)
           if (base !== undefined && result.base !== base) throw Error('草稿基线不一致，请核对草稿版本')
-          return receipt(result, 'read', stopReason(exec.agent, book, draft))
+          return receipt(result, 'read', stopReason(exec.agent, book, draft), rounds?.inspect(exec.agent, book, d.task))
         }
         if (intent === 'selected' || intent === 'passage')
           return readScene(db, book, exec.agent?.session.id, {
@@ -1453,14 +1462,11 @@ export function registerCompact(
             'fromDraft 仅用于从指定步骤另起一稿。请省略 draft、rebase、revert、resume 与 writeView。'
           )
         if (exec.agent && unbound(exec.agent.session.id)) db.access.requireWrite('', exec.agent.session.id)
-        if (exec.agent && (draft || fromDraft || db.bound(exec.agent.session.id))) {
-          const handle = draft || fromDraft
-          db.access.requireWrite(
-            resolve(exec),
-            exec.agent.session.id,
-            handle ? decode(handle).task : undefined
-          )
-        }
+        const seed = draft || fromDraft
+        const target = seed ? decode(seed).task : undefined
+        const bound = exec.agent && (seed || db.bound(exec.agent.session.id)) ? resolve(exec) : undefined
+        if (exec.agent && bound) db.access.requireWrite(bound, exec.agent.session.id, target)
+        const goal = rounds?.requireWrite(exec.agent, bound, target)
         if (choices !== undefined && !rebase && revert === undefined)
           throw Error('choices 仅用于迁移或撤销冲突')
         if (rebase || revert !== undefined) {
@@ -1525,7 +1531,9 @@ export function registerCompact(
           const { task, step } = decode(draft)
           const reason = stopReason(exec.agent, book, draft)
           if (reason) throw Error(reason)
-          const report = await write(exec, book, task, step, chapter, unheard).catch((error) => {
+          const report = await write(exec, book, task, step, chapter, unheard, () => {
+            rounds?.requireWrite(exec.agent, book, task)
+          }).catch((error) => {
             if (exec.agent && error instanceof ViewpointStop) {
               stopped.set(exec.agent, { book, draft, reason: error.message })
               track?.(exec.agent, book)
@@ -1559,7 +1567,6 @@ export function registerCompact(
             if (existing && (existing.base !== head.base + 1 || existing.step > 1))
               throw Error('任务已继续或基线已更新。用 world_read({task:"' + task + '"}) 找回最新进度。')
           }
-          const seed = draft ?? fromDraft
           const project = seed ? source(book, seed, base).view.project : head.project
           const operations = normalizeRecords(
             scriptEnabled() ? scriptChanges(changes, project) : changes,
@@ -1617,7 +1624,6 @@ export function registerCompact(
           })
           let report
           try {
-            const goal = sessions && (checkpoint || fromDraft) ? hostGoal(ctx, exec.agent) : undefined
             report = editTask(
               db,
               book,
@@ -1704,6 +1710,7 @@ export function registerCompact(
         const book = resolve(exec),
           { task, step } = decode(draft)
         if (exec.agent) db.access.requireWrite(book, exec.agent.session.id, task, true)
+        rounds?.requireWrite(exec.agent, book, task)
         const report = review(db, book, task, step)
         if (report.status === 'validated' && !report.preflight && report.evolution?.check && !pause?.trim())
           return receipt(report)

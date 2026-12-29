@@ -42,10 +42,9 @@ export function insertStep(
   // and new summaries so a mixed database needs no backfill.
   if (typeof data !== 'string') {
     const { objective, passed, session, project, operations } = data
-    const tracked = !!(data.checkpoint || data.derivedFrom)
-    let binding = tracked && session ? context : undefined
+    let binding = session ? context : undefined
     const prior = step > 1 ? { task, step: step - 1 } : data.rebasedFrom
-    if (tracked && session && prior?.step) {
+    if (session && prior?.step) {
       const row = db
         .prepare(
           "SELECT json_extract(meta,'$.context') stamp FROM task_catalog WHERE book=? AND task=? AND step=? AND json_extract(meta,'$.session')=?"
@@ -61,7 +60,7 @@ export function insertStep(
       dynamicChecks: !!(data.checks?.length || data.project.gates?.length),
       ...(!session && { importedReadOnly: imported }),
       ...(binding && { context: binding }),
-      ...(tracked ? { tracked: true } : {}),
+      ...((data.checkpoint || data.derivedFrom || binding) && { tracked: true }),
       ...(data.derivedFrom && { origin: data.derivedFrom.task + '@' + data.derivedFrom.step }),
       ...(data.checkpoint?.stage && { stage: data.checkpoint.stage }),
       ...(data.checkpoint?.next && { next: Array.from(data.checkpoint.next).slice(0, 100).join('') }),

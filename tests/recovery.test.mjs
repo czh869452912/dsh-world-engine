@@ -19,7 +19,7 @@ test('session recovery matches the live objective after compaction, warns on cha
     roundsStarted: 0,
     maxGoalRounds: 10
   }
-  const { db, book, read, edit } = authorTools(t, blank('目标'), 'here', undefined, {
+  const { db, book, read, edit, turn } = authorTools(t, blank('目标'), 'here', undefined, {
     goals: { get: () => goal }
   })
   const make = (name) =>
@@ -42,7 +42,9 @@ test('session recovery matches the live objective after compaction, warns on cha
   assert.equal((await read({ resume: true })).draft, one.draft)
   assert.equal((await read({ resume: true })).context, 'matched')
   goal = { ...goal, objective: 'revised objective', revision: 3 }
+  turn(1)
   const edited = await edit([], { draft: one.draft, checkpoint: { next: '新要求另行核对' } })
+  turn(2, { kind: 'notice' })
   const changed = await read({ resume: true })
   assert.equal(changed.draft, edited.draft)
   assert.equal(changed.context, 'changed')
@@ -68,8 +70,13 @@ test('checkpoint-only saves, retries and rebases preserve the goal across switch
   })
   const path = join(dir, 'library.sqlite')
   const goalA = {
-    id: 'A', objective: '记录渡口', revision: 1, phase: 'active', activation: 'armed',
-    roundsStarted: 1, maxGoalRounds: 6
+    id: 'A',
+    objective: '记录渡口',
+    revision: 1,
+    phase: 'active',
+    activation: 'armed',
+    roundsStarted: 1,
+    maxGoalRounds: 6
   }
   const goalB = { ...goalA, id: 'B', objective: '复核灯塔', revision: 2 }
   let goal = goalA
@@ -82,6 +89,7 @@ test('checkpoint-only saves, retries and rebases preserve the goal across switch
     const { task } = await a.read({ resume: true })
     goal = goalB
     assert.equal((await a.read({ task })).context, 'other')
+    a.turn(1)
     const note = { draft: first.draft, checkpoint: { next: '补渡口时间' } }
     saved = (await a.edit([], note)).draft
     assert.equal((await a.edit([], note)).draft, saved)
@@ -103,6 +111,109 @@ test('checkpoint-only saves, retries and rebases preserve the goal across switch
   assert.equal(restored.context, 'matched')
   assert.equal(restored.savedRevision, 1)
   assert.equal(restored.checkpoint.next, '补渡口时间')
+})
+
+const activeGoal = {
+  id: 'harbor',
+  objective: '写信',
+  phase: 'active',
+  activation: 'armed',
+  revision: 1,
+  roundsStarted: 1,
+  maxGoalRounds: 5
+}
+const automatic = ({ id, revision, roundsStarted }) => ({
+  kind: 'goal',
+  goalId: id,
+  revision,
+  round: roundsStarted
+})
+
+test('a stale automatic round stops on every write path, even with the old handle or a fresh key', async (t) => {
+  let goal = { ...activeGoal }
+  const a = authorTools(t, blank('目标保护'), 'a', undefined, { goals: { get: () => goal } })
+  const act = (action) => dispatch(a.db, { session: 'a', action: { book: a.book, ...action } })
+  act({ op: 'mandate', base: 1, value: { mode: 'review' } })
+  a.turn(1, automatic(goal))
+  // No checkpoint needed to remember the host binding.
+  const receipt = await a.edit([{ op: 'claim.put', id: 'sign', text: '灯' }], {
+    checks: [{ kind: 'coverage', refs: ['claim:sign'] }]
+  })
+  const { task } = await a.read({ resume: true })
+  const draft = receipt.draft
+  assert.equal((await a.read({ resume: true })).context, 'matched')
+  for (const delta of [
+    { phase: 'paused' },
+    { phase: 'complete' },
+    { phase: 'blocked' },
+    { activation: 'disarmed' },
+    { id: 'other' },
+    { objective: '换目标' },
+    { revision: 2 },
+    { roundsStarted: 2 },
+    null
+  ]) {
+    goal = delta && { ...activeGoal, ...delta }
+    for (const args of [{ task }, { draft }]) {
+      const report = await a.read(args)
+      assert.equal(report.readOnly, true)
+      assert.equal(report.acceptance.readOnly, true)
+      assert.equal(report.acceptance.submission, 'unavailable')
+      assert.ok(report.automaticHold)
+    }
+    await assert.rejects(a.edit([], { draft, checkpoint: { next: '重试' } }), /目标/)
+    await assert.rejects(a.invoke('world_submit', { draft }), /目标/)
+    if (delta?.objective) continue
+    await assert.rejects(a.edit([], { key: 'fresh', checkpoint: { next: '旁路' } }), /目标/)
+  }
+  assert.equal(a.db.taskState(a.book, task).step, 1)
+  assert.equal((await a.read({ tasks: true })).total, 1)
+  goal = { ...activeGoal, phase: 'complete' }
+  a.turn(2)
+  const direct = await a.read({ draft })
+  assert.match(direct.automaticHold, /已完成/)
+  assert.equal(direct.acceptance.readOnly, false)
+  assert.equal(direct.acceptance.submission, 'authorized')
+  const updated = await a.edit([], { draft, checkpoint: { next: '作者补记' } })
+  act({ op: 'taskControl', task, step: 2, command: 'pause' })
+  await assert.rejects(a.edit([], { draft: updated.draft, checkpoint: { next: '停止' } }), /暂停/)
+  await assert.rejects(a.invoke('world_submit', { draft: updated.draft }), /暂停/)
+  assert.equal(a.db.currentRevision(a.book), 1)
+})
+
+test('automatic continuation respects scope, ambiguity, author choice and changes between rounds', async (t) => {
+  let goal
+  const a = authorTools(t, blank('选稿'), 'a', undefined, { goals: { get: () => goal } })
+  const create = (next) => a.edit([], { checkpoint: { next } })
+  const old = await create('未绑定')
+  goal = { ...activeGoal }
+  a.turn(1)
+  const first = await create('第一稿')
+  const other = await create('第二稿')
+  a.turn(2, automatic(goal))
+  const update = (draft) => a.edit([], { draft, checkpoint: { next: '续写' } })
+  await assert.rejects(update(old.draft), /未关联/)
+  await assert.rejects(update(first.draft), /未被选定/)
+  dispatch(a.db, {
+    session: 'a',
+    action: {
+      book: a.book,
+      op: 'taskControl',
+      task: first.draft.split('@')[0],
+      step: 1,
+      command: 'select'
+    }
+  })
+  await assert.rejects(update(other.draft), /未被选定/)
+  assert.equal((await update(first.draft)).step, 2)
+  goal = { ...activeGoal, revision: 2, roundsStarted: 2, maxGoalRounds: 7 }
+  a.turn(3, automatic(goal))
+  const next = await a.read({ resume: true })
+  assert.equal(next.context, 'matched')
+  assert.equal((await update(next.draft)).step, 3)
+  goal = { ...activeGoal, id: 'other', objective: '另写一章' }
+  a.turn(4, automatic(goal))
+  await assert.rejects(a.edit([], { fromDraft: next.draft }), /未关联/)
 })
 
 test('a short receipt can recover every pinned target and distinguish a passing page from a missing last item', async (t) => {
