@@ -1,5 +1,6 @@
-import { cpSync, mkdtempSync, readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs'
-import { resolve, join } from 'node:path'
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { compactBundle, fixtureReply } from './dsh-web-fixture.mjs'
 import assert from 'node:assert/strict'
 import { Library } from '../dist/project/store.js'
 
@@ -13,44 +14,10 @@ export function prepareAnalysis(home) {
   const cwd = join(home, 'deepseek-harness', 'default-workspace')
   mkdirSync(cwd, { recursive: true })
   writeFileSync(join(cwd, source), '第一章 北站\n林岚听见了钟声。\n第二章 回信\n昨夜北站的钟没有响。')
-  // The official compactor's threshold is lowered only in a disposable bundle.
-  mkdirSync(resolve('.world'), { recursive: true })
-  const dir = mkdtempSync(resolve('.world/host-analysis-'))
-  for (const part of [
-    'package.json',
-    'README.md',
-    'dist/client.js',
-    'dist/atlas.html',
-    'dist/engine',
-    'dist/dsh',
-    'dist/application',
-    'dist/knowledge',
-    'dist/plugins',
-    'dist/project',
-    'dist/sample',
-    'dist/services',
-    'dist/go-atlas',
-    'locale',
-    'docs/overview/images/icon.png',
-    'src/engine/media.ts'
-  ])
-    cpSync(resolve(part), join(dir, part), { recursive: true })
-  const config = readFileSync('cordis.patch.yml', 'utf8')
-  const marker = "name: '@deepseek-ai/dsh-compaction-basic'"
-  assert.ok(config.includes(marker))
-  writeFileSync(
-    join(dir, 'cordis.patch.yml'),
-    config.replace(
-      marker,
-      marker +
-        '\n                config:\n                  thresholdRatio: 0.3\n                  headroomTokens: 2048\n                  retainTokens: 320'
-    )
-  )
   return {
     cwd,
     sources: JSON.stringify({ [source]: join(cwd, source) }),
-    link: 'link:' + dir,
-    dispose: () => rmSync(dir, { recursive: true, force: true, maxRetries: 4 })
+    ...compactBundle()
   }
 }
 
@@ -229,30 +196,7 @@ export function analysisResponse(request, res) {
     failure = error
     content = '原作复核出错。'
   }
-  const delta = call
-    ? {
-        role: 'assistant',
-        tool_calls: [
-          {
-            index: 0,
-            id: 'call_' + crypto.randomUUID(),
-            type: 'function',
-            function: { name: call[0], arguments: JSON.stringify(call[1]) }
-          }
-        ]
-      }
-    : { role: 'assistant', content }
-  const chunk = (delta, finish_reason = null) => ({
-    id: 'test',
-    object: 'chat.completion.chunk',
-    created: 1,
-    model: 'world-fixture',
-    choices: [{ index: 0, delta, finish_reason }]
-  })
-  res.writeHead(200, { 'content-type': 'text/event-stream' })
-  for (const part of [chunk(delta), chunk({}, call ? 'tool_calls' : 'stop')])
-    res.write('data: ' + JSON.stringify(part) + '\n\n')
-  res.end('data: [DONE]\n\n')
+  fixtureReply(res, call, content)
 }
 
 export async function checkAnalysis(page, file, cwd) {
