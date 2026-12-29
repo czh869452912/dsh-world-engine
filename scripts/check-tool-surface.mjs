@@ -24,15 +24,31 @@ function decide(tools, messages) {
             n + JSON.stringify({ name, description, parameters }).length,
           0
         ),
-        fields: world.reduce((n, f) => n + Object.keys(f.parameters.properties).length, 0)
+        fields: world.reduce((n, f) => n + Object.keys(f.parameters.properties).length, 0),
+        byTool: Object.fromEntries(
+          world.map(({ name, parameters }) => [
+            name,
+            { visible: Object.keys(parameters.properties).length, required: parameters.required ?? [] }
+          ])
+        )
       }
       assert.ok(metrics.characters <= 5400)
       assert.equal(world.find((f) => f.name === 'world_edit').parameters.properties.fromDraft, undefined)
-      return ['world_read', { capabilities: ['world_edit', 'entity.put'] }]
+      return ['world_read', { capabilities: [...Object.keys(metrics.byTool), 'entity.put'] }]
     }
     case 2: {
-      const [details, domain] = previous()
-      assert.equal(details.parameters.properties.fromDraft.type, 'string')
+      const guides = previous()
+      metrics.available = 0
+      for (const [name, entry] of Object.entries(metrics.byTool)) {
+        const { parameters } = guides.find((guide) => guide.id === name)
+        entry.available = Object.keys(parameters.properties).length
+        metrics.available += entry.available
+        assert.deepEqual(entry.required, parameters.required ?? [])
+        assert.ok(entry.available >= entry.visible)
+      }
+      assert.ok(metrics.fields < metrics.available)
+      assert.equal(guides.find((g) => g.id === 'world_edit').parameters.properties.fromDraft.type, 'string')
+      const domain = guides.find((g) => g.id === 'characters')
       return ['world_edit', { title: '桥', changes: [domain.inputs[0].example] }]
     }
     case 3: {
@@ -98,6 +114,7 @@ try {
   model.listen(0, '127.0.0.1')
   await once(model, 'listening')
   const { page, errors } = await fixture.start({
+    link: process.env.DSH_TEST_PLUGIN,
     endpoint: 'http://127.0.0.1:' + model.address().port + '/v1'
   })
   await page.getByText('请选择模型', { exact: true }).first().click()
