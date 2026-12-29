@@ -23,6 +23,40 @@ const payload = (a, draft) => {
   return JSON.parse(a.db.task(a.book, task, Number(step)).payload)
 }
 
+test('event.patch renames an existing fragment in place and rejects ambiguous or missing fragments', async (t) => {
+  const p = book()
+  const fragment = {
+    title: '借船',
+    track: '正文',
+    detail: '登船前交付押金',
+    offstage: true,
+    relation: ['lin', 'zhou', '借用']
+  }
+  p.actions[0].fragment = fragment
+  p.actions.push({ id: 'depart', at: 2 })
+  const a = authorTools(t, p)
+  const title = '渡口交接'
+  const op = { op: 'event.patch', event: 'borrow', title }
+  const { draft } = await a.edit([op])
+  assert.deepEqual(payload(a, draft).project.actions[0], {
+    ...p.actions[0],
+    fragment: { ...fragment, title }
+  })
+  const refs = ['event:borrow', 'action:borrow']
+  assert.deepEqual(
+    (await a.read({ refs, draft })).results.map((r) => r.title),
+    [title, title]
+  )
+  await assert.rejects(a.edit([{ ...op, event: 'depart' }], { draft }), /片段/)
+  await assert.rejects(a.edit([{ ...op, changes: { fragment } }], { draft }), /同时/)
+  await assert.rejects(a.edit([{ ...op, title: ' ' }], { draft }), /title/)
+  await a.simulate({ until: 2, assumptions: [op] })
+  assert.deepEqual(
+    (await a.read({ refs })).results.map((r) => r.title),
+    [fragment.title, fragment.title]
+  )
+})
+
 test('two titles from search can be corrected in one draft without changing endpoints, evidence or canon', async (t) => {
   const a = authorTools(t, book())
   const refs = ['relation:r:a', 'relation:r-b']

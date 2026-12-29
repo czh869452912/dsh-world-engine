@@ -100,19 +100,21 @@ export const simulation: Domain = {
             .refine((c) => Object.keys(c).length > 0, '请指定要修改的行动字段')
             .optional(),
           relation: z.tuple([id, id, id]).nullable().optional(),
+          title: id.optional(),
           track: id.optional()
         })
         .strict()
-        .refine((o) => Object.keys(o).length > 2, '请指定 at、changes、actor、relation 或 track'),
-      'event.patch(event,at?,changes?,actor?,relation?,track?) 修正已有行动。changes 按字段替换并保留其余定义。actor:null 清除行动者，relation:null 清除场景内简写关系，track 改挂故事线。',
+        .refine((o) => Object.keys(o).length > 2, '请指定 at、changes、actor、relation、title 或 track'),
+      'event.patch(event,at?,changes?,actor?,relation?,title?,track?) 修正已有行动。title 仅改已有片段标题，track 改挂故事线，relation:null 清除场景内简写关系。三者均不能与整段替换 changes.fragment 同填。actor:null 清除行动者。',
       (p, op) => {
         const a = p.actions.find((a) => a.id === op.event)
         if (!a) throw Error('找不到预设事件 ' + op.event)
+        const patchFragment = op.relation !== undefined || op.track !== undefined || op.title !== undefined
         if (op.changes) {
           if (
             (op.at !== undefined && op.changes.at !== undefined) ||
             (op.actor !== undefined && op.changes.actor !== undefined) ||
-            ((op.relation !== undefined || op.track !== undefined) && op.changes.fragment)
+            (patchFragment && op.changes.fragment)
           )
             throw Error('请勿同时在 changes 和外层填写同一字段')
           Object.assign(a, op.changes)
@@ -122,8 +124,9 @@ export const simulation: Domain = {
           throw Error('该行动需要行动者，请指定替代人物或用 event.put 核对整条定义 ' + op.event)
         if (op.actor === null) delete a.actor
         else if (op.actor !== undefined) a.actor = op.actor
-        if (op.relation !== undefined || op.track !== undefined) {
-          if (!a.fragment) throw Error('事件没有片段，请先用 event.put 定义 fragment')
+        if (patchFragment) {
+          if (!a.fragment) throw Error('事件没有片段。请核对 action:' + op.event + ' 后用 changes.fragment 提供完整片段。')
+          if (op.title !== undefined) a.fragment.title = op.title
           if (op.relation === null) delete a.fragment.relation
           else if (op.relation) a.fragment.relation = op.relation
           if (op.track) a.fragment.track = op.track
