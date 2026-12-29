@@ -20,9 +20,10 @@ export const relationBatch = relation
       ctx.addIssue({ code: 'custom', path: ['event'], message: '改写或解除一组联系须指定生效事件' })
   })
 type Batch = z.infer<typeof relationBatch>
+export const batchRelationId = (id: string, index: number) => id + '#' + (index + 1)
 function rows(batch: Batch) {
   const { op: _, id, to, replaces: __, ...fields } = batch
-  return to.map((target, i) => ({ ...fields, id: id + '#' + (i + 1), to: target }))
+  return to.map((target, i) => ({ ...fields, id: batchRelationId(id, i), to: target }))
 }
 export function applyRelations(p: Project, batch: Batch) {
   const list = (p.relations ??= [])

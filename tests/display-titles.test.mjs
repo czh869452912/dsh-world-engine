@@ -66,8 +66,10 @@ test('two titles from search can be corrected in one draft without changing endp
     ['临时引航', '临时借用']
   )
   const updates = [patch('r:a', '引航'), patch('r-b', '借用')]
-  const { draft, status } = await a.edit(updates)
+  const { draft, status, changes } = await a.edit(updates)
   assert.equal(status, 'validated')
+  assert.deepEqual(changes.relations, refs)
+  assert.equal(changes.totalRelations, 2)
   const { operations } = payload(a, draft)
   assert.deepEqual(
     operations,
@@ -81,6 +83,55 @@ test('two titles from search can be corrected in one draft without changing endp
   assert.equal((await a.query({ type: 'relation', query: '临时', draft })).total, 0)
   assert.deepEqual((await a.read({ refs })).results, before)
   assert.equal((await a.query({ type: 'relation', query: '临时' })).total, 2)
+})
+
+test('receipts deduplicate surviving edits, report the total and bound large batches', async (t) => {
+  const p = book()
+  const targets = Array.from({ length: 22 }, (_, i) => ({ kind: 'object', name: '桨' + i, id: 'o' + i }))
+  p.entities.push(...targets)
+  const a = authorTools(t, p)
+  const first = await a.edit([
+    patch('r:a', '协助'),
+    patch('r-b', '临时出租'),
+    patch('r:a', '协作'),
+    { op: 'remove', type: 'relation', id: 'r-b' }
+  ])
+  assert.deepEqual(first.changes.relations, ['relation:r:a'])
+  assert.equal(first.changes.totalRelations, 1)
+  const next = await a.edit(
+    [
+      {
+        op: 'relation.batch',
+        id: 'tools',
+        from: 'character:lin',
+        to: targets.map((t) => 'object:' + t.id),
+        title: '保管'
+      }
+    ],
+    { draft: first.draft }
+  )
+  assert.equal(next.changes.totalRelations, 22)
+  assert.deepEqual(
+    next.changes.relations,
+    Array.from({ length: 20 }, (_, i) => 'relation:tools#' + (i + 1))
+  )
+})
+
+test('only unmarked affiliation candidates warn that renaming may change inferred membership', async (t) => {
+  const p = book()
+  delete p.relations[0].membership
+  p.relations[0].label = '成员'
+  const a = authorTools(t, p)
+  const refs = ['relation:r:a', 'relation:r-b']
+  const [group, item] = (await a.read({ refs, include: ['edit'] })).results
+  assert.match(group.edit.note, /判断为隶属.*membership/)
+  assert.equal(item.edit.note, undefined)
+  const { draft } = await a.edit([{ ...group.edit.target, changes: { title: '引航员', membership: true } }])
+  const [after] = (await a.read({ refs, include: ['edit'], draft })).results
+  assert.equal(after.data.membership, true)
+  assert.equal(after.edit.note, undefined)
+  const r = await a.read({ related: ['character:lin'], draft })
+  assert.equal(r.relations.find((v) => v.id === 'r:a').membership, true)
 })
 
 test('title aliases are resolved before generated IDs, batch expansion, and explicit entity patching', async (t) => {

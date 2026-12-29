@@ -1,4 +1,4 @@
-import { isEntityKind } from '../project/dossier.js'
+import { affiliation, canAffiliate, isEntityKind } from '../project/dossier.js'
 import { assetId, type Project } from '../project/model.js'
 import type { Registry } from '../services/registry.js'
 import { titleAliases } from './displayTitles.js'
@@ -60,8 +60,16 @@ export function editGuide(p: Project, registry: Registry, ref: string, state?: s
     )
   }
   switch (type) {
-    case 'relation':
-      return hint('patch', 'relation.patch', { id }, { title: titleAliases('relation.patch')?.title })
+    case 'relation': {
+      const relation = p.relations?.find((r) => r.id === id)
+      const note =
+        relation && relation.membership === undefined && canAffiliate(relation)
+          ? '未指定 membership。当前按关系名判断为' +
+            (affiliation(relation) ? '隶属' : '一般联系') +
+            '。改名可能改变判断，按依据核对 changes.membership。'
+          : undefined
+      return hint('patch', 'relation.patch', { id }, { title: titleAliases('relation.patch')?.title }, note)
+    }
     case 'event':
     case 'action': {
       const action = p.actions.find((a) => a.id === id)

@@ -18,10 +18,10 @@ export type EntityKind = keyof typeof templates
 export const entityRef = /^(character|location|object|faction|thread|lore):.+$/s
 // Old books may explicitly name an affiliation without the membership flag.
 // A recorded choice takes precedence. Never infer a role from profile prose.
+export const canAffiliate = (r: { from: string; to: string }) =>
+  r.to.startsWith('faction:') && /^(character|faction):/.test(r.from)
 export const affiliation = (r: { from: string; to: string; label: string; membership?: boolean }) =>
-  r.to.startsWith('faction:') &&
-  /^(character|faction):/.test(r.from) &&
-  (r.membership ?? /^(成员|隶属|所属|隶属于|下属)$/.test(r.label))
+  canAffiliate(r) && (r.membership ?? /^(成员|隶属|所属|隶属于|下属)$/.test(r.label))
 export type Profile = Record<string, string | number | boolean>
 export const kinds = Object.keys(templates) as EntityKind[]
 export const isEntityKind = (kind: string): kind is EntityKind => Object.hasOwn(templates, kind)

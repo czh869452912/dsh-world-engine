@@ -1,5 +1,6 @@
 import { defaults } from '../plugins/index.js'
 import { checkStructure } from './script.js'
+import { canAffiliate } from './dossier.js'
 import { checkClaimLinks } from './claims.js'
 import type { Project } from './model.js'
 import type { SimulationInput } from '../services/registry.js'
@@ -73,7 +74,7 @@ export function parseProject(input: unknown) {
   for (const r of project.relations ?? []) {
     if (!known.has(r.from) || !known.has(r.to) || r.from === r.to)
       throw Error('关系两端须为不同的已有实体，使用 类型:ID · ' + r.id)
-    if (r.membership && (!/^(character|faction):/.test(r.from) || !r.to.startsWith('faction:')))
+    if (r.membership && !canAffiliate(r))
       throw Error('隶属关系须从人物或下属势力指向所属势力 · ' + r.id)
     if (r.event && !actions.has(r.event)) throw Error('关系依据事件不存在 · ' + r.event)
   }

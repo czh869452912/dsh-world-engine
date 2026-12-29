@@ -317,6 +317,7 @@ export function draftObjective(operations: Change[], prose: boolean) {
         'entity.put',
         'entity.patch',
         'relation.put',
+        'relation.patch',
         'relation.batch',
         'faction.put',
         'stock.put',

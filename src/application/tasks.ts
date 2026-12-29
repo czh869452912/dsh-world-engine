@@ -14,6 +14,7 @@ import { productionSummary, productionDelta } from './production.js'
 import { compare, impactSummary } from '../project/changes.js'
 import { assetId, type Unit } from '../project/model.js'
 import { pendingFields } from '../project/dossier.js'
+import { batchRelationId } from '../project/relationBatch.js'
 import { reviewMap } from '../knowledge/reviewMap.js'
 import { unlinkedClues } from '../knowledge/related.js'
 import { applyBatch, validate, type Check, type Command } from './operations.js'
@@ -839,6 +840,19 @@ function reviewStep(
       return [e.kind + ':' + e.id]
     })
   )
+  const touched = new Set(
+    data.operations.flatMap((op) => {
+      if (op.op === 'relation.put') return [(op.item as { id: string }).id]
+      if (op.op === 'relation.patch') return [String(op.id)]
+      if (op.op === 'relation.batch' && Array.isArray(op.to))
+        return op.to.map((_, index) => batchRelationId(String(op.id), index))
+      return []
+    })
+  )
+  // Keep first-touch order for the receipt, excluding records removed later
+  // in this same atomic step.
+  const remaining = new Set(touched.size ? current.project.relations?.map((r) => r.id) : [])
+  const relations = [...touched].filter((id) => remaining.has(id))
   const incomplete = (current.project.entities ?? []).flatMap((e) => {
     const ref = e.kind + ':' + e.id
     const fields = pendingFields(e.kind, e.profile)
@@ -1062,11 +1076,9 @@ function reviewStep(
           confirm: changedGates(original.project, current.project).map((g) => g.id)
         }
       }),
-      ...(data.operations.some((op) => op.op === 'relation.put') && {
-        relations: data.operations
-          .filter((op) => op.op === 'relation.put')
-          .map((op) => 'relation:' + (op.item as { id: string }).id)
-          .slice(0, 20)
+      ...(relations.length && {
+        relations: relations.slice(0, 20).map((id) => 'relation:' + id),
+        totalRelations: relations.length
       }),
       ...(edited.size && { entities: [...edited].slice(0, 20), totalEntities: edited.size }),
       ...(clues && { unlinked: clues }),
