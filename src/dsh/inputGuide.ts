@@ -75,6 +75,25 @@ export const historyExample = {
 }
 
 type Change = Record<string, unknown>
+const shortScene = {
+  example: {
+    op: 'beat.put',
+    title: '雨夜来信',
+    at: 2,
+    actor: '林岚',
+    intent: '确认来信人',
+    choice: '林岚当面拆信',
+    stakes: '可能暴露落款',
+    start: '信封还封着。',
+    steps: [
+      { actor: '林岚', action: '林岚拆开信封。' },
+      { actor: '周远', say: '你不该打开它。' }
+    ],
+    end: '封口破了，信纸尚未展开。'
+  },
+  guide:
+    '新场可直接写 steps，替代 history。先登记人物。id、heading 默认取 title，act 默认取 id，threads 默认正文。可给 present、order。步骤可用 action、say、sound、environment，编号从 s0 起。新行动可用 at 和 actor，或给 attempt（默认 id 为 e- 加场次 ID），已有事件只给 sources。推进另加 {op:"advance",to:2}。原场修订用 beat.patch 或 beat.step。'
+}
 const examples: Record<string, Change> = {
   'entity.put': { op: 'entity.put', kind: 'character', name: '林岚' },
   'entity.patch': { op: 'entity.patch', ref: 'character:林岚', profile: { 身份: '领航员' } },
@@ -319,6 +338,7 @@ function operationInput(op: string, schema: z.ZodTypeAny) {
     op,
     ...fields(record, generated),
     ...(item && { acceptsItem: true }),
+    ...(op === 'beat.put' && { short: shortScene }),
     ...(hasExample(op) && { example: examples[op] })
   }
 }
@@ -366,7 +386,7 @@ export function capabilityDetails(
         .map(([op, c]) => (op === 'passage.write' && scriptEnabled ? c.help + ' 仅改已有段。' : c.help)),
       ...(id === 'script' && {
         workflow: scriptGuide,
-        ...((wanted('beat.put') || wanted('beat.step') || wanted('history.delivery')) && {
+        ...((all || wanted('history.delivery') || capabilities.some((key) => !visibleCommand(key))) && {
           historyExample
         }),
         modules:

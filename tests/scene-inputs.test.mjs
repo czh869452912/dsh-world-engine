@@ -11,6 +11,83 @@ const cast = [
 const example = async (a) => (await a.read({ capabilities: ['script'] }))[0].historyExample
 const step = (a, draft, step = 'drawer') => a.read({ draft, script: true, beat: 'window', step })
 
+const getShort = async (a) => (await a.read({ capabilities: ['beat.put'] }))[0].inputs[0].short.example
+const people = ['林岚', '周远'].map((name) => ({ op: 'entity.put', kind: 'character', name }))
+
+test('short scenes expand only at creation, survive replay and give no knowledge merely for being present', async (t) => {
+  const a = authorTools(t, blank('雨夜'))
+  const beat = await getShort(a)
+  const changes = [...people, beat, { op: 'advance', to: 2 }]
+  const frozen = structuredClone(changes)
+  const options = { key: 'storm', checks: [{ kind: 'history.delivery', beats: [beat.title] }] }
+  const { draft, status } = await a.edit(changes, options)
+  assert.equal(status, 'validated')
+  assert.equal((await a.edit(changes, options)).draft, draft)
+  assert.deepEqual(changes, frozen)
+  const scene = { draft, script: true, beat: beat.title }
+  const page = await a.read(scene)
+  assert.deepEqual(page.rows.find((r) => r.header).header, {
+    format: 1,
+    kind: 'scene',
+    act: beat.title,
+    heading: beat.title,
+    start: beat.start,
+    silent: false,
+    end: beat.end
+  })
+  const speech = await a.read({ ...scene, step: 's1' })
+  assert.equal(speech.source, 'event:e-雨夜来信')
+  assert.deepEqual(speech.step, { id: 's1', kind: 'dialogue', actor: '周远', text: beat.steps[1].say })
+  assert.doesNotMatch(JSON.stringify(await a.read({ draft, actor: '林岚' })), /不该打开|可能暴露/)
+  await assert.rejects(a.edit([beat], { draft }), /已有节点/)
+  const next = await a.edit(
+    [{ op: 'beat.step', id: beat.title, step: 's1', version: page.version, changes: { text: '别拆。' } }],
+    { draft }
+  )
+  assert.equal((await a.read({ ...scene, draft: next.draft, step: 's1' })).step.text, '别拆。')
+  assert.equal(a.db.head(a.book).through, 0)
+})
+
+test('short scenes keep explicit checks, preserve user ids and report the original bad field', async (t) => {
+  const a = authorTools(t, blank('渡口'))
+  const beat = await getShort(a)
+  const perform = (fields, extra = []) =>
+    a.edit([...people, { ...beat, ...fields }, ...extra, { op: 'advance', to: 2 }])
+  await assert.rejects(perform({ steps: [{ actor: '林岚', say: false }] }), /changes\.2\.steps\.0\.say/)
+  for (const fields of [
+    { history: {} },
+    { attempt: { id: 'a', actor: '林岚', at: 1 } },
+    { present: ['林岚'] },
+    { sources: ['event:e'] },
+    { steps: [{ actor: '林岚', say: '别拆。', action: '收信。' }] },
+    {
+      steps: [
+        { actor: '林岚', say: '别拆。' },
+        { id: 's0', sound: '嗒。' }
+      ]
+    }
+  ])
+    await assert.rejects(perform(fields))
+  await assert.rejects(perform({}, [{ op: 'event.put', id: 'e-' + beat.title, at: 2 }]), /已占用/)
+  assert.deepEqual((await a.read()).drafts, [])
+  const gap = await perform({ silent: true })
+  assert.equal(gap.status, 'blocked')
+  const withheld = await perform({
+    steps: [
+      {
+        id: 'read',
+        actor: '林岚',
+        action: '林岚摊开信纸。',
+        facets: [{ viewer: '林岚', via: 'sight', text: '纸上没有字。' }]
+      }
+    ]
+  })
+  assert.equal(withheld.status, 'validated')
+  const detail = await a.read({ draft: withheld.draft, script: true, beat: beat.title, step: 'read' })
+  assert.equal(detail.step.facets[0].id, 'f0')
+  assert.doesNotMatch(JSON.stringify(await a.read({ draft: withheld.draft, actor: '周远' })), /纸上没有字/)
+})
+
 test('header and dialogue patches share the guarded version and leave every other field intact', async (t) => {
   const a = authorTools(t, blank('渡口'))
   const { beat, advance, check } = await example(a)

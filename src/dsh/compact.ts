@@ -2,6 +2,7 @@ import { relationGuide, stockGuide } from '../project/dossier.js'
 import { linkedReceipt, toolCard } from './go/cards.js'
 import { viewpointWriter, ViewpointStop } from './viewpoint.js'
 import { scriptChanges } from './editInput.js'
+import { expandScenes } from './sceneInput.js'
 import { trackJourney } from './persistence.js'
 import { authorBrief, deliverySummary } from '../application/brief.js'
 import { recoverTask, taskCheck, taskDirectory, proposalCheck } from '../application/recovery.js'
@@ -107,6 +108,18 @@ function editError(
             operations[index]?.op === changes[index].op
           )
             fields.splice(2, 1)
+          if (fields[0] === 'changes' && typeof index === 'number' && changes[index]?.op === 'beat.put') {
+            const raw = changes[index]
+            if (Array.isArray(raw.steps)) {
+              if (fields[2] === 'history') fields.splice(2, 1)
+              if (fields[2] === 'attempt' && !raw.attempt) fields.splice(2, 1)
+              if (fields[2] === 'steps' && typeof fields[3] === 'number' && fields[4] === 'text') {
+                const step = raw.steps[fields[3]]
+                const name = ['say', 'action', 'sound', 'environment'].find((k) => step && Object.hasOwn(step,k))
+                if (name) fields[4] = name
+              }
+            }
+          }
           const path = fields.join('.')
           paths.push(path)
           return path + ' ' + issue.message
@@ -1108,7 +1121,7 @@ export function registerCompact(
           const candidates = paths.map((path) => {
             if (path.changes === undefined) return path
             const changes = z.array(z.record(z.unknown())).max(50).parse(path.changes)
-            return { ...path, changes: normalizeRecords(changes, v.project, db.registry) }
+            return { ...path, changes: normalizeRecords(expandScenes(changes, v.project), v.project, db.registry) }
           })
           const request = current(book, s.base).request
           const session = exec.agent?.session.id
@@ -1186,7 +1199,7 @@ export function registerCompact(
         const ops = z
           .array(db.registry.parser('op'))
           .max(50)
-          .parse(normalizeRecords(assumptions ?? [], v.project, db.registry))
+          .parse(normalizeRecords(expandScenes(assumptions ?? [], v.project), v.project, db.registry))
         if (ops.some((o) => o.op === 'advance')) throw Error('请用 until 设置试演范围')
         const test = (list: typeof ops) =>
           applyBatch({ ...v.project, horizon: until }, list, 'simulation', db.registry)

@@ -30,7 +30,7 @@ const common = {
     description:
       '原子保存。新故事可给 title，首稿可给 objective、checks，省略 draft。修订传最新 draft 和 changes。仅记进度可用 changes:[]。' +
       '新档 {op:"entity.put",kind:"character",name:"林岚"}，可补 profile（性别等）。局部用 entity.patch 加 ref。一般关系 relation.put，明确隶属才用 membership:true。目录写 profile，通则写 lore。推测用 claim.put。' +
-      '剧情默认写世界剧本，beat.put 和 advance 两项。按需编排和 work.write，独立卷仅按回执 writeView。仅按作者要求用 gate.put 留长期规则。' +
+      '剧情默认写世界剧本，beat.put 和 advance 两项，新场可用 steps 简写。只改局部用 beat.patch 或 beat.step。按需编排和 work.write，独立卷仅按回执 writeView。仅按作者要求用 gate.put 留长期规则。' +
       '操作示例见 world_read({capabilities:["beat.put"]})，自动推进、分稿和迁移用 capabilities:["world_edit"]。'
   }
 }
