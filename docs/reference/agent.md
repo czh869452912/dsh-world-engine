@@ -11,7 +11,7 @@
 | 入口 | 常见参数 | 返回 |
 | --- | --- | --- |
 | `world_read` | 空参数、`line`、`base`、`focus`、`sketch`、`manuscript`、`shot`、`scene`、`script`、`thread`、`threads`、`selected`、`actor`、`passage`、`refs`、`related`、`unlinked`、`removal`、`removals`、`since`、`draft`、`preflight`、`revision`、`resume`、`tasks`、`task`、`check` 或 `capabilities` | 当前场景与最近五个任务、作品简报、线索、选段、角色投影、对象、当前联系、独立档案、删除影响、版本增量、审核状态或能力说明 |
-| `world_query` | `query`、`type`、`types`、`refs`、`state`、`from`、`to`、`depth`、`at`、`draft`、`revision`、`since`、`fields`、`where`、`sort`、`order`、`actor` 或 `batch` | 每页最多 20 条，过大的 `limit` 按 20 返回。用 `offset=nextOffset` 继续 |
+| `world_query` | `query`、`type`、`types`、`refs`、`state`、`from`、`to`、`depth`、`at`、`draft`、`revision`、`since`、`fields`、`include`、`where`、`sort`、`order`、`actor` 或 `batch` | 每页最多 20 条，过大的 `limit` 按 20 返回。用 `offset=nextOffset` 继续 |
 | `world_simulate` | `until`、`draft`、`rewind`、`assumptions` 或 `paths` | 下一次变化，或将假设与原方案推演至同一时刻并比较 |
 | `world_edit` | `changes`，可选 `base`、`draft`、`checkpoint`，首次可带 `objective`、`checks`、`key`，新会话起稿可带 `title`。另起一稿可用 `fromDraft` 代替 `draft`，旧稿可选 `rebase`，撤销某版用 `revert` | 草稿引用、验收证据及变化摘要 |
 | `world_submit` | `draft`，需复核时加 `preflight` 和要求的 `offstage`、`relations`、`effects` | 待审回执或阻塞原因。只有作者能采纳 |
@@ -54,6 +54,39 @@ world_read({capabilities:["world_edit","entity.put","coverage"]}) // 分稿、�
 未绑定作品时，`world_read()` 返回空的起点和下一步提示，`world_query` 可返回空结果。讨论、查询和读取能力说明不会建书。作者要求创作新故事时，第一次 `world_edit` 同时给出 `title` 和 `changes`，可按[末班渡船示例](script.md#一份可以从空书执行的示例)建档、写剧本和编排场次。首次编辑与会话绑定一起保存，非法操作会回滚。已有作品的会话请省略 `title`。
 
 首稿以 `base: 0` 起步，通过校验和所需复核后调用 `world_submit` 送审。作者在对话卡片或侧栏采纳、退回或退回并修订。首次采纳前，书库里没有已发布版本，首稿与退回意见可从原会话找回。首次采纳建立 v1，此后可在其他会话绑定该作品。
+
+### 从查询结果改标题
+
+已知编号可直接修改。纠正两条误录的关系名时，把两项放在同一批。用最新的 `line`、`base`，修订已有草稿时再带上 `draft`。
+
+```js
+world_edit({line, base, changes:[
+  {op:"relation.patch", id:"r1", changes:{title:"引航"}},
+  {op:"relation.patch", id:"r2", changes:{title:"代管"}}
+]})
+```
+
+关系 `relation:r1` 的编号是 `r1`。操作内的 `title`、`changes.title` 和 `changes.label` 等价，只填一种即可。引擎仍只存 `label`。修改保留两端、事件依据、显式隶属和解除标记。剧情中新发生的关系变化仍用新编号与事件登记。顶层 `world_edit.title` 仅供新会话首创故事使用。
+
+旧关系若从人物或下级势力指向势力且未标 `membership`，图谱会按“成员”“隶属”等名称判断归属。改名前留意 `edit.note`，有明确依据时在同一项的 `changes` 中写明 `membership:true` 或 `false`。`relation.put`、`relation.patch` 和 `relation.batch` 的回执在 `changes.relations` 中列出本步仍存在的前 20 个去重引用，`changes.totalRelations` 给出总数。
+
+需要核对编号、版本或字段时，在作者查询中加 `include:["edit"]`。不加时，结果不附修改提示。批量查询时放在相应的 `batch` 项内。
+
+```js
+world_query({type:"relation", query:"临时", include:["edit"]})
+world_read({refs:["relation:r1","character:lin"], include:["edit"]})
+```
+
+查看 `results[].edit`。例如关系的 `target` 是 `{op:"relation.patch",id:"r1"}`，`fields.title` 是 `"changes.label"`。复制 `target` 并补要改的字段。需要完整格式时，用 `world_read({capabilities:["relation.patch"]})` 查示例和 `inputs[].aliases`。保存后用回执中的新 `draft` 读回。
+
+| `edit.mode` | 怎么用 |
+| --- | --- |
+| `patch` | 局部改动。实体改 `name` 或 `title`，编号不变。已有行动片段用 `event.patch` 加 `event` 和 `title`。剧本节点用 `beat.patch` 和 `changes.title`，保留目标中的 `version`。作品用 `work.profile` 加 `work` 和 `title` |
+| `replace` | 按操作要求核对完整定义后写入。段落标题是所在章节，`passage.write` 还需全文。素材按 `mediaId` 和 `revision` 指定版本。省略的字段、截断的摘要和推演报告都不能代替原始定义 |
+| `derived` | 没有可直接修改的目标。按 `note` 查原行动、消息、规则或档案。推演结果和占位节点不会自动转成新记录 |
+| `readOnly` | 历史时刻、版本对比、显式 `revision`、旧步骤、待审稿或受限委托等只供核对。恢复编辑前重新核对当前稿和授权 |
+
+提示只附在本页直接命中的对象上。人物和读者投影不开放此功能。即使有 `target`，仍需通过写入权限、版本与验收检查。陈述的标题是前 80 个字符的节选，修改须核对全文后用 `claim.patch` 的 `changes.text`。写入和试演都会拒绝互相冲突的别名值，并指出原输入中的字段位置。
 
 ### 实体档案
 
@@ -203,7 +236,7 @@ world_simulate({draft,until:8,assumptions,related:["character:lin"],kind:"object
 | 需要纠正 | 操作 |
 | --- | --- |
 | 一条正式关系 | `{"op":"remove","type":"relation","id":"r1"}`。仅删指定记录，可能恢复此前状态。剧情中解除用新记录和 `ended:true`。未生效的作者记录可查 `type:"relation",state:"inactive"` |
-| 场景角色、简写关系或故事线 | `event.patch(event,at?,changes?,actor?,relation?,track?)`。用 `null` 清除可省略的行动者或关系。保留正文。调整时刻用 `at`，按字段修订用 `changes`，整条替换用 `event.put`，多条平移用 `history.shift` |
+| 场景角色、标题、简写关系或故事线 | `event.patch(event,at?,changes?,actor?,relation?,title?,track?)`。用 `null` 清除可省略的行动者或关系。只改已有片段标题用 `title`，不同时传整段 `changes.fragment`。调整时刻用 `at`，按字段修订用 `changes`，整条替换用 `event.put`，多条平移用 `history.shift` |
 | 误挂主场景 | `thread.detach(event,origin)`，保留当前时刻、场外事件和因果依赖 |
 | 一条消息 | `message.remove(event,index,to,via,onFailure?)`，按原行动的消息数组从 0 编号，多条从后往前删。若消息已有回应，先修正回应依据 |
 | 任职或初始位置 | `member.remove(faction,actor)` 保留其他成员。只剩一人时用 `faction.put` 更正或 `remove` 的 `faction` 删除成员表。势力档案用 `entity` 和 `faction:ID`。初始位置用 `remove` 的 `position` 和人物 ID，先处理行程 |
