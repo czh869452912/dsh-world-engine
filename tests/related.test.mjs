@@ -134,7 +134,7 @@ test('batch multiple anchors, deduplicate shared cards, distinguish clues, and a
     { actor: 'lin' },
     { selected: true },
     { mode: 'reader', request: 'x', cut: 0, at: 0 },
-    { refs: [hero] },
+    { refs: [hero], actor: 'lin' },
     { removal: hero },
     { threads: true }
   ]) {
@@ -142,6 +142,68 @@ test('batch multiple anchors, deduplicate shared cards, distinguish clues, and a
   }
   await assert.rejects(read({ related: ['object:missing'] }), /没有对象/)
   await assert.rejects(read({ related: [lamp], at: 1 }), /超出/)
+})
+test('read records, effective relations and typed graph neighbors on one author snapshot', async (t) => {
+  const { read, invoke } = bind(t, kit(4))
+  const refs = [hero]
+  const pair = await read({ refs, related: [hero], limit: 1 })
+  assert.equal(pair.results[0].data.name, '林岚')
+  assert.equal(pair.total, 3)
+  assert.equal(pair.nextOffset, 1)
+  assert.equal(pair.connections, undefined)
+  const opts = { refs, include: ['related', 'event'], limit: 1 }
+  const joined = await read(opts)
+  assert.deepEqual(joined.relations, pair.relations)
+  assert.deepEqual(joined.results[0].neighbors.results.map((n) => n.ref), ['event:offload'])
+  assert.equal(joined.results[0].neighbors.total, 1)
+  const before = await read({ ...opts, at: 0, revision: 1 })
+  assert.equal(before.revision, 1)
+  assert.equal(before.total, 4)
+  assert.equal(before.results[0].neighbors.total, 0)
+  const next = await read({ ...opts, offset: joined.nextOffset })
+  assert.notEqual(next.relations[0].id, joined.relations[0].id)
+  const { draft } = await invoke('world_edit', {
+    changes: [
+      { op: 'entity.patch', ref: hero, name: '林星' },
+      { op: 'relation.put', from: hero, to: lamp, label: '修复' }
+    ]
+  })
+  const changed = await read({ ...opts, draft, labels: ['修复'] })
+  assert.equal(changed.results[0].data.name, '林星')
+  assert.equal(changed.entities[0].ref, lamp)
+  assert.equal(changed.draft, draft)
+  assert.equal((await read({ ...opts, labels: ['修复'] })).total, 0)
+  for (const extra of [
+    { actor: 'lin' }, { request: 'r' }, { mode: 'reader' }, { unlinked: true },
+    { revision: 1, draft }, { base: 2 }, { line: 'elsewhere' }
+  ]) await assert.rejects(read({ ...opts, ...extra }))
+  await assert.rejects(read({ refs, actor: 'lin', include: ['event'] }))
+  await assert.rejects(read({ include: ['event'] }))
+  await assert.rejects(read({ refs, include: [] }))
+  await assert.rejects(read({ refs, include: ['related'], related: [lamp] }))
+  await assert.rejects(read({ refs, related: [hero], edgeOffset: -1 }))
+})
+test('typed neighbors use the same ordering and continuation guards as a query', async (t) => {
+  const project = kit(9)
+  project.actions.push(...Array.from({ length: 7 }, (_, i) => ({ id: 'act' + i, actor: 'lin', at: i + 2 })))
+  project.horizon = 8
+  const { read, invoke, book } = bind(t, project)
+  const { draft } = await invoke('world_edit', {
+    changes: [{ op: 'entity.patch', ref: hero, name: '林星' }]
+  })
+  for (const scope of [{ draft }, { revision: 1 }]) {
+    const { results } = await read({ ...scope, refs: [hero], include: ['event'] })
+    const { neighbors } = results[0]
+    const { nextQuery } = neighbors
+    assert.equal(nextQuery.line, book)
+    assert.equal(nextQuery.base, 1)
+    assert.equal(nextQuery.draft, scope.draft)
+    assert.equal(nextQuery.revision, scope.revision)
+    assert.equal(nextQuery.offset, 4)
+    const rest = await invoke('world_query', { ...nextQuery, limit: 20 })
+    const all = await invoke('world_query', { ...nextQuery, limit: 20, offset: 0 })
+    assert.deepEqual([...neighbors.results, ...rest.results], all.results)
+  }
 })
 test('a draft can change a link without altering the accepted view and stale base requests fail', async (t) => {
   const { read, invoke } = bind(t, base())

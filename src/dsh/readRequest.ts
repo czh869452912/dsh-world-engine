@@ -51,8 +51,9 @@ export function checkReadRequest(args: Record<string, unknown>) {
   }
   const version = ['base', 'draft']
   const page = [...version, 'offset']
-  if (any('revision') && !any('refs', 'actor'))
-    throw Error('revision 仅支持 refs 或 actor，也可用 world_query')
+  if (any('include') && !any('refs')) throw Error('include 需要指定 refs')
+  if (any('revision') && !any('refs', 'actor', 'related'))
+    throw Error('revision 仅支持 refs、related 或 actor，也可用 world_query')
   if (any('revision') && (any('draft') || !Number.isSafeInteger(args.revision) || Number(args.revision) < 1))
     throw Error('revision 必须是已采纳的版本号，不能同时读取草稿')
   if (any('edgeOffset') && !any('refs')) throw Error('edgeOffset 仅用于 refs 关联分页')
@@ -78,6 +79,7 @@ export function checkReadRequest(args: Record<string, unknown>) {
       [
         ...page,
         'related',
+        ...(any('related') ? ['refs', 'include', 'edgeOffset', 'revision'] : []),
         'followKinds',
         'unlinked',
         'mentions',
@@ -151,7 +153,7 @@ export function checkReadRequest(args: Record<string, unknown>) {
   }
   if (any('passage')) return only('passage', [...version, 'passage'], '请仅传 draft 和 passage 读取草稿原段')
   if (any('refs'))
-    return only('refs', [...page, 'refs', 'fields', 'at', 'edgeOffset', 'revision'], '按 refs 读取对象')
+    return only('refs', [...page, 'refs', 'fields', 'at', 'edgeOffset', 'revision', 'include'], '按 refs 读取对象')
   if (any('query', 'limit') && !any('fields', 'at'))
     return only('search', [...page, 'query', 'limit'], '按关键词搜索')
   return only('home', version, '对象字段、时刻和分页需要 refs、actor 或 query')

@@ -1,6 +1,6 @@
 import { defaults } from '../plugins/index.js'
 import { z } from 'zod'
-import { graph, type View, type Edge, type Node } from './graph.js'
+import { graph, type Graph, type View, type Edge, type Node } from './graph.js'
 import { assertCharacterRefs, characterGraph } from './characterGraph.js'
 import { beliefs } from '../engine/index.js'
 import { isEntityKind, pendingFields, type Profile } from '../project/dossier.js'
@@ -82,7 +82,8 @@ export function query(
   if (f.start !== undefined && f.end !== undefined && f.start > f.end) throw Error('start 不能晚于 end')
   const project = (v: View, at?: number) =>
     f.actor ? characterGraph(v, f.actor, at) : graph(v, at, registry)
-  const { nodes, links, at } = project(view, f.at)
+  const g = project(view, f.at)
+  const { nodes } = g
   const delta = new Map<string, string>()
   if (prior) {
     const previous = project(prior, f.at === undefined ? undefined : Math.min(prior.through, f.at))
@@ -97,6 +98,17 @@ export function query(
         nodes.set(ref, node)
       }
   }
+  return select(view, g, f, includeTypes, dossiers, prior && delta)
+}
+
+function select(
+  view: View,
+  { nodes, links, at }: Graph,
+  f: z.infer<typeof filters>,
+  includeTypes = false,
+  dossiers?: 'all' | 'incomplete',
+  delta?: Map<string, string>
+) {
   const paths = new Map<string, Edge[]>()
   let truncated = false
   if (f.to && !f.from) throw Error('路径需要 from')
@@ -134,7 +146,7 @@ export function query(
       (f.type && n.type !== f.type) ||
       (f.types && !f.types.includes(n.type)) ||
       (selected && !selected.has(n.ref)) ||
-      (prior && !delta.has(n.ref)) ||
+      (delta && !delta.has(n.ref)) ||
       (f.start !== undefined && (n.at === undefined || n.at < f.start)) ||
       (f.end !== undefined && (n.at === undefined || n.at > f.end)) ||
       conditions.some(([key, value]) => {
@@ -204,7 +216,7 @@ export function query(
     const json = data && JSON.stringify(data)
     return {
       ...brief(n),
-      ...(prior && { change: delta.get(n.ref) }),
+      ...(delta && { change: delta.get(n.ref) }),
       ...(data && (json && json.length > 1000 ? { preview: json.slice(0, 1000), partial: true } : { data })),
       summary: n.summary.slice(i, i + 160),
       match: q ? ['exact', 'name', 'text', 'field'][rank] : undefined,
@@ -222,6 +234,18 @@ export function query(
     nextOffset: f.offset + results.length < rows.length ? f.offset + results.length : null
   }
 }
+// Select from the same projected graph as the detail, before edge pagination.
+// A historical link is not evidence of a currently effective relationship.
+function neighbors(view: View, g: Graph, from: string, types: string[]) {
+  const input = { from, types, at: g.at, sort: 'time', order: 'desc', limit: 4 }
+  const { total, results, nextOffset, truncated } = select(view, g, filters.parse(input))
+  return {
+    total,
+    results,
+    truncated,
+    ...(nextOffset !== null && { nextQuery: { ...input, offset: nextOffset } })
+  }
+}
 export function readNodes(
   view: View,
   refs: string[],
@@ -230,12 +254,14 @@ export function readNodes(
   fields?: string[],
   registry = defaults,
   edgeOffset = 0,
-  actor?: string
+  actor?: string,
+  include?: string[]
 ) {
   z.array(ref).min(1).max(8).parse(refs)
   z.number().int().nonnegative().parse(offset)
   z.number().int().nonnegative().parse(edgeOffset)
   if (actor !== undefined) {
+    if (include?.length) throw Error('关联摘要仅供作者查看')
     z.string().trim().min(1).max(200).parse(actor)
     assertCharacterRefs(refs)
   }
@@ -248,6 +274,7 @@ export function readNodes(
       edges = g.links.get(key) ?? []
     return {
       ...brief(n),
+      ...(include?.length && { neighbors: neighbors(view, g, key, include) }),
       ...(json.length > 2400
         ? {
             json: json.slice(offset, offset + 2400),

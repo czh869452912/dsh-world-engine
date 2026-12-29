@@ -67,7 +67,7 @@ const str = { type: 'string' } as const,
 const strings = { type: 'array', items: str } as const
 const relatedRefs = {
   ...strings,
-  description: '一次 1–8 个完整引用，超过 8 个分批。查当前关系与位置，和 refs 分开使用。'
+  description: '一次 1–8 个完整引用，查当前关系与位置。'
 }
 const objects = { type: 'array', items: { type: 'object', additionalProperties: true } } as const
 const output = {
@@ -554,7 +554,7 @@ export function registerCompact(
     defineTool({
       name: 'world_read',
       description:
-        '每次选一种读法。空参查当前版本、委托和草稿。压缩后用 resume:true，selection=required 时等待作者选稿。回执的 nextRead 可原样调用。tasks:true 分页查任务，task 取最新步。' +
+        '空参查当前版本、委托和草稿。压缩后用 resume:true，selection=required 时等待作者选稿。回执的 nextRead 可原样调用。tasks:true 分页查任务，task 取最新步。' +
         'draft 查稿件和作者反馈，配 preflight:true 复核。引用带 line、base 核对版本。script:true 查剧本，配 beat、event、thread、query 或 coverage。scene:{unit,work?} 预览写稿，配 manuscript:true 查原稿。' +
         'actor 查人物所知，按 at 和版本限制。refs 读对象，related 查生效关系，unlinked:true 查孤立档案，removal 或 removals 查删除影响。threads:true 查故事线。passage、selected:true、focus、sketch 分别读原段、选段、星图或草图。' +
         'lines:true 查世界线，since 查版本变化，request 配 compareTo 比版本，配 at、cut、mode 回看。按 nextOffset 续读，limit 1–20。capabilities:[] 列操作和检查，未激活也可用。传领域或操作名查格式和示例。',
@@ -618,6 +618,7 @@ export function registerCompact(
           description:
             '一次读 1–8 项。陈述可配 draft 或 request 核对依据。人物引用沿用同一 actor、at 和版本。'
         },
+        include: { ...strings, description: '和 refs 同读，如 ["related","event"] 查生效关系和关联事件。也可直接同传 refs 和 related。' },
         related: relatedRefs,
         followKinds: strings,
         unlinked: { type: 'boolean' },
@@ -646,6 +647,11 @@ export function registerCompact(
           if (base !== undefined) current(line, base)
         }
         if (line !== undefined && (args.focus !== undefined || args.sketch !== undefined)) delete args.base
+        const include = z.array(z.string().trim().min(1).max(64)).min(1).max(8).optional().parse(args.include)
+        if (include?.includes('related')) {
+          if (args.related !== undefined) throw Error('已给 related，请从 include 中去掉 related')
+          if (refs) args.related = refs
+        }
         const intent = checkReadRequest(args)
         if (fresh && draft) throw Error('此会话尚未绑定世界。')
         if (fresh && intent === 'sketch') throw Error('草图已过期，请回到原会话重新引用')
@@ -858,13 +864,6 @@ export function registerCompact(
             ...(limit !== undefined && { limit: Math.min(limit, 20) })
           })
         }
-        if (intent === 'related') {
-          const s = source(resolve(exec), draft, base)
-          if (!db.registry.forView(s.view, at).some((d) => d.id === 'characters'))
-            throw Error('尚未启用档案与关系领域。')
-          const { base: _base, draft: _draft, ...options } = args
-          return JSON.stringify(readRelated(s.view, options, { base: s.base, draft }))
-        }
         if (intent === 'removal') {
           const s = source(resolve(exec), draft, base)
           return JSON.stringify({
@@ -1020,14 +1019,28 @@ export function registerCompact(
           )
         }
         const book = resolve(exec)
-        if (refs) {
+        if (refs || intent === 'related') {
           const pinned = intent === 'requestRefs' && args.request ? db.read(args.request) : undefined
-          if (pinned && (pinned.book !== book || refs.some((r) => !r.startsWith('claim:'))))
+          if (pinned && (pinned.book !== book || refs?.some((r) => !r.startsWith('claim:'))))
             throw Error('仅可查阅本书指定版本的陈述。')
           const s = pinned
             ? { view: pinned, base: current(book, base).base + 1 }
             : source(book, draft, base, args.revision)
-          const results = readNodes(s.view, refs, at, offset, fields, db.registry, args.edgeOffset, actor)
+          const related = () => {
+            if (!db.registry.forView(s.view, at).some((d) => d.id === 'characters'))
+              throw Error('尚未启用档案与关系领域。')
+            const { base: _b, draft: _d, revision, refs: _r, include: _i, edgeOffset: _e, ...options } = args
+            return { ...readRelated(s.view, options, { base: s.base, draft }), revision }
+          }
+          const links = intent === 'related' ? related() : undefined
+          if (!refs) return JSON.stringify(links)
+          const detailOffset = links ? 0 : offset
+          const types = include?.filter((type) => type !== 'related')
+          const results = readNodes(s.view, refs, at, detailOffset, fields, db.registry, args.edgeOffset, actor, types)
+          for (const result of results) {
+            const next = 'neighbors' in result && result.neighbors?.nextQuery
+            if (next) Object.assign(next, { line: book, base: s.base, revision: args.revision, draft })
+          }
           if (actor !== undefined)
             return JSON.stringify({ base: s.base, revision: args.revision, actor, at: at ?? s.view.through, results })
           return JSON.stringify({
@@ -1036,10 +1049,11 @@ export function registerCompact(
             ...(pinned && { request: pinned.request, status: pinned.status, readOnly: true }),
             ...(at === undefined &&
               !fields &&
-              !offset &&
+              !detailOffset &&
               !args.edgeOffset && { evidence: evidenceHandoff(db, book, s.view, refs) }),
             results,
-            ...(!fields &&
+            ...links,
+            ...(!links && !fields &&
               !offset &&
               contextContacts(
                 db.registry,

@@ -22,6 +22,7 @@ export function describeCall(name, raw) {
       if (args.threads) return '梳理故事线'
       if (args.scene) return '读取写稿材料'
       if (args.unlinked) return '盘点待关联档案'
+      if (args.refs && (args.related || args.include)) return '核对资料与关联'
       if (args.related) return args.mentions ? '核对文字提及' : '核对生效关系'
       if (args.removal || args.removals) return '核对删除影响'
       if (args.capabilities) return '核对工具用法'
