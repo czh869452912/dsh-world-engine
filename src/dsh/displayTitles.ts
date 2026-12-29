@@ -7,6 +7,7 @@ const record = (value: unknown): value is Row => !!value && typeof value === 'ob
 // excerpt, a fallback ID, or a title in an arbitrary nested object as a write.
 const fields = new Map([
   ['entity.put', 'name'],
+  ['asset.put', 'name'],
   ['entity.patch', 'name'],
   ['relation.put', 'label'],
   ['relation.batch', 'label'],

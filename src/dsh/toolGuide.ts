@@ -8,15 +8,15 @@ const common = {
       'line base draft revision refs include related fields actor at query script beat scene passage selected limit offset resume tasks task check preflight capabilities',
     description:
       '空参查当前版本、委托和草稿。压缩后 resume:true，多稿待选时等作者。照抄 nextRead。draft 查稿件，配 preflight:true 复核。' +
-      'refs 读对象，可加 include:["related","event"] 查生效关系和关联事件。actor 查人物所知。script:true 查剧本，scene:{unit} 查取材。' +
+      'refs 读对象，可加 include:["related","event"] 查生效关系和关联事件，加 "edit" 查修改字段。actor 查人物所知。script:true 查剧本，scene:{unit} 查取材。' +
       'capabilities:[] 列操作和检查。按名称查示例或完整参数，如 ["entity.put","world_read"]。更多读法含版本、选段、故事线、删除影响。'
   },
   world_query: {
     fields:
-      'line base draft query type types refs fields where state from to depth actor at start end sort order limit offset batch revision since',
+      'line base draft query type types refs include fields where state from to depth actor at start end sort order limit offset batch revision since',
     description:
       '按关键词、类型、时间、where 等值、字段、排序查资料。from/to 用类型:id，路径含历史。当前关系用 world_read 的 related。' +
-      'actor 限本人所知。batch 并排查 1–6 组。nextOffset 续查。更多筛选见 capabilities:["world_query"]。'
+      'include:["edit"] 查修改目标和字段。actor 限本人所知。batch 并排查 1–6 组。nextOffset 续查。更多筛选见 capabilities:["world_query"]。'
   },
   world_simulate: {
     fields: 'base draft until rewind assumptions paths shared related',

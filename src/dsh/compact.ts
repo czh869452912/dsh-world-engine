@@ -8,6 +8,7 @@ import { goalRounds, hostGoal, type GoalPolicy } from './goal.js'
 import { rebaseDraft, revertRevision } from '../application/revisions.js'
 import { checkScriptInput, draftObjective, normalizeRecords, relationReview, scriptGuide } from './authoring.js'
 import { capabilityDetails } from './inputGuide.js'
+import { editGuide } from './editGuide.js'
 import { ToolGuide } from './toolGuide.js'
 import { mainPageId, scriptPage, unitById, scriptIndex } from '../project/script.js'
 import { removalModes, unitRemoval } from '../project/unitRemoval.js'
@@ -22,7 +23,7 @@ import { assessAnchors } from '../project/anchors.js'
 import { highlights } from '../plugins/responses.js'
 import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
-import { defineTool } from '@deepseek-ai/dsh-tools'
+import { defineTool, type ToolExecution } from '@deepseek-ai/dsh-tools'
 import { z } from 'zod'
 import { applyBatch } from '../application/operations.js'
 import { claimDiagnostics, reviewDelta } from '../project/claims.js'
@@ -57,6 +58,9 @@ import { removalPreview, removalsPreview } from '../project/removal.js'
 const str = { type: 'string' } as const,
   num = { type: 'integer' } as const
 const strings = { type: 'array', items: str } as const
+const queryOptions = z.object({
+  include: z.tuple([z.string().trim().pipe(z.literal('edit'))]).optional()
+}).passthrough()
 const relatedRefs = {
   ...strings,
   description: '一次 1–8 个完整引用，查当前关系与位置。'
@@ -508,6 +512,44 @@ export function registerCompact(
     const data = JSON.parse(row.payload) as Draft
     return { view: evaluate(data.project, db.registry), base: row.base, checks: data.checks }
   }
+  // Author-only, opt-in hints. Never turn historical snapshots, locked
+  // drafts or a read mandate into an actionable change for the current head.
+  function annotateEdits(
+    results: { ref: string; state?: string; missing?: boolean }[],
+    view: ReturnType<typeof evaluate>,
+    book: string,
+    agent: ToolExecution['agent'],
+    draft: string | undefined,
+    historical: boolean
+  ) {
+    const pin = draft ? decode(draft) : undefined
+    const locked = () => {
+      if (historical) return '版本对比或历史快照。修改前请重读当前稿。'
+      if (pin) {
+        const latest = db.taskState(book, pin.task)
+        if (!latest || latest.step !== pin.step) return '稿件已有新步骤。请核对最新 draft。'
+        if (latest.proposal && db.read(latest.proposal).status !== 'rejected') return '送审稿已锁定。'
+      }
+      if (agent) {
+        const session = agent.session.id
+        if (
+          pin
+            ? !db.access.canRevise(book, session, pin.task)
+            : db.access.limits(book, session).mode === 'read'
+        )
+          return '当前会话或稿件只可查阅。'
+        return rounds?.inspect(agent, book, pin?.task)?.blocked
+      }
+    }
+    const note = locked()
+    for (const result of results) {
+      if (result.missing) continue
+      const edit = note
+        ? { mode: 'readOnly', note }
+        : editGuide(view.project, db.registry, result.ref, result.state)
+      Object.assign(result, { edit })
+    }
+  }
   function search(
     book: string,
     draft: string | undefined,
@@ -515,15 +557,28 @@ export function registerCompact(
     args: unknown,
     revision?: number,
     since?: number,
-    batch?: unknown[]
+    batch?: unknown[],
+    agent?: ToolExecution['agent']
   ) {
     const s = source(book, draft, base, revision)
     if (since !== undefined && (!Number.isSafeInteger(since) || since < 1 || since > (revision ?? s.base)))
       throw Error('since 必须是本线不晚于查询版本的已采纳版本号')
     const prior = since !== undefined ? db.baseline({ book, base: since }) : undefined
-    const run = (input: unknown) => {
+    const run = (raw: unknown) => {
+      const { include, ...input } = queryOptions.parse(raw)
+      if (include && input.actor !== undefined) throw Error('人物视角不支持 include 修改提示')
       const { types, ...result } = query(s.view, input, db.registry, true, undefined, prior)
+      if (include)
+        annotateEdits(
+          result.results,
+          s.view,
+          book,
+          agent,
+          draft,
+          revision !== undefined || since !== undefined || result.at !== s.view.through
+        )
       return {
+        ...(include && { line: book }),
         ...result,
         ...(!result.results.length && {
           types,
@@ -533,8 +588,7 @@ export function registerCompact(
     }
     const scope = { base: s.base, revision, since, draft }
     if (batch === undefined) return JSON.stringify({ ...scope, ...run(args) })
-    if (!Array.isArray(batch) || !batch.length || batch.length > 6)
-      throw Error('batch 需要 1–6 项查询')
+    if (!Array.isArray(batch) || !batch.length || batch.length > 6) throw Error('batch 需要 1–6 项查询')
     if (Object.values(args as object).some((value) => value !== undefined))
       throw Error(
         'batch 只共用 line、base、draft、revision、since。actor 等筛选条件请写在各项内。示例 world_query({batch:[{type:"claim"}]})'
@@ -561,7 +615,9 @@ export function registerCompact(
                 code: 'invalid_query',
                 index,
                 path: at,
-                example: { ...scope, batch: [{ type: 'claim', limit: 2 }] }
+                ...(row && typeof row === 'object' && 'actor' in row
+                  ? {}
+                  : { example: { ...scope, batch: [{ type: 'claim', limit: 2 }] } })
               })
           )
         }
@@ -638,7 +694,7 @@ export function registerCompact(
           description:
             '一次读 1–8 项。陈述可配 draft 或 request 核对依据。人物引用沿用同一 actor、at 和版本。'
         },
-        include: { ...strings, description: '和 refs 同读，如 ["related","event"] 查生效关系和关联事件。也可直接同传 refs 和 related。' },
+        include: { ...strings, description: '和 refs 同读。edit 返回修改目标与字段，related 查生效关系，其他类型如 event 查关联摘要。' },
         related: relatedRefs,
         followKinds: strings,
         unlinked: { type: 'boolean' },
@@ -984,8 +1040,18 @@ export function registerCompact(
           const links = intent === 'related' ? related() : undefined
           if (!refs) return JSON.stringify(links)
           const detailOffset = links ? 0 : offset
-          const types = include?.filter((type) => type !== 'related')
+          const editing = include?.includes('edit')
+          const types = include?.filter((type) => type !== 'related' && type !== 'edit')
           const results = readNodes(s.view, refs, at, detailOffset, fields, db.registry, args.edgeOffset, actor, types)
+          if (editing)
+            annotateEdits(
+              results,
+              s.view,
+              book,
+              exec.agent,
+              draft,
+              args.revision !== undefined || (at !== undefined && at !== s.view.through)
+            )
           for (const result of results) {
             const next = 'neighbors' in result && result.neighbors?.nextQuery
             if (next) Object.assign(next, { line: book, base: s.base, revision: args.revision, draft })
@@ -995,6 +1061,7 @@ export function registerCompact(
           return JSON.stringify({
             base: s.base,
             revision: args.revision,
+            ...(editing && { line: book, draft }),
             ...(pinned && { request: pinned.request, status: pinned.status, readOnly: true }),
             ...(at === undefined &&
               !fields &&
@@ -1048,6 +1115,7 @@ export function registerCompact(
         type: str,
         types: strings,
         refs: strings,
+        include: { ...strings, description: '作者查询可加 ["edit"]。每条返回修改方式、目标与字段映射。batch 写在各项内。' },
         fields: strings,
         where: { type: 'object', additionalProperties: true },
         start: num,
@@ -1082,7 +1150,8 @@ export function registerCompact(
           args.limit !== undefined && args.limit > 20 ? { ...args, limit: 20 } : args,
           revision,
           since,
-          batch
+          batch,
+          exec.agent
         )
       }
     })
