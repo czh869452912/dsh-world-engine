@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { digest } from '../project/digest.js'
 import { id } from '../project/model.js'
 import { quoteIndex } from '../services/quoteIndex.js'
-import { condition, type Domain } from '../services/registry.js'
+import { condition, type Domain, type Registry } from '../services/registry.js'
 
 const edition = z.string().regex(/^sha256:[a-f0-9]{64}$/)
 const path = z.string().refine((s) => isAbsolute(s) && !s.includes('\0'))
@@ -50,6 +50,28 @@ const check = z
 
 export function sourceDomain(raw: string): Domain {
   const files = bindings(raw)
+  // A directory may recheck many distinct drafts against the very same bytes.
+  // Keep only a small working set for this synchronous read. Never reuse a
+  // verdict, a prior request's index, or metadata in place of file contents.
+  const indexes = new WeakMap<object, Map<string, ReturnType<typeof load> | null>>()
+  function reviewIndex(file: string, registry?: Registry) {
+    const scope = registry?.resourceScope
+    if (scope?.purpose !== 'review') return load(file)
+    let cache = indexes.get(scope)
+    if (!cache) indexes.set(scope, (cache = new Map()))
+    const known = cache.get(file)
+    if (known === null) throw Error('unavailable')
+    if (known) return known
+    if (cache.size >= 4) cache.delete(cache.keys().next().value!)
+    try {
+      const index = load(file)
+      cache.set(file, index)
+      return index
+    } catch (error) {
+      cache.set(file, null)
+      throw error
+    }
+  }
   return {
     id: 'sources',
     // The ordinary UI subscription checks metadata only. Hashes used for
@@ -94,7 +116,7 @@ export function sourceDomain(raw: string): Domain {
           if (!file) return unavailable
           let index: ReturnType<typeof quoteIndex>
           try {
-            index = load(file)
+            index = reviewIndex(file, registry)
           } catch {
             return unavailable
           }

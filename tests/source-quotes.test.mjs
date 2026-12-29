@@ -1,6 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -142,6 +144,58 @@ for (const mode of ['task', 'gate']) {
     assert.equal(db.decide(pending.request, true).status, 'accepted')
   })
 }
+
+test('one file read per directory, independent verdicts, fresh bytes across requests and approval', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'world-index-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const file = join(root, 'text.txt')
+  const text = '石桥下有一艘小舟。\n'.repeat(100000)
+  writeFileSync(file, text)
+  const a = authorTools(t, blank('桥'))
+  a.db.registry.register(sourceDomain(JSON.stringify({ bridge: file })))
+  const [{ resources: [{ version, source }] }] = await a.read({ capabilities: ['source.quotes'] })
+  let latest
+  for (let i = 0; i < 20; i++) {
+    const id = 'bridge' + i
+    const supports = [{ source, version, locator: 'L' + (i + 1), quote: i ? '小舟' : '帆船' }]
+    latest = await a.edit([{ op: 'claim.put', id, text: '桥', supports }], {
+      checks: [{ kind: 'source.quotes', source, version, ids: [id] }]
+    })
+  }
+  const original = fs.readFileSync
+  let reads = 0
+  const spy = t.mock.method(fs, 'readFileSync', (...args) => {
+    if (args[0] === file) reads++
+    return original(...args)
+  })
+  syncBuiltinESMExports()
+  try {
+    const once = async (read) => {
+      reads = 0
+      const result = await read()
+      assert.equal(reads, 1)
+      assert.equal(a.db.registry.resourceScope, undefined)
+      return result
+    }
+    const state = () => dispatch(a.db, { session: 'author', action: { op: 'state' } })
+    const list = () => a.read({ tasks: true, limit: 20 })
+    const counts = (r) => r.results.filter((row) => row.verified).length
+    assert.equal(counts(await once(list)), 19)
+    await once(() => a.read())
+    assert.equal((await once(state)).tasks.filter((row) => row.passed).length, 19)
+    assert.equal((await once(() => a.read({ tasks: true, query: 'blocked' }))).total, 1)
+    writeFileSync(file, text.replace('小舟', '小船'))
+    assert.equal(counts(await once(list)), 0)
+    writeFileSync(file, text)
+    const pending = await a.submit(latest.draft)
+    await once(state)
+    writeFileSync(file, text.replace('小舟', '小船'))
+    assert.throws(() => a.db.decide(pending.request, true), /原著文件版本已改变/)
+  } finally {
+    spy.mock.restore()
+    syncBuiltinESMExports()
+  }
+})
 
 const run = (args, input) =>
   spawnSync(process.execPath, ['scripts/check-source.mjs', ...args], {

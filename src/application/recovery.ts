@@ -86,7 +86,7 @@ export function authorRows(
   base: number,
   rows: ReturnType<Library['tasks']>
 ) {
-  return rows.map((row): (typeof rows)[number] => {
+  const summarize = (row: (typeof rows)[number]): (typeof rows)[number] => {
     const task = String(row.task)
     const saved = String(row.status ?? (row.passed ? 'validated' : 'blocked'))
     const live = freshStatus(db, book, task, Number(row.step), row.base !== base ? 'stale' : saved)
@@ -104,7 +104,8 @@ export function authorRows(
       ),
       paused: Number(db.access.paused(book, task))
     }
-  })
+  }
+  return db.registry.withResources('review', () => rows.map(summarize))
 }
 
 export function taskDirectory(

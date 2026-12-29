@@ -659,10 +659,11 @@ export function registerCompact(
           const book = resolve(exec)
           const head = current(book, base).base + 1
           const goal = sessions ? hostGoal(ctx, exec.agent) : undefined
-          const result =
+          const result = db.registry.withResources('review', () =>
             intent === 'tasks'
               ? taskDirectory(db, book, session, head, args.query, offset, limit, goal?.stamp)
               : recoverTask(db, book, session, head, args.task, goal?.stamp)
+          )
           const policy = rounds?.inspect(exec.agent, book, 'task' in result ? result.task : undefined)
           const guidance = policy?.blocked
           return JSON.stringify({
