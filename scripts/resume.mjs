@@ -58,7 +58,8 @@ export async function resume({ page, click, wait, inspectBook }) {
   const shortcut = async () => {
     await click('继续草稿 · 1')
     const task = page.locator('.dwBody[data-view="tasks"]').first()
-    await task.getByRole('button', { name: '灯塔下的来客', exact: true }).click()
+    const row = task.getByRole('button', { name: '灯塔下的来客', exact: true })
+    if ((await row.getAttribute('aria-expanded')) !== 'true') await row.click()
     return task
   }
   const first = await shortcut()

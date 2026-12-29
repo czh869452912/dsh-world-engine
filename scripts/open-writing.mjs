@@ -160,7 +160,8 @@ export async function serial({ page, click, wait, inspectBook }) {
 }
 async function panelForTask(page) {
   const panel = page.locator('.dwBody[data-view="tasks"]').first()
-  await panel.locator('.dwTasks [data-state=rejected] .dwTaskRow').first().click()
+  const row = panel.locator('.dwTasks [data-state=rejected] .dwTaskRow').first()
+  if ((await row.getAttribute('aria-expanded')) !== 'true') await row.click()
   await panel.getByText(/作者意见.*未回收/).waitFor()
   await panel.getByText('查看草稿正文').click()
   await panel
