@@ -1,8 +1,8 @@
 import type { Library } from '../project/store.js'
 import type { View } from '../knowledge/graph.js'
-import type { Claim, Project } from '../project/model.js'
-import { assessClaims, claimLinks, type ResolveClaim } from '../project/claims.js'
-import { digest } from '../project/digest.js'
+import type { Claim } from '../project/model.js'
+import { assessClaims, type ResolveClaim } from '../project/claims.js'
+import { claimVersions } from '../project/claimVersions.js'
 import { candidate } from './tasks.js'
 
 type Target = { task: string; step: number } | { request: string }
@@ -46,22 +46,6 @@ export function evidenceResolver(
   const notes = db.access.decisions(book)
   if (!force && !notes.length) return
   const byVersion = new Map(notes.map((n) => [n.version, n]))
-  const objects = new Map<string, unknown>()
-  const p: Project = view.project
-  for (const [name, items] of [
-    ['claim', p.claims],
-    ['passage', p.passages],
-    ['beat', p.beats],
-    ['event', view.events],
-    ['goal', p.goals],
-    ['work', p.works],
-    ['rule', p.rules],
-    ['anchor', p.storyAnchors],
-    ['relation', p.relations]
-  ] as const)
-    for (const item of items ?? []) objects.set(name + ':' + item.id, item)
-  for (const e of p.entities ?? []) objects.set(e.kind + ':' + e.id, e)
-  const fingerprints = new Map<string, string>()
   let sources: Map<string, unknown> | undefined
   const pins = (c: Claim) =>
     [...(c.supports ?? []), ...(c.counters ?? [])].flatMap((e) => {
@@ -74,19 +58,10 @@ export function evidenceResolver(
       )
       return [[e.source, sources.get(e.source)]]
     })
-  return (claim, report) => {
-    const refs = [...claimLinks(claim).map((v) => v.ref), ...report.alternatives.map((id) => 'claim:' + id)]
-    const linked = refs.map((ref) => {
-      if (!fingerprints.has(ref)) {
-        const object = objects.get(ref)
-        fingerprints.set(
-          ref,
-          digest([ref, object, object && ref.startsWith('claim:') ? pins(object as Claim) : null])
-        )
-      }
-      return fingerprints.get(ref)
-    })
-    const evidenceVersion = digest([claim, report, linked, pins(claim)])
+  let version: ReturnType<typeof claimVersions> | undefined
+  return (claim, report, reports) => {
+    version ??= claimVersions(view, reports, pins)
+    const evidenceVersion = version(claim, report)
     const decision = byVersion.get(evidenceVersion)
     return { evidenceVersion, ...(decision && decision.claim === claim.id && { decision }) }
   }
@@ -104,9 +79,10 @@ export function recordOpinion(
   if ('task' in scope) db.access.requireOwner(book, scope.task, session)
   const { view, revision } = evidenceScope(db, book, scope, true)
   const claim = view.project.claims?.find((c) => c.id === id)
-  const report = assessClaims(view).find((r) => r.id === id)
+  const reports = assessClaims(view)
+  const report = reports.find((r) => r.id === id)
   const resolve = evidenceResolver(db, book, view, true)!
-  if (!claim || !report?.review || resolve(claim, report).evidenceVersion !== version)
+  if (!claim || !report?.review || resolve(claim, report, reports).evidenceVersion !== version)
     throw Error('证据已经变化，请重新查看原句。')
   db.access.note(book, session, id, version, revision, note)
   db.record(book, session, (note ? '保留分歧 · ' : '重新复核 · ') + id)
@@ -118,8 +94,8 @@ export function recordOpinion(
 export function evidenceHandoff(db: Library, book: string, view: View, refs: string[]) {
   const selected = new Set(refs.filter((v) => v.startsWith('claim:')).map((r) => r.slice(6)))
   if (!selected.size) return
-  const reports = assessClaims(view).filter((r) => selected.has(r.id))
-  if (!reports.length) return
+  const reports = assessClaims(view)
+  if (!reports.some((r) => selected.has(r.id))) return
   const byId = new Map(view.project.claims?.filter((c) => selected.has(c.id)).map((c) => [c.id, c]))
   const resolve = evidenceResolver(db, book, view, true)!
   const byRef = new Map(reports.map((r) => [r.id, r]))
@@ -127,13 +103,14 @@ export function evidenceHandoff(db: Library, book: string, view: View, refs: str
     const report = byRef.get(id)
     if (!report) return []
     const claim = byId.get(report.id)!
-    const revision = resolve(claim, report)
+    const revision = resolve(claim, report, reports)
     return {
       ref: 'claim:' + claim.id,
       classification: claim.status,
       needsReview: report.review && !revision.decision,
       ...(report.result && { test: report.result.state }),
       alternatives: report.alternatives,
+      ...(report.alternativeCount && { alternativeCount: report.alternativeCount }),
       ...revision
     }
   })

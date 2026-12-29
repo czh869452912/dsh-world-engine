@@ -52,7 +52,9 @@ function Statement({ claim, report }) {
       {entries('supports')}
       {entries('counters')}
       {!!report?.alternatives.length && (
-        <p className="dwWarnings">互斥解释　{report.alternatives.join('、')}</p>
+        <p className="dwWarnings">
+          互斥解释{report.alternativeCount && `（共 ${report.alternativeCount} 条，显示前 ${report.alternatives.length} 条）`}　{report.alternatives.join('、')}
+        </p>
       )}
     </>
   )

@@ -3,9 +3,9 @@ import { assetId } from './model.js'
 import type { View } from '../knowledge/graph.js'
 import { assessAnchors } from './anchors.js'
 
-export function projectRefs(p: Project) {
-  const refs = new Set<string>()
-  for (const e of p.entities ?? []) refs.add(e.kind + ':' + e.id)
+// Keep reference validation and the author's dependency index in lockstep.
+export function visitProjectRefs(p: Project, visit: (ref: string, item: unknown) => void) {
+  for (const e of p.entities ?? []) visit(e.kind + ':' + e.id, e)
   for (const [type, items] of [
     ['event', p.actions],
     ['goal', p.goals],
@@ -17,11 +17,16 @@ export function projectRefs(p: Project) {
     ['relation', p.relations],
     ['claim', p.claims]
   ] as const) {
-    for (const entry of items ?? []) refs.add(type + ':' + entry.id)
+    for (const entry of items ?? []) visit(type + ':' + entry.id, entry)
   }
-  p.promises.forEach((q, i) => refs.add('promise:' + (q.id ?? '@' + i)))
-  p.assets.forEach((asset, i) => refs.add('asset:' + assetId(asset, i)))
-  for (const key of Object.keys(p.domains)) refs.add('fact:' + key)
+  p.promises.forEach((q, i) => visit('promise:' + (q.id ?? '@' + i), q))
+  p.assets.forEach((asset, i) => visit('asset:' + assetId(asset, i), asset))
+  for (const [key, values] of Object.entries(p.domains)) visit('fact:' + key, values)
+}
+
+export function projectRefs(p: Project) {
+  const refs = new Set<string>()
+  visitProjectRefs(p, (ref) => refs.add(ref))
   return refs
 }
 
@@ -49,6 +54,26 @@ export function checkClaimLinks(view: History) {
     }
 }
 
+export const alternativeLimit = 8
+
+export function claimGroups(claims: Claim[]) {
+  const groups = new Map<string, { total: number; answers: Map<string | boolean | number, string[]> }>()
+  const key = (t: Extract<NonNullable<Claim['test']>, { kind: 'fact' | 'belief' }>) =>
+    JSON.stringify([t.kind, t.at, t.key, t.kind === 'belief' && t.actor])
+  for (const c of claims) {
+    const t = c.test
+    if (!t || t.kind === 'event') continue
+    const label = key(t)
+    const group = groups.get(label) ?? { total: 0, answers: new Map<string | boolean | number, string[]>() }
+    const list = group.answers.get(t.equals) ?? []
+    list.push(c.id)
+    group.total++
+    group.answers.set(t.equals, list)
+    groups.set(label, group)
+  }
+  return { groups, key }
+}
+
 // An inconsistency is a review lead. A character can lie, evidence can be
 // incomplete and mutually exclusive explanations can intentionally coexist.
 export function assessClaims(view: History, at = view.through) {
@@ -71,26 +96,19 @@ export function assessClaims(view: History, at = view.through) {
   const tests = new Map(
     assessAnchors({ ...view, project: { ...view.project, storyAnchors } }, at).map((r) => [r.id, r])
   )
-  const alternatives = new Map<string, Map<string | boolean | number, string[]>>()
-  const key = (t: Extract<NonNullable<Claim['test']>, { kind: 'fact' | 'belief' }>) =>
-    JSON.stringify([t.kind, t.at, t.key, t.kind === 'belief' && t.actor])
-  for (const c of claims) {
-    const t = c.test
-    if (!t || t.kind === 'event') continue
-    const group = alternatives.get(key(t)) ?? new Map()
-    const list = group.get(t.equals) ?? []
-    list.push(c.id)
-    group.set(t.equals, list)
-    alternatives.set(key(t), group)
-  }
+  const { groups, key } = claimGroups(claims)
   return claims.map((c) => {
     const t = c.test
     const other: string[] = []
-    if (t && t.kind !== 'event')
-      for (const [value, ids] of alternatives.get(key(t)) ?? []) {
-        if (value !== t.equals) other.push(...ids.slice(0, 8 - other.length))
-        if (other.length >= 8) break
+    let alternativeCount = 0
+    if (t && t.kind !== 'event') {
+      const group = groups.get(key(t))!
+      alternativeCount = group.total - group.answers.get(t.equals)!.length
+      for (const [value, ids] of group.answers) {
+        if (value !== t.equals) other.push(...ids.slice(0, alternativeLimit - other.length))
+        if (other.length >= alternativeLimit) break
       }
+    }
     const citations = (['supports', 'counters'] as const).flatMap((field) =>
       (c[field] ?? []).map((e, index) => {
         if ('ref' in e) return { field, index, state: 'linked' as const }
@@ -115,6 +133,7 @@ export function assessClaims(view: History, at = view.through) {
       citations,
       result,
       alternatives: other,
+      ...(alternativeCount > other.length && { alternativeCount }),
       review:
         citations.some((e) => e.state === 'stale') ||
         !!c.counters?.length ||
@@ -128,13 +147,15 @@ export type ClaimReport = ReturnType<typeof assessClaims>[number]
 export type Resolution = { version: string; note: string; recorded: string; revision: string }
 export type ResolveClaim = (
   claim: Claim,
-  report: ClaimReport
+  report: ClaimReport,
+  reports: ClaimReport[]
 ) => { evidenceVersion: string; decision?: Resolution }
 
 function reviewed(view: History, resolve?: ResolveClaim) {
   const byId = new Map(view.project.claims?.map((claim) => [claim.id, claim]))
-  return assessClaims(view).map((report) => {
-    const resolution = report.review && resolve ? resolve(byId.get(report.id)!, report) : undefined
+  const reports = assessClaims(view)
+  return reports.map((report) => {
+    const resolution = report.review && resolve ? resolve(byId.get(report.id)!, report, reports) : undefined
     return { ...report, ...resolution, review: report.review && !resolution?.decision }
   })
 }
