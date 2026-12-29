@@ -16,6 +16,17 @@
 | `world_edit` | `changes`，可选 `base`、`draft`、`checkpoint`，首次可带 `objective`、`checks`、`key`，新会话起稿可带 `title`。另起一稿可用 `fromDraft` 代替 `draft`，旧稿可选 `rebase`，撤销某版用 `revert` | 草稿引用、验收证据及变化摘要 |
 | `world_submit` | `draft`，需复核时加 `preflight` 和要求的 `offstage`、`relations`、`effects` | 待审回执或阻塞原因。只有作者能采纳 |
 
+## 按需查看工具
+
+首轮只展示常用参数。完整字段仍在各工具的顶层，原有调用和回执中的 `nextRead` 可以直接执行。按工具名查询完整定义，按操作或检查名获取相应示例，允许同次查询。
+
+```js
+world_read({capabilities:["world_read","world_query"]}) // 版本、投影、关系与检索
+world_read({capabilities:["world_edit","entity.put","coverage"]}) // 分稿、检查点、建档与验收
+```
+
+工具条目的 `parameters.properties` 包含嵌套参数和字段说明。只想检索时先用 `world_query`。需要已知对象的原档、人物所知、当前关系或剧本时用 `world_read`。传错参数名会返回 `unknown_parameter` 和查询定义的 `read`，操作不会执行。
+
 ## 从回执决定下一步
 
 - 先看 `world_read()` 的 `mandate` 和 `drafts`。长任务用 `world_read({resume:true})` 查 `goalState`、`selection` 与 `acceptance`。出现 `readOnly`、`paused`、`selection:"required"` 时先核对，不自动改稿。检查点只记录计划和进度，不能替代作者授权。详见[恢复与交付](long-tasks.md)。

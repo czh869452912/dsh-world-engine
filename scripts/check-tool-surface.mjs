@@ -1,0 +1,116 @@
+// Capture the official host's actual function definitions and exercise
+// advanced fields absent from the initial projection. No remote model.
+import assert from 'node:assert/strict'
+import { once } from 'node:events'
+import { createServer } from 'node:http'
+import { webFixture, fixtureReply } from './dsh-web-fixture.mjs'
+
+const fixture = webFixture()
+const done = '工具验证结束。'
+let step = 0,
+  problem,
+  metrics,
+  original,
+  derived
+function decide(tools, messages) {
+  const previous = () => JSON.parse(messages.findLast((m) => m.role === 'tool').content)
+  switch (++step) {
+    case 1: {
+      const world = tools.filter((f) => f.name.startsWith('world_'))
+      assert.equal(world.length, 5)
+      metrics = {
+        characters: world.reduce(
+          (n, { name, description, parameters }) =>
+            n + JSON.stringify({ name, description, parameters }).length,
+          0
+        ),
+        fields: world.reduce((n, f) => n + Object.keys(f.parameters.properties).length, 0)
+      }
+      assert.ok(metrics.characters <= 5400)
+      assert.equal(world.find((f) => f.name === 'world_edit').parameters.properties.fromDraft, undefined)
+      return ['world_read', { capabilities: ['world_edit', 'entity.put'] }]
+    }
+    case 2: {
+      const [details, domain] = previous()
+      assert.equal(details.parameters.properties.fromDraft.type, 'string')
+      return ['world_edit', { title: '桥', changes: [domain.inputs[0].example] }]
+    }
+    case 3: {
+      const edited = previous()
+      assert.equal(edited.status, 'validated')
+      original = edited.draft
+      return [
+        'world_edit',
+        {
+          fromDraft: original,
+          objective: '借阅',
+          changes: [
+            { op: 'entity.put', kind: 'object', name: '信' },
+            { op: 'relation.put', from: 'character:林岚', to: 'object:信', label: '借阅' }
+          ]
+        }
+      ]
+    }
+    case 4: {
+      const edited = previous()
+      assert.equal(edited.status, 'validated')
+      derived = edited.draft
+      assert.notEqual(derived, original)
+      return [
+        'world_read',
+        {
+          draft: derived,
+          refs: ['character:林岚'],
+          include: ['related', 'event'],
+          labels: ['借阅']
+        }
+      ]
+    }
+    case 5: {
+      const joined = previous()
+      assert.equal(joined.draft, derived)
+      assert.equal(joined.results[0].data.name, '林岚')
+      assert.equal(joined.relations[0].to, 'object:信')
+      assert.equal(joined.results[0].neighbors.total, 0)
+      return ['world_read', { draft: original, unlinked: true }]
+    }
+    case 6:
+      assert.equal(previous().entities[0].ref, 'character:林岚')
+      return null
+    default:
+      throw Error('unexpected call')
+  }
+}
+const model = createServer(async (req, res) => {
+  try {
+    const chunks = []
+    for await (const part of req) chunks.push(part)
+    const { tools = [], messages } = JSON.parse(Buffer.concat(chunks).toString())
+    const functions = tools.map((t) => t.function).filter(Boolean)
+    if (!functions.some((f) => f.name === 'world_edit')) return fixtureReply(res, null, '桥')
+    fixtureReply(res, problem ? null : decide(functions, messages), done)
+  } catch (error) {
+    problem ??= error
+    fixtureReply(res, null, done)
+  }
+})
+try {
+  model.listen(0, '127.0.0.1')
+  await once(model, 'listening')
+  const { page, errors } = await fixture.start({
+    endpoint: 'http://127.0.0.1:' + model.address().port + '/v1'
+  })
+  await page.getByText('请选择模型', { exact: true }).first().click()
+  await page.getByText('World Fixture', { exact: true }).last().click()
+  const input = page.locator('[data-composer-input]:visible').first()
+  await input.fill('在测试库建人物，再另起一稿补上借阅关系，核对两稿，无需送审。')
+  await input.press('Enter')
+  await page.getByText(done, { exact: true }).first().waitFor({ timeout: 30000 })
+  if (problem) throw problem
+  assert.equal(step, 6)
+  assert.deepEqual(errors, [])
+  console.log(JSON.stringify({ ...metrics, calls: step - 1, forkAndRead: true }))
+} finally {
+  await fixture.close()
+  model.close()
+}

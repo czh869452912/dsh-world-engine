@@ -9,6 +9,7 @@ import { goalRounds, hostGoal, type GoalPolicy } from './goal.js'
 import { rebaseDraft, revertRevision } from '../application/revisions.js'
 import { checkScriptInput, draftObjective, normalizeRecords, relationReview, scriptGuide } from './authoring.js'
 import { capabilityDetails, hasExample } from './inputGuide.js'
+import { ToolGuide } from './toolGuide.js'
 import { mainPageId, scriptPage, unitById, scriptIndex } from '../project/script.js'
 import { removalModes, unitRemoval } from '../project/unitRemoval.js'
 import { scriptReading } from '../project/scriptReading.js'
@@ -541,7 +542,9 @@ export function registerCompact(
       })
     })
   }
-  ctx.tools.register(
+  const guide = new ToolGuide()
+  const register = (tool: ReturnType<typeof defineTool>) => ctx.tools.register(guide.present(tool))
+  register(
     defineTool({
       name: 'world_read',
       description:
@@ -931,7 +934,10 @@ export function registerCompact(
                 .sort((a, b) => Number(b.active) - Number(a.active))
             )
           }
-          return JSON.stringify(capabilityDetails(db.registry, capabilities, scriptGuide, visibleCommand))
+          const names = [...new Set(capabilities)]
+          const tools = names.flatMap((key) => guide.get(key) ?? [])
+          const other = names.filter((key) => !guide.get(key))
+          return JSON.stringify([...tools, ...capabilityDetails(db.registry, other, scriptGuide, visibleCommand)])
         }
         const book = resolve(exec)
         if (refs || intent === 'related') {
@@ -1000,7 +1006,7 @@ export function registerCompact(
       }
     })
   )
-  ctx.tools.register(
+  register(
     defineTool({
       name: 'world_query',
       description:
@@ -1053,7 +1059,7 @@ export function registerCompact(
       }
     })
   )
-  ctx.tools.register(
+  register(
     defineTool({
       name: 'world_simulate',
       description:
@@ -1257,7 +1263,7 @@ export function registerCompact(
       }
     })
   )
-  ctx.tools.register(
+  register(
     defineTool({
       name: 'world_edit',
       description:
@@ -1630,7 +1636,7 @@ export function registerCompact(
       }
     })
   )
-  ctx.tools.register(
+  register(
     defineTool({
       name: 'world_submit',
       description:

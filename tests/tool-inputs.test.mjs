@@ -6,6 +6,44 @@ import { blank } from '../dist/project/schema.js'
 import { authorTools } from './world-tools-fixture.mjs'
 import { fileURLToPath } from 'node:url'
 
+test('initial definitions stay small without weakening the full contract or accepting a mistyped draft', async (t) => {
+  const a = authorTools(t)
+  const definitions = Array.from(a.tools.values(), ({ name, description, parameters }) => ({
+    name,
+    description,
+    parameters
+  }))
+  const chars = definitions.reduce((n, d) => n + JSON.stringify(d).length, 0)
+  assert.ok(chars <= 5400, 'initial author schemas: ' + chars)
+  const guides = await a.read({ capabilities: [...a.tools.keys(), 'entity.put'] })
+  assert.equal(guides.at(-1).inputs[0].op, 'entity.put')
+  for (const { name, parameters } of definitions) {
+    const guide = guides.find((g) => g.id === name)
+    const full = guide.parameters
+    assert.deepEqual(parameters.required, full.required)
+    for (const field of Object.keys(parameters.properties))
+      assert.equal(parameters.properties[field].type, full.properties[field].type)
+    for (const key of full.required ?? []) assert.ok(Object.hasOwn(parameters.properties, key))
+    for (const [key, value] of Object.entries(full.properties)) {
+      if (Object.hasOwn(parameters.properties, key)) continue
+      assert.equal(parameters.additionalProperties, true)
+      const invalid = value.type === 'string' ? 1 : 'wrong'
+      const base = name === 'world_edit' ? { changes: [] } : name === 'world_simulate' ? { until: 1 } : {}
+      await assert.rejects(
+        a.invoke(name, { ...base, [key]: invalid }),
+        (e) => e.code === 'INVALID_ARGS' && e.message.includes(key)
+      )
+    }
+  }
+  const change = { op: 'entity.put', kind: 'character', name: '林岚' }
+  await assert.rejects(a.edit([change], { drfat: 'other@1' }), /drfat.*world_edit/)
+  assert.equal(a.db.bound('author'), undefined)
+  const original = await a.edit([change])
+  const fork = await a.edit([], { fromDraft: original.draft, objective: '核对原稿' })
+  assert.notEqual(fork.draft, original.draft)
+  assert.equal((await a.read({ draft: fork.draft, unlinked: true })).total, 1)
+})
+
 test('every advertised operation and check has targeted help validated by its registered parser', async (t) => {
   const a = authorTools(t)
   const { registry } = a.db

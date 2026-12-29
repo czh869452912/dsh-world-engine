@@ -143,6 +143,7 @@
     "test:tasks": "npm run build && node scripts/check-task-scale.mjs",
     "test:evidence": "npm run build && node scripts/check-evidence-scale.mjs",
     "test:review": "npm run build && node scripts/check-review-workflows.mjs",
+    "test:tools": "npm run build && node scripts/check-tool-surface.mjs",
     "check:source": "node scripts/check-source.mjs",
     "test:analysis": "npm run build && node scripts/check-native.mjs --analysis",
     "test:versions": "npm run build && node scripts/check-native.mjs --versions",
