@@ -208,12 +208,13 @@ const examples: Record<string, Change> = {
   'thread.detach': { op: 'thread.detach', event: 'ring', origin: 'close' },
   'claim.patch': { op: 'claim.patch', id: 'heard', changes: { status: 'hypothesis' } },
   'beat.put': historyExample.beat,
+  'beat.patch': { op: 'beat.patch', id: 'window', version: '先读取节点版本', changes: { title: '窗后' } },
   'beat.step': {
     op: 'beat.step',
     id: 'window',
     version: '先读取节点版本',
     step: 'drawer',
-    replace: historyExample.beat.history.steps.find((s) => s.id === 'drawer')
+    changes: { text: '周叔用膝盖抵住抽屉。木头磕响。' }
   },
   'work.plan': historyExample.adaptation,
   'work.write': historyExample.manuscript,

@@ -92,7 +92,7 @@ export function scriptChanges(raw: Change[], project: Project) {
     }
     if (c.op === 'beat.step') {
       const { step } = c
-      if (object(step) && typeof step.id === 'string' && !('replace' in c || 'remove' in c)) {
+      if (object(step) && typeof step.id === 'string' && !('replace' in c || 'changes' in c || 'remove' in c)) {
         c = { ...c, step: step.id, replace: step }
       }
       if (object(c.replace) && typeof c.step === 'string' && c.step === c.replace.id) {

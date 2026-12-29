@@ -1,7 +1,17 @@
 import { z } from 'zod'
-import { beat, historyStep, id, schema, sources, scriptDecision } from '../project/model.js'
+import {
+  beat,
+  history,
+  historyStep,
+  id,
+  schema,
+  sources,
+  scriptDecision,
+  type Beat,
+  type Project
+} from '../project/model.js'
 import { historyGaps, sceneParticipants, stepsOf, storyText } from '../project/history.js'
-import { condition, operation, type Domain } from '../services/registry.js'
+import { condition, operation, type Domain, type EditContext } from '../services/registry.js'
 import { arrange, scene, workCommands } from './works.js'
 import { byId, put, removeById } from './shared.js'
 import { scriptIndex } from '../project/script.js'
@@ -19,6 +29,37 @@ const putBeat = beat
   })
   .refine((c) => !!c.attempt !== !!c.sources, '新行动用 attempt，已有行动用 sources，二选一')
 
+const nonempty = (value: object) => Object.keys(value).length > 0
+const headerPatch = history.options[0]
+  .omit({ kind: true, format: true, steps: true, stage: true })
+  .partial()
+  .refine(nonempty, '请给出要修改的场头字段')
+const beatPatch = beat
+  .omit({ id: true, version: true, sources: true, history: true })
+  .partial()
+  .extend({ history: headerPatch.optional() })
+  .refine(nonempty, '请给出要修改的节点字段')
+const stepPatch = historyStep
+  .innerType()
+  .omit({ id: true })
+  .partial()
+  .refine(nonempty, '请给出要修改的步骤字段')
+
+function checkIntent(item: Pick<Beat, 'intent' | 'choice' | 'stakes' | 'story'>) {
+  if ([item.intent, item.choice, item.stakes, ...(item.story ? [item.story] : [])].some(placeholder))
+    throw Error('请写出剧情人物的目标、选择和代价，不能只写占位文字')
+}
+
+// One prior version for a batch of local edits. Replacing the whole beat
+// creates a new object and ends that batch, even when the id stays the same.
+function editable(p: Project, input: { id: string; version: string }, ctx?: EditContext) {
+  const b = p.beats?.find((b) => b.id === input.id)
+  if (!b || (ctx?.stepVersions.get(b) ?? b.version) !== input.version)
+    throw Error('找不到对应现场或版本已变，请先用 script:true,beat 读取最新 version')
+  ctx?.stepVersions.set(b, input.version)
+  return b
+}
+
 export const script: Domain = {
   id: 'script',
   appliesTo: (v) => !!v.project.beats?.length || !!v.project.works?.length,
@@ -27,8 +68,7 @@ export const script: Domain = {
       putBeat,
       'beat.put(id,threads:[登记线ID或“正文”],intent,choice,stakes,story?,history?,attempt?|sources?,title?,place?,cast?:[{ref,role}],trigger?,turn?:{before,evidence,after},scene?) 整体替换。新行动 attempt={id,at,actor,needs?,sets?,messages?,onFailure?}，已有用 sources:["event:事件ID"]。同批 advance。新剧情用 historyExample 的 history，一场内按动作和回应分步，勿按句拆节点。已登记道具或对象用步骤 links:[{ref,role}] 关联，场地用 place，在场人物 ID 填 present，整场角色分工用 cast。步骤 kind 为 action、dialogue、sound 或 environment，动作和对白给 actor，台词给原话。environment 只放光线、天气和布景，sound 只放非语言声响。人物出入、动作、沉默反应、交流分别拆成 action 或 dialogue，不要藏在环境或声音里。有多来源时每步给 source。依赖结果时核对 outcome 和 changes:[{key,from,to}]、facts:[{key,equals}]。可选 facets 用 viewer 和 via:sight/hearing/touch/smell/taste，或 scope:narrator/external/global。逐字原话只在 facets 数组每个片段内标 verbatim:true，步骤本身不填。简记用 history:{format:1,kind:"note",text}，阶段稿另标 stage:"draft"。编排另加 scene，同 work.plan。',
       (p, { op, attempt, sources, scene: plan, ...item }, version, ctx) => {
-        if ([item.intent, item.choice, item.stakes, ...(item.story ? [item.story] : [])].some(placeholder))
-          throw Error('请写出剧情人物的目标、选择和代价，不能只写占位文字')
+        checkIntent(item)
         if (attempt) {
           if (p.actions.some((a) => a.id === attempt.id))
             throw Error('已有行动请用 sources 引用，修改原行动用 event.put')
@@ -52,6 +92,18 @@ export const script: Domain = {
       'script.defer(event,status,reason) 只按作者要求标注缺少节点的事件，deferred 暂缓、uncertain 存疑、archived 归档。补建实际节点后自动清除。',
       (p, { op, ...decision }) => put((p.scriptDecisions ??= []), decision, (x) => x.event)
     ),
+    'beat.patch': operation(
+      z.object({ op: z.literal('beat.patch'), id, version: id, changes: beatPatch }).strict(),
+      'beat.patch(id,version,changes) 局部修改标题、人物意图、选择、代价、故事线或 history 的场头、在场者和起止状态等。数组整项替换。动作或对白用 beat.step。事件依据保持不变。',
+      (p, c, version, ctx) => {
+        const b = editable(p, c, ctx)
+        const { history: header, ...fields } = c.changes
+        if (header && b.history?.kind !== 'scene') throw Error('只有现场可修改场头，请核对 history.kind')
+        const next = beat.parse({ ...b, ...fields, ...(header && { history: { ...b.history, ...header } }) })
+        checkIntent(next)
+        if (JSON.stringify(b) !== JSON.stringify(next)) Object.assign(b, next, { version })
+      }
+    ),
     'beat.step': operation(
       z
         .object({
@@ -60,28 +112,31 @@ export const script: Domain = {
           version: id,
           step: id,
           replace: historyStep.optional(),
+          changes: stepPatch.optional(),
           remove: z.literal(true).optional(),
           before: id.optional()
         })
         .strict()
-        .refine((c) => !!c.replace !== !!c.remove && (!c.remove || !c.before), '指定 replace 或 remove:true'),
-      'beat.step(id,version,step,replace?|remove?,before?) id 是剧本节点 ID，step 为步骤 ID 字符串，以节点版本定位，同批改多步均传批前版本。replace 给相同 ID 的完整步骤，新增可用 before 插入。保留其他步骤。删除用 remove:true，先清理作品引用。',
+        .refine(
+          (c) => [c.replace, c.changes, c.remove].filter(Boolean).length === 1 && (!c.remove || !c.before),
+          '指定 changes、replace 或 remove:true 之一'
+        ),
+      'beat.step(id,version,step,changes?|replace?|remove?,before?) 同批修改用同一批前节点版本。只改一句用 changes:{text:"新句"}，保留其余字段。数组整项替换。replace 给相同 ID 的完整步骤，新增可用 before 插入。删除用 remove:true，先清理作品引用。',
       (p, c, version, ctx) => {
-        const b = p.beats?.find((b) => b.id === c.id)
-        if (!b || b.history?.kind !== 'scene' || (ctx?.stepVersions.get(b) ?? b.version) !== c.version)
-          throw Error('找不到对应现场或版本已变，请先用 script:true,beat 读取最新 version')
-        // A whole-node replacement produces a new object and ends this step batch.
-        ctx?.stepVersions.set(b, c.version)
+        const b = editable(p, c, ctx)
+        if (b.history?.kind !== 'scene') throw Error('找不到对应现场，请核对 history.kind')
         const steps = (b.history.steps ??= [])
         const i = steps.findIndex((s) => s.id === c.step)
         const initial = JSON.stringify(steps)
         if (c.replace && c.replace.id !== c.step) throw Error('请保留步骤 ID ' + c.step)
         if (c.remove && i < 0) throw Error('待删除步骤不存在 ' + c.step)
+        if (c.changes && i < 0) throw Error('待修改步骤不存在 ' + c.step)
+        const next = c.changes ? historyStep.parse({ ...steps[i], ...c.changes }) : c.replace
         if (i >= 0) steps.splice(i, 1)
-        if (c.replace) {
+        if (next) {
           const pos = c.before ? steps.findIndex((s) => s.id === c.before) : i >= 0 ? i : steps.length
           if (pos < 0) throw Error('请核对插入位置 before')
-          steps.splice(pos, 0, c.replace)
+          steps.splice(pos, 0, next)
         }
         if (initial !== JSON.stringify(steps)) b.version = version
       }

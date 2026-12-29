@@ -759,6 +759,7 @@ export function dispatch(db: Library, input: unknown, returnWorkspace = true, co
               'script.defer',
               'work.order',
               'beat.put',
+              'beat.patch',
               'beat.step'
             ].includes(c.op) || c.attempt
         )

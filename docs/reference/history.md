@@ -16,6 +16,19 @@
 
 作者视角切换是核对手段。作者聊天仍可能保留之前看到的消息。手动独立写稿时，按下文核准完整简报并另配干净会话。批量跟随可在创作设置中逐卷授权[独立视角子智能体](script.md#独立视角子智能体)。
 
+## 只改一句对白或一个场头
+
+从 `world_read({draft,script:true,beat:"window"})` 取得当前节点的 `version` 和稳定的步骤 ID。一次保存可用同一个批前版本修改多处。
+
+```js
+world_edit({draft,changes:[
+  {op:"beat.patch",id:"window",version,changes:{history:{heading:"渡口 · 雨夜"}}},
+  {op:"beat.step",id:"window",version,step:"ask",changes:{text:"赶上末班船了吗？"}}
+]})
+```
+
+未指定字段保持原值。数组（含 `facets`）按整项替换。新增步骤仍用完整的 `replace`，删除用 `remove:true`。不能用补丁替换事件来源、重命名步骤或跳过版本核对。改动后按回执核对旧稿和逐字感知，需要时重选取材或修订成稿。
+
 ## 从空书执行最小示例
 
 可直接调用 `world_read({capabilities:["script"]})`。返回的 `historyExample` 包含一次问答和中间的动作、验收条件、限知编排和成稿引文的写法。默认设置下，第一步写好现场、通过复核后可单独送审。未绑定书的会话使用 `title`，已经建好空书时省略 `title` 并传当前 `base`。
