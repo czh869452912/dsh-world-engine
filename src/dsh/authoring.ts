@@ -1,6 +1,9 @@
 import type { Project } from '../project/model.js'
 import type { Registry } from '../services/registry.js'
 import { itemFields } from './inputGuide.js'
+import { normalizeTitles } from './displayTitles.js'
+import { scriptChanges } from './editInput.js'
+import { expandScenes } from './sceneInput.js'
 import { pinCitations } from './sources.js'
 import { isEntityKind, profileFor, stockGuide, templates } from '../project/dossier.js'
 import type { Library } from '../project/store.js'
@@ -68,14 +71,18 @@ export function normalizeRecords(
   p: Project,
   registry: Registry,
   checks?: Change[],
-  scope?: string
+  trialScope?: string
 ): Change[] {
+  // Normalize once, before resolving new thread names or generating IDs.
+  changes = normalizeTitles(changes, trialScope)
+  if (trialScope) changes = expandScenes(changes, p, trialScope)
+  else if (registry.domains.some((d) => d.id === 'script')) changes = scriptChanges(changes, p)
   const reserved = new Set<string>(),
     generated = new Set<string>()
   for (const e of p.entities ?? [])
     for (const name of [e.id, e.name, ...(e.aliases ?? [])]) reserved.add(e.kind + ':' + name)
   for (const r of p.relations ?? []) reserved.add('relation:' + r.id)
-  return pinCitations(changes, checks, scope).map((change) => {
+  return pinCitations(changes, checks, trialScope).map((change) => {
     const { op, ...fields } = change
     if (op !== 'entity.put' && op !== 'relation.put') {
       if (typeof op === 'string' && !('item' in change)) {

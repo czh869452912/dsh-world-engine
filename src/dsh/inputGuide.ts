@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { Domain, Registry } from '../services/registry.js'
+import { titleAliases } from './displayTitles.js'
 
 // Keep the runnable example in the opt-in capability response. It demonstrates
 // several actions and turns of speech attached to one resolved event.
@@ -341,6 +342,7 @@ function operationInput(op: string, schema: z.ZodTypeAny) {
   return {
     op,
     ...fields(record, generated),
+    aliases: titleAliases(op),
     ...(item && { acceptsItem: true }),
     ...(op === 'beat.put' && { short: shortScene }),
     ...(hasExample(op) && { example: examples[op] })

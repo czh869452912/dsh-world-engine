@@ -1,8 +1,6 @@
 import { relationGuide, stockGuide } from '../project/dossier.js'
 import { linkedReceipt, toolCard } from './go/cards.js'
 import { viewpointWriter, ViewpointStop } from './viewpoint.js'
-import { scriptChanges } from './editInput.js'
-import { expandScenes } from './sceneInput.js'
 import { trackJourney } from './persistence.js'
 import { authorBrief, deliverySummary } from '../application/brief.js'
 import { recoverTask, taskCheck, taskDirectory, proposalCheck } from '../application/recovery.js'
@@ -1139,8 +1137,7 @@ export function registerCompact(
             if (path.changes === undefined) return path
             const changes = z.array(z.record(z.unknown())).max(50).parse(path.changes)
             const scope = 'paths.' + i + '.changes'
-            const expanded = expandScenes(changes, v.project, scope)
-            return { ...path, changes: normalizeRecords(expanded, v.project, db.registry, s.checks, scope) }
+            return { ...path, changes: normalizeRecords(changes, v.project, db.registry, s.checks, scope) }
           })
           const request = current(book, s.base).request
           const session = exec.agent?.session.id
@@ -1215,11 +1212,10 @@ export function registerCompact(
             })
           })
         }
-        const expanded = expandScenes(assumptions ?? [], v.project, 'assumptions')
         const ops = z
           .array(db.registry.parser('op'))
           .max(50)
-          .parse(normalizeRecords(expanded, v.project, db.registry, s.checks, 'assumptions'))
+          .parse(normalizeRecords(assumptions ?? [], v.project, db.registry, s.checks, 'assumptions'))
         if (ops.some((o) => o.op === 'advance')) throw Error('请用 until 设置试演范围')
         const test = (list: typeof ops) =>
           applyBatch({ ...v.project, horizon: until }, list, 'simulation', db.registry)
@@ -1544,7 +1540,7 @@ export function registerCompact(
           const prior = seed ? source(book, seed, base) : undefined
           const project = prior?.view.project ?? head.project
           const operations = normalizeRecords(
-            scriptEnabled() ? scriptChanges(changes, project) : changes,
+            changes,
             project,
             db.registry,
             [...(prior?.checks ?? []), ...(checks ?? [])]

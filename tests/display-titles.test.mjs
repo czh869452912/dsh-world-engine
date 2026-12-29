@@ -1,0 +1,117 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { blank } from '../dist/project/schema.js'
+import { authorTools } from './world-tools-fixture.mjs'
+
+const book = () => ({
+  ...blank('渡口'),
+  entities: [
+    { kind: 'character', id: 'lin', name: '林岚' },
+    { kind: 'faction', id: 'port', name: '港务局' },
+    { kind: 'object', id: 'boat', name: '小艇' }
+  ],
+  relations: [
+    { id: 'r:a', from: 'character:lin', to: 'faction:port', label: '临时引航', membership: false },
+    { id: 'r-b', from: 'character:lin', to: 'object:boat', label: '临时借用', event: 'borrow' }
+  ],
+  actions: [{ id: 'borrow', at: 1, actor: 'lin' }],
+  horizon: 1
+})
+const patch = (id, title) => ({ op: 'relation.patch', id, changes: { title } })
+const payload = (a, draft) => {
+  const [task, step] = draft.split('@')
+  return JSON.parse(a.db.task(a.book, task, Number(step)).payload)
+}
+
+test('two titles from search can be corrected in one draft without changing endpoints, evidence or canon', async (t) => {
+  const a = authorTools(t, book())
+  const refs = ['relation:r:a', 'relation:r-b']
+  const before = (await a.read({ refs })).results
+  assert.deepEqual(
+    before.map((r) => r.title),
+    ['临时引航', '临时借用']
+  )
+  const updates = [patch('r:a', '引航'), patch('r-b', '借用')]
+  const { draft, status } = await a.edit(updates)
+  assert.equal(status, 'validated')
+  const { operations } = payload(a, draft)
+  assert.deepEqual(
+    operations,
+    updates.map(({ op, id, changes }) => ({ op, id, changes: { label: changes.title } }))
+  )
+  const after = (await a.read({ refs, draft })).results
+  for (const [i, r] of after.entries()) {
+    assert.equal(r.title, updates[i].changes.title)
+    assert.deepEqual(r.data, { ...before[i].data, label: r.title })
+  }
+  assert.equal((await a.query({ type: 'relation', query: '临时', draft })).total, 0)
+  assert.deepEqual((await a.read({ refs })).results, before)
+  assert.equal((await a.query({ type: 'relation', query: '临时' })).total, 2)
+})
+
+test('title aliases are resolved before generated IDs, batch expansion, and explicit entity patching', async (t) => {
+  const a = authorTools(t, book())
+  const from = 'character:lin',
+    to = 'object:锚'
+  const { draft } = await a.edit([
+    { op: 'entity.put', kind: 'object', title: '锚' },
+    { op: 'entity.put', item: { kind: 'location', id: 'dock', title: '码头', name: '码头' } },
+    { op: 'relation.put', item: { from, to, title: '携带' } },
+    { op: 'relation.batch', id: 'port', from, to: ['location:dock'], title: '停留' },
+    { op: 'entity.patch', ref: from, title: '林船长' },
+    { op: 'entity.patch', item: { ref: 'object:boat', title: '夜航艇' } },
+    { op: 'relation.patch', id: 'r:a', changes: { label: '值班', title: '值班', membership: false } }
+  ])
+  const stored = payload(a, draft)
+  const control = await a.edit([
+    { op: 'entity.put', kind: 'object', name: '锚' },
+    { op: 'relation.put', from, to, label: '携带' }
+  ])
+  assert.deepEqual(stored.operations[2], payload(a, control.draft).operations[1])
+  assert.equal(stored.project.entities.find((e) => e.id === 'lin').name, '林船长')
+  assert.equal(stored.project.entities.find((e) => e.id === 'boat').name, '夜航艇')
+  assert.equal(stored.project.relations.find((r) => r.id === 'port#1').label, '停留')
+  assert.doesNotMatch(JSON.stringify(stored.operations), /"title":/)
+  const direct = await a.edit([{ op: 'relation.patch', id: 'r-b', title: '雇用' }], { draft })
+  assert.deepEqual(payload(a, direct.draft).operations.at(-1), {
+    op: 'relation.patch',
+    id: 'r-b',
+    changes: { label: '雇用' }
+  })
+  const [help] = await a.read({ capabilities: ['relation.patch'] })
+  assert.equal(help.inputs[0].aliases['changes.title'], 'changes.label')
+})
+
+test('alias errors name the original path, including simulations, and never save part of a batch', async (t) => {
+  const a = authorTools(t, book())
+  const bad = { ...patch('r:a', '协作'), changes: { title: '协作', label: '代办' } }
+  async function rejected(promise, path, op = 'relation.patch') {
+    await assert.rejects(promise, (err) => {
+      const info = JSON.parse(err.message.split('\n').at(-1))
+      assert.equal(info.code, 'invalid_input')
+      assert.equal(info.path, path)
+      assert.equal(info.saved, false)
+      assert.deepEqual(info.read, { capabilities: [op] })
+      return true
+    })
+  }
+  await rejected(a.edit([{ ...patch('r:a', '协作'), title: '代办' }]), 'changes.0.title')
+  await rejected(a.edit([patch('r-b', '租用'), bad]), 'changes.1.changes.title')
+  await rejected(
+    a.edit([{ op: 'entity.put', item: { kind: 'lore', name: '雾', title: '雨' } }]),
+    'changes.0.item.title',
+    'entity.put'
+  )
+  await rejected(a.simulate({ until: 2, assumptions: [patch('r-b', '  ')] }), 'assumptions.0.changes.title')
+  await rejected(
+    a.simulate({ until: 2, paths: [{ id: 'a' }, { id: 'b', changes: [bad] }] }),
+    'paths.1.changes.0.changes.title'
+  )
+  await a.simulate({ until: 2, assumptions: [patch('r:a', '值班')] })
+  await a.simulate({ until: 2, paths: [{ id: 'a' }, { id: 'b', changes: [patch('r:a', '值班')] }] })
+  await assert.rejects(
+    a.edit([{ op: 'relation.patch', id: 'r-b', changes: { title: '租用', extra: 3 } }]),
+    /extra/
+  )
+  assert.deepEqual((await a.read()).drafts, [])
+})
