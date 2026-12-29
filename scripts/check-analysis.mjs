@@ -71,7 +71,15 @@ export function analysisResponse(request, res) {
               checkpoint: { next: '核对回信' },
               checks: [
                 { kind: 'coverage', refs: ['claim:heard', 'claim:letter'] },
-                { kind: 'source.quotes', source, version, ids: ['heard', 'letter'] }
+                {
+                  kind: 'source.quotes',
+                  source,
+                  version,
+                  ids: [
+                    { id: 'heard', supportIn: 'L2' },
+                    { id: 'letter', supportIn: 'L4' }
+                  ]
+                }
               ],
               changes: [
                 {
@@ -107,6 +115,7 @@ export function analysisResponse(request, res) {
           assert.equal(result.acceptance.readOnly, false)
           assert.equal(result.checkpoint.next, '核对回信')
           assert.deepEqual(result.validation.results[0].missing, ['claim:letter'])
+          assert.equal(result.validation.results[1].issues[0].supportIn, 'L4')
           call = [
             'world_edit',
             {
@@ -174,7 +183,26 @@ export function analysisResponse(request, res) {
               fromDraft: original,
               objective: '调查另一个证人',
               checkpoint: { next: '去货场问站长' },
-              changes: [{ op: 'claim.put', id: 'station', text: '站长可能听见钟声', status: 'hypothesis' }]
+              checks: [
+                {
+                  kind: 'source.quotes',
+                  source,
+                  version,
+                  ids: [
+                    { id: 'station', supportIn: 'L2' },
+                    ...Array.from({ length: 20 }, (_, i) => ({ id: 'witness-' + (i + 1), supportIn: 'L4' }))
+                  ]
+                }
+              ],
+              changes: [
+                {
+                  op: 'claim.put',
+                  id: 'station',
+                  text: '站长可能听见钟声',
+                  status: 'hypothesis',
+                  supports: [{ source, version, locator: 'L1', quote: '北站' }]
+                }
+              ]
             }
           ]
           break
@@ -185,6 +213,7 @@ export function analysisResponse(request, res) {
           assert.equal(result.derivedFrom.checks, 2)
           assert.equal(result.derivedFrom.objective, '比对两章证词')
           assert.deepEqual(result.validation.results[0].missing, ['claim:letter'])
+          assert.equal(result.validation.results[2].issues[0].state, 'missing-support-in-range')
           assert.notEqual(result.draft, original)
           content = '已另存证人调查稿。'
           break
@@ -376,6 +405,13 @@ export async function checkAnalysis(page, file, cwd) {
   await origin.getByText(/原目标.*比对两章证词/).waitFor()
   await origin.getByText(/去货场问站长/).waitFor()
   await origin.getByText(/继承 2 条验收条件/).click()
+  const list = verification.locator('.dwManifest')
+  await list.getByRole('button', { name: '查看清单 · 21 项' }).click()
+  await list.getByText(/station.*支持引文 L2.*缺少指定范围内的支持引文/).waitFor()
+  await list.getByText(/witness-19.*支持引文 L4.*尚无这条陈述/).waitFor()
+  await list.getByRole('button', { name: '下一页' }).click()
+  await list.getByText(/witness-20.*支持引文 L4.*尚无这条陈述/).waitFor()
+  await list.getByRole('button', { name: '收起清单' }).click()
   await capture(task, 'branch')
   await page.setViewportSize({ width: 360, height: 850 })
   await origin.getByText(/继承 2 条验收条件/).click({ trial: true, position: { x: 20, y: 8 } })

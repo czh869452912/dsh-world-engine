@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { manifestPageSize } from '../project/manifest.ts'
+import { manifestId, manifestPageSize } from '../project/manifest.ts'
 import { reference } from './composer.js'
 
 const names = {
@@ -14,6 +14,8 @@ const messages = {
   'missing-claim': '尚无这条陈述',
   'missing-citation': '未引此来源',
   'missing-quote': '未附引文',
+  'missing-support-in-range': '缺少指定范围内的支持引文',
+  'invalid-support-range': '要求的支持范围超出原著行数',
   'invalid-locator': '行号无效',
   'version-mismatch': '原著版本不符，请恢复登记版本或按新版本修订',
   'quote-mismatch': '所引行中未找到原话',
@@ -45,7 +47,8 @@ function detail({ check, ok, verified, missing, expected, actual, issues, eviden
       verified +
       ' 处' +
       (!ok && first
-        ? ' · 待核对 ' + missing + ' 处 · ' + first.id + at + ' · ' + (messages[first.state] ?? first.state)
+        ? ' · 待核对 ' + missing + ' 处 · ' + first.id + at + ' · ' +
+          (messages[first.state] ?? first.state) + (first.supportIn ? ' ' + first.supportIn : '')
         : '')
     )
   }
@@ -100,12 +103,14 @@ function Manifest({ item, action, target }) {
           <small role="status">{pageSummary}</small>
           <ol key={page.offset} start={page.offset + 1}>
             {values.map((v, i) => {
-              const issue = page.result.issues?.find((item) => item.id === v)
-              const missing = Array.isArray(page.result.missing) && page.result.missing.includes(v)
+              const id = manifestId(v)
+              const issue = page.result.issues?.find((item) => item.id === id)
+              const missing = Array.isArray(page.result.missing) && page.result.missing.includes(id)
               const active = selected === page.offset + i + 1
               return (
                 <li key={i} aria-current={active ? 'true' : undefined} ref={active ? revealItem : undefined}>
-                  {v}
+                  {id}
+                  {v.supportIn && ' · 支持引文 ' + v.supportIn}
                   {missing && !noneDelivered && ' · 未交付'}
                   {issue && ' · ' + (messages[issue.state] ?? '待核对')}
                 </li>
@@ -178,7 +183,7 @@ export function CheckResults({ items, pending, validation, action, target, ask, 
     const id =
       (v.check.kind === 'source.quotes' || v.check.kind === 'claim.evidence') &&
       issue?.state !== 'missing-claim' &&
-      (issue?.id ?? v.check.ids?.[0])
+      (issue?.id ?? (v.check.ids?.[0] && manifestId(v.check.ids[0])))
     return (
       <div className="dwCheckFollow">
         {id && inspect && <button onClick={() => inspect(id)}>查看陈述与原句</button>}

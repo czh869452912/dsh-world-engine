@@ -2,9 +2,9 @@ import { readFileSync, statSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 import { z } from 'zod'
 import { digest } from '../project/digest.js'
-import { manifestIssueLimit } from '../project/manifest.js'
+import { manifestId, manifestIssueLimit } from '../project/manifest.js'
 import { id } from '../project/model.js'
-import { quoteIndex } from '../services/quoteIndex.js'
+import { lineRange, quoteIndex } from '../services/quoteIndex.js'
 import { condition, type Domain, type Registry } from '../services/registry.js'
 
 const edition = z.string().regex(/^sha256:[a-f0-9]{64}$/)
@@ -36,16 +36,20 @@ function load(file: string) {
   return quoteIndex(readFileSync(file))
 }
 
+const target = z.union([
+  id,
+  z.object({ id, supportIn: id.refine((s) => !!lineRange(s), '支持引文范围请用 L2 或 L2-L5') }).strict()
+])
 const check = z
   .object({
     kind: z.literal('source.quotes'),
     source: id,
     version: edition,
     ids: z
-      .array(id)
+      .array(target)
       .min(1)
       .max(5000)
-      .refine((ids) => new Set(ids).size === ids.length, '陈述清单重复')
+      .refine((ids) => new Set(ids.map(manifestId)).size === ids.length, '陈述清单重复')
   })
   .strict()
 
@@ -101,7 +105,7 @@ export function sourceDomain(raw: string): Domain {
     checks: {
       'source.quotes': condition(
         check,
-        'source.quotes(source,version,ids) 固定原著标识、版本和陈述 ID 列表。每条至少一项该来源的支持或反证，逐项核对版本、行号 L2 或 L2-L5 及引文。resources 仅列作者登记版本。',
+        'source.quotes(source,version,ids) 每个 ID 至少一项该来源的支持或反证，逐项核对版本、行号和引文。可混用 "编号" 和 {id:"编号",supportIn:"L2-L5"}，后者还须有一处支持引文的行号完全落在该范围内。resources 仅列作者登记版本。',
         (view, c, registry) => {
           const resource = files.get(c.source)
           // History is for restoring a private archive only. A pending decision
@@ -128,40 +132,60 @@ export function sourceDomain(raw: string): Domain {
               reason: '原著文件版本已改变，请核对本机原文和任务要求' + hint
             }
           const claims = new Map(view.project.claims?.map((row) => [row.id, row]))
-          type Issue = { id: string; field?: string; index?: number; state: string }
+          type Issue = { id: string; field?: string; index?: number; state: string; supportIn?: string }
           const limit = manifestIssueLimit(c.ids.length)
           const issues: Issue[] = []
           const extra: Issue[] = []
           let verified = 0
           let missing = 0
-          for (const id of c.ids) {
+          function report(issue: Issue) {
+            missing++
+            // Reserve one slot for each affected claim before showing
+            // further bad quotations from any single claim.
+            const list = issues.at(-1)?.id === issue.id ? extra : issues
+            if (list.length < limit) list.push(issue)
+          }
+          for (const entry of c.ids) {
+            const id = manifestId(entry)
+            const supportIn = typeof entry === 'string' ? undefined : entry.supportIn
+            const range = supportIn ? lineRange(supportIn) : undefined
             const claim = claims.get(id)
             let found = false
+            let located = false
             for (const field of ['supports', 'counters'] as const)
               for (const [i, item] of (claim?.[field] ?? []).entries()) {
                 if (!('source' in item) || item.source !== c.source) continue
                 found = true
+                // Require containment of the whole locator. An overly broad
+                // locator could place the quoted words outside the requested span.
+                if (range && field === 'supports' && !located) {
+                  const span = lineRange(item.locator)
+                  located = !!span && span.from >= range.from && span.to <= range.to
+                }
                 const state = index.check(item)
                 if (state === 'verified') verified++
-                else {
-                  missing++
-                  // Reserve one slot for each affected claim before showing
-                  // further bad quotations from any single claim.
-                  const list = issues.at(-1)?.id === id ? extra : issues
-                  if (list.length < limit) list.push({ id, field, index: i, state })
-                }
+                else report({ id, field, index: i, state })
               }
-            if (!found) {
-              missing++
-              if (issues.length < limit) issues.push({ id, state: claim ? 'missing-citation' : 'missing-claim' })
-            }
+            if (range && range.to > index.lines) report({ id, state: 'invalid-support-range', supportIn })
+            else if (!found)
+              report({
+                id,
+                state: claim ? 'missing-citation' : 'missing-claim',
+                ...(supportIn && { supportIn })
+              })
+            else if (range && !located) report({ id, state: 'missing-support-in-range', supportIn })
           }
+          const first = issues[0]
           return {
             ok: !missing,
             verified,
             missing,
             issues: issues.concat(extra.slice(0, limit - issues.length)),
-            ...(missing && { reason: '原著引文缺失或不符 · ' + issues[0].id + ' · ' + issues[0].state })
+            ...(missing && {
+              reason: ['原著引文缺失或不符', first.id, first.state, first.supportIn]
+                .filter(Boolean)
+                .join(' · ')
+            })
           }
         }
       )
