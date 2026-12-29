@@ -1618,9 +1618,11 @@ export function registerCompact(
                   index +
                   '] 需要 kind。正文示例 {"kind":"passage","contains":"铁索"}，其他条件见 world_read({capabilities:[]})'
               )
-            if (check.kind !== 'passage' || check.id !== undefined) return check
+            if (check.kind !== 'passage' || check.id !== undefined || check.unit !== undefined) return check
             if (writes.length !== 1)
-              throw Error('checks[' + index + '] 请用 id 指定段落，如 work.write 的 c2-1 或 passage.write.id')
+              throw Error(
+                'checks[' + index + '] 请用 id 指定段落，如 work.write 的 c2-1 或 passage.write.id，或用 unit 指定主手稿单元'
+              )
             return { ...check, id: writes[0] }
           })
           let report

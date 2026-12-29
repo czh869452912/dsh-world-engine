@@ -6,6 +6,49 @@ import { continuationTitle, countScenes, lastChapter } from '../project/chapters
 import { put, byId, removeById } from './shared.js'
 const fields = schema.shape
 const reference = z.object({ passage: id, quote: z.string().min(1), version: id.optional() }).strict()
+const passageCheck = z
+  .object({
+    kind: z.literal('passage'),
+    id: id.optional(),
+    unit: id.optional(),
+    contains: z.string().min(1).optional(),
+    excludes: z.string().min(1).optional()
+  })
+  .strict()
+  .refine((c) => !!c.id !== !!c.unit, '请选择一个段落 id 或一个主手稿单元 unit')
+  .refine((c) => c.contains !== undefined || c.excludes !== undefined, '请给出 contains 或 excludes')
+
+function checkPassage(p: Project, { id, unit, contains, excludes }: z.infer<typeof passageCheck>) {
+  // Resolve the current page references, including later appends and rewrites.
+  // A missing unit must never make a negative condition vacuously true.
+  const scope = id ? '段落 ' + id : '主手稿单元 ' + unit
+  const ids = id
+    ? [id]
+    : p.works?.find((w) => w.id === 'main')?.units.find((u) => u.id === unit)?.result?.pages
+  const missing = { ok: false, state: 'missing-target', reason: scope + ' 缺少正文，请先核对目标和交付内容' }
+  if (!ids?.length) return missing
+  const targets = new Set(ids)
+  const pages: Project['passages'] = []
+  for (const page of p.passages) {
+    if (!targets.has(page.id)) continue
+    if (!page.text.trim()) return missing
+    pages.push(page)
+    if (pages.length === targets.size) break
+  }
+  if (pages.length !== targets.size) return missing
+  const conflict = excludes && pages.find((page) => page.text.includes(excludes))
+  if (conflict)
+    return {
+      ok: false,
+      state: 'excluded-text',
+      evidence: 'passage:' + conflict.id,
+      reason: '段落 ' + conflict.id + ' 出现了要求排除的字句'
+    }
+  if (contains && !pages.some((page) => page.text.includes(contains)))
+    return { ok: false, state: 'missing-text', reason: scope + ' 未找到要求保留的字句' }
+  return { ok: true }
+}
+
 function resolveQuote(p: Project, ref: z.infer<typeof reference>) {
   const page = p.passages.find((page) => page.id === ref.passage)
   if (!page || !ref.quote.trim() || !page.text.includes(ref.quote))
@@ -298,12 +341,9 @@ export const narrative: Domain = {
       }
     ),
     passage: condition(
-      z.object({ kind: z.literal('passage'), id, contains: z.string().min(1) }).strict(),
-      'passage(id,contains)',
-      (view, c) => {
-        const p = view.project
-        return { ok: !!p.passages.find((v) => v.id === c.id)?.text.includes(c.contains) }
-      }
+      passageCheck,
+      'passage(id 或 unit, contains?, excludes?) 指定段落 id 或主手稿单元 unit。contains 要求至少一段包含原文，excludes 要求每段都不含原文。至少一项，逐段逐字匹配。目标缺失不通过。',
+      (view, c) => checkPassage(view.project, c)
     )
   }
 }

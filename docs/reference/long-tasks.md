@@ -98,11 +98,22 @@ world_edit({
 | 检查 | 能证明的范围 |
 | --- | --- |
 | `coverage` 加 `refs` | 指定清单已登记。`event:` 必须成功，`passage:` 必须有非空正文。不能证明章节划分或内容质量 |
+| `passage` 加 `id` 或 `unit` | 指定主手稿的一段或一个作品单元，给出 `contains`、`excludes` 中的一项或两项。至少一段须保留指定原文，所有段都不得出现要排除的字句。逐段区分大小写，不跨段拼接。目标缺失不能通过 |
 | `history.assert` 加 `expected` | 固定事件、事实或人物信念条件。仅 `met` 通过。事件的 `before` 不含边界，`before:20` 的最后可用时刻是 T19 |
 | `claim.evidence` 加 `ids`、`require` | `quote` 要求每条陈述有至少一个逐字吻合当前书内正文版本的支持引文。`test` 检查该陈述当前的断言，`both` 两者都要。固定不可改变的条件请另设 `history.assert` |
 | `source.quotes` 加 `source`、`version`、`ids` | 作者可选启用。逐字核对指定外部原著的支持和反证，见下节 |
 | `history.delivery` 加 `beats` | 指定剧情节点有可核对的完整现场，简记与阶段稿不能代替 |
 | `work.delivery` 加 `work`，可选 `units` 等 | 按作品编排核对正式产物、引用与模块要求。整作可另固定 `count`，已知必交单元可显式列 `units`，避免漏排。见[影视交付](film.md) |
+
+交付事实和正文措辞可分开登记。假设人物已决定保密，播报中必须保留地点、不能出现一个已知真名，可以在首步的 `checks` 加入下列一项。
+
+```js
+{ kind: "passage", unit: "broadcast", contains: "南街", excludes: "林冬" }
+```
+
+单元按主手稿当前绑定的段落复核，包含后续追加和修订。未交付标记为 `missing-target`，未保留指定字句为 `missing-text`。命中排除项为 `excluded-text`，`evidence` 给出第一处对应的 `passage:` 引用。只检查最终段落正文，不包括章题、剧本或其他手稿。它不能识别同义改写、化名、隐喻或推断泄密。未公开内容应避免写进共享条件，规则和可达版本均对仓库读者可见。
+
+作者明确要求跨任务保持的约束可以存为长期规则。
 
 ```js
 world_edit({draft,changes:[{op:"gate.put",id:"opening",title:"保留第一章的开闸事件",

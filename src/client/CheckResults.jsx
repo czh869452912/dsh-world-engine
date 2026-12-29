@@ -3,6 +3,7 @@ import { reference } from './composer.js'
 
 const names = {
   coverage: '交付清单',
+  passage: '正文字句',
   'claim.evidence': '陈述依据',
   'source.quotes': '外部引文',
   'history.assert': '历史条件',
@@ -24,6 +25,13 @@ const messages = {
 }
 
 function detail({ check, ok, verified, missing, expected, actual, issues, evidence, reason }) {
+  if (check.kind === 'passage')
+    return [
+      check.id ? '段落 ' + check.id : '主手稿单元 ' + check.unit,
+      check.contains && '保留「' + check.contains + '」',
+      check.excludes && '不出现「' + check.excludes + '」',
+      reason
+    ].filter(Boolean).join(' · ')
   if (check.kind === 'source.quotes') {
     if (verified == null) return reason
     const first = issues?.[0]
