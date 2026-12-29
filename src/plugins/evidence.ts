@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { claim, gate, id, storyAnchor } from '../project/model.js'
 import { assessAnchors } from '../project/anchors.js'
+import { manifestIssueLimit, manifestPageSize } from '../project/manifest.js'
 import { assessClaims, claimLabels, claimLinks, projectRefs } from '../project/claims.js'
 import { condition, operation, type Domain } from '../services/registry.js'
 import { byId, put, removeById } from './shared.js'
@@ -89,7 +90,7 @@ export const evidence: Domain = {
           ok: !missing.length,
           expected: c.refs.length,
           actual: c.refs.length - missing.length,
-          missing: missing.slice(0, 20),
+          missing: missing.slice(0, manifestPageSize),
           ...(missing.length && { reason: '未交付 ' + missing.slice(0, 6).join('、') })
         }
       }
@@ -113,7 +114,7 @@ export const evidence: Domain = {
           ok: !issues.length,
           expected: c.ids.length,
           actual: c.ids.length - issues.length,
-          issues: issues.slice(0, 12),
+          issues: issues.slice(0, manifestIssueLimit(c.ids.length)),
           ...(issues.length && { reason: '陈述缺证或断言未满足 · ' + issues[0].id })
         }
       }

@@ -1,5 +1,6 @@
 import { review, verifySavedStep, type Draft } from './tasks.js'
-import { checkResults, compactChecks, gateReceipt, manifestKey } from '../project/gates.js'
+import { checkResults, compactChecks, gateReceipt } from '../project/gates.js'
+import { manifestKey, manifestPageSize } from '../project/manifest.js'
 import { evaluate } from '../project/schema.js'
 import type { Library } from '../project/store.js'
 import type { Checkpoint } from '../project/checkpoints.js'
@@ -193,8 +194,9 @@ function checkPage(
   owner: { draft: string } | { request: string },
   index: number,
   offset: number,
-  limit: number
+  requested: number
 ) {
+  const limit = Math.min(requested, manifestPageSize)
   const gate = view.project.gates?.[index - checks.length]
   const check = checks[index] ?? gate?.check
   if (!check) throw Error('未找到此项条件，check 使用 validation.results 从 0 开始的序号')

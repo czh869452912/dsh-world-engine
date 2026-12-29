@@ -87,6 +87,8 @@ world_edit({
 
 编辑、读稿、恢复、Web 任务和审阅共用清单摘要。超过 20 项时，按 `count` 和 `read` 取原条件。例如 `world_read({draft,check:0,offset:0,limit:20})`，提案用 `world_read({request,check:0})`。序号从 `validation.results` 的 0 开始。沿 `nextRead` 翻页复验 `coverage`、`claim.evidence`、`source.quotes`。`scope:"page"` 只说明该页的结果。旧步骤和提案按各自固定的内容检查，外部文件按当前本机内容核对。
 
+长清单的错误摘要会截短。逐页复验时，只要检查器能读取原著，每个未通过的陈述编号在所在页至少有一条明细。同一陈述可能有多处错引，`source.quotes` 的 `missing` 按缺失或不符的处数统计。要查其余引文，按 `claim:编号` 精读支持和反证，修订后复验。
+
 `acceptance` 区分登记的程序条件、通过数、笔记中的未决项和待复核陈述。无登记条件时 `coverage:"unregistered"`，即使结构通过也没有程序验收依据。有登记条件为 `registered-only`，只能说明已经检查的部分。解读和文学判断留给作者。`submission` 为 `unavailable` 时不要送审，`confirm-intent` 时先核实作者意图，`authorized` 仍须满足内容和复核要求。
 
 目录中的 `assessment` 区分保存记录、当前核验和无法核验。替换、移除或恢复已登记原著后，可直接重新核验原稿。已送审的提案仍为待审，来源失效会阻止采纳。聊天卡、任务和审阅均能查看核验结果，最终采纳前会再次核对。

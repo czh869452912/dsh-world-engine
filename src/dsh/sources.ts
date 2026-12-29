@@ -2,6 +2,7 @@ import { readFileSync, statSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 import { z } from 'zod'
 import { digest } from '../project/digest.js'
+import { manifestIssueLimit } from '../project/manifest.js'
 import { id } from '../project/model.js'
 import { quoteIndex } from '../services/quoteIndex.js'
 import { condition, type Domain, type Registry } from '../services/registry.js'
@@ -127,7 +128,10 @@ export function sourceDomain(raw: string): Domain {
               reason: '原著文件版本已改变，请核对本机原文和任务要求' + hint
             }
           const claims = new Map(view.project.claims?.map((row) => [row.id, row]))
-          const issues: { id: string; field?: string; index?: number; state: string }[] = []
+          type Issue = { id: string; field?: string; index?: number; state: string }
+          const limit = manifestIssueLimit(c.ids.length)
+          const issues: Issue[] = []
+          const extra: Issue[] = []
           let verified = 0
           let missing = 0
           for (const id of c.ids) {
@@ -141,19 +145,22 @@ export function sourceDomain(raw: string): Domain {
                 if (state === 'verified') verified++
                 else {
                   missing++
-                  if (issues.length < 12) issues.push({ id, field, index: i, state })
+                  // Reserve one slot for each affected claim before showing
+                  // further bad quotations from any single claim.
+                  const list = issues.at(-1)?.id === id ? extra : issues
+                  if (list.length < limit) list.push({ id, field, index: i, state })
                 }
               }
             if (!found) {
               missing++
-              if (issues.length < 12) issues.push({ id, state: claim ? 'missing-citation' : 'missing-claim' })
+              if (issues.length < limit) issues.push({ id, state: claim ? 'missing-citation' : 'missing-claim' })
             }
           }
           return {
             ok: !missing,
             verified,
             missing,
-            issues,
+            issues: issues.concat(extra.slice(0, limit - issues.length)),
             ...(missing && { reason: '原著引文缺失或不符 · ' + issues[0].id + ' · ' + issues[0].state })
           }
         }

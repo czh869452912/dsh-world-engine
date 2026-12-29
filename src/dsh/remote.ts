@@ -19,6 +19,7 @@ import { taskControl } from '../application/taskControl.js'
 import { mandate } from '../project/taskAccess.js'
 import { activeDraft, authorRows, proposalCheck, taskCheck } from '../application/recovery.js'
 import { compactChecks } from '../project/gates.js'
+import { manifestPageSize } from '../project/manifest.js'
 import { screenPage } from './readPage.js'
 import { scriptIndex } from '../project/script.js'
 import { applyBatch } from '../application/operations.js'
@@ -514,9 +515,9 @@ export function dispatch(db: Library, input: unknown, returnWorkspace = true, co
     }
     if (a.op === 'checkPage') {
       if (a.task && a.step && !a.request)
-        return taskCheck(db, book, a.task, a.step, a.check, { offset: a.offset, limit: 20 })
+        return taskCheck(db, book, a.task, a.step, a.check, { offset: a.offset, limit: manifestPageSize })
       if (!a.request || a.task || a.step) throw Error('请指定唯一任务步骤或提案。')
-      return proposalCheck(db, book, a.request, a.check, { offset: a.offset, limit: 20 })
+      return proposalCheck(db, book, a.request, a.check, { offset: a.offset, limit: manifestPageSize })
     }
     if (
       a.op === 'taskSubmit' ||

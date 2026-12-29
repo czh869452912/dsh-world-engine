@@ -1,16 +1,12 @@
 import type { Check, Registry, Verdict } from '../services/registry.js'
 import type { View } from '../knowledge/graph.js'
 import { digest } from './digest.js'
+import { manifestKey, manifestPageSize } from './manifest.js'
 
 // Keep the check inputs, not a promise to trust a past "passed" flag. A
 // missing provider is an unchecked condition even if it passed on another PC.
 export const gateVersion = 'world-checks/1'
-// Only these checks are independent per target. Never reinterpret an
-// aggregate such as work.delivery by running it on a truncated unit list.
-export function manifestKey(kind: string) {
-  if (kind === 'coverage') return 'refs'
-  if (kind === 'claim.evidence' || kind === 'source.quotes') return 'ids'
-}
+
 // Paged manifests always refer to the immutable original. Never run a
 // check on the shortened definition.
 export function compactChecks<T extends Verdict & { check: Check }>(
@@ -21,7 +17,7 @@ export function compactChecks<T extends Verdict & { check: Check }>(
     const key = manifestKey(item.check.kind)
     if (!key) return item
     const { [key]: values, ...check } = item.check
-    if (!Array.isArray(values) || values.length <= 20) return item
+    if (!Array.isArray(values) || values.length <= manifestPageSize) return item
     return { ...item, check: { ...check, count: values.length }, read: { ...owner, check: index } }
   })
 }

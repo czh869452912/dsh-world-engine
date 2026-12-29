@@ -1,4 +1,5 @@
 import React, { useState } from 'react'
+import { manifestPageSize } from '../project/manifest.ts'
 import { reference } from './composer.js'
 
 const names = {
@@ -81,7 +82,7 @@ function Manifest({ item, action, target }) {
   const values = check?.ids ?? check?.refs
   const position = Number(number)
   const canJump = !busy && Number.isInteger(position) && position >= 1 && position <= page?.total
-  const jump = () => canJump && go(Math.floor((position - 1) / 20) * 20, position)
+  const jump = () => canJump && go(Math.floor((position - 1) / manifestPageSize) * manifestPageSize, position)
   const selected = page?.selected
   const result = page?.result
   const noneDelivered = result?.check.kind === 'coverage' && result.actual === 0
@@ -112,7 +113,7 @@ function Manifest({ item, action, target }) {
             })}
           </ol>
           <div className="dwFlex">
-            <button disabled={!page.offset || busy} onClick={() => go(Math.max(0, page.offset - 20))}>
+            <button disabled={!page.offset || busy} onClick={() => go(Math.max(0, page.offset - manifestPageSize))}>
               上一页
             </button>
             <small>
@@ -122,7 +123,7 @@ function Manifest({ item, action, target }) {
               下一页
             </button>
           </div>
-          {page.total > 40 && (
+          {page.total > 2 * manifestPageSize && (
             <div className="dwJump">
               <input
                 type="number"

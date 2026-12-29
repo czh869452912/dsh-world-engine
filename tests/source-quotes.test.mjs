@@ -72,6 +72,64 @@ test('a manifest cannot select files and an edited or missing source invalidates
   assert.throws(() => sourceDomain('{"原文":"../别处"}'), /DSH_WORLD_SOURCES/)
 })
 
+test('every failing ID is visible on its page even when the first claim has many bad quotations', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'world-check-page-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const file = join(dir, 'book.txt')
+  writeFileSync(file, '新版本')
+  const a = authorTools(t, blank('长清单'))
+  a.db.registry.register(sourceDomain(JSON.stringify({ book: file })))
+  const [
+    {
+      resources: [{ source, version }]
+    }
+  ] = await a.read({ capabilities: ['source.quotes'] })
+  const ids = Array.from({ length: 23 }, (_, i) => 'note-' + i)
+  const wrong = { source, version, locator: 'L1', quote: '旧版本' }
+  const first = {
+    op: 'claim.put',
+    id: ids[0],
+    text: '待核实',
+    supports: Array(18).fill(wrong),
+    counters: Array(6).fill(wrong)
+  }
+  const checks = [
+    { kind: 'source.quotes', ids, source, version },
+    { kind: 'claim.evidence', ids, require: 'quote' }
+  ]
+  const r = await a.edit([first], { checks })
+  assert.equal(r.status, 'blocked')
+  const [task, step] = r.draft.split('@')
+  const [sourceResult, evidenceResult] = r.validation.results
+  assert.equal(sourceResult.missing, 46)
+  assert.equal(evidenceResult.actual, 0)
+  for (const [check, preview] of r.validation.results.entries()) {
+    assert.equal(preview.issues.length, 12)
+    const page = await a.read(preview.read)
+    const web = dispatch(a.db, {
+      session: 'author',
+      action: { op: 'checkPage', book: a.book, check, task, step: Number(step), offset: 0 }
+    })
+    assert.deepEqual(JSON.parse(JSON.stringify(web.result)), page.result)
+    assert.deepEqual(
+      page.result.issues.map((v) => v.id),
+      ids.slice(0, 20)
+    )
+    assert.equal(page.nextOffset, 20)
+    const last = await a.read(page.nextRead)
+    assert.deepEqual(
+      last.result.issues.map((v) => v.id),
+      ids.slice(20)
+    )
+    assert.equal(last.nextOffset, null)
+  }
+  const single = await a.read({ ...sourceResult.read, limit: 1 })
+  assert.equal(single.result.missing, 24)
+  assert.equal(single.result.issues[0].field, 'supports')
+  assert.equal(single.result.issues.at(-1).field, 'counters')
+  assert.equal((await a.submit(r.draft)).status, 'blocked')
+})
+
 for (const mode of ['task', 'gate']) {
   test('restore two editions of one source without authorizing stale ' + mode + ' checks', async (t) => {
     const root = mkdtempSync(join(tmpdir(), 'world-editions-'))
