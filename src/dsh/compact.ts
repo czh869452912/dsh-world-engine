@@ -45,6 +45,7 @@ import { contextContacts, readRelated } from '../knowledge/related.js'
 import { beliefs, forecast } from '../engine/index.js'
 import { continuationTitle, passageTimes } from '../project/chapters.js'
 import { writingBrief, authorManuscript } from '../project/works.js'
+import { WorkReferenceError } from '../project/workReferences.js'
 import { newStory } from './binding.js'
 import { blank, evaluate, scenario } from '../project/schema.js'
 import { compare, impactSummary } from '../project/changes.js'
@@ -181,8 +182,9 @@ function editError(
       hints.join('') +
       '\n' +
       JSON.stringify({
-        code: error instanceof z.ZodError ? 'invalid_input' : 'edit_rejected',
-        path: paths[0],
+        code: error instanceof z.ZodError || error instanceof WorkReferenceError ? 'invalid_input' : 'edit_rejected',
+        path: error instanceof WorkReferenceError ? error.field : paths[0],
+        ...(error instanceof WorkReferenceError && { target: error.target, candidates: error.candidates }),
         saved: false,
         retry: 'after-correction',
         read: draft ? { draft } : { capabilities: help ? [help] : [] }

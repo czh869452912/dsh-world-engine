@@ -14,6 +14,79 @@ const step = (a, draft, step = 'drawer') => a.read({ draft, script: true, beat: 
 const getShort = async (a) => (await a.read({ capabilities: ['beat.put'] }))[0].inputs[0].short.example
 const people = ['林岚', '周远'].map((name) => ({ op: 'entity.put', kind: 'character', name }))
 
+const issue = (path, candidates) => (error) => {
+  const info = JSON.parse(error.message.split('\n').at(-1))
+  assert.equal(info.code, 'invalid_input')
+  assert.equal(info.saved, false)
+  assert.equal(info.path, path)
+  assert.deepEqual(info.candidates, candidates)
+  assert.equal(info.target.work, 'main')
+  return true
+}
+
+test('short references resolve on the exact plan and final paragraphs, with ambiguity left to the author', async (t) => {
+  const a = authorTools(t, blank('渡口'))
+  const { beat, advance, adaptation, manuscript } = await example(a)
+  const plan = { op: 'work.plan', unit: 'hear', beats: ['window'], pov: 'lan', picks: ['knock'] }
+  const { draft } = await a.edit([...cast, beat, advance, plan])
+  const brief = await a.read({ draft, scene: { unit: 'hear' } })
+  assert.doesNotMatch(JSON.stringify(brief), /抽屉|周叔|膝盖|原信|柜内/)
+  const quote = '咚的一声'
+  const write = { ...manuscript, paragraphs: ['窗外起雾了。', '窗里咚的一声。'], uses: [quote] }
+  await assert.rejects(
+    a.edit([{ ...write, paragraphs: ['咚的一声。', '咚的一声。'] }], { draft }),
+    issue('uses.0.row', [1, 2])
+  )
+  await assert.rejects(a.edit([{ ...write, uses: ['根本没有这句话'] }], { draft }), issue('uses.0.row', []))
+  const wrong = await a.edit([{ ...write, uses: [{ row: 1, quote }] }], { draft })
+  assert.equal(wrong.status, 'blocked', 'explicit wrong rows must not be silently moved')
+  const fixed = await a.edit([write], { draft: wrong.draft })
+  assert.equal(fixed.status, 'validated')
+  const source = (await step(a, fixed.draft)).uses.rows[0]
+  assert.equal(source.row, 2)
+  assert.equal(source.pick, 0)
+  assert.equal(source.facet, 'knock')
+  assert.equal(source.page, 'hear-2')
+  assert.equal(source.active, true)
+  const appended = await a.edit(
+    [{ op: 'work.write', unit: 'hear', paragraphs: ['余响消失了。'], append: true, uses: ['余响消失'] }],
+    { draft: fixed.draft }
+  )
+  assert.equal((await step(a, appended.draft)).uses.rows[0].row, 3)
+  const reaffirmed = await a.edit([{ op: 'work.write', unit: 'hear', uses: [{ pick: 0, quote }] }], {
+    draft: appended.draft
+  })
+  assert.equal((await step(a, reaffirmed.draft)).uses.rows[0].row, 2)
+  const explicit = await a.edit(
+    [{ ...write, paragraphs: ['咚的一声。', '咚的一声。'], uses: [{ row: 2, quote }] }],
+    { draft: reaffirmed.draft }
+  )
+  assert.equal((await step(a, explicit.draft)).uses.rows[0].row, 2)
+  const wrongPov = await a.edit([...cast, beat, advance, { ...adaptation, picks: ['knee'] }])
+  assert.equal(wrongPov.status, 'blocked')
+  await assert.rejects(a.read({ draft: wrongPov.draft, scene: { unit: 'hear' } }), /视角/)
+})
+
+test('duplicate facet ids and multiple source picks require explicit disambiguation', async (t) => {
+  const a = authorTools(t, blank('渡口'))
+  const { beat, advance, manuscript } = await example(a)
+  beat.history.steps[0].facets = [{ id: 'knock', viewer: 'lan', via: 'hearing', text: '桌上响了一下。' }]
+  const plan = { pov: 'lan', unit: 'hear', picks: ['knock'] }
+  const batch = (scene) => [...cast, { ...beat, scene }, advance]
+  const refs = ['slip', 'drawer'].map((step) => ({ beat: 'window', step, facet: 'knock' }))
+  await assert.rejects(a.edit(batch(plan)), issue('picks.0', refs))
+  const chosen = { ...plan, picks: refs.map(({ step, facet }) => ({ step, facet })) }
+  const { draft } = await a.edit(batch(chosen))
+  const quote = '咚的一声'
+  await assert.rejects(a.edit([{ ...manuscript, uses: [quote] }], { draft }), issue('uses.0.pick', [0, 1]))
+  const done = await a.edit([{ ...manuscript, uses: [{ pick: 1, quote }] }], { draft })
+  assert.equal((await step(a, done.draft)).uses.rows[0].pick, 1)
+  assert.equal((await step(a, done.draft, 'slip')).uses.total, 0)
+  const { uses, ...withoutUses } = manuscript
+  const silent = await a.edit([withoutUses], { draft: done.draft })
+  assert.equal((await step(a, silent.draft)).uses.total, 0)
+})
+
 test('short scenes expand only at creation, survive replay and give no knowledge merely for being present', async (t) => {
   const a = authorTools(t, blank('雨夜'))
   const beat = await getShort(a)

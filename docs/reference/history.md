@@ -41,6 +41,21 @@ world_edit({changes:[
 - 省略 `present` 时仅收录步骤内明确的表演者和感知者。旁观者需显式列出。`silent` 根据台词计算。显式声明仍按实际经过核对。人物仅在场不会自动获得感知或收到消息。意图、选择、代价和起止状态由作者或 Agent 撰写。
 - `world_read({capabilities:["beat.put"]})` 的 `inputs` 同时给出简写 `short` 和完整写法。简写在存稿之前展开。后续读取、导出和重放沿用完整结构。
 
+## 只给可唯一定位的引用
+
+在下方取信示例中，`window` 场次已有标识为 `knock` 的听觉片段。可直接按片段标识编排，再写成小说。
+
+```js
+world_edit({draft,changes:[
+  {op:"work.plan",unit:"hear",beats:["window"],pov:"lan",picks:["knock"]},
+  {op:"work.write",unit:"hear",paragraphs:["窗里咚的一声。"],uses:["咚的一声"]}
+]})
+```
+
+- `picks` 在本场指定节点中按片段 ID 唯一定位。重名时补 `{step,facet}` 或 `{beat,step,facet}`。内联的 `beat.put.scene` 同样适用。省略编排的 `goal` 与 `stop` 时仅使用通用的可见细节和停笔提示。不会复制作者的隐秘意图和场外结果。仍须通过原有视角、时刻和版本核对。
+- 只有一项取材时，`uses` 可直接给原句。有多项时给 `{pick:0,quote:"咚的一声"}`。省略 `row` 时按本场最终段落、格或镜的原文精确定位。不同位置重复出现时，返回候选行号，补 `row`（从 1 计）或给更长的原句。分镜可先限定 `shot`。多次出现在同一行仍只对应一个行号。
+- 引用只按显式提交的 `uses` 建立。显式行号和镜号不自动改写。追加时如指定 `uses`，请保留本场所有仍需引用的证据。只修订引用时可传 `work.write` 的 `unit` 和 `uses`，原稿和取材仍须有效。
+
 ## 只改一句对白或一个场头
 
 从 `world_read({draft,script:true,beat:"window"})` 取得当前节点的 `version` 和稳定的步骤 ID。一次保存可用同一个批前版本修改多处。

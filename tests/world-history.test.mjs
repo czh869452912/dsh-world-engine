@@ -1110,6 +1110,14 @@ test('H/J · a storyboard quote follows the exact frame ID and sound line throug
   const ops = [{ op: 'work.profile', work: 'board', title: '取信分镜', module: 'storyboard' }, plan, write]
   const original = build(ops)
   assert.deepEqual(productionIssues(original), [])
+  const fromQuote = (uses, output = [frame]) => build([ops[0], plan, { ...write, output, uses }])
+  const link = { pick: 0, quote: '咚的一声' }
+  assert.deepEqual(fromQuote([link]).project, original.project)
+  const repeated = [frame, { ...frame, id: 'A-020' }]
+  assert.throws(() => fromQuote([link], repeated), /原句跨行重复/)
+  const specific = fromQuote([{ ...link, shot: 'A-020' }], repeated)
+  assert.deepEqual(specific.project, fromQuote([{ ...link, row: 2, shot: 'A-020' }], repeated).project)
+  assert.throws(() => fromQuote([{ ...link, shot: 'A-030' }], repeated), /找不到该原句/)
   const { db, book } = fixture(t, original.project)
   const target = { request: db.head(book).request, work: 'board', unit: 'window', row: 1 }
   const sample = run(db, book, { op: 'previewSample', target })

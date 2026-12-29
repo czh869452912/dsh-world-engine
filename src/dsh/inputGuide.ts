@@ -235,8 +235,8 @@ const examples: Record<string, Change> = {
     step: 'drawer',
     changes: { text: '周叔用膝盖抵住抽屉。木头磕响。' }
   },
-  'work.plan': historyExample.adaptation,
-  'work.write': historyExample.manuscript,
+  'work.plan': { op: 'work.plan', unit: 'hear', beats: ['window'], pov: 'lan', picks: ['knock'] },
+  'work.write': { op: 'work.write', unit: 'hear', paragraphs: ['窗里咚的一声。'], uses: ['咚的一声'] },
   'work.bind': { op: 'work.bind', unit: 'hear', event: historyExample.beat.attempt.id },
   'work.remove': { op: 'work.remove', unit: 'hear', mode: 'unbind' },
   'work.order': { op: 'work.order', work: 'main', unit: 'hear', before: 'leave' },

@@ -3,6 +3,7 @@ import type { View } from '../knowledge/graph.js'
 import { sourceId } from '../project/evidence.js'
 import { stepsOf, dialogueCoverage } from '../project/history.js'
 import { currentBasis } from '../project/works.js'
+import { defaultDirection } from '../project/workReferences.js'
 import { scriptIndex } from '../project/script.js'
 import { usageEvidence } from '../project/historyReview.js'
 import type { Beat, Unit, Work } from '../project/model.js'
@@ -167,8 +168,7 @@ function nextPlan(s: Scene, target: Target, work: Work | undefined, before?: Uni
     ...(before && { before: before.id }),
     ...(target.pov ? { pov: target.pov } : { view: target.view }),
     picks,
-    goal: '通过可见细节展开这一场',
-    stop: '到达本场最后一个可披露的动作或回应'
+    ...defaultDirection
   }
 }
 
