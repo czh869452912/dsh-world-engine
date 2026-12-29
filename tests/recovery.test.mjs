@@ -59,6 +59,52 @@ test('session recovery matches the live objective after compaction, warns on cha
   assert.equal((await read({ resume: true })).draft, edited.draft)
 })
 
+test('checkpoint-only saves, retries and rebases preserve the goal across switches and restarts', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'world-goal-'))
+  let b
+  t.after(() => {
+    b?.db.close()
+    rmSync(dir, { recursive: true, force: true })
+  })
+  const path = join(dir, 'library.sqlite')
+  const goalA = {
+    id: 'A', objective: '记录渡口', revision: 1, phase: 'active', activation: 'armed',
+    roundsStarted: 1, maxGoalRounds: 6
+  }
+  const goalB = { ...goalA, id: 'B', objective: '复核灯塔', revision: 2 }
+  let goal = goalA
+  const open = (project) =>
+    authorTools(null, project, 'author', new Library(path), { goals: { get: () => goal } })
+  const a = open(blank('河岸'))
+  let saved
+  try {
+    const first = await a.edit([], { objective: '渡船', checkpoint: { next: '核对' } })
+    const { task } = await a.read({ resume: true })
+    goal = goalB
+    assert.equal((await a.read({ task })).context, 'other')
+    const note = { draft: first.draft, checkpoint: { next: '补渡口时间' } }
+    saved = (await a.edit([], note)).draft
+    assert.equal((await a.edit([], note)).draft, saved)
+    assert.equal((await a.read({ resume: true })).found, false)
+    assert.equal((await a.read({ task })).context, 'other')
+    const other = await a.edit([{ op: 'claim.put', id: 'light', text: '有灯' }])
+    a.db.decide((await a.submit(other.draft)).request, true)
+    saved = (await a.edit([], { draft: saved, base: 2, rebase: true })).draft
+    const derived = await a.edit([], { fromDraft: saved, objective: '灯塔', checkpoint: { next: '复核' } })
+    assert.equal((await a.read({ resume: true })).draft, derived.draft)
+  } finally {
+    a.db.close()
+  }
+  b = open()
+  assert.equal((await b.read({ resume: true })).objective, '灯塔')
+  goal = { ...goalA, revision: 3, maxGoalRounds: 12 }
+  const restored = await b.read({ resume: true })
+  assert.equal(restored.draft, saved)
+  assert.equal(restored.context, 'matched')
+  assert.equal(restored.savedRevision, 1)
+  assert.equal(restored.checkpoint.next, '补渡口时间')
+})
+
 test('a short receipt can recover every pinned target and distinguish a passing page from a missing last item', async (t) => {
   const { read, edit } = authorTools(t, blank('明线与暗线'))
   const refs = Array.from({ length: 101 }, (_, i) => 'claim:chapter-' + i)

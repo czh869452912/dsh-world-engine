@@ -51,11 +51,9 @@ export function insertStep(
           "SELECT json_extract(meta,'$.context') stamp FROM task_catalog WHERE book=? AND task=? AND step=? AND json_extract(meta,'$.session')=?"
         )
         .get(book, prior.task, prior.step, session)
-      if (row?.stamp) {
-        const previous = JSON.parse(String(row.stamp)) as TaskContext
-        // Keep the first objective for comparison across edits of the same goal.
-        if (!binding || binding.key === previous.key) binding = previous
-      }
+      // A checkpoint reports progress. Only a new task (including an explicit
+      // derivation) can take on a different goal, never an edit or a rebase.
+      if (row?.stamp) binding = JSON.parse(String(row.stamp)) as TaskContext
     }
     const first =
       step === 1 && operations.find((o) => ['chapter.append', 'passage.write', 'work.write'].includes(o.op))
