@@ -173,6 +173,13 @@ export function fileView(s: Screen, p: Extract<Page, { kind: 'files' }>) {
         row('创作', v.tasks + ' 项任务 · ' + v.steps + ' 个步骤 · ' + v.media + ' 个素材'),
         row('当前线', v.entities + ' 份档案 · ' + v.beats + ' 个节点 · ' + v.passages + ' 段正文')
       ]),
+      ...(v.sources?.length
+        ? [
+            note('原著文件需另行登记。导入时会核验历史版本。'),
+            list(v.sources.map((ref) => row(ref.source, ref.version))),
+            ...(v.moreSources ? [note('仅列前 64 个版本。')] : [])
+          ]
+        : []),
       note('将创建「' + title + '」并绑定本会话。原工程保持不变。预览保留 10 分钟。'),
       form(
         s.action({ op: 'file', step: 'restore', token, title }),

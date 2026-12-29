@@ -110,6 +110,21 @@ export interface Domain {
   graph?: (view: View, at: number, writer: GraphWriter) => void
 }
 export class Registry {
+  // Scope only synchronous, trusted operations. No project data or tool
+  // arguments can choose how a provider resolves a historical resource.
+  private resourcesInUse?: { readonly purpose: 'restore' | 'review' }
+  get resourceScope() {
+    return this.resourcesInUse
+  }
+  withResources<T>(purpose: 'restore' | 'review', work: () => T): T {
+    const prior = this.resourcesInUse
+    this.resourcesInUse = { purpose }
+    try {
+      return work()
+    } finally {
+      this.resourcesInUse = prior
+    }
+  }
   private revision = 0
   get generation() {
     return this.revision

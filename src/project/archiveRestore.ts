@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util'
 import type { DatabaseSync } from 'node:sqlite'
 import { z } from 'zod'
 import { draftReader } from './archiveDraft.js'
-import { ArchiveMedia, openArchive, type ArchiveRow } from './archive.js'
+import { ArchiveMedia, archiveSources, openArchive, type ArchiveRow } from './archive.js'
 import { replayDigest } from './archiveExport.js'
 import { digest } from './digest.js'
 import { mediaLimit } from './media.js'
@@ -210,7 +210,10 @@ export function restoreArchive(
     if (item.note) sql.prepare('INSERT INTO review_notes VALUES(?,?)').run(request, item.note)
   }
   let history = true
+  const hasSources = db.registry.domains.some((d) => d.checks?.['source.quotes'])
   for (const item of rows()) {
+    if (!hasSources && !archiveSources(item).next().done)
+      throw Error('此工程需要原著引文检查器，请按导入预览在本机登记原著后重试。')
     if (item.type === 'entry') {
       if (!history) throw Error('工程中的历史版本顺序有误')
       restoreEntry(books.get(item.book)!, item)

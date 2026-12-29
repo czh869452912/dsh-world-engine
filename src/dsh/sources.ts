@@ -6,23 +6,26 @@ import { id } from '../project/model.js'
 import { quoteIndex } from '../services/quoteIndex.js'
 import { condition, type Domain } from '../services/registry.js'
 
+const edition = z.string().regex(/^sha256:[a-f0-9]{64}$/)
+const path = z.string().refine((s) => isAbsolute(s) && !s.includes('\0'))
+const binding = z.object({ current: path, history: z.record(edition, path) }).strict()
+
 // Opt-in host adapter. Only a local operator can bind a logical source to a
 // file. Never resolve a citation, tool argument or Git field as a pathname.
 function bindings(raw: string) {
-  const entries = new Map<string, string>()
+  const entries = new Map<string, z.infer<typeof binding>>()
   try {
     const value = JSON.parse(raw)
     if (!value || Array.isArray(value) || typeof value !== 'object') throw Error()
     for (const [key, file] of Object.entries(value)) {
       const name = id.parse(key)
-      if (typeof file !== 'string' || !isAbsolute(file) || entries.has(name) || /[\\/:?]/.test(name))
-        throw Error()
-      entries.set(name, file)
+      if (entries.has(name) || /[\\/:?]/.test(name)) throw Error()
+      entries.set(name, binding.parse(typeof file === 'string' ? { current: file, history: {} } : file))
     }
     if (!entries.size || entries.size > 16) throw Error()
     return entries
   } catch {
-    throw Error('DSH_WORLD_SOURCES 需要 1–16 个原著标识到本机绝对路径的 JSON 映射')
+    throw Error('DSH_WORLD_SOURCES 需要 1–16 个原著标识，值为本机绝对路径或 {current,history} 版本映射')
   }
 }
 
@@ -36,7 +39,7 @@ const check = z
   .object({
     kind: z.literal('source.quotes'),
     source: id,
-    version: z.string().regex(/^sha256:[a-f0-9]{64}$/),
+    version: edition,
     ids: z
       .array(id)
       .min(1)
@@ -53,7 +56,7 @@ export function sourceDomain(raw: string): Domain {
     // approval still come from the exact bytes read by the verifier.
     resourceRevision: () =>
       digest(
-        Array.from(files, ([source, file]) => {
+        Array.from(files, ([source, { current: file }]) => {
           try {
             const stat = statSync(file, { bigint: true })
             return [source, String(stat.ino), String(stat.size), String(stat.ctimeNs), String(stat.mtimeNs)]
@@ -64,7 +67,7 @@ export function sourceDomain(raw: string): Domain {
       ),
     // No local filesystem path is returned to the author or agent.
     resources: () =>
-      Array.from(files, ([source, file]) => {
+      Array.from(files, ([source, { current: file }]) => {
         try {
           const { version, lines } = load(file)
           return { source, version, lines }
@@ -76,12 +79,17 @@ export function sourceDomain(raw: string): Domain {
       'source.quotes': condition(
         check,
         'source.quotes(source,version,ids) 固定原著标识、版本和陈述 ID 列表。每条至少一项该来源的支持或反证，逐项核对版本、行号 L2 或 L2-L5 及引文。resources 仅列作者登记版本。',
-        (view, c) => {
-          const file = files.get(c.source)
+        (view, c, registry) => {
+          const resource = files.get(c.source)
+          // History is for restoring a private archive only. A pending decision
+          // always rechecks the live edition, even if its old bytes are retained.
+          const restoring = registry?.resourceScope?.purpose === 'restore'
+          const file = (restoring ? resource?.history[c.version] : undefined) ?? resource?.current
+          const hint = restoring ? ' · ' + c.source + ' · ' + c.version + '，请登记该版原著' : ''
           const unavailable = {
             ok: false,
             state: 'unverified',
-            reason: '原著未登记、不可读或超出限制，请作者核对本机来源配置'
+            reason: '原著未登记、不可读或超出限制，请作者核对本机来源配置' + hint
           }
           if (!file) return unavailable
           let index: ReturnType<typeof quoteIndex>
@@ -94,7 +102,7 @@ export function sourceDomain(raw: string): Domain {
             return {
               ok: false,
               state: 'version-mismatch',
-              reason: '原著文件版本已改变，请核对本机原文和任务要求'
+              reason: '原著文件版本已改变，请核对本机原文和任务要求' + hint
             }
           const claims = new Map(view.project.claims?.map((row) => [row.id, row]))
           const issues: { id: string; field?: string; index?: number; state: string }[] = []

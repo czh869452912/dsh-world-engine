@@ -6,6 +6,8 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { sourceDomain } from '../dist/dsh/sources.js'
 import { blank } from '../dist/project/schema.js'
+import { Library } from '../dist/project/store.js'
+import { inspectArchive } from '../dist/project/archive.js'
 import { authorTools } from './world-tools-fixture.mjs'
 import { dispatch } from '../dist/dsh/remote.js'
 
@@ -67,6 +69,79 @@ test('a manifest cannot select files and an edited or missing source invalidates
   assert.equal(db.decide(pending.request, true).project.claims[0].id, 'bird')
   assert.throws(() => sourceDomain('{"原文":"../别处"}'), /DSH_WORLD_SOURCES/)
 })
+
+for (const mode of ['task', 'gate']) {
+  test('restore two editions of one source without authorizing stale ' + mode + ' checks', async (t) => {
+    const root = mkdtempSync(join(tmpdir(), 'world-editions-'))
+    t.after(() => rmSync(root, { recursive: true, force: true }))
+    const current = join(root, 'current.txt')
+    const previous = join(root, 'previous.txt')
+    const second = join(root, 'second.txt')
+    const a = authorTools(t, blank('一河两稿'))
+    const domain = (river) => sourceDomain(JSON.stringify({ river }))
+    a.db.registry.register(domain(current))
+    const editions = []
+    for (const [index, quote] of ['蓝色小船过河。', '白船驶过渡口。'].entries()) {
+      writeFileSync(current, quote)
+      writeFileSync(index === 0 ? previous : second, quote)
+      const [
+        {
+          resources: [{ source, version }]
+        }
+      ] = await a.read({ capabilities: ['source.quotes'] })
+      editions.push({ source, version })
+      const id = 'boat' + index
+      const check = { kind: 'source.quotes', source, version, ids: [id] }
+      const changes = [
+        { op: 'claim.put', id, text: '过河', supports: [{ source, version, locator: 'L1', quote }] }
+      ]
+      if (mode === 'gate') changes.push({ op: 'gate.put', id: 'evidence', title: '原著', check })
+      const d = await a.edit(changes, mode === 'task' ? { checks: [check] } : {})
+      assert.equal(d.status, 'validated')
+      const sent = await a.submit(d.draft)
+      a.db.decide(sent.request, true, undefined, true)
+    }
+    const draft = await a.edit([{ op: 'claim.put', id: 'new', text: '待查' }], {
+      ...(mode === 'task' && { checks: [{ kind: 'source.quotes', ...editions[1], ids: ['boat1'] }] })
+    })
+    await a.submit(draft.draft)
+    const { file } = a.db.exportProject('author', a.book, a.db.head(a.book).request)
+    const info = inspectArchive(file)
+    assert.deepEqual(info.sources, editions)
+    assert.doesNotMatch(JSON.stringify(info), /world-editions|current\.txt|蓝色小船/)
+    const history = { [editions[0].version]: previous, [editions[1].version]: second }
+    assert.throws(() => domain({ current, history: { foo: previous } }), /DSH_WORLD_SOURCES/)
+    assert.throws(
+      () => domain({ current, history: { [editions[0].version]: '../book' } }),
+      /DSH_WORLD_SOURCES/
+    )
+    for (const river of [null, current, { current, history: { [editions[0].version]: second } }]) {
+      const invalid = new Library(':memory:')
+      t.after(() => invalid.close())
+      if (river) invalid.registry.register(domain(river))
+      assert.throws(
+        () => invalid.importProject('copy', file, '换机'),
+        river ? /river.*sha256/ : /原著引文检查器/
+      )
+      assert.equal(invalid.registry.resourceScope, undefined)
+      assert.equal(invalid.list().length, 0)
+      assert.ok(!invalid.bound('copy'))
+    }
+    const db = new Library(':memory:')
+    t.after(() => db.close())
+    db.registry.register(domain({ current, history }))
+    const book = db.importProject('copy', file, '换机')
+    assert.equal(db.currentRevision(book), 3)
+    assert.equal(db.head(book).project.claims.length, 2)
+    assert.equal(db.registry.resourceScope, undefined)
+    const pending = db.list().find((r) => r.status === 'pending')
+    writeFileSync(current, '第三版')
+    assert.throws(() => db.decide(pending.request, true), /版本已改变/)
+    assert.equal(db.read(pending.request).status, 'pending')
+    writeFileSync(current, '白船驶过渡口。')
+    assert.equal(db.decide(pending.request, true).status, 'accepted')
+  })
+}
 
 const run = (args, input) =>
   spawnSync(process.execPath, ['scripts/check-source.mjs', ...args], {

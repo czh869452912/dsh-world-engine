@@ -137,3 +137,21 @@ node scripts/check-source.mjs world.json 河哨 river.txt
 ```
 
 脚本检查全部外部引文。退出码 0 表示至少一项且全部吻合，1 表示有缺项、未通过或无外部引文，2 表示文件或输入格式错误。脚本不会写回工程或授予采纳权。切换设备后按本机路径重新登记原著。请保留相同原始文件字节。
+
+### 同一原著修订后换机
+
+导入预览会列出工程内逐字检查引用的原著标识和版本，最多显示前 64 项。工程包不携带本机文件路径或整本原著，随陈述保存的引文仍在包内。如同一标识有多版，保留旧文件并把版本映射放入本机配置。以下示例从旧文件计算版本，核对它与预览所列的 `sha256` 值一致后启动。
+
+```powershell
+$old = (Resolve-Path -LiteralPath 'D:\书稿\河哨初版.txt').Path
+$version = (node scripts/check-source.mjs --version $old | ConvertFrom-Json).version
+$env:DSH_WORLD_SOURCES = @{
+  河哨 = @{
+    current = (Resolve-Path -LiteralPath 'D:\书稿\河哨.txt').Path
+    history = @{ $version = $old }
+  }
+} | ConvertTo-Json -Depth 4 -Compress
+npm run dsh
+```
+
+只有导入完整工程包时会按版本查 `history`，未登记的版本使用 `current` 核验。导入会重新读取字节并检查引文，历史验收缺证或不通过时整次回滚。恢复后的稿件、送审和采纳仍使用 `current`，旧版文件不能让过期的待审稿通过。只用一版时沿用原来的单路径写法即可。

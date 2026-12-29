@@ -240,6 +240,29 @@ export function openArchive(file: Buffer) {
   return { info, rows }
 }
 
+// Preview only the logical names and byte versions referenced by checks.
+// A package cannot provide file locations or activate a source provider.
+export function* archiveSources(item: ArchiveRow) {
+  if (item.type !== 'entry' && item.type !== 'step') return
+  const project = item.type === 'entry' ? item.project : item.data.project
+  const gates = project && typeof project === 'object' && 'gates' in project ? project.gates : undefined
+  const checks = item.type === 'step' ? item.data.checks : undefined
+  function* refs(rows: unknown, gate: boolean) {
+    if (!Array.isArray(rows)) return
+    for (const row of rows) {
+      const check = gate ? row?.check : row
+      if (check?.kind !== 'source.quotes') continue
+      const source = id.parse(check.source)
+      const version = check.version
+      if (/[\\/:?]/.test(source) || typeof version !== 'string' || !/^sha256:[a-f0-9]{64}$/.test(version))
+        throw Error('工程中的原著标识或版本格式不符')
+      yield { source, version }
+    }
+  }
+  yield* refs(checks, false)
+  yield* refs(gates, true)
+}
+
 export function inspectArchive(file: Buffer) {
   const { info, rows } = openArchive(file)
   const { title, exportedAt, branches, active } = info
@@ -257,7 +280,12 @@ export function inspectArchive(file: Buffer) {
     works = 0,
     passages = 0
   const size = (v: unknown) => (Array.isArray(v) ? v.length : 0)
+  const sources = new Map<string, { source: string; version: string }>()
   for (const item of rows()) {
+    for (const ref of archiveSources(item)) {
+      if (sources.size > 64) break
+      sources.set(ref.source + '/' + ref.version, ref)
+    }
     if (item.type === 'entry') {
       if (item.status === 'accepted') {
         accepted++
@@ -296,6 +324,7 @@ export function inspectArchive(file: Buffer) {
     rejected,
     tasks,
     steps,
+    ...(sources.size && { sources: [...sources.values()].slice(0, 64), moreSources: sources.size > 64 }),
     media,
     settings: !!info.settings || branches.some((b) => !!b.settings)
   }

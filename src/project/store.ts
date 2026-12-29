@@ -334,10 +334,12 @@ export class Library {
   importProject(session: string, file: Buffer, title: string) {
     return this.tx(() => {
       const name = this.availableTitle(id.parse(title))
-      return restoreArchive(this, this.db, session, file, name, (parent, first, kind) => {
-        this.checkBranch(parent, first.project, kind)
-        if (kind === 'fork') this.checkQuotes(parent, first, first.request)
-      })
+      return this.registry.withResources('restore', () =>
+        restoreArchive(this, this.db, session, file, name, (parent, first, kind) => {
+          this.checkBranch(parent, first.project, kind)
+          if (kind === 'fork') this.checkQuotes(parent, first, first.request)
+        })
+      )
     })
   }
   // Blobs are immutable across the book's branches. Only the references enter
