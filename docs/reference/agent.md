@@ -19,7 +19,8 @@
 ## 从回执决定下一步
 
 - 先看 `world_read()` 的 `mandate` 和 `drafts`。长任务用 `world_read({resume:true})` 查 `goalState`、`selection` 与 `acceptance`。出现 `readOnly`、`paused`、`selection:"required"` 时先核对，不自动改稿。检查点只记录计划和进度，不能替代作者授权。详见[恢复与交付](long-tasks.md)。
-- `world_read({capabilities:[]})` 也列尚未激活领域的检查名。按操作精读，例如 `world_read({capabilities:["claim.put","coverage"]})` 可取必填字段、样例和检查写法。例子只说明格式。读取 `source.quotes` 时按作者登记的 `resources` 固定版本，并填入实际原句与位置。
+- `world_read({capabilities:[]})` 也列尚未激活领域的检查名。按操作或检查名精读，例如 `world_read({capabilities:["claim.put","coverage"]})`。每个领域的 `inputs` 列操作、必填和可选字段及示例，`checkInputs` 和 `checkExamples` 给出验收条件。按领域名读取用于了解全貌。用 `capabilities:["remove"]` 查通用删除。例子只说明格式，执行还要满足引用、时间和当前稿件的约束。读取 `source.quotes` 时按作者登记的 `resources` 固定版本，并填入实际原句与位置。
+- `acceptsItem:true` 的操作可把记录字段直接与 `op` 并列，或保留旧的 `{op,item:{…}}`，不要混用。草稿、`assumptions`、各条 `paths[].changes` 都能使用这两种写法。例如 `{op:"event.put",id:"ring",at:2}`。指定已有编号的整条写入仍会替换原记录，局部修改优先用对应的 `patch`。
 - 组合不兼容的读法会给出 `incompatible_read` 与拆分后的 `read`。批量查询失败按 `invalid_query` 的 `index`、`path` 定位子查询，再参考 `example` 修正。写入校验失败时，错误末行的 JSON 记录原始字段路径、`saved`、`retry` 及建议读取。收到 `check_latest` 先读回最新步，避免重复创建。
 - `validated` 只报告程序能判断的部分。`acceptance.coverage` 说明是否有登记条件，`pendingReview` 记录仍需复核的陈述数，`open` 来自进度笔记。查验条件用结果中的 `read` 与 `nextRead`。提交前还要核对作者目标、剩余分歧、必要的剧情复核和 `acceptance.submission`。送审后只报告待审状态，采纳结果以作者操作为准。
 

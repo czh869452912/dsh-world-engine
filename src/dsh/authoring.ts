@@ -1,11 +1,12 @@
 import type { Project } from '../project/model.js'
-import type { Domain } from '../services/registry.js'
-import { z } from 'zod'
+import type { Registry } from '../services/registry.js'
+import { itemFields } from './inputGuide.js'
 import { isEntityKind, profileFor, stockGuide, templates } from '../project/dossier.js'
 import type { Library } from '../project/store.js'
 import { modeGuide, pointOfView, activeViews } from '../project/preferences.js'
 import { threadNames } from '../project/threads.js'
 import { digest } from '../project/digest.js'
+export { historyExample } from './inputGuide.js'
 
 // DSH appends a complete runtime snapshot whenever its text changes, even
 // between two tool calls. Draft state and the head revision belong in reads
@@ -55,163 +56,13 @@ export const scriptGuide =
   'advance 核对后果。按人物所知、动机和机会推进场外线，交汇列齐 threads，无依据可只写明线。' +
   'validated 后按回执复核。仅普通大纲用 history.kind=note。自动推进的场外线也要完整现场。普通作品用 work.plan 按视角选 picks，再用 work.write。独立跟随卷仅按 validation.follow 用 writeView。'
 
-// Keep the runnable example in the opt-in capability response. It demonstrates
-// several actions and turns of speech attached to one resolved event.
-export const historyExample = {
-  setup:
-    '新场示例中 beat 与 advance 是 changes 的两个并列操作，check 是首次调用顶层 checks 数组的一项。不要把 advance、check 写进 beat，也不要拆开 beat 的字段。先登记 character:lan、character:zhou、location:gate。同一时空内连续的动作与回应写在 steps。切到别处或跳时再分场，同幕沿用 act。场外线用已登记 thread 的 ID，交汇时只写一次。无对白填 silent:true。门铃响用 sound，来人推门用 action，问候原话用 dialogue，门外雾气用 environment。',
-  beat: {
-    op: 'beat.put',
-    id: 'window',
-    title: '关窗之前',
-    threads: ['正文'],
-    place: 'location:gate',
-    cast: [
-      { ref: 'character:lan', role: '取件人' },
-      { ref: 'character:zhou', role: '值守人' }
-    ],
-    intent: '藏好原信',
-    choice: '周叔趁林岚低头时合上抽屉',
-    stakes: '声响引起注意',
-    attempt: { id: 'close', actor: 'zhou', at: 8 },
-    history: {
-      format: 1,
-      kind: 'scene',
-      act: 'letter',
-      order: 2,
-      heading: '内景 · 渡口寄存处取件窗 · 夜',
-      present: ['lan', 'zhou'],
-      start: '磨砂玻璃隔开两人。柜台下抽屉半开，信角露在外面。',
-      silent: false,
-      steps: [
-        { id: 'slip', kind: 'action', actor: 'lan', text: '林岚低头，把取件条推过窗缝。' },
-        {
-          id: 'ask',
-          kind: 'dialogue',
-          actor: 'lan',
-          text: '末班船的信到了吗？',
-          links: [{ ref: 'character:zhou', role: '问话对象' }]
-        },
-        {
-          id: 'drawer',
-          kind: 'action',
-          actor: 'zhou',
-          text: '周叔用膝盖顶回抽屉。木头磕响。',
-          facets: [
-            { id: 'knock', viewer: 'lan', via: 'hearing', text: '窗里咚的一声。' },
-            { id: 'knee', scope: 'narrator', text: '周叔用膝盖合上抽屉。' }
-          ]
-        },
-        { id: 'wait', kind: 'action', actor: 'lan', text: '林岚按住取件条的一角，抬头望向玻璃。' },
-        { id: 'answer', kind: 'dialogue', actor: 'zhou', text: '明早再来。' }
-      ],
-      end: '抽屉关紧，原信留在柜内。两人各捏着取件条的一端。'
-    }
-  },
-  advance: { op: 'advance', to: 8 },
-  check: { kind: 'history.delivery', beats: ['window'] },
-  adaptation: {
-    op: 'work.plan',
-    unit: 'hear',
-    beats: ['window'],
-    pov: 'lan',
-    at: 8,
-    picks: [{ beat: 'window', step: 'drawer', facet: 'knock' }],
-    goal: '写意外听见的响声',
-    stop: '声响落下'
-  },
-  manuscript: {
-    op: 'work.write',
-    unit: 'hear',
-    paragraphs: ['窗里咚的一声。'],
-    uses: [{ pick: 0, row: 1, quote: '咚的一声' }]
-  }
-}
-
 type Change = Record<string, unknown>
-const examples: Record<string, Change> = {
-  'claim.put': { op: 'claim.put', item: { id: 'heard', text: '林岚听见钟声', status: 'reported' } },
-  'claim.patch': { op: 'claim.patch', id: 'heard', changes: { status: 'hypothesis' } },
-  'beat.put': historyExample.beat,
-  'beat.step': {
-    op: 'beat.step',
-    id: 'window',
-    version: '先读取节点版本',
-    step: 'drawer',
-    replace: historyExample.beat.history.steps.find((s) => s.id === 'drawer')
-  },
-  'work.plan': historyExample.adaptation,
-  'work.write': historyExample.manuscript,
-  'work.bind': { op: 'work.bind', unit: 'hear', event: historyExample.beat.attempt.id },
-  'work.remove': { op: 'work.remove', unit: 'hear', mode: 'unbind' },
-  'work.order': { op: 'work.order', work: 'main', unit: 'hear', before: 'leave' },
-  'work.profile': { op: 'work.profile', work: 'ink', module: 'comic', title: '取信' },
-  'script.defer': { op: 'script.defer', event: 'old', status: 'uncertain', reason: '原件缺失' }
-}
-
-export const hasScriptExample = (op: unknown): op is string =>
-  typeof op === 'string' && Object.hasOwn(examples, op)
-
-// Only an explicit operation lookup pays for these details. Conditional fields
-// (e.g. replace vs remove) are still described by the registered command help.
-// Help is generated from registered schemas, including optional plugins. An
-// example shows shape, never an assertion about the author's actual story.
-export function evidenceInputs(
-  domain: Domain,
-  requested: string[],
-  resources?: ReturnType<NonNullable<Domain['resources']>>
-) {
-  const file = resources?.find((v) => typeof v.version === 'string' && typeof v.source === 'string')
-  const all = requested.includes(domain.id)
-  const checks: Record<string, object> = {
-    coverage: { kind: 'coverage', refs: ['claim:heard'] },
-    'claim.evidence': { kind: 'claim.evidence', ids: ['heard'], require: 'quote' },
-    ...(file && {
-      'source.quotes': { kind: 'source.quotes', source: file.source, version: file.version, ids: ['heard'] }
-    }),
-    'history.assert': {
-      kind: 'history.assert',
-      expected: { id: 'ring', title: '钟已响', condition: { kind: 'event', event: 'ring', before: 3 } }
-    }
-  }
-  const inputs = scriptInputs(domain, all ? Object.keys(domain.commands ?? {}) : requested)
-  const checkExamples = Object.keys(domain.checks ?? {})
-    .filter((k) => checks[k] && (all || requested.includes(k)))
-    .map((k) => checks[k])
-  return {
-    ...inputs,
-    ...(checkExamples.length && { checkExamples }),
-    ...(domain.id === 'sources' && {
-      citationGuide: file
-        ? '按实际陈述 ID 替换 heard，给该陈述的 supports 或 counters 写入同一 source、version、实际行号 locator 和原文 quote。'
-        : '没有可核对的登记文件。由作者检查 DSH_WORLD_SOURCES，未就绪前不要声称已逐字核对。'
-    })
-  }
-}
-
-export function scriptInputs(domain: Domain, requested: string[]) {
-  const inputs = []
-  for (const [op, command] of Object.entries(domain.commands ?? {})) {
-    if (!requested.includes(op)) continue
-    let schema: z.ZodTypeAny = command.schema
-    while (schema instanceof z.ZodEffects) schema = schema.innerType()
-    if (!(schema instanceof z.ZodObject)) continue
-    const required: string[] = [],
-      optional: string[] = []
-    for (const [key, field] of Object.entries<z.ZodTypeAny>(schema.shape))
-      (field.isOptional() ? optional : required).push(key)
-    const example = examples[op]
-    inputs.push({ op, required, optional, ...(example && { example }) })
-  }
-  return inputs.length ? { inputs } : {}
-}
-
 const record = (value: unknown): value is Change =>
   !!value && typeof value === 'object' && !Array.isArray(value)
 
 // Omitted identifiers are create-only shorthand. An ambiguous name or a
 // duplicate in the same batch cannot turn a creation into a replacement.
-export function normalizeRecords(changes: Change[], p: Project): Change[] {
+export function normalizeRecords(changes: Change[], p: Project, registry: Registry): Change[] {
   const reserved = new Set<string>(),
     generated = new Set<string>()
   for (const e of p.entities ?? [])
@@ -219,8 +70,13 @@ export function normalizeRecords(changes: Change[], p: Project): Change[] {
   for (const r of p.relations ?? []) reserved.add('relation:' + r.id)
   return changes.map((change) => {
     const { op, ...fields } = change
-    if (op === 'event.put' && !('item' in change)) return { op, item: fields }
-    if (op !== 'entity.put' && op !== 'relation.put') return normalizeRecord(change, p)
+    if (op !== 'entity.put' && op !== 'relation.put') {
+      if (typeof op === 'string' && !('item' in change)) {
+        const command = registry.domains.find((d) => Object.hasOwn(d.commands ?? {}, op))?.commands?.[op]
+        if (command && itemFields(command.schema)) return { op, item: fields }
+      }
+      return normalizeRecord(change, p)
+    }
     const item = 'item' in change ? change.item : fields
     if (!record(item)) return normalizeRecord(change, p)
     const kind = op === 'entity.put' ? item.kind : 'relation'
@@ -247,7 +103,6 @@ export function normalizeRecords(changes: Change[], p: Project): Change[] {
 // every normalized operation, and the entire batch remains atomic.
 export function normalizeRecord(change: Change, project: Project): Change {
   const { op, ...fields } = change
-  if ((op === 'claim.put' || op === 'gate.put') && !('item' in change)) return { op, item: fields }
   if (op !== 'entity.put' && op !== 'relation.put' && op !== 'entity.patch') return change
   if (op === 'entity.patch') {
     // Unwrap only an unambiguous full reference. Never guess a target by name.

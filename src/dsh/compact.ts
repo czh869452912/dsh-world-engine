@@ -7,17 +7,8 @@ import { authorBrief, deliverySummary } from '../application/brief.js'
 import { recoverTask, taskCheck, taskDirectory, proposalCheck } from '../application/recovery.js'
 import { goalRounds, hostGoal, type GoalPolicy } from './goal.js'
 import { rebaseDraft, revertRevision } from '../application/revisions.js'
-import {
-  checkScriptInput,
-  draftObjective,
-  normalizeRecords,
-  relationReview,
-  scriptGuide,
-  hasScriptExample,
-  evidenceInputs,
-  scriptInputs,
-  historyExample
-} from './authoring.js'
+import { checkScriptInput, draftObjective, normalizeRecords, relationReview, scriptGuide } from './authoring.js'
+import { capabilityDetails, hasExample } from './inputGuide.js'
 import { mainPageId, scriptPage, unitById, scriptIndex } from '../project/script.js'
 import { removalModes, unitRemoval } from '../project/unitRemoval.js'
 import { scriptReading } from '../project/scriptReading.js'
@@ -98,7 +89,7 @@ function editError(
     const position = error.issues.find((issue) => issue.path[0] === 'operations')?.path[1]
     const op = typeof position === 'number' && operations?.[position]?.op
     rejectedRelation = op === 'relation.put' || op === 'relation.batch'
-    const key = hasScriptExample(op) ? op : undefined
+    const key = hasExample(op) ? op : undefined
     help = key
     reason =
       error.issues
@@ -139,7 +130,7 @@ function editError(
     )
   if (/\.profile\b|档案字段|Unrecognized key.*(性别|年龄|身份|profile|gender|sex)/i.test(reason))
     hints.push(
-      '名称用 name，性别、身份等放入 profile。新建要写齐基础字段，未知填“待定”。局部改动用 entity.patch。字段表见 world_read({capabilities:["characters"]})。'
+      '名称用 name，性别、身份等放入 profile。新建可省未知字段。局部改动用 entity.patch。字段表见 world_read({capabilities:["entity.put"]})。'
     )
   if (
     /Unknown op (?:entity|relation)\.(?:delete|remove)|Unknown op delete|\.type Invalid enum value/.test(
@@ -940,83 +931,7 @@ export function registerCompact(
                 .sort((a, b) => Number(b.active) - Number(a.active))
             )
           }
-          const requested = new Set(
-            capabilities.map((key) => {
-              const d =
-                domains.find((d) => d.id === key) ??
-                domains.find(
-                  (d) => Object.hasOwn(d.commands ?? {}, key) || Object.hasOwn(d.checks ?? {}, key)
-                )
-              if (!d)
-                throw Error('未知领域或操作 ' + key + '。可用领域为 ' + domains.map((d) => d.id).join('、'))
-              return !visibleCommand(key) ? 'script' : d.id
-            })
-          )
-          return JSON.stringify(
-            [...requested].map((id) => {
-              const d = domains.find((d) => d.id === id)!
-              const all = capabilities.includes(id)
-              const resources = d.resources?.()
-              const wanted = (op: string) =>
-                all ||
-                capabilities.includes(op) ||
-                (id === 'script' && op === 'beat.put' && capabilities.some((key) => !visibleCommand(key)))
-              return {
-                id,
-                nodes: d.nodes,
-                resources,
-                ...((id === 'evidence' || id === 'sources') && evidenceInputs(d, capabilities, resources)),
-                operations: Object.entries(d.commands ?? {})
-                  .filter(([op]) => visibleCommand(op) && wanted(op))
-                  .map(([op, c]) =>
-                    op === 'passage.write' && scriptEnabled() ? c.help + ' 仅改已有段。' : c.help
-                  ),
-                ...(id === 'script' && {
-                  workflow: scriptGuide,
-                  ...scriptInputs(d, capabilities),
-                  ...((wanted('beat.put') || wanted('beat.step') || wanted('history.delivery')) && {
-                    historyExample
-                  }),
-                  modules:
-                    all || capabilities.some((op) => op.startsWith('work.'))
-                      ? db.registry.currentWorkModules.map(({ id, version, help, prose }) => ({
-                          id,
-                          version,
-                          help,
-                          prose
-                        }))
-                      : undefined,
-                  read: 'script:true 按 beat 精读，step 查使用位置，event 读原文，coverage 查 missing、unbound、summaries 或 deferred。可用 offset 续读、draft 读最新稿。scene:{work,unit} 预览简报，独立写稿需作者授权。scene:{work} 加 request、mode、cut、at 按读者或人物回看，main 数段落，其他作品数场次，忽略阶段稿。'
-                }),
-                checks: Object.entries(d.checks ?? {})
-                  .filter(([key]) => wanted(key))
-                  .map(([, c]) => c.help),
-                remove: Object.keys(d.removals ?? {}),
-                ...(d.removals && {
-                  removeExample: {
-                    op: 'remove',
-                    type: Object.keys(d.removals)[0],
-                    id: id === 'characters' ? 'character:人物ID' : id === 'assets' ? 'mediaId@1' : '原始ID'
-                  }
-                }),
-                ...(id === 'simulation' && wanted('event.put')
-                  ? {
-                      example: {
-                        op: 'event.put',
-                        item: {
-                          id: 'choice1',
-                          actor: '沈澄',
-                          at: 9,
-                          expects: { 潮位: '涨' },
-                          needs: { 潮位: '涨' },
-                          fragment: { track: '渡口', title: '改走北岸', detail: '趁潮水上涨绕行。' }
-                        }
-                      }
-                    }
-                  : {})
-              }
-            })
-          )
+          return JSON.stringify(capabilityDetails(db.registry, capabilities, scriptGuide, visibleCommand))
         }
         const book = resolve(exec)
         if (refs || intent === 'related') {
@@ -1184,6 +1099,11 @@ export function registerCompact(
         if (paths !== undefined) {
           if (related) throw Error('paths 与 related 请分开试演')
           if (assumptions !== undefined) throw Error('paths 与 assumptions 请分开试演')
+          const candidates = paths.map((path) => {
+            if (path.changes === undefined) return path
+            const changes = z.array(z.record(z.unknown())).max(50).parse(path.changes)
+            return { ...path, changes: normalizeRecords(changes, v.project, db.registry) }
+          })
           const request = current(book, s.base).request
           const session = exec.agent?.session.id
           const sketch =
@@ -1208,11 +1128,11 @@ export function registerCompact(
               { session, book, source: request, task: sketch.task, base: s.base, signal: exec.signal },
               v,
               until,
-              paths,
+              candidates,
               goals,
               s.checks
             )
-          const report = explorePaths(prefix, db.registry, until, paths, goals, s.checks, (view) =>
+          const report = explorePaths(prefix, db.registry, until, candidates, goals, s.checks, (view) =>
             evidenceResolver(db, book, view)
           )
           if (rewind !== undefined)
@@ -1260,7 +1180,7 @@ export function registerCompact(
         const ops = z
           .array(db.registry.parser('op'))
           .max(50)
-          .parse(normalizeRecords(assumptions ?? [], v.project))
+          .parse(normalizeRecords(assumptions ?? [], v.project, db.registry))
         if (ops.some((o) => o.op === 'advance')) throw Error('请用 until 设置试演范围')
         const test = (list: typeof ops) =>
           applyBatch({ ...v.project, horizon: until }, list, 'simulation', db.registry)
@@ -1585,7 +1505,8 @@ export function registerCompact(
           const project = seed ? source(book, seed, base).view.project : head.project
           const operations = normalizeRecords(
             scriptEnabled() ? scriptChanges(changes, project) : changes,
-            project
+            project,
+            db.registry
           ).map((change, index) => {
             if (!change.op || (change.op === 'entity.patch' && 'item' in change)) {
               const path =
@@ -1595,7 +1516,7 @@ export function registerCompact(
                 throw Error(path + '记录关系用 {op:"relation.put",item:{id,from,to,label}}。')
               throw Error(
                 path +
-                  '新建用 {op:"entity.put",kind,id,name,profile}，局部修改用 {op:"entity.patch",ref:"character:lin",profile:{身份:"船长"}}。缺 ref 时先用 world_query({query:"名称"}) 查找，改草稿加 draft。'
+                  '新建用 {op:"entity.put",kind,name}，局部修改用 {op:"entity.patch",ref:"character:lin",profile:{身份:"船长"}}。缺 ref 时先用 world_query({query:"名称"}) 查找，改草稿加 draft。'
               )
             }
             return change.op === 'passage.write'
