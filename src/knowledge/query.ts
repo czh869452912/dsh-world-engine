@@ -44,16 +44,25 @@ function field(data: unknown, name: string): unknown {
   // Own properties only, including custom profile fields containing dots.
   if (data && typeof data === 'object' && Object.hasOwn(data, name))
     return (data as Record<string, unknown>)[name]
+  if (name.startsWith('profile.')) {
+    const profile = field(data, 'profile')
+    const key = name.slice('profile.'.length)
+    if (profile && typeof profile === 'object' && Object.hasOwn(profile, key))
+      return (profile as Record<string, unknown>)[key]
+  }
   for (const part of name.split('.')) {
     if (!data || typeof data !== 'object' || !Object.hasOwn(data, part)) return undefined
     data = (data as Record<string, unknown>)[part]
   }
   return data
 }
-function pick(data: unknown, names: string[]) {
+function pick(data: unknown, names: string[], dossier = false) {
+  const profile = dossier && field(data, 'profile')
   return Object.fromEntries(
     names.flatMap((key) => {
-      const value = field(data, key)
+      let value = field(data, key)
+      if (value === undefined && profile && typeof profile === 'object' && Object.hasOwn(profile, key))
+        value = (profile as Record<string, unknown>)[key]
       return value === undefined ? [] : [[key, value]]
     })
   )
@@ -269,7 +278,7 @@ export function readNodes(
   return refs.map((key) => {
     const n = g.nodes.get(key)
     if (!n) return { ref: key, missing: true }
-    const data = fields ? pick(n.data, fields) : n.data
+    const data = fields ? pick(n.data, fields, actor === undefined && isEntityKind(n.type)) : n.data
     const json = JSON.stringify(data),
       edges = g.links.get(key) ?? []
     return {

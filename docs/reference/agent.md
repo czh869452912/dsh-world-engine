@@ -113,6 +113,7 @@ world_read({refs:["character:lin"], include:["related","event"], at:2})
 
 - `results` 给出原档。`include` 中的 `related` 等同于把同一组实体引用传给 `related`。两组不同时直接传 `refs` 和 `related`。当前生效关系在顶层 `relations`，受 `kind`、`labels`、`limit` 等关系筛选约束。两部分共用 `at`、版本和 `fields`。`offset` 翻关系页。长档案按各自的 `nextOffset` 单独传 `refs` 和 `offset` 续读。
 - `include` 还可以给图节点类型，如 `event`、`claim`。每条原档的 `neighbors` 按时刻倒序列出一跳可达的前四条记录，可含历史关联。按 `nextQuery` 调用 `world_query` 续查，保留相同世界线、版本或草稿。作者可用 `revision` 回看已采纳版本，或用 `draft` 查草稿。组合读取不开放给角色或读者投影。
+- 同时查档案和关系时，`fields:["身份"]` 和 `fields:["profile.身份"]` 都能查双方的身份。档案 `data` 沿用传入的键名，关系对象仍在 `profile` 下按字段原名返回。不兼容的请求会尝试给出保留视角、时刻和版本的 `read`，无法保留时建议先核对参数说明。
 
 直接读档案 `world_read({refs})` 或读段落 `world_read({passage})` 时，也会在 640 字符的预算内给出 `connections`，优先列数量，每个对象最多一个样例。段落按场景发生时刻取行动者的联系。指定档案字段、已含关系清单、后续分页、工作台选段、读者和角色投影不附带这份摘要。`results[].edges` 仍为可能包含旧记录的图索引。需要清单时用 `related` 一次查 1–8 个对象。以下例子假定人物、物品、地点与规则都已建档。
 

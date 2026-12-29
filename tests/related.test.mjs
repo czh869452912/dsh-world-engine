@@ -183,6 +183,61 @@ test('read records, effective relations and typed graph neighbors on one author 
   await assert.rejects(read({ refs, include: ['related'], related: [lamp] }))
   await assert.rejects(read({ refs, related: [hero], edgeOffset: -1 }))
 })
+test('a single profile field selects from both the dossier and its current contacts', async (t) => {
+  const project = kit(3)
+  const profile = { 性别: '待定', 身份: '领航员', 用途: '照明', 损坏: false, 耐久: 0, '项目.状态': '有效' }
+  project.entities.find((e) => e.id === 'lin').profile = profile
+  const { read } = bind(t, project)
+  for (const prefix of ['', 'profile.']) {
+    const fields = ['用途', '损坏', '耐久'].map((k) => prefix + k)
+    const result = await read({ refs: [hero], include: ['related'], fields, kind: 'object' })
+    assert.deepEqual(result.results[0].data, {
+      [fields[0]]: '照明',
+      [fields[1]]: false,
+      [fields[2]]: 0
+    })
+    assert.equal(result.entities.length, 2)
+    assert.ok(result.entities.every((e) => e.profile.损坏 === false && e.profile.用途.startsWith('用途')))
+  }
+  const direct = await read({ refs: [hero], fields: ['name', 'profile.项目.状态', '项目.状态', 'toString'] })
+  assert.deepEqual(direct.results[0].data, { name: '林岚', 'profile.项目.状态': '有效', '项目.状态': '有效' })
+})
+
+test('suggested retries retain the original perspective, snapshot and single spelling of related', async (t) => {
+  const { read, book, invoke } = bind(t, kit(4))
+  const { draft } = await invoke('world_edit', {
+    changes: [{ op: 'relation.put', from: hero, to: lamp, label: '秘密借用' }]
+  })
+  const recover = async (params) => {
+    let next
+    await assert.rejects(read(params), (e) => {
+      const info = JSON.parse(e.message.split('\n').at(-1))
+      assert.equal(info.code, 'incompatible_read')
+      next = info.read
+      return true
+    })
+    return { next, result: await read(next) }
+  }
+  const scoped = { line: book, base: 1, draft, at: 0 }
+  const combined = { ...scoped, refs: [hero], include: ['related', 'event'] }
+  const retry = await recover({ ...combined, selected: true })
+  assert.deepEqual(retry.next, combined)
+  assert.deepEqual(retry.result, await read(combined))
+  for (const params of [
+    combined,
+    { ...combined, include: ['event'] },
+    { ...scoped, related: [hero] },
+    { ...scoped, script: true }
+  ]) {
+    const { next, result } = await recover({ ...params, actor: 'lin' })
+    assert.deepEqual(next, { ...scoped, actor: 'lin' })
+    assert.doesNotMatch(JSON.stringify(result), /秘密借用|器具/)
+  }
+  const reader = await recover({ ...combined, mode: 'reader', request: 'older', cut: 1 })
+  assert.deepEqual(reader.next, { capabilities: ['world_read'] })
+  assert.equal(reader.result[0].id, 'world_read')
+})
+
 test('typed neighbors use the same ordering and continuation guards as a query', async (t) => {
   const project = kit(9)
   project.actions.push(...Array.from({ length: 7 }, (_, i) => ({ id: 'act' + i, actor: 'lin', at: i + 2 })))

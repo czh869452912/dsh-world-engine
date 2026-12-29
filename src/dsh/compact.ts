@@ -670,11 +670,11 @@ export function registerCompact(
         }
         if (line !== undefined && (args.focus !== undefined || args.sketch !== undefined)) delete args.base
         const include = z.array(z.string().trim().min(1).max(64)).min(1).max(8).optional().parse(args.include)
-        if (include?.includes('related')) {
-          if (args.related !== undefined) throw Error('已给 related，请从 include 中去掉 related')
-          if (refs) args.related = refs
-        }
-        const intent = checkReadRequest(args)
+        if (include) args.include = include
+        if (include?.includes('related') && args.related !== undefined)
+          throw Error('已给 related，请从 include 中去掉 related')
+        const intent = checkReadRequest(args, line)
+        if (include?.includes('related') && refs) args.related = refs
         if (fresh && draft) throw Error('此会话尚未绑定世界。')
         if (fresh && intent === 'sketch') throw Error('草图已过期，请回到原会话重新引用')
         if (fresh && !['home', 'search', 'capabilities', 'script', 'lines', 'since'].includes(intent))
@@ -979,6 +979,8 @@ export function registerCompact(
             if (!db.registry.forView(s.view, at).some((d) => d.id === 'characters'))
               throw Error('尚未启用档案与关系领域。')
             const { base: _b, draft: _d, revision, refs: _r, include: _i, edgeOffset: _e, ...options } = args
+            if (refs && options.fields)
+              options.fields = options.fields.map((key) => key.replace(/^profile\./, ''))
             return { ...readRelated(s.view, options, { base: s.base, draft }), revision }
           }
           const links = intent === 'related' ? related() : undefined

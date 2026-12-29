@@ -1,14 +1,23 @@
 // The official host exposes one flat tool schema. Resolve one read mode before
 // loading data, including on an empty book. Never let a more general branch
 // silently swallow a cursor, a version guard or a different requested scope.
-export function checkReadRequest(args: Record<string, unknown>) {
+export function checkReadRequest(args: Record<string, unknown>, line?: string) {
   const keys = Object.keys(args)
   const any = (...fields: string[]) => fields.some((k) => Object.hasOwn(args, k))
+  const related = any('related') || (Array.isArray(args.include) && args.include.includes('related'))
   const only = <T extends string>(mode: T, allowed: string[], hint: string) => {
     const extra = keys.filter((k) => !allowed.includes(k))
     if (extra.length) {
-      const example = Object.fromEntries(allowed.filter((k) => any(k)).map((k) => [k, args[k]]))
-      const read = JSON.stringify(example).length <= 460 ? example : {}
+      // A suggested retry is itself a read. Never widen a limited viewpoint or
+      // silently drop a version/time guard. Keep only the original spelling.
+      const actor = any('actor') && !any('request', 'mode', 'cut', 'passage', 'scene')
+      const keep = actor ? ['actor', 'base', 'draft', 'revision', 'at'] : allowed
+      const example = Object.fromEntries(keep.filter((k) => any(k)).map((k) => [k, args[k]]))
+      if (line !== undefined) example.line = line
+      const lost = ['actor', 'request', 'mode', 'cut', 'base', 'draft', 'revision', 'at', 'since'].some(
+        (k) => any(k) && !Object.hasOwn(example, k)
+      )
+      const read = lost || JSON.stringify(example).length > 460 ? { capabilities: ['world_read'] } : example
       throw Error(
         hint +
           '。不能同时使用 ' +
@@ -71,15 +80,15 @@ export function checkReadRequest(args: Record<string, unknown>) {
   }
   if (any('focus')) return only('focus', ['focus'], '请单独读取星图引用')
   if (any('sketch')) return only('sketch', ['sketch'], '请在原会话单独读取草图引用')
-  if (any('kind') && !any('related', 'unlinked', 'mentions', 'labels', 'direction', 'followKinds'))
+  if (any('kind') && !related && !any('unlinked', 'mentions', 'labels', 'direction', 'followKinds'))
     return only('search', [...page, 'query', 'limit', 'kind'], '档案分类可用 kind 或 world_query 的 type')
-  if (any('related', 'unlinked', 'mentions', 'kind', 'labels', 'direction', 'followKinds'))
+  if (related || any('unlinked', 'mentions', 'kind', 'labels', 'direction', 'followKinds'))
     return only(
       'related',
       [
         ...page,
         'related',
-        ...(any('related') ? ['refs', 'include', 'edgeOffset', 'revision'] : []),
+        ...(related ? ['refs', 'include', 'edgeOffset', 'revision'] : []),
         'followKinds',
         'unlinked',
         'mentions',
