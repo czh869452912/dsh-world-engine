@@ -53,6 +53,72 @@ const check = z
   })
   .strict()
 
+type Row = Record<string, unknown>
+const record = (value: unknown): value is Row => !!value && typeof value === 'object' && !Array.isArray(value)
+
+// Resolve only the redundant edition in an explicitly named citation. A task's
+// pinned checks are immutable. Neither current file contents nor another
+// claim, task or project-wide rule can choose the version for this shorthand.
+export function pinCitations(changes: Row[], checks: Row[] = [], scope = 'changes') {
+  if (!changes.some((c) => c.op === 'claim.put' || c.op === 'claim.patch')) return changes
+  let pins: Map<string, string | null> | undefined
+  function editionFor(source: string, id: string) {
+    if (!pins) {
+      pins = new Map()
+      for (const rule of checks) {
+        if (rule.kind !== 'source.quotes') continue
+        const parsed = check.safeParse(rule)
+        if (!parsed.success) continue // malformed conditions still fail normal validation
+        const { source, version, ids } = parsed.data
+        for (const entry of ids) {
+          const key = JSON.stringify([source, manifestId(entry)])
+          const prior = pins.get(key)
+          pins.set(key, prior === undefined || prior === version ? version : null)
+        }
+      }
+    }
+    return pins.get(JSON.stringify([source.trim(), id.trim()]))
+  }
+  return changes.map((change, index) => {
+    if (change.op !== 'claim.put' && change.op !== 'claim.patch') return change
+    const key = change.op === 'claim.patch' ? 'changes' : 'item' in change ? 'item' : undefined
+    const item = key ? change[key] : change
+    if (!record(item)) return change
+    const id = change.op === 'claim.patch' ? change.id : item.id
+    if (typeof id !== 'string') return change
+    const updated = { ...item }
+    for (const field of ['supports', 'counters']) {
+      const links = item[field]
+      if (!Array.isArray(links)) continue
+      updated[field] = links.map((link, i) => {
+        if (
+          !record(link) ||
+          'version' in link ||
+          typeof link.source !== 'string' ||
+          typeof link.locator !== 'string' ||
+          typeof link.quote !== 'string'
+        )
+          return link
+        const version = editionFor(link.source, id)
+        if (version) return { ...link, version }
+        const path = [scope, index, ...(key ? [key] : []), field, i, 'version'].join('.')
+        throw Error(
+          path +
+            ' 当前任务未给这条陈述和来源锁定唯一版本，请显式填写 version。\n' +
+            JSON.stringify({
+              code: 'invalid_input',
+              path,
+              saved: false,
+              retry: 'after-correction',
+              read: { capabilities: [change.op] }
+            })
+        )
+      })
+    }
+    return key ? { ...change, [key]: updated } : updated
+  })
+}
+
 export function sourceDomain(raw: string): Domain {
   const files = bindings(raw)
   // A directory may recheck many distinct drafts against the very same bytes.

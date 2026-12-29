@@ -298,11 +298,14 @@ function inputGuide(
   const checkExamples = checkInputs.flatMap(({ kind }) => (Object.hasOwn(checks, kind) ? [checks[kind]] : []))
   return {
     ...(inputs.length && { inputs }),
+    ...(inputs.some((row) => row.acceptsItem) && {
+      recordGuide: 'acceptsItem 表示说明中 item 内的字段可直接与 op 并列，见 example。两种形式任选其一。'
+    }),
     ...(checkInputs.length && { checkInputs }),
     ...(checkExamples.length && { checkExamples }),
     ...(domain.id === 'sources' && {
       citationGuide: file
-        ? '按实际陈述 ID 替换 heard，给该陈述的 supports 或 counters 写入同一 source、version、实际行号 locator 和原文 quote。'
+        ? '按实际陈述 ID 替换 heard。supports 或 counters 给 source、version、实际行号 locator 和原文 quote。同一任务的 source.quotes 已为该陈述和来源锁定唯一版本时可省引文内的 version。'
         : '没有可核对的登记文件。由作者检查 DSH_WORLD_SOURCES，未就绪前不要声称已逐字核对。'
     })
   }
@@ -383,6 +386,12 @@ export function capabilityDetails(
       nodes: d.nodes,
       resources,
       ...inputGuide(d, capabilities, resources),
+      ...(id === 'evidence' &&
+        (wanted('claim.put') || wanted('claim.patch')) &&
+        domains.some((domain) => domain.checks?.['source.quotes']) && {
+          citationGuide:
+            '仅当任务的 source.quotes 给当前陈述和来源锁定唯一版本时，支持和反证可简写 {source,locator,quote}。'
+        }),
       operations: Object.entries(d.commands ?? {})
         .filter(([op]) => visibleCommand(op) && wanted(op))
         .map(([op, c]) => (op === 'passage.write' && scriptEnabled ? c.help + ' 仅改已有段。' : c.help)),

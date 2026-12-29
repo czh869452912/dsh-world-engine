@@ -25,6 +25,64 @@ async function setup(t) {
   return { a, file, provider, cite, check, heading, body }
 }
 
+test('a citation can reuse only the edition pinned to that claim and named source in the task', async (t) => {
+  const { a, body, heading, check, file } = await setup(t)
+  const [guide] = await a.read({ capabilities: ['claim.put'] })
+  assert.match(guide.citationGuide, /唯一版本/)
+  assert.match(guide.recordGuide, /直接与 op 并列/)
+  const { version, ...short } = body
+  const rule = check([{ id: 'ship', supportIn: 'L2-L3' }])
+  const other = { ...rule, version: 'sha256:' + '0'.repeat(64) }
+  const change = { op: 'claim.put', id: 'ship', text: '来过渡船', supports: [short] }
+  for (const checks of [undefined, [check(['else'])], [{ ...rule, source: 'copy' }], [other, rule]]) {
+    await assert.rejects(a.edit([change], checks ? { checks } : {}), /changes\.0\.supports\.0\.version/)
+  }
+  assert.deepEqual((await a.read()).drafts, [])
+  const args = { key: 'edition', checks: [rule, check(['ship'])] }
+  const saved = await a.edit([change], args)
+  assert.equal(saved.status, 'validated')
+  assert.ok(!Object.hasOwn(short, 'version'))
+  const { draft } = saved
+  const full = { ...change, supports: [body] }
+  assert.equal((await a.edit([full], args)).draft, draft, 'same pinned operation on retry')
+  const state = (draft) => {
+    const [task, step] = draft.split('@')
+    return JSON.parse(a.db.task(a.book, task, Number(step)).payload)
+  }
+  assert.deepEqual(state(draft).operations[0].item.supports, [body])
+  assert.deepEqual(state(draft).project.claims[0].supports, [body])
+  const { op, ...item } = change
+  const again = await a.edit([{ op, item }], { fromDraft: draft, objective: '重新核对' })
+  assert.equal(again.status, 'validated')
+  await assert.rejects(
+    a.edit([{ op, item }], { fromDraft: draft, objective: '另有版本', checks: [other] }),
+    /changes\.0\.item\.supports\.0\.version/
+  )
+  const patch = (changes) => ({ op: 'claim.patch', id: 'ship', changes })
+  const conflict = patch({ counters: [{ ...short, source: 'copy' }] })
+  await assert.rejects(a.edit([conflict], { draft }), /changes\.0\.changes\.counters\.0\.version/)
+  const explicit = await a.edit([patch({ supports: [{ ...body, version: other.version }] })], { draft })
+  assert.equal(explicit.validation.results[0].issues[0].state, 'version-mismatch')
+  const repair = patch({ supports: [short], counters: [{ ...short, locator: 'L1', quote: heading.quote }] })
+  const trial = { draft: explicit.draft, until: 1 }
+  const one = await a.simulate({ ...trial, assumptions: [repair] })
+  assert.equal(one.taskChecks.ok, true)
+  const branches = await a.simulate({ ...trial, paths: [{ id: 'same' }, { id: 'fix', changes: [repair] }] })
+  assert.deepEqual(
+    branches.paths.map((p) => p.taskChecks.ok),
+    [false, true]
+  )
+  const repaired = await a.edit([repair], { draft: explicit.draft })
+  assert.equal(repaired.status, 'validated')
+  assert.deepEqual(state(repaired.draft).project.claims[0].counters, [heading])
+  writeFileSync(file, '渡船抵达\n海雾初散\n岸边系着渡船\n守卫不见了\n')
+  const changed = await a.edit([repair], { draft: repaired.draft })
+  assert.equal(changed.status, 'blocked')
+  assert.equal(changed.validation.results[0].state, 'version-mismatch')
+  assert.equal(state(changed.draft).project.claims[0].supports[0].version, version)
+  assert.equal((await a.submit(changed.draft)).status, 'blocked')
+})
+
 test('an optional support range requires a positive in-range citation and still checks the rest', async (t) => {
   const { a, cite, check, heading, body } = await setup(t)
   const target = { id: 'ship', supportIn: 'L2-L3' }

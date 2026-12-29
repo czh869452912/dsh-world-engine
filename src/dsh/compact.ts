@@ -1136,8 +1136,9 @@ export function registerCompact(
           const candidates = paths.map((path, i) => {
             if (path.changes === undefined) return path
             const changes = z.array(z.record(z.unknown())).max(50).parse(path.changes)
-            const expanded = expandScenes(changes, v.project, 'paths[' + i + '].changes')
-            return { ...path, changes: normalizeRecords(expanded, v.project, db.registry) }
+            const scope = 'paths.' + i + '.changes'
+            const expanded = expandScenes(changes, v.project, scope)
+            return { ...path, changes: normalizeRecords(expanded, v.project, db.registry, s.checks, scope) }
           })
           const request = current(book, s.base).request
           const session = exec.agent?.session.id
@@ -1216,7 +1217,7 @@ export function registerCompact(
         const ops = z
           .array(db.registry.parser('op'))
           .max(50)
-          .parse(normalizeRecords(expanded, v.project, db.registry))
+          .parse(normalizeRecords(expanded, v.project, db.registry, s.checks, 'assumptions'))
         if (ops.some((o) => o.op === 'advance')) throw Error('请用 until 设置试演范围')
         const test = (list: typeof ops) =>
           applyBatch({ ...v.project, horizon: until }, list, 'simulation', db.registry)
@@ -1538,11 +1539,13 @@ export function registerCompact(
             if (existing && (existing.base !== head.base + 1 || existing.step > 1))
               throw Error('任务已继续或基线已更新。用 world_read({task:"' + task + '"}) 找回最新进度。')
           }
-          const project = seed ? source(book, seed, base).view.project : head.project
+          const prior = seed ? source(book, seed, base) : undefined
+          const project = prior?.view.project ?? head.project
           const operations = normalizeRecords(
             scriptEnabled() ? scriptChanges(changes, project) : changes,
             project,
-            db.registry
+            db.registry,
+            [...(prior?.checks ?? []), ...(checks ?? [])]
           ).map((change, index) => {
             if (!change.op || (change.op === 'entity.patch' && 'item' in change)) {
               const path =

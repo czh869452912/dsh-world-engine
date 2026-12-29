@@ -1,6 +1,7 @@
 import type { Project } from '../project/model.js'
 import type { Registry } from '../services/registry.js'
 import { itemFields } from './inputGuide.js'
+import { pinCitations } from './sources.js'
 import { isEntityKind, profileFor, stockGuide, templates } from '../project/dossier.js'
 import type { Library } from '../project/store.js'
 import { modeGuide, pointOfView, activeViews } from '../project/preferences.js'
@@ -62,13 +63,19 @@ const record = (value: unknown): value is Change =>
 
 // Omitted identifiers are create-only shorthand. An ambiguous name or a
 // duplicate in the same batch cannot turn a creation into a replacement.
-export function normalizeRecords(changes: Change[], p: Project, registry: Registry): Change[] {
+export function normalizeRecords(
+  changes: Change[],
+  p: Project,
+  registry: Registry,
+  checks?: Change[],
+  scope?: string
+): Change[] {
   const reserved = new Set<string>(),
     generated = new Set<string>()
   for (const e of p.entities ?? [])
     for (const name of [e.id, e.name, ...(e.aliases ?? [])]) reserved.add(e.kind + ':' + name)
   for (const r of p.relations ?? []) reserved.add('relation:' + r.id)
-  return changes.map((change) => {
+  return pinCitations(changes, checks, scope).map((change) => {
     const { op, ...fields } = change
     if (op !== 'entity.put' && op !== 'relation.put') {
       if (typeof op === 'string' && !('item' in change)) {
