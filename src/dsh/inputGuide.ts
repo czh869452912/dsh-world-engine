@@ -76,6 +76,9 @@ export const historyExample = {
 
 type Change = Record<string, unknown>
 const shortScene = {
+  required: ['op', 'intent', 'choice', 'stakes', 'steps'],
+  guide:
+    '仅新场。给 title 或 id，完整现场另给 start 和 end。id、heading 默认取 title，act 默认取 id，threads 默认正文。可给 present、order。步骤用 action、say、sound、environment，编号从 s0 起。人物可在本批先登记。新行动用 at 和 actor，或给 attempt（默认 id 为 e- 加场次 ID），已有事件只给 sources。推进另加 {op:"advance",to:2}。修订用 beat.patch 或 beat.step。',
   example: {
     op: 'beat.put',
     title: '雨夜来信',
@@ -90,9 +93,7 @@ const shortScene = {
       { actor: '周远', say: '你不该打开它。' }
     ],
     end: '封口破了，信纸尚未展开。'
-  },
-  guide:
-    '新场可直接写 steps，替代 history。先登记人物。id、heading 默认取 title，act 默认取 id，threads 默认正文。可给 present、order。步骤可用 action、say、sound、environment，编号从 s0 起。新行动可用 at 和 actor，或给 attempt（默认 id 为 e- 加场次 ID），已有事件只给 sources。推进另加 {op:"advance",to:2}。原场修订用 beat.patch 或 beat.step。'
+  }
 }
 const examples: Record<string, Change> = {
   'entity.put': { op: 'entity.put', kind: 'character', name: '林岚' },
@@ -244,7 +245,7 @@ const examples: Record<string, Change> = {
   'script.defer': { op: 'script.defer', event: 'old', status: 'uncertain', reason: '原件缺失' }
 }
 
-export const hasExample = (op: unknown): op is string => typeof op === 'string' && Object.hasOwn(examples, op)
+const hasExample = (op: string) => Object.hasOwn(examples, op)
 
 // Only an explicit operation lookup pays for these details. Conditional fields
 // (e.g. replace vs remove) are still described by the registered command help.
@@ -376,6 +377,7 @@ export function capabilityDetails(
       all ||
       capabilities.includes(op) ||
       (id === 'script' && op === 'beat.put' && capabilities.some((key) => !visibleCommand(key)))
+    const overview = all || wanted('history.delivery') || capabilities.some((key) => !visibleCommand(key))
     return {
       id,
       nodes: d.nodes,
@@ -385,12 +387,9 @@ export function capabilityDetails(
         .filter(([op]) => visibleCommand(op) && wanted(op))
         .map(([op, c]) => (op === 'passage.write' && scriptEnabled ? c.help + ' 仅改已有段。' : c.help)),
       ...(id === 'script' && {
-        workflow: scriptGuide,
-        ...((all || wanted('history.delivery') || capabilities.some((key) => !visibleCommand(key))) && {
-          historyExample
-        }),
+        ...(overview && { workflow: scriptGuide, historyExample }),
         modules:
-          all || capabilities.some((op) => op.startsWith('work.'))
+          wanted('work.profile') || wanted('work.write')
             ? registry.currentWorkModules.map(({ id, version, help, prose }) => ({
                 id,
                 version,
@@ -398,19 +397,22 @@ export function capabilityDetails(
                 prose
               }))
             : undefined,
-        read: 'script:true 按 beat 精读，step 查使用位置，event 读原文，coverage 查 missing、unbound、summaries 或 deferred。可用 offset 续读、draft 读最新稿。scene:{work,unit} 预览简报，独立写稿需作者授权。scene:{work} 加 request、mode、cut、at 按读者或人物回看，main 数段落，其他作品数场次，忽略阶段稿。'
+        read: overview
+          ? 'script:true 按 beat 精读，step 查使用位置，event 读原文，coverage 查 missing、unbound、summaries 或 deferred。可用 offset 续读、draft 读最新稿。scene:{work,unit} 预览简报，独立写稿需作者授权。scene:{work} 加 request、mode、cut、at 按读者或人物回看，main 数段落，其他作品数场次，忽略阶段稿。'
+          : 'world_read({script:true,beat,draft}) 查版本和步骤。scene:{work,unit} 预览简报。完整示例见 capabilities:["script"]。'
       }),
       checks: Object.entries(d.checks ?? {})
         .filter(([key]) => wanted(key))
         .map(([, c]) => c.help),
-      remove: Object.keys(d.removals ?? {}),
-      ...(d.removals && {
-        removeExample: {
-          op: 'remove',
-          type: Object.keys(d.removals)[0],
-          id: id === 'characters' ? 'character:人物ID' : id === 'assets' ? 'mediaId@1' : '原始ID'
-        }
-      }),
+      ...(all && { remove: Object.keys(d.removals ?? {}) }),
+      ...(all &&
+        d.removals && {
+          removeExample: {
+            op: 'remove',
+            type: Object.keys(d.removals)[0],
+            id: id === 'characters' ? 'character:人物ID' : id === 'assets' ? 'mediaId@1' : '原始ID'
+          }
+        }),
       ...(id === 'simulation' && all
         ? {
             example: {

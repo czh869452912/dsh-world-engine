@@ -92,6 +92,41 @@ test('every advertised operation and check has targeted help validated by its re
   }
 })
 
+test('failed checks and short scene inputs point to an executable, narrowly scoped read', async (t) => {
+  const a = authorTools(t, blank('初稿'))
+  const [patch] = await a.read({ capabilities: ['beat.patch'] })
+  assert.ok(JSON.stringify(patch).length < 600)
+  assert.equal(patch.inputs[0].op, 'beat.patch')
+  const [overview] = await a.read({ capabilities: ['script'] })
+  assert.ok(overview.historyExample && overview.modules.length && overview.workflow)
+  const person = { op: 'entity.put', kind: 'character', name: '林岚' }
+  const check = { kind: 'coverage', refs: [] }
+  const beat = { op: 'beat.put', at: 2, title: '来信', steps: [{ action: '推门', say: '请进' }] }
+  async function rejected(call, path, key) {
+    let report
+    await assert.rejects(call, (error) => {
+      report = JSON.parse(error.message.split('\n').at(-1))
+      return true
+    })
+    assert.equal(report.code, 'invalid_input')
+    assert.equal(report.path, path)
+    assert.equal(report.saved, false)
+    assert.deepEqual(report.read, { capabilities: [key] })
+    const [help] = await a.read(report.read)
+    if (key === 'coverage') assert.equal(help.checkExamples[0].kind, key)
+    else assert.equal(help.inputs[0].op, key)
+  }
+  await rejected(a.edit([person], { checks: [check] }), 'checks.0.refs', 'coverage')
+  await rejected(a.edit([person, beat]), 'changes.1.steps.0', 'beat.put')
+  await rejected(a.simulate({ until: 2, assumptions: [beat] }), 'assumptions.0.steps.0', 'beat.put')
+  await rejected(
+    a.simulate({ until: 2, paths: [{ id: 'a' }, { id: 'b', changes: [person, beat] }] }),
+    'paths.1.changes.1.steps.0',
+    'beat.put'
+  )
+  assert.deepEqual((await a.read()).drafts, [])
+})
+
 test('short forms agree with actual writes, legacy wrappers, trials and error locations', async (t) => {
   const a = authorTools(t)
   const [entities] = await a.read({ capabilities: ['entity.put', 'relation.put'] })

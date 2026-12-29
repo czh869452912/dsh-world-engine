@@ -27,6 +27,10 @@ world_read({capabilities:["world_edit","entity.put","coverage"]}) // 分稿、�
 
 工具条目的 `parameters.properties` 包含嵌套参数和字段说明。只想检索时先用 `world_query`。需要已知对象的原档、人物所知、当前关系或剧本时用 `world_read`。传错参数名会返回 `unknown_parameter` 和查询定义的 `read`，操作不会执行。
 
+按操作名读到的 `required` 是完整形式始终必填的字段。互斥或有条件的选择见同条说明，例如 `beat.step` 还要选 `changes`、`replace` 或 `remove` 之一。使用新场简写时看 `short.required` 和 `short.guide`。只查局部操作会省去整组创作流程。需要完整取信示例或媒介总表时查 `script`。
+
+例如把 `coverage` 的清单误写成空数组时，末行给出 `path:"checks.0.refs"` 和 `read:{capabilities:["coverage"]}`，可直接调用 `world_read` 查对应格式。新场简写混用动作与对白时，错误位置也会区分 `changes`、`assumptions` 和 `paths.1.changes`。
+
 ## 从回执决定下一步
 
 - 先看 `world_read()` 的 `mandate` 和 `drafts`。长任务用 `world_read({resume:true})` 查 `goalState`、`selection` 与 `acceptance`。出现 `readOnly`、`paused`、`selection:"required"` 时先核对，不自动改稿。检查点只记录计划和进度，不能替代作者授权。详见[恢复与交付](long-tasks.md)。

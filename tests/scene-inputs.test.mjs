@@ -19,6 +19,7 @@ const issue = (path, candidates) => (error) => {
   assert.equal(info.code, 'invalid_input')
   assert.equal(info.saved, false)
   assert.equal(info.path, path)
+  assert.deepEqual(info.read, { capabilities: [path.startsWith('uses.') ? 'work.write' : 'work.plan'] })
   assert.deepEqual(info.candidates, candidates)
   assert.equal(info.target.work, 'main')
   return true

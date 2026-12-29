@@ -51,8 +51,8 @@ export function sessionContext(db: Library, session: string) {
 }
 
 export const scriptGuide =
-  '剧情默认只写世界剧本。手稿自动跟随开启时按 validation.follow 同步各卷。先查 world_read({capabilities:["script"]}) 的 historyExample。' +
-  'beat.put 用 history.kind=scene 交付一场：场头、在场者、初态、连续动作、原话与反应、收场。同场多步。环境只写场地或天气，声音只写非语言声响。人物动作和发言分别用 action 与 dialogue，写清 actor。' +
+  '剧情默认只写世界剧本。手稿自动跟随开启时按 validation.follow 同步各卷。新场简写见 capabilities:["beat.put"] 的 inputs[0].short，完整示例见 capabilities:["script"] 的 historyExample。' +
+  'beat.put 用 steps 或 history.kind=scene 交付一场，包含场头、在场者、初态、连续动作、原话与反应、收场。同场多步。环境只写场地或天气，声音只写非语言声响。动作和对白都要写清 actor。' +
   'advance 核对后果。按人物所知、动机和机会推进场外线，交汇列齐 threads，无依据可只写明线。' +
   'validated 后按回执复核。仅普通大纲用 history.kind=note。自动推进的场外线也要完整现场。普通作品用 work.plan 按视角选 picks，再用 work.write。独立跟随卷仅按 validation.follow 用 writeView。'
 

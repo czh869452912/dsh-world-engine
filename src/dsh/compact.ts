@@ -9,7 +9,7 @@ import { recoverTask, taskCheck, taskDirectory, proposalCheck } from '../applica
 import { goalRounds, hostGoal, type GoalPolicy } from './goal.js'
 import { rebaseDraft, revertRevision } from '../application/revisions.js'
 import { checkScriptInput, draftObjective, normalizeRecords, relationReview, scriptGuide } from './authoring.js'
-import { capabilityDetails, hasExample } from './inputGuide.js'
+import { capabilityDetails } from './inputGuide.js'
 import { ToolGuide } from './toolGuide.js'
 import { mainPageId, scriptPage, unitById, scriptIndex } from '../project/script.js'
 import { removalModes, unitRemoval } from '../project/unitRemoval.js'
@@ -82,18 +82,28 @@ function editError(
   error: unknown,
   draft: string | undefined,
   operations: Record<string, unknown>[],
-  changes: Record<string, unknown>[]
+  changes: Record<string, unknown>[],
+  checks: Record<string, unknown>[] | undefined,
+  registry: Library['registry']
 ) {
   const paths: string[] = []
   let help: string | undefined
   let reason = error instanceof Error ? error.message : String(error)
   let rejectedRelation = false
-  if (error instanceof z.ZodError) {
-    const position = error.issues.find((issue) => issue.path[0] === 'operations')?.path[1]
-    const op = typeof position === 'number' && operations?.[position]?.op
+  if (error instanceof WorkReferenceError) {
+    help = error.field.startsWith('uses.') ? 'work.write' : 'work.plan'
+  } else if (error instanceof z.ZodError) {
+    const [area, position] = error.issues[0]?.path ?? []
+    const op = area === 'operations' && typeof position === 'number' && operations[position]?.op
+    const kind = area === 'checks' && typeof position === 'number' && checks?.[position]?.kind
     rejectedRelation = op === 'relation.put' || op === 'relation.batch'
-    const key = hasExample(op) ? op : undefined
-    help = key
+    if (
+      typeof op === 'string' &&
+      registry.domains.some((d) => (op === 'remove' ? d.removals : Object.hasOwn(d.commands ?? {}, op)))
+    )
+      help = op
+    if (typeof kind === 'string' && registry.domains.some((d) => Object.hasOwn(d.checks ?? {}, kind)))
+      help = kind
     reason =
       error.issues
         .slice(0, 4)
@@ -116,7 +126,9 @@ function editError(
               if (fields[2] === 'attempt' && !raw.attempt) fields.splice(2, 1)
               if (fields[2] === 'steps' && typeof fields[3] === 'number' && fields[4] === 'text') {
                 const step = raw.steps[fields[3]]
-                const name = ['say', 'action', 'sound', 'environment'].find((k) => step && Object.hasOwn(step,k))
+                const name = ['say', 'action', 'sound', 'environment'].find(
+                  (k) => step && Object.hasOwn(step, k)
+                )
                 if (name) fields[4] = name
               }
             }
@@ -126,8 +138,8 @@ function editError(
           return path + ' ' + issue.message
         })
         .join(' / ') +
-      (key
-        ? '。用 world_read({capabilities:[' + JSON.stringify(key) + ']}) 查 inputs 中的必填字段和示例。'
+      (help
+        ? '。用 world_read({capabilities:[' + JSON.stringify(help) + ']}) 查必填字段和示例。'
         : '。操作格式见 world_read({capabilities:[]}) 及对应领域。')
   }
   const hints: string[] = []
@@ -135,7 +147,7 @@ function editError(
     hints.push(
       '用 world_read({capabilities:["script"]}) 的 historyExample 核对字段。place:"location:gate"，cast:[{ref:"character:lan",role:"取件人"}]，pov:"lan"。先核对登记 ID。'
     )
-  if (/步骤|片段|前置披露|\.uses\b/.test(reason))
+  if (!(error instanceof WorkReferenceError) && /步骤|片段|前置披露|\.uses\b/.test(reason))
     hints.push(
       '用 world_read({script:true,beat,step,draft}) 核对原步骤和版本。编排重选用 work.plan，成稿检查 uses 的 pick、row 和 quote。'
     )
@@ -182,12 +194,13 @@ function editError(
       hints.join('') +
       '\n' +
       JSON.stringify({
-        code: error instanceof z.ZodError || error instanceof WorkReferenceError ? 'invalid_input' : 'edit_rejected',
+        code:
+          error instanceof z.ZodError || error instanceof WorkReferenceError ? 'invalid_input' : 'edit_rejected',
         path: error instanceof WorkReferenceError ? error.field : paths[0],
         ...(error instanceof WorkReferenceError && { target: error.target, candidates: error.candidates }),
         saved: false,
         retry: 'after-correction',
-        read: draft ? { draft } : { capabilities: help ? [help] : [] }
+        read: help ? { capabilities: [help] } : draft ? { draft } : { capabilities: [] }
       })
   )
 }
@@ -1120,10 +1133,11 @@ export function registerCompact(
         if (paths !== undefined) {
           if (related) throw Error('paths 与 related 请分开试演')
           if (assumptions !== undefined) throw Error('paths 与 assumptions 请分开试演')
-          const candidates = paths.map((path) => {
+          const candidates = paths.map((path, i) => {
             if (path.changes === undefined) return path
             const changes = z.array(z.record(z.unknown())).max(50).parse(path.changes)
-            return { ...path, changes: normalizeRecords(expandScenes(changes, v.project), v.project, db.registry) }
+            const expanded = expandScenes(changes, v.project, 'paths[' + i + '].changes')
+            return { ...path, changes: normalizeRecords(expanded, v.project, db.registry) }
           })
           const request = current(book, s.base).request
           const session = exec.agent?.session.id
@@ -1198,10 +1212,11 @@ export function registerCompact(
             })
           })
         }
+        const expanded = expandScenes(assumptions ?? [], v.project, 'assumptions')
         const ops = z
           .array(db.registry.parser('op'))
           .max(50)
-          .parse(normalizeRecords(expandScenes(assumptions ?? [], v.project), v.project, db.registry))
+          .parse(normalizeRecords(expanded, v.project, db.registry))
         if (ops.some((o) => o.op === 'advance')) throw Error('请用 until 设置试演范围')
         const test = (list: typeof ops) =>
           applyBatch({ ...v.project, horizon: until }, list, 'simulation', db.registry)
@@ -1628,7 +1643,7 @@ export function registerCompact(
                     read: { task }
                   })
               )
-            throw editError(error, draft, operations, changes)
+            throw editError(error, draft, operations, changes, criteria, db.registry)
           }
           if (exec.agent)
             db.record(book, exec.agent.session.id, exec.name, exec.callId, undefined, report.base)
