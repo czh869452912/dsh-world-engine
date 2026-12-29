@@ -11,6 +11,8 @@ import {
   atlasButton,
   button,
   buttons,
+  shortcuts,
+  routes,
   caption,
   field,
   form,
@@ -124,14 +126,16 @@ function versionPage(s: Screen, page: Extract<Page, { kind: 'version' }>, v: Vie
         v.project.passages.length +
         ' 段手稿'
     ),
-    buttons(
+    routes(
+      s,
+      'history',
+      '回看与对照',
       button('回看时刻', s.goto({ kind: 'observe', source })),
-      button('对照版本', s.goto({ kind: 'compare', source }))
+      button('对照版本', s.goto({ kind: 'compare', source })),
+      button('本版图谱', s.goto({ kind: 'atlas', origin: { version: source } }))
     ),
-    buttons(
-      button('本版图谱', s.goto({ kind: 'atlas', origin: { version: source } })),
-      atlasButton(s, '关系快照', { origin: { version: source } })
-    ),
+    s.features.includes('canvas') &&
+      shortcuts(s, atlasButton(s, '关系快照', { origin: { version: source } })),
     list([
       ...(v.base > 0 || s.db.startingPoint(v.book)
         ? [
@@ -248,11 +252,14 @@ function observePage(s: Screen, page: Extract<Page, { kind: 'observe' }>, v: Vie
       s,
       '回看时刻',
       caption(version(v) + '　选择视角后可限定时刻和已读进度。'),
-      buttons(
+      routes(
+        s,
+        'perspective',
+        '回看视角',
         button('读者回看', s.goto({ ...page, mode: 'reader' })),
-        button('人物所知', s.goto({ ...page, mode: 'character' }))
+        button('人物所知', s.goto({ ...page, mode: 'character' })),
+        !work && button('作者全景', s.goto({ ...page, mode: 'author' }))
       ),
-      !work && buttons(button('作者全景', s.goto({ ...page, mode: 'author' }))),
       !!extra.length && heading('选择回看的作品'),
       !!extra.length &&
         list([
@@ -358,7 +365,13 @@ function observePage(s: Screen, page: Extract<Page, { kind: 'observe' }>, v: Vie
     modeNames[mode],
     caption(info),
     maxTime > 0 &&
-      buttons(at > 0 && button('上一刻', time(at - 1)), at < maxTime && button('下一刻', time(at + 1))),
+      routes(
+        s,
+        'clock',
+        '切换时刻',
+        at > 0 && button('上一刻', time(at - 1)),
+        at < maxTime && button('下一刻', time(at + 1))
+      ),
     ...pages(
       s,
       page,

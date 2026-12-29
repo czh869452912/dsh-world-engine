@@ -16,6 +16,7 @@ import { reference } from './reader.js'
 import {
   button,
   buttons,
+  routes,
   caption,
   field,
   form,
@@ -117,7 +118,10 @@ export function dossierView(s: Screen, p: Extract<Page, { kind: 'dossier' }>) {
           ' / ' +
           fieldLimit
       ),
-      buttons(
+      routes(
+        s,
+        'fields',
+        '档案字段',
         button('修改别名', s.goto({ kind: 'dossier', step: 'aliases', ref })),
         Object.keys(profile).length < fieldLimit && button('新增字段', pick())
       ),

@@ -8,8 +8,12 @@ type Handler = (
   next: () => Promise<void>
 ) => Promise<void>
 type Transport = { on(event: 'webserver/request', handler: Handler, options: { prepend: true }): unknown }
-const root = '/dsh-go/v1/canvas/@czh869452912/dsh-world-engine/world-atlas/'
-const assets = new Set(['index.html', 'atlas.js', 'atlas.css'].map((name) => root + name))
+const root = '/dsh-go/v1/canvas/@czh869452912/dsh-world-engine/'
+const assets = new Set(
+  ['atlas', 'desk'].flatMap((id) =>
+    ['index.html', id + '.js', id + '.css'].map((name) => root + 'world-' + id + '/' + name)
+  )
+)
 
 // Go 2.3.3 caches the raw HTTP bytes for each canvas file, then serves
 // them to WebView without the transport encoding. Preserve those bytes

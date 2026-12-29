@@ -7,6 +7,7 @@ import { current, proposeEdits } from './proposals.js'
 import {
   button,
   buttons,
+  routes,
   caption,
   field,
   form,
@@ -189,7 +190,10 @@ export function relationsView(s: Screen, p: Extract<Page, { kind: 'relations' }>
           ? pair.current.map((r) => link(r) + '　' + title(r)).join('\n')
           : '目前无生效关系。'
       ),
-      buttons(
+      routes(
+        s,
+        'relation',
+        '关系工具',
         button('对方档案', s.goto({ kind: 'people', ref: to })),
         at === head.through &&
           registered.has(from) &&

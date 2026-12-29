@@ -12,6 +12,7 @@ import {
   atlasButton,
   button,
   buttons,
+  shortcuts,
   caption,
   field,
   form,
@@ -21,6 +22,8 @@ import {
   pages,
   prose,
   row,
+  routes,
+  disclosure,
   type Desk,
   type Page,
   type Screen
@@ -107,8 +110,12 @@ export function differences(before: View, after: View) {
   const locks = changedLocks(before.project, after.project)
   for (const c of changes(before.project.claims ?? [], after.project.claims ?? [])) {
     const item = (c.after ?? c.before)!
-    add('陈述 · ' + claimLabels[item.status], item.text.slice(0, 80),
-      c.before && JSON.stringify(c.before, null, 2), c.after ? JSON.stringify(c.after, null, 2) : '移除此陈述')
+    add(
+      '陈述 · ' + claimLabels[item.status],
+      item.text.slice(0, 80),
+      c.before && JSON.stringify(c.before, null, 2),
+      c.after ? JSON.stringify(c.after, null, 2) : '移除此陈述'
+    )
   }
   for (const old of changedGates(before.project, after.project)) {
     const next = after.project.gates?.find((x) => x.id === old.id)
@@ -236,13 +243,24 @@ export function review(s: Screen, page: ReviewPage) {
             : '本稿将从待审列表移除，正史保持不变。',
         approve ? 'warn' : 'info'
       ),
-      locked && !!locks.length && note('将变更 ' + locks.length + ' 项已锁定锚点。请先核对变更明细。', 'warn'),
+      locked &&
+        !!locks.length &&
+        note('将变更 ' + locks.length + ' 项已锁定锚点。请先核对变更明细。', 'warn'),
       locked && !!gates.length && note('将变更长期规则　' + gates.map((g) => g.title).join('、'), 'warn'),
       form(
         s.action({ op: 'decide', request, verdict, ...(verdict === 'revise' && { revision }) }),
         title,
         field(s.path('note'), '审阅意见（可选）', 800),
-        ...(locked ? [field(s.path('locks'), gates.length ? '输入“确认变更条件”以授权' : '输入“确认变更锚点”以授权', 12, true)] : [])
+        ...(locked
+          ? [
+              field(
+                s.path('locks'),
+                gates.length ? '输入“确认变更条件”以授权' : '输入“确认变更锚点”以授权',
+                12,
+                true
+              )
+            ]
+          : [])
       )
     )
   }
@@ -289,21 +307,42 @@ export function review(s: Screen, page: ReviewPage) {
       '没有可列出的摘要。可点「逐项对照」核对具体字段与顺序。',
       5
     ),
-    buttons(
+    routes(
+      s,
+      'review',
+      '核对稿件',
       button('逐项对照', s.goto({ ...page, path: [], offset: 0, part: 0 })),
-      button('剧情演进', s.goto({ kind: 'movement', origin: { source: { request } } }))
+      button('剧情演进', s.goto({ kind: 'movement', origin: { source: { request } } })),
+      !!readable &&
+        button(
+          s.navigation === 'chips' ? '通读' : s.bindRoutes ? '通读本稿' : '通读待审稿',
+          s.goto({ kind: 'reader', source: { request } })
+        )
     ),
-    buttons(
-      button('待审稿图谱', s.goto({ kind: 'atlas', origin: { source: { request } } })),
-      atlasButton(s, '关系图谱', { origin: { source: { request } } })
-    ),
-    !!item.project.assets.length &&
-      buttons(button('查看书稿素材', s.goto({ kind: 'media', step: 'list', request }))),
-    (!!readable || canApprove) &&
-      buttons(
-        !!readable && button('通读待审稿', s.goto({ kind: 'reader', source: { request } })),
-        canApprove && button('采纳本稿', confirm('approve'))
+    disclosure(
+      s,
+      item.project.assets.length ? '图谱与书稿素材' : '查看图谱',
+      shortcuts(
+        s,
+        button('待审稿图谱', s.goto({ kind: 'atlas', origin: { source: { request } } })),
+        atlasButton(s, '关系图谱', { origin: { source: { request } } })
       ),
-    buttons(button('退回', confirm('reject')), canRevise && button('退回并修订', confirm('revise')))
+      !!item.project.assets.length &&
+        shortcuts(s, button('查看书稿素材', s.goto({ kind: 'media', step: 'list', request }), 'gallery'))
+    ),
+    s.navigation === 'chips' && (canApprove || canRevise)
+      ? routes(
+          s,
+          'decision',
+          '审阅决定 · 下一步确认',
+          canApprove && button('采纳本稿', confirm('approve')),
+          button('退回', confirm('reject')),
+          canRevise && button('退回并修订', confirm('revise'))
+        )
+      : buttons(
+          canApprove && button('采纳本稿', confirm('approve'), 'check'),
+          button('退回', confirm('reject'), 'reply')
+        ),
+    s.navigation !== 'chips' && canRevise && buttons(button('退回并修订', confirm('revise'), 'edit'))
   )
 }

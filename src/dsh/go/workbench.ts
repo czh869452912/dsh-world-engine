@@ -45,6 +45,8 @@ import {
   panelTitle,
   pages,
   row,
+  routes,
+  shortcuts,
   stack,
   type Desk,
   type Page,
@@ -68,14 +70,21 @@ const samples: [Sample, string, string][] = [
 function welcome(s: Screen) {
   return stack(
     '世界创作',
-    panelTitle('从哪里开始？'),
-    caption('也可以直接在对话里说出故事构想，首稿会先交给你审阅。'),
-    buttons(
-      button('选择已有作品', s.goto({ kind: 'shelf' }), 'book'),
-      button('新建世界', s.goto({ kind: 'create', sample: false }), 'add')
+    !s.bindRoutes && panelTitle('从哪里开始？'),
+    routes(
+      s,
+      'start',
+      '打开作品',
+      button(s.bindRoutes ? '已有作品' : '选择已有作品', s.goto({ kind: 'shelf' }), 'book'),
+      button(
+        s.navigation === 'chips' ? '新建' : '新建世界',
+        s.goto({ kind: 'create', sample: false }),
+        'add'
+      ),
+      (s.features.includes('files') || !!s.folder) &&
+        button('导入工程', s.goto({ kind: 'files', step: 'import' }))
     ),
-    (s.features.includes('files') || !!s.folder) &&
-      buttons(button('导入工程', s.goto({ kind: 'files', step: 'import' }))),
+    caption('也可在对话里说出构想，首稿由你审阅。'),
     heading('从示例试写'),
     list(
       samples
@@ -115,7 +124,9 @@ function library(s: Screen, page: Page) {
       String(entry.world),
       caption(String(entry.branch) + ' · v' + page.revision),
       note('这个会话将绑定到所选作品。可在作品内切换世界线，换书需另开会话。'),
-      buttons(button('确认绑定', s.action({ op: 'bind', target: page.target, revision: page.revision })))
+      buttons(
+        button('确认绑定', s.action({ op: 'bind', target: page.target, revision: page.revision }), 'check')
+      )
     )
   }
   return frame(
@@ -128,7 +139,7 @@ function library(s: Screen, page: Page) {
       (e) =>
         row(
           String(e.world),
-          String(e.branch) + ' · ' + e.label,
+          e.branch === e.label ? String(e.branch) : String(e.branch) + ' · ' + e.label,
           s.goto({ kind: 'bind', target: String(e.book), revision: Number(e.base) + 1 }),
           'book',
           'v' + (Number(e.base) + 1)
@@ -183,7 +194,8 @@ function lines(s: Screen, page: Page) {
     s,
     '世界线与版本',
     s.base > 0 &&
-      buttons(
+      shortcuts(
+        s,
         button('规划推演', s.goto({ kind: 'sketch', nodes: [] }), 'plan'),
         atlasButton(s, '版本谱系', { lineage: true })
       ),
@@ -208,16 +220,15 @@ function lines(s: Screen, page: Page) {
 function compose(s: Screen) {
   const node = s.db.nodeFocus(s.book, s.session)
   const prompts = [
-    ['续写剧情', '沿着当前冲突继续写世界剧本，让人物的行动带来新的后果。'],
-    ['完善设定', '先核对已有档案，再按我的补充完善设定，不推进故事时间。'],
-    ['写成手稿', '从已发生的剧本场次续写手稿，保留原文和事件，先核对视角与人物所知。'],
-    ['梳理暗线', '只讨论。列出正在推进的故事线、各方已知的消息与尚未兑现的伏笔。']
+    ['续写剧情', '推进冲突与后果', '沿着当前冲突继续写世界剧本，让人物的行动带来新的后果。'],
+    ['完善设定', '核对档案，不推进时间', '先核对已有档案，再按我的补充完善设定，不推进故事时间。'],
+    ['写成手稿', '沿用剧本与人物视角', '从已发生的剧本场次续写手稿，保留原文和事件，先核对视角与人物所知。'],
+    ['梳理暗线', '只讨论线索与伏笔', '只讨论。列出正在推进的故事线、各方已知的消息与尚未兑现的伏笔。']
   ]
   const draft = s.draft
   return frame(
     s,
     '继续创作',
-    caption('点选后会填入对话输入框，可补充要求再发送。'),
     !!node &&
       node.base === s.base &&
       list([
@@ -229,16 +240,20 @@ function compose(s: Screen) {
           '查看'
         )
       ]),
-    buttons(
+    routes(
+      s,
+      'compose',
+      '写作选项',
       !!s.base && button('续写范围', s.goto({ kind: 'continue' })),
       button('创作设置', s.goto({ kind: 'settings', step: 'overview' }))
     ),
     !!draft &&
       (!draft.proposal || draft.status === 'rejected') &&
       buttons(button('继续修订草稿', s.action({ op: 'resume', task: draft.task, step: draft.step }))),
+    caption('点选后填入对话，可修改后再发送。'),
     list(
-      prompts.map(([title, text]) =>
-        row(title, text, reference(s, {}, text + ' 请先用 world_read 核对当前作品和版本。'), 'write')
+      prompts.map(([title, hint, text]) =>
+        row(title, hint, reference(s, {}, text + ' 请先用 world_read 核对当前作品和版本。'), 'write')
       )
     )
   )
@@ -363,10 +378,18 @@ export function workbench(s: Screen, page: Page) {
   }
   const first = s.pending[0]
   const draft = s.draft
+  const version = s.branch + ' · ' + (s.base ? '正史 v' + s.base : '首稿尚未采纳')
+  const atlas = s.base > 0 && atlasButton(s, '关系图谱', { layer: 'relations' })
   return stack(
     s.title,
-    panelTitle(s.title),
-    caption(s.branch + '　' + (s.base ? '正史 v' + s.base : '首稿尚未采纳')),
+    s.expand
+      ? {
+          type: 'stack',
+          style: { card: 'tinted', padding: 'S' },
+          children: [list([row(s.title, '全屏创作台', s.expand, 'panel', '打开')])]
+        }
+      : panelTitle(s.title),
+    !s.bindRoutes && caption(version),
     draft?.status === 'rejected' &&
       list([
         row(
@@ -381,10 +404,11 @@ export function workbench(s: Screen, page: Page) {
       list([
         row(
           first.label,
-          s.pending.length + ' 份待审 · 本会话',
+          s.navigation === 'chips'
+            ? '去审阅 · 本会话 ' + s.pending.length + ' 份'
+            : s.pending.length + ' 份待审 · 本会话',
           s.goto(s.pending.length === 1 ? { kind: 'review', request: first.request } : { kind: 'queue' }),
-          'pending',
-          '去审阅'
+          s.navigation === 'chips' ? 'diff' : 'pending'
         )
       ]),
     !!draft &&
@@ -398,14 +422,15 @@ export function workbench(s: Screen, page: Page) {
           '预览'
         )
       ]),
-    buttons(
+    routes(
+      s,
+      'quick',
+      version,
       button('继续创作', s.goto({ kind: 'compose' }), 'write'),
-      button('阅读作品', s.goto({ kind: 'reader' }), 'book')
+      button('阅读作品', s.goto({ kind: 'reader' }), 'book'),
+      button(s.navigation === 'chips' ? '索引' : '功能索引', s.goto({ kind: 'directory' }), 'search')
     ),
-    buttons(
-      button('功能索引', s.goto({ kind: 'directory' }), 'search'),
-      s.base > 0 && atlasButton(s, '关系图谱', { layer: 'relations' })
-    ),
+    atlas && list([row(atlas.label, undefined, atlas.action, atlas.icon, '画布')]),
     ...homeSections(s)
   )
 }

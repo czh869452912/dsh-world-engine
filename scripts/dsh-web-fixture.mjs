@@ -168,6 +168,7 @@ export function compactBundle() {
     'dist/sample',
     'dist/services',
     'dist/go-atlas',
+    'dist/go-desk',
     'locale',
     'docs/overview/images/icon.png',
     'src/engine/media.ts'

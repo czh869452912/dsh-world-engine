@@ -16,6 +16,7 @@ import {
   pages,
   prose,
   row,
+  routes,
   type Flow,
   textSlice,
   type Page,
@@ -127,7 +128,10 @@ export function manuscriptView(s: Screen, p: Extract<Page, { kind: 'manuscript' 
       s,
       chapter.title,
       caption(chapter.items.length + ' 段 · ' + chapter.characters + ' 字'),
-      buttons(
+      routes(
+        s,
+        'chapter',
+        '本章',
         button('从本章开头读', open(chapter.start)),
         button('整理章节', s.goto({ kind: 'manuscript', step: 'change', start: chapter.start }))
       ),
@@ -210,7 +214,10 @@ export function manuscriptView(s: Screen, p: Extract<Page, { kind: 'manuscript' 
       field(s.path('text'), '正文', 760, true, '写下这一段', part)
     ),
     v &&
-      buttons(
+      routes(
+        s,
+        'passage',
+        '段落工具',
         button('指定选段', s.goto({ kind: 'manuscript', step: 'pin', passage: v.id })),
         button('追加正文', append())
       )

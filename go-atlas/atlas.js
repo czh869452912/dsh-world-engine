@@ -8,6 +8,7 @@ import { preserveTop, verticalList } from './vertical.js'
 
 const $ = (id) => document.getElementById(id)
 const host = window.dshCanvas
+const embedded = document.getElementById('deskMap')
 const sources = {
   canon: '正史',
   draft: '在写草稿',
@@ -30,7 +31,7 @@ function subsetTitle(id) {
 }
 const table = () => !depth && (display === 'overview' || display === 'matrix')
 const onDial = () => model.events && !depth && display !== 'graph'
-preserveTop()
+if (!embedded) preserveTop()
 verticalList($('menu'), $('menuScroll'), '菜单')
 verticalList($('detail'), $('detailScroll'), '详情')
 const stage = makeStage($, visit)
@@ -646,12 +647,36 @@ $('searchToggle').onclick = () => {
   pause()
   search($('searchbar').hidden)
 }
-$('searchbar').onsubmit = (e) => {
-  e.preventDefault()
+$('search').onclick = () => {
   search(false)
   send('search', { query: $('term').value })
 }
-if (!host) $('empty').textContent = '请在 DSH Go 的世界创作会话中打开图谱。'
+$('term').onkeydown = (e) => {
+  if (e.key === 'Enter' && !e.isComposing) {
+    e.preventDefault()
+    $('search').click()
+  }
+}
+
+// The full desk and the standalone atlas use the same controls, projection
+// and renderer. Only the page owning the canvas subscribes to host frames.
+export function embeddedAtlas(data, quiet = false) {
+  stage.quiet(quiet || !data)
+  if (!data) {
+    play(false)
+    $('menu').close()
+    enlarge(false)
+    show({ data: {} })
+    return
+  }
+  appearance(root.dataset.mode === 'night')
+  show({data})
+}
+export function quietAtlas(hidden) {
+  stage.quiet(hidden)
+}
+if (embedded) stage.quiet(true)
+else if (!host) $('empty').textContent = '请在 DSH Go 的世界创作会话中打开图谱。'
 else {
   host.onQuiet(({ hidden }) => {
     stage.quiet(hidden)

@@ -1,4 +1,4 @@
-import { clamp, svg, layoutMap, renderMap } from './diagram.js'
+import { clamp, svg, layoutMap, renderMap, repeatsTap } from './diagram.js'
 import { paintConstellation } from './stars.js'
 import { observation, renderObservation } from './observatory.js'
 import { lineage, renderLineage } from './lineage.js'
@@ -253,7 +253,7 @@ export function makeStage($, visit) {
     if (e.type !== 'pointerup' || distance(origin, point(e)) > 8) dragged = true
     if (pointers.size === 1) last = pointers.values().next().value
     if (!pointers.size && !dragged && e.type === 'pointerup') {
-      recent = { hit, time: e.timeStamp }
+      recent = { hit, time: e.timeStamp, ...point(e) }
       visit(hit)
     }
   }
@@ -264,14 +264,7 @@ export function makeStage($, visit) {
     // Android accessibility can synthesize a zero-count click after a
     // pointer tap. Keep stand-alone accessible clicks, never double-open.
     const item = target(e)
-    if (e.detail !== 0 || !item) return
-    if (
-      recent?.hit &&
-      e.timeStamp - recent.time < 350 &&
-      recent.hit.node === item.node &&
-      recent.hit.wire === item.wire
-    )
-      return
+    if (e.detail !== 0 || !item || repeatsTap(recent, item, e)) return
     visit(item)
   })
   chart.addEventListener('keydown', (e) => {

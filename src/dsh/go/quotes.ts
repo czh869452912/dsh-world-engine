@@ -9,6 +9,7 @@ import { describe } from './fields.js'
 import {
   button,
   buttons,
+  routes,
   caption,
   field,
   form,
@@ -79,7 +80,10 @@ export function quotesView(s: Screen, p: Extract<Page, { kind: 'quotes' }>) {
       !matching && note('原段落已修改。请重新核对已披露的消息和失效引文。', 'warn'),
       !!expired.length &&
         buttons(button('待重新定位 ' + expired.length + ' 条', s.goto({ kind: 'quotes', step: 'expired' }))),
-      buttons(
+      routes(
+        s,
+        'quotes',
+        '引文与披露',
         !!facets.length && button('添加引文', s.goto({ kind: 'quotes', step: 'picks' })),
         !!reports.length &&
           button('消息披露 ' + disclosed.length, s.goto({ kind: 'quotes', step: 'reports' }))

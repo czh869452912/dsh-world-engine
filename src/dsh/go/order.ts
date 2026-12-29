@@ -7,6 +7,7 @@ import type { Scene } from './studio.js'
 import {
   button,
   buttons,
+  routes,
   caption,
   frame,
   list,
@@ -79,7 +80,10 @@ export function orderView(s: Screen, p: Extract<Page, { kind: 'order' }>) {
           .join('\n\n')
       ),
       !!item.reason && note(item.reason, 'warn'),
-      buttons(
+      routes(
+        s,
+        'source',
+        '定位原稿',
         button('定位正文', s.goto({ kind: 'reader', section: 'main', item: i })),
         !!unit && button('核对场次', s.goto({ kind: 'studio', step: 'scene', work: 'main', unit }))
       ),

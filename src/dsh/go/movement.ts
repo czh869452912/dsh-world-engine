@@ -3,6 +3,9 @@ import { atlasSnapshot, type AtlasPage } from './atlas.js'
 import {
   button,
   buttons,
+  routes,
+  disclosure,
+  clip,
   caption,
   field,
   form,
@@ -121,12 +124,23 @@ export function movementView(s: Screen, p: MovementPage) {
       '剧情演进',
       info,
       !!previous && buttons(button(prior ? '对照原正史' : '对照上一步', go({ prior: !prior }))),
-      buttons(button('全部变化', go({ filter: 'all' })), button('正文变动', go({ filter: 'prose' }))),
-      buttons(button('场内', go({ filter: 'on' })), button('场外', go({ filter: 'off' }))),
-      form(
-        s.action({ op: 'movement', scope }),
-        '筛选演进',
-        field(s.path('query'), '事件、人物、故事线或时刻', 60, false, '例如 林岚、T3', query)
+      routes(
+        s,
+        'filter',
+        '查看范围',
+        button('全部变化', go({ filter: 'all' })),
+        button('正文变动', go({ filter: 'prose' })),
+        button('场内', go({ filter: 'on' })),
+        button('场外', go({ filter: 'off' }))
+      ),
+      disclosure(
+        s,
+        query ? '搜索 · ' + clip(query, 12) : '搜索剧情',
+        form(
+          s.action({ op: 'movement', scope }),
+          '筛选演进',
+          field(s.path('query'), '事件、人物、故事线或时刻', 60, false, '例如 林岚、T3', query)
+        )
       ),
       !!query && buttons(button('清除搜索', go({ query: undefined }))),
       heading(filters[filter] + ' · ' + visible.length + ' / ' + moments.length),
@@ -203,12 +217,18 @@ export function movementView(s: Screen, p: MovementPage) {
       [a && '对照稿\n' + description(a), b && '本稿\n' + description(b)].filter(Boolean).join('\n\n')
     ),
     (!!b || (!!old && !!a)) &&
-      buttons(
+      routes(
+        s,
+        'snapshots',
+        '事件图谱',
         !!old && !!a && button('对照稿图谱', chart(old, a.at)),
         !!b && button('本稿图谱', chart(origin, b.at))
       ),
     visible.length > 1 &&
-      buttons(
+      routes(
+        s,
+        'change',
+        '切换变更',
         i > 0 && button('上一处', go({ event: visible[i - 1].id })),
         i + 1 < visible.length && button('下一处', go({ event: visible[i + 1].id }))
       ),

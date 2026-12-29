@@ -5,6 +5,7 @@ import { differences, reviewRecord } from './review.js'
 import {
   button,
   buttons,
+  routes,
   caption,
   frame,
   heading,
@@ -52,7 +53,10 @@ export function journalView(s: Screen, p: Extract<Page, { kind: 'journal' }>) {
       history ? '草稿步骤' : '创作记录',
       caption(s.branch + ' · 仅本会话 · ' + tasks.length + (history ? ' 个步骤' : ' 项任务')),
       !history &&
-        buttons(
+        routes(
+          s,
+          'logs',
+          '更多记录',
           button('送审记录', s.goto({ kind: 'journal', step: 'entries' })),
           button('操作记录', s.goto({ kind: 'overview', step: 'trace' }))
         ),
@@ -105,6 +109,7 @@ export function journalView(s: Screen, p: Extract<Page, { kind: 'journal' }>) {
   const detail = p.detail !== undefined ? diff.rows[p.detail] : undefined
   const desc = task ? '第 ' + task.step + ' 步 · ' + status(s, task) : labels[entry!.status]
   if (detail) return frame(s, detail.title, caption(desc + ' · ' + detail.kind), ...prose(s, p, detail.text))
+  const summary = (p.prior ? '与上一步对照' : '与原正史对照') + ' · ' + diff.rows.length + ' 项'
   const feedback = request && db.feedback(request)
   const notes = request && reviewRecord(s, request)
   const current = task && task.step === task.latest && task.base === s.base
@@ -119,7 +124,10 @@ export function journalView(s: Screen, p: Extract<Page, { kind: 'journal' }>) {
     !!feedback && heading('审阅意见'),
     ...(feedback || notes ? prose(s, p, [feedback, notes].filter(Boolean).join('\n\n')) : []),
     (!!task || !!visible) &&
-      buttons(
+      routes(
+        s,
+        'task',
+        '回看稿件',
         !!task && button('全部步骤', steps(task.task)),
         !!visible && button('通读这份稿件', s.goto({ kind: 'reader', source, archive: true }))
       ),
@@ -135,8 +143,11 @@ export function journalView(s: Screen, p: Extract<Page, { kind: 'journal' }>) {
     !!current &&
       (!request || task.status === 'rejected') &&
       buttons(button('引用草稿修订', s.action({ op: 'resume', task: task.task, step: task.step }))),
-    heading((p.prior ? '与上一步对照' : '与原正史对照') + ' · ' + diff.rows.length + ' 项'),
-    buttons(
+    !s.bindRoutes && heading(summary),
+    routes(
+      s,
+      'compare',
+      summary,
       button('逐项对照', s.goto({ ...p, path: [], offset: 0, part: 0 })),
       button(
         '剧情演进',

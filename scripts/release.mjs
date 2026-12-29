@@ -65,6 +65,9 @@ for (const path of [
   'dist/go-atlas/index.html',
   'dist/go-atlas/atlas.css',
   'dist/go-atlas/atlas.js',
+  'dist/go-desk/index.html',
+  'dist/go-desk/desk.css',
+  'dist/go-desk/desk.js',
   'LICENSE',
   'locale/en.json',
   'locale/zh.json'

@@ -24,6 +24,7 @@ import { productionSource, productionStep, proposeProduction } from './proposals
 import {
   button,
   buttons,
+  routes,
   caption,
   chunks,
   field,
@@ -159,7 +160,10 @@ export function writeView(s: Screen, p: Extract<Page, { kind: 'write' }>) {
       ),
       note('未送审的修改暂存在当前会话，退出编辑会清除。'),
       !!unit.result && !approved && note('旧稿的依据或段落有过调整。请重新核对原文、消息和引文。', 'warn'),
-      buttons(
+      routes(
+        s,
+        'context',
+        '写稿依据',
         button('核对材料', s.goto({ kind: 'write', step: 'materials' })),
         !!reports.length &&
           button('读者消息 ' + edit.disclosed.length, s.goto({ kind: 'write', step: 'reports' })),
@@ -167,7 +171,10 @@ export function writeView(s: Screen, p: Extract<Page, { kind: 'write' }>) {
       ),
       film
         ? filmControl(s, work, edit)
-        : buttons(
+        : routes(
+            s,
+            'draft',
+            '本场内容',
             rows.length < 100 && button(comic ? '添加画格' : '添加段落', textLink(rows.length)),
             !!rows.length && button('整场预览', s.goto({ kind: 'write', step: 'preview' }))
           ),
@@ -238,7 +245,7 @@ export function writeView(s: Screen, p: Extract<Page, { kind: 'write' }>) {
       '整场预览',
       caption(work.title + ' · ' + (edit.chapter ?? unit.id)),
       ...prose(s, p, text),
-      buttons(done(), button('检查交稿', s.goto({ kind: 'write', step: 'check' })))
+      routes(s, 'check', '交稿前检查', done(), button('检查交稿', s.goto({ kind: 'write', step: 'check' })))
     )
   }
   if (p.step === 'check') {
@@ -313,7 +320,10 @@ export function writeView(s: Screen, p: Extract<Page, { kind: 'write' }>) {
     s,
     label,
     ...prose(s, p, quoteText(block)),
-    buttons(
+    routes(
+      s,
+      'text',
+      '内容编辑',
       button(comic ? '编辑画面' : '编辑段落', textLink(i)),
       button('末尾续写', textLink(i, 'text', true)),
       comic && button('编辑对白', textLink(i, 'caption'))

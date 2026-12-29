@@ -44,6 +44,7 @@
     "dist/sample",
     "dist/atlas.html",
     "dist/go-atlas",
+    "dist/go-desk",
     "src/engine/media.ts",
     "cordis.patch.yml",
     "locale",
@@ -110,6 +111,16 @@
           "placement": ["session.tab", "chat.panel"],
           "presentation": "page",
           "fallbackPanel": "world"
+        },
+        {
+          "id": "world-desk",
+          "title": { "zh": "全屏创作台", "en": "Writing desk" },
+          "icon": "panel",
+          "root": "dist/go-desk",
+          "entry": "index.html",
+          "placement": ["session.tab", "chat.panel"],
+          "presentation": "page",
+          "fallbackPanel": "world"
         }
       ],
       "composer.tools": [
@@ -131,7 +142,8 @@
         { "id": "world-dock", "title": { "zh": "世界创作", "en": "World Engine" }, "icon": "book", "collapsible": true, "defaultCollapsed": true }
       ],
       "panels": [
-        { "id": "world", "title": { "zh": "世界动态", "en": "World desk" }, "icon": "book", "placement": ["session.tab", "chat.panel"], "presentation": "sheet" }
+        { "id": "world", "title": { "zh": "世界动态", "en": "World desk" }, "icon": "book", "placement": ["session.tab", "chat.panel"], "presentation": "sheet" },
+        { "id": "world-detail", "title": { "zh": "创作详情", "en": "Writing details" }, "icon": "edit", "placement": ["plugin"], "presentation": "sheet" }
       ],
       "message.fences": [
         { "id": "world-receipt", "languages": ["world-review"], "label": { "zh": "送审记录", "en": "Review" }, "icon": "document" }
@@ -155,6 +167,7 @@
     "test:versions": "npm run build && node scripts/check-native.mjs --versions",
     "test:workspace": "npm run build && node scripts/check-native.mjs --workspace",
     "test:go": "npm run build && node scripts/check-go.mjs",
+    "test:go:desk": "npm run build && node scripts/check-go-desk.mjs",
     "test:go:atlas": "npm run build && node scripts/check-go-atlas.mjs",
     "test:pilot": "npm run build && node scripts/check-script-pilot.mjs",
     "verify": "npm run build && npm test",

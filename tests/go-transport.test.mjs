@@ -19,18 +19,23 @@ async function headers(url, method = 'GET', status = 200, cache = 'no-store') {
 }
 
 test('Go canvas protects only successful asset responses without discarding host cache policy', async () => {
-  for (const file of ['index.html', 'atlas.js', 'atlas.css']) {
-    assert.equal(await headers(root + file + '?v=3'), 'no-store, no-transform')
-    assert.equal(
-      await headers(root.replace('@', '%40') + file, 'HEAD', 200, 'private'),
-      'private, no-transform'
-    )
+  for (const id of ['atlas', 'desk']) {
+    const path = root.replace('world-atlas', 'world-' + id)
+    for (const file of ['index.html', id + '.js', id + '.css']) {
+      assert.equal(await headers(path + file + '?v=3'), 'no-store, no-transform')
+      assert.equal(
+        await headers(path.replace('@', '%40') + file, 'HEAD', 200, 'private'),
+        'private, no-transform'
+      )
+    }
   }
   assert.equal(await headers(root + 'atlas.js', 'GET', 200, 'private, no-transform'), 'private, no-transform')
 })
 
 test('Go canvas leaves other routes, malformed requests and admission failures alone', async () => {
   for (const url of [
+    root + 'desk.css',
+    root.replace('world-atlas', 'world-desk') + 'atlas.js',
     root + '_manifest',
     root + '%',
     root + 'atlas.js/extra',

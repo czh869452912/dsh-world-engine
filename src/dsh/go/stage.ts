@@ -7,6 +7,7 @@ import { current, productionStep, proposeProduction } from './proposals.js'
 import {
   button,
   buttons,
+  routes,
   caption,
   chunks,
   field,
@@ -211,7 +212,10 @@ export function stageView(s: Screen, p: Extract<Page, { kind: 'stage' }>) {
     return frame(
       s,
       '详细设置',
-      buttons(
+      routes(
+        s,
+        'scene',
+        '现场关联',
         button('来源', link('sources')),
         button('故事线', link('threads')),
         button('地点', link('place'))
@@ -336,7 +340,10 @@ export function stageView(s: Screen, p: Extract<Page, { kind: 'stage' }>) {
     return frame(
       s,
       '现场步骤',
-      buttons(
+      routes(
+        s,
+        'steps',
+        '步骤工具',
         buttonTo('添加步骤', { kind: 'stage', step: 'type', index: h.steps.length }),
         button('回到现场', s.goto(main))
       ),

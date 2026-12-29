@@ -36,6 +36,7 @@ import { proposeProject, impactAction } from './proposals.js'
 import { revisionText, workbench } from './workbench.js'
 
 export type { Effect } from './ui.js'
+type Canvas = Pick<AtlasFeed, 'enter'> & { readonly showingDesk?: boolean }
 
 export const stale: Effect = { toast: '页面已更新，请核对后重新操作', refresh: true }
 const inserted = (insert: string): Effect => ({ insert, toast: '已填入输入框，请核对后发送' })
@@ -50,13 +51,14 @@ export class Navigation {
   private page: Page = home
   private history: Page[] = []
   private tickets = new Map<string, Command>()
+  private destinations = new Map<string, Set<string>>()
   private form = ''
   private values: FormData = {}
   private version = ''
   private launch?: { target: AtlasPage; until: number }
   // Go keeps the opener busy until its route is dismissed. When a canvas
   // opens a sheet, that sheet can reposition the live canvas underneath it.
-  private underlay?: AtlasFeed
+  private underlay?: Canvas
 
   private control(cmd: Command) {
     if (cmd.op === 'previewImage') return 'preview-image'
@@ -72,6 +74,7 @@ export class Navigation {
     if (this.page.kind !== 'settings') this.editor = undefined
     this.selection.clear()
     this.tickets.clear()
+    this.destinations.clear()
     this.form = 'f' + randomUUID().slice(0, 8)
   }
 
@@ -84,7 +87,7 @@ export class Navigation {
     this.reset()
   }
 
-  private move(page: Page) {
+  move(page: Page) {
     if (page.kind === 'home') return this.open()
     const prior = this.page
     // Returning from a subform keeps one copy of the current edit, so the
@@ -157,16 +160,21 @@ export class Navigation {
     if (this.launch && Date.now() < this.launch.until && this.version === JSON.stringify([s.book, s.base]))
       return this.launch.target
   }
-  follow(s: Desk, page: Page, feed: AtlasFeed) {
+  follow(s: Desk, page: Page, feed: Canvas) {
     this.sync(s)
     this.underlay = feed
-    this.move(page)
+    // Each sheet launched from the desk starts a new detail flow. Back must
+    // never restore an approval left behind in a previously dismissed sheet.
+    if (feed.showingDesk !== undefined) this.open(page)
+    else this.move(page)
   }
   private onMap() {
     return ['atlas', 'movement', 'connections', 'home', 'version', 'lines', 'review'].includes(this.page.kind)
   }
-  detach(feed: AtlasFeed) {
+  detach(feed: Canvas) {
     if (this.underlay !== feed) return false
+    // Retire any hidden approval/edit form on exit.
+    if (this.underlay.showingDesk !== undefined) this.open()
     this.underlay = undefined
     return this.onMap()
   }
@@ -175,21 +183,47 @@ export class Navigation {
     return this.version === JSON.stringify([s.book, s.base]) ? this.values : {}
   }
 
-  render(s: Desk, features: readonly string[] = []) {
+  render(
+    s: Desk,
+    features: readonly string[] = [],
+    components: readonly string[] = [],
+    expand?: Screen['expand']
+  ) {
     this.sync(s)
     this.values = {}
     const current = new Map<string, Command>()
+    const destinations = new Map<string, Set<string>>()
     const existing = new Map(Array.from(this.tickets, ([id, cmd]) => [JSON.stringify(cmd), id]))
     const action: Screen['action'] = (command) => {
       const ticket = existing.get(JSON.stringify(command)) ?? randomUUID()
       current.set(ticket, command)
       return { id: this.control(command), args: { ticket } }
     }
+    const navigation = components.includes('chips')
+      ? 'chips'
+      : components.includes('segmented')
+        ? 'segmented'
+        : undefined
     const screen: Screen = {
       ...s,
       edits: this.edits,
       features,
-      atlasOpen: !!this.underlay && this.onMap(),
+      expand: this.underlay ? undefined : expand,
+      fold: components.includes('collapsible'),
+      navigation,
+      bindRoutes: navigation
+        ? (key, tickets) => {
+            const bind = this.path('nav_' + key)
+            if (destinations.has(bind)) throw Error('Duplicate navigation group')
+            for (const ticket of tickets) {
+              const cmd = current.get(ticket)
+              if (cmd?.op !== 'page' && cmd?.op !== 'back') throw Error('Expected a page destination')
+            }
+            destinations.set(bind, new Set(tickets))
+            return bind
+          }
+        : undefined,
+      atlasOpen: !!this.underlay && !this.underlay.showingDesk && this.onMap(),
       action,
       goto: (page) => action({ op: 'page', page }),
       path: this.path
@@ -199,8 +233,32 @@ export class Navigation {
         ? (this.editor ??= new SettingsEditor(s)).view(screen, this.page)
         : workbench(screen, this.page)
     this.values = takeDefaults(view)
+    this.destinations = destinations
     this.tickets = current
     return view
+  }
+
+  // Go debounces onChange and grants it no gesture. Never dispatch a write,
+  // a form submission or a host effect through this channel.
+  navigate(s: Desk, event: Record<string, unknown>): Effect {
+    this.sync(s)
+    const ticket = event.value
+    if (
+      typeof ticket !== 'string' ||
+      typeof event.bind !== 'string' ||
+      !this.destinations.get(event.bind)?.has(ticket)
+    )
+      return { refresh: true }
+    const cmd = this.tickets.get(ticket)
+    if (cmd?.op !== 'page' && cmd?.op !== 'back') return { refresh: true }
+    return this.invoke(s, { ticket })
+  }
+
+  // Only the host inspects the current destination. The canvas sees the
+  // same opaque links as the native panel and a separate set of tickets.
+  inspect(s: Desk, ticket?: unknown) {
+    this.sync(s)
+    return { page: this.page, command: typeof ticket === 'string' ? this.tickets.get(ticket) : undefined }
   }
 
   selected(s: Desk, value: Record<string, unknown>, read: (handle: string) => Uint8Array) {

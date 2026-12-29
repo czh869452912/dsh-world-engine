@@ -6,6 +6,8 @@ import { reference } from './reader.js'
 import {
   button,
   buttons,
+  shortcuts,
+  routes,
   caption,
   frame,
   heading,
@@ -76,7 +78,10 @@ function trace(s: Screen, p: Extract<Overview, { step: 'trace' }>) {
         )
       : note('暂无符合条件的记录。'),
     (offset > 0 || rows.length > 10) &&
-      buttons(
+      routes(
+        s,
+        'history',
+        '翻页',
         offset > 0 && button('上一页', s.goto({ ...p, offset: offset - 10 })),
         rows.length > 10 && button('下一页', s.goto({ ...p, offset: offset + 10 }))
       )
@@ -133,7 +138,10 @@ export function overviewView(s: Screen, p: Overview) {
         caption(panel.title + ' · ' + panel.source),
         ...prose(s, p, active.detail),
         (!!active.ref || !!link) &&
-          buttons(
+          routes(
+            s,
+            'about',
+            '相关资料',
             !!active.ref && button('查看资料', s.goto({ kind: 'atlas', layer: 'all', ref: active.ref })),
             !!link && button('查看事件', event(active.event!))
           )
@@ -186,8 +194,11 @@ export function overviewView(s: Screen, p: Overview) {
         row('信任变化', '从人物态度追溯消息来源', go('trust'), 'team', String(pulse.trust.length)),
         row('未回收伏笔', '按复核与回收顺序排列', go('clues'), 'bookmark', String(clues.length))
       ]),
-      heading('专题与诊断'),
-      buttons(
+      !s.bindRoutes && heading('专题与诊断'),
+      routes(
+        s,
+        'diagnostics',
+        '专题与诊断',
         button('世界专题', go('topics')),
         button('上下文', s.goto({ kind: 'overview', step: 'topic', id: 'context', source: 'workbench' })),
         button('操作记录', go('trace'))
@@ -278,7 +289,10 @@ export function overviewView(s: Screen, p: Overview) {
       s,
       actor(item.actor) + ' → ' + actor(item.person),
       caption('信任值　' + item.from + ' → ' + item.to),
-      buttons(button('人物所知', s.goto({ kind: 'lens', step: 'actor', actor: item.actor, at: through }))),
+      shortcuts(
+        s,
+        button('人物所知', s.goto({ kind: 'lens', step: 'actor', actor: item.actor, at: through }), 'history')
+      ),
       ...pages(
         s,
         p,
@@ -301,14 +315,16 @@ export function overviewView(s: Screen, p: Overview) {
         info,
         note(planned ? '该行动尚未发生，实际结果以推演为准。' : '行动尚在等待，请核对未满足的条件。'),
         ...prose(s, p, describe(planned ? target : { ...plannedAction, ...target }, labels)),
-        buttons(
+        shortcuts(
+          s,
           button(
             '引用到对话',
             reference(
               s,
               { refs: ['action:' + target.id] },
               '请核对这条行动的条件和时刻，尚未发生的行动不要当作结果。'
-            )
+            ),
+            'quote'
           )
         )
       )

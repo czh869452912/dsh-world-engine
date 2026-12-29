@@ -32,7 +32,7 @@
           </svg>
         </button>
       </header>
-      <form id="searchbar" hidden>
+      <div id="searchbar" role="search" hidden>
         <input
           id="term"
           type="search"
@@ -41,8 +41,8 @@
           aria-label="关键词"
           enterkeyhint="search"
         />
-        <button id="search" class="primary" type="submit">查找</button>
-      </form>
+        <button id="search" class="primary" type="button">查找</button>
+      </div>
       <nav aria-label="图层">
         <button data-layer="relations">关系</button>
         <button data-layer="groups">势力</button>

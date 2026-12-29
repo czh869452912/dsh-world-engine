@@ -20,6 +20,7 @@ import {
 } from './ui.js'
 import { desk } from './desk.js'
 import { AtlasFeed } from './atlas.js'
+import { DeskFeed } from './canvasDesk.js'
 import { protectCanvasBytes } from './transport.js'
 import { FormChannel } from './forms.js'
 import { mentions, type Mention } from './mentions.js'
@@ -30,7 +31,7 @@ type Scope = { sessionId?: string; backend?: string }
 type Action = (scope: Scope, event: { value?: Record<string, unknown> }) => Effect | [] | Promise<Effect>
 type Feed = (scope: Scope, emit: (data: object | null) => void) => () => void
 type Surface = {
-  view: (scope: Scope, caps?: { features?: string[] }) => Node | Promise<Node>
+  view: (scope: Scope, caps?: { features?: string[]; components?: string[] }) => Node | Promise<Node>
   data: Feed
   actions: Record<string, Action>
 }
@@ -48,6 +49,7 @@ type Bridge = {
 }
 
 const panel = 'world'
+const detail = 'world-detail'
 const dock = 'world-dock'
 const strip = 'world-status'
 const receipt = 'world-receipt'
@@ -70,7 +72,7 @@ function status(s: Desk) {
 function dockView(s: Desk) {
   return stack(
     '世界创作',
-    heading(status(s)),
+    caption(status(s)),
     buttons(
       button('创作台', { id: 'open', args: {} }, 'home'),
       !!s.book &&
@@ -125,21 +127,29 @@ export function registerGo(
   folder?: (id: string) => string | undefined
 ) {
   const states = new Map<string, Navigation>()
-  const inputs = new Map<FormChannel, Scope>()
+  // Go caches a panel by surface and session. Keep sheets above the desk
+  // independent from the launcher's back stack, fields and approval tickets.
+  const details = new Map<string, Navigation>()
+  const inputs = new Map<FormChannel, { scope: Scope; surface: string }>()
   const maps = new Set<AtlasFeed>()
+  const desks = new Set<DeskFeed>()
   const starters = new Set<string>()
   const subscriptions = new Map<() => void, string | undefined>()
-  const navigation = (id: string) => {
-    const nav = states.get(id) ?? new Navigation()
-    states.delete(id)
-    if (states.size >= 64) forget(states.keys().next().value!)
-    states.set(id, nav)
+  const stackFor = (surface: string) => (surface === detail ? details : states)
+  const navigation = (id: string, surface = panel) => {
+    const screens = stackFor(surface)
+    const nav = screens.get(id) ?? new Navigation()
+    screens.delete(id)
+    if (screens.size >= 64) forget(screens.keys().next().value!)
+    screens.set(id, nav)
     return nav
   }
   const forget = (id: string) => {
     states.get(id)?.open()
     states.delete(id)
-    for (const [channel, scope] of inputs) if (scope.sessionId === id) channel.publish({})
+    details.get(id)?.open()
+    details.delete(id)
+    for (const [channel, { scope }] of inputs) if (scope.sessionId === id) channel.publish({})
   }
   const resolve = (scope: Scope) => {
     const id = authorize(scope)
@@ -165,25 +175,30 @@ export function registerGo(
         return { toast: message }
       }
     }
-  const reveal = (s: Desk) => {
+  const reveal = (s: Desk, surface = panel) => {
     // A sheet underneath the canvas or a mounted session tab can share
     // Go's view controller with the newly opened sheet. Its data revision
     // won't change for navigation alone. Invalidate that session's view.
-    go.refresh(panel, { sessionId: s.session })
-    return openPanel
+    go.refresh(surface, { sessionId: s.session })
+    return { open: 'panel:' + surface }
   }
   const open = (s: Desk, page: Page = home) => {
     navigation(s.session).open(page)
     return reveal(s)
   }
+  const expand = on((s) => {
+    if (!s.book || !go.canvas) return open(s)
+    for (const screen of desks) screen.reopen(s)
+    return { open: 'canvas:world-desk' }
+  })
 
   // Only live subscribers poll the cheap SQLite change token. It also sees
   // commits by another connection. A document is never pushed as feed data.
   const feed =
     (id: string): Feed =>
     (scope, emit) => {
-      const fields = id === panel ? new FormChannel(emit) : undefined
-      if (fields) inputs.set(fields, scope)
+      const fields = id === panel || id === detail ? new FormChannel(emit) : undefined
+      if (fields) inputs.set(fields, { scope, surface: id })
       let previous: string | undefined
       let displayed: string | undefined
       let active: string | undefined
@@ -215,10 +230,10 @@ export function registerGo(
                     s.mode,
                     s.pending,
                     s.draft,
-                    id === panel && states.get(s.session)?.progress(s)
+                    !!fields && stackFor(id).get(s.session)?.progress(s)
                   ])
                 : token
-            if (fields) fields.publish((s && states.get(s.session)?.defaults(s)) ?? {})
+            if (fields) fields.publish((s && stackFor(id).get(s.session)?.defaults(s)) ?? {})
             else if (previous === undefined) emit({})
             if (previous !== undefined && stamp !== displayed) go.refresh(id, { sessionId: scope.sessionId })
             displayed = stamp
@@ -261,12 +276,12 @@ export function registerGo(
     }
     return { toast: '请先选择「世界创作」预设并发送第一条消息' }
   }
-  const bind = (scope: Scope, tree: Node, s?: Desk) => {
+  const bind = (surface: string, scope: Scope, tree: Node, s?: Desk) => {
     if (!scope.sessionId) return tree
     const pending = []
-    const values = s && states.get(s.session)?.defaults(s)
-    for (const [channel, target] of inputs) {
-      if (target.sessionId !== scope.sessionId) continue
+    const values = s && stackFor(surface).get(s.session)?.defaults(s)
+    for (const [channel, { scope: target, surface: id }] of inputs) {
+      if (id !== surface || target.sessionId !== scope.sessionId) continue
       const flush = channel.publish(values && authorize(target) === scope.sessionId ? values : {})
       if (flush) pending.push(flush)
     }
@@ -280,9 +295,14 @@ export function registerGo(
     })
   }
   const view =
-    (fn: (s: Desk, features: readonly string[]) => Node, forms = false): Surface['view'] =>
+    (
+      fn: (s: Desk, features: readonly string[], components: readonly string[]) => Node,
+      surface?: string
+    ): Surface['view'] =>
     (scope, caps) => {
       try {
+        if (surface === detail && !scope.sessionId)
+          return stack('创作详情', caption('从「全屏创作台」打开作品、编辑内容或确认审阅决定。'))
         if (canStart(scope)) {
           if (!create || !caps?.features?.includes('open-params'))
             return note('选择「世界创作」预设并发送第一条消息后，即可打开书架。')
@@ -296,15 +316,15 @@ export function registerGo(
           )
         }
         const s = resolve(scope)
-        const tree = s ? fn(s, caps?.features ?? []) : inactive()
-        return forms ? bind(scope, tree, s) : tree
+        const tree = s ? fn(s, caps?.features ?? [], caps?.components ?? []) : inactive()
+        return surface ? bind(surface, scope, tree, s) : tree
       } catch {
         const tree = stack(
           '世界创作',
           note('当前内容已变化，请从创作台重新打开。', 'warn'),
           buttons(button('回到创作台', { id: 'reset', args: {} }))
         )
-        return forms ? bind(scope, tree) : tree
+        return surface ? bind(surface, scope, tree) : tree
       }
     }
   const reset = on((s) => {
@@ -340,33 +360,50 @@ export function registerGo(
     strip,
     on((s) => open(s, initial(s)))
   )
-  go.panel(panel, {
-    view: view((s, features) => navigation(s.session).render(s, features), true),
-    data: feed(panel),
-    actions: {
-      run: on((s, value) => navigation(s.session).invoke(s, value)),
-      'preview-image': on((s, value) =>
-        navigation(s.session)
-          .image(s, value)
-          .catch(() => stale)
+  for (const surface of [panel, detail]) {
+    const current = (s: Desk) => navigation(s.session, surface)
+    go.panel(surface, {
+      view: view(
+        (s, features, components) =>
+          current(s).render(
+            s,
+            features,
+            components,
+            surface === panel && go.canvas && features.includes('canvas')
+              ? { id: 'expand', args: {} }
+              : undefined
+          ),
+        surface
       ),
-      'locate-atlas': on((s, value) => navigation(s.session).invoke(s, value, 'locate-atlas')),
-      'show-atlas': on((s, value) => {
-        const nav = navigation(s.session)
-        const result = nav.invoke(s, value, 'show-atlas')
-        if (result.open === 'canvas:world-atlas') {
-          const start = nav.atlasStart(s)
-          if (start) for (const feed of maps) feed.enter(s, start)
-        }
-        return result
-      }),
-      reset,
-      start,
-      selected: on((s, value) =>
-        navigation(s.session).selected(s, value, (handle) => go.readPickedFile!(handle))
-      )
-    }
-  })
+      data: feed(surface),
+      actions: {
+        run: on((s, value) => current(s).invoke(s, value)),
+        ...(surface === panel && { expand }),
+        navigate: on((s, value) => current(s).navigate(s, value)),
+        'preview-image': on((s, value) =>
+          current(s)
+            .image(s, value)
+            .catch(() => stale)
+        ),
+        'locate-atlas': on((s, value) => current(s).invoke(s, value, 'locate-atlas')),
+        'show-atlas': on((s, value) => {
+          const nav = current(s)
+          const result = nav.invoke(s, value, 'show-atlas')
+          if (result.open === 'canvas:world-atlas') {
+            const start = nav.atlasStart(s)
+            if (start) for (const feed of maps) feed.enter(s, start)
+          }
+          return result
+        }),
+        reset: on((s) => {
+          current(s).open()
+          return { refresh: true }
+        }),
+        start,
+        selected: on((s, value) => current(s).selected(s, value, (handle) => go.readPickedFile!(handle)))
+      }
+    })
+  }
   go.dock?.(dock, {
     view: view(dockView),
     data: feed(dock),
@@ -379,6 +416,62 @@ export function registerGo(
     }
   })
   if (go.canvas) {
+    const deskAction = (method: 'handle' | 'explore') =>
+      on((s, value) => {
+        for (const screen of desks) {
+          const result = screen[method](s, value)
+          if (!result) continue
+          if (!('kind' in result)) return result
+          if (!s.book) return open(s)
+          navigation(s.session, detail).follow(s, result, screen)
+          return reveal(s, detail)
+        }
+        return { toast: '创作台已更新，请重新选择' }
+      })
+    go.canvas('world-desk', {
+      data(scope, emit) {
+        const screen = new DeskFeed(emit)
+        desks.add(screen)
+        const detach = () => {
+          if (scope.sessionId && details.get(scope.sessionId)?.detach(screen))
+            go.refresh(detail, { sessionId: scope.sessionId })
+        }
+        let token: string | undefined
+        const update = () => {
+          try {
+            const id = authorize(scope)
+            const next = id && id + ':' + db.changeToken()
+            if (id && next === token) return screen.tick(id, db)
+            token = next
+            if (id) screen.update(desk(db, id))
+            else {
+              detach()
+              screen.clear()
+            }
+          } catch {
+            token = undefined
+            detach()
+            screen.clear()
+          }
+        }
+        update()
+        const timer = setInterval(update, 950)
+        timer.unref()
+        const stop = () => {
+          if (!subscriptions.delete(stop)) return
+          clearInterval(timer)
+          desks.delete(screen)
+          detach()
+          screen.clear()
+        }
+        subscriptions.set(stop, scope.sessionId)
+        return stop
+      },
+      actions: {
+        activate: deskAction('handle'),
+        explore: deskAction('explore')
+      }
+    })
     go.canvas('world-atlas', {
       data(scope, emit) {
         const feed = new AtlasFeed(emit)
@@ -449,6 +542,7 @@ export function registerGo(
     if (session) forget(session)
     else {
       for (const id of states.keys()) forget(id)
+      for (const id of details.keys()) forget(id)
       starters.clear()
     }
     for (const [stop, id] of subscriptions) if (!session || session === id) stop()

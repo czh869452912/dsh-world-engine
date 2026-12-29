@@ -20,6 +20,8 @@ import {
   pages,
   prose,
   row,
+  routes,
+  disclosure,
   type Desk,
   type Effect,
   type Flow,
@@ -108,18 +110,25 @@ export function studioView(s: Screen, p: Extract<Page, { kind: 'studio' }>) {
       s,
       version + ' · 作品制作',
       caption((project.beats?.length ?? 0) + ' 个剧本节点 · ' + works.length + ' 部作品'),
-      buttons(
-        button('读世界剧本', s.goto({ kind: 'reader', source: draft, section: 'script' })),
-        !draft && button('剧本管理', s.goto({ kind: 'script', step: 'overview' }))
+      routes(
+        s,
+        'studio',
+        '剧本与改编',
+        button(
+          s.bindRoutes && !draft ? '阅读剧本' : '读世界剧本',
+          s.goto({ kind: 'reader', source: draft, section: 'script' })
+        ),
+        !draft && button('剧本管理', s.goto({ kind: 'script', step: 'overview' })),
+        !draft && !!project.passages.length && button('旧稿关联', s.goto({ kind: 'order', step: 'legacy' }))
       ),
       !draft &&
-        buttons(
+        routes(
+          s,
+          'production',
+          '作品',
           button('新建作品', s.goto({ kind: 'profile', step: 'medium' })),
           button('本地试样', s.goto({ kind: 'samples', step: 'library' }))
         ),
-      !draft &&
-        !!project.passages.length &&
-        buttons(button('旧稿关联', s.goto({ kind: 'order', step: 'legacy' }))),
       ...pages(
         s,
         p,
@@ -302,15 +311,18 @@ export function studioView(s: Screen, p: Extract<Page, { kind: 'studio' }>) {
       buttons(
         button(u.result ? '修订本场' : '开始写稿', s.action({ op: 'write', step: 'open', ...scene, draft }))
       ),
-    buttons(
+    routes(
+      s,
+      'scene',
+      '场次资料',
       button('编排详情', s.goto({ ...p, step: 'plan' })),
-      button('来源节点', s.goto({ ...p, step: 'sources' }))
-    ),
-    buttons(
-      button('调整编排', s.action({ op: 'arrange', step: 'open', ...scene, draft })),
+      button('来源节点', s.goto({ ...p, step: 'sources' })),
       !draft && button('场次管理', s.goto({ kind: 'order', step: 'manage', ...scene }))
     ),
-    buttons(
+    routes(
+      s,
+      'sources',
+      '取材',
       button('写稿材料与授权', s.goto({ ...p, step: 'brief' })),
       button('取材引文 ' + evidence.length, s.goto({ ...p, step: 'uses' }))
     ),
@@ -322,16 +334,24 @@ export function studioView(s: Screen, p: Extract<Page, { kind: 'studio' }>) {
           s.goto({ kind: 'reader', section: w.id === 'main' ? 'main' : 'work/' + w.id, source: draft, item })
         )
       ),
-    !draft &&
-      !!u.result &&
+    disclosure(
+      s,
+      !draft && u.result ? '调整编排、试样与引用' : '调整编排与引用',
+      !draft &&
+        !!u.result &&
+        routes(
+          s,
+          'samples',
+          '本地试样',
+          !u.result.draft && button('制作试样', s.goto({ kind: 'samples', step: 'select', ...scene })),
+          button('试样记录', s.goto({ kind: 'samples', step: 'history', scene }))
+        ),
       buttons(
-        !u.result.draft && button('制作试样', s.goto({ kind: 'samples', step: 'select', ...scene })),
-        button('试样记录', s.goto({ kind: 'samples', step: 'history', scene }))
-      ),
-    buttons(
-      button(
-        '引用场次到对话',
-        reference(s, { scene, draft }, '请先用 world_read 核对本场取材范围，按编排继续写稿。')
+        button('调整编排', s.action({ op: 'arrange', step: 'open', ...scene, draft })),
+        button(
+          '引用场次到对话',
+          reference(s, { scene, draft }, '请先用 world_read 核对本场取材范围，按编排继续写稿。')
+        )
       )
     )
   )
