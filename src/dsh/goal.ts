@@ -82,7 +82,7 @@ export function goalRounds(ctx: Context, db: Library) {
       const { key, objective } = live.stamp
       if (!row || row.contextKey !== key || row.contextObjective !== objective)
         hold = '本稿未关联当前目标或目标内容已改变。先核对宿主目标、原范围和验收条件，等待作者指示。'
-      else if (round) {
+      else if (!origin?.manual) {
         const candidates = rows.filter(
           (r) =>
             r.base === row.base &&

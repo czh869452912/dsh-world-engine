@@ -1067,7 +1067,7 @@ export function registerCompact(
             offset,
             limit
           })
-        return authorBrief(db, current(book, base), exec.agent?.session.id)
+        return authorBrief(db, current(book, base), exec.agent?.session.id, sessions ? hostGoal(ctx, exec.agent)?.stamp : undefined)
       }
     })
   )

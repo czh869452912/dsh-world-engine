@@ -516,7 +516,14 @@ export class Library {
   }
   // A panel-authored thread revision belongs in the author's history and
   // review queue. It must not displace the agent currently followed by Web.
-  liveDraft(book: string, session: string, base: number, scope: 'session' | 'agent' = 'session') {
+  liveDraft(
+    book: string,
+    session: string,
+    base: number,
+    scope: 'session' | 'agent' = 'session',
+    context?: TaskContext
+  ) {
+    const preferred = this.access.preferred(book, session, base, context)
     return this.db
       .prepare(
         `SELECT t.task,t.step,e.status,t.proposal,json_extract(COALESCE(c.meta,t.payload),'$.passed') passed FROM creative_tasks t
@@ -527,9 +534,11 @@ export class Library {
         SELECT 1 FROM world_trace r WHERE r.book=t.book AND r.session=? AND r.request=t.proposal AND r.source='修订暗线'
       ))
       AND t.step=(SELECT MAX(step) FROM creative_tasks WHERE book=t.book AND task=t.task)
-      ORDER BY t.rowid DESC LIMIT 1`
+      AND (? IS NULL OR (json_extract(c.meta,'$.context.key')=? AND json_extract(c.meta,'$.context.objective')=?))
+      ORDER BY (t.task IS ?) DESC,t.rowid DESC LIMIT 1`
       )
-      .get(book, base, session, Number(scope === 'agent'), session) as
+      .get(book, base, session, Number(scope === 'agent'), session, context?.key ?? null,
+        context?.key ?? null, context?.objective ?? null, preferred ?? null) as
       | {
           task: string
           step: number
@@ -560,7 +569,8 @@ export class Library {
       query: string
       offset: number
     },
-    session?: string
+    session?: string,
+    context?: TaskContext
   ) {
     const latest = `SELECT t.rowid pos,t.task,t.step,t.base,t.proposal,e.status,
       json_extract(c.meta,'$.tracked') tracked,
@@ -580,11 +590,9 @@ export class Library {
     const columns = 'task,step,base,proposal,status,objective,passed,through,caption'
     // Select before LIMIT so the author's current draft stays reachable
     // even after a full page of newer alternatives has been saved.
-    const priority = session
-      ? `(base=? AND COALESCE(status,'') IN ('','rejected')
-      AND task IN (SELECT task FROM task_choice WHERE book=? AND session=?)) DESC,`
-      : ''
-    const bindings = session ? [page?.base ?? this.currentRevision(book) ?? 0, book, session] : []
+    const chosen = session && this.access.preferred(book, session, page?.base ?? this.currentRevision(book) ?? 0, context)
+    const priority = chosen ? '(task=?) DESC,' : ''
+    const bindings = chosen ? [chosen] : []
     if (!page)
       return this.db
         .prepare(`SELECT ${columns} FROM (${latest}) ORDER BY ${priority} pos DESC LIMIT 20`)

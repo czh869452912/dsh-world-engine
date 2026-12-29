@@ -7,6 +7,7 @@ import { fixture as goFixture } from './go-fixture.mjs'
 import { authorTools } from './world-tools-fixture.mjs'
 import { dispatch } from '../dist/dsh/remote.js'
 import { sourceDomain } from '../dist/dsh/sources.js'
+import { digest } from '../dist/project/digest.js'
 import { blank } from '../dist/project/schema.js'
 import { mergeProjects } from '../dist/project/merge.js'
 
@@ -169,7 +170,9 @@ test('same objective requires author selection, retained through edits and compa
   assert.equal(conflict.candidates[0].fromDraft, first.draft)
   assert.equal(conflict.candidates[0].planned, '再查')
   act('taskControl', { ...coordinates(first.draft), command: 'select' })
+  a.turn(1)
   await a.edit([claim('C')], { draft: next.draft })
+  a.turn(2, { kind: 'notice' })
   assert.equal((await a.read({ resume: true })).draft, first.draft)
   act('taskControl', { ...coordinates(first.draft), command: 'pause' })
   await assert.rejects(a.edit([claim('X')], { draft: first.draft }), /暂停/)
@@ -563,10 +566,61 @@ test('a chosen draft stays on the first Web and agent screens after more than tw
   const page = { base: 1, filter: 'all', query: '', offset: 0 }
   assert.equal(act('taskPage', page).rows[0].task, primary.task)
   assert.equal(act('state').tasks[0].task, primary.task)
+  assert.equal(act('state').liveDraft.task, primary.task)
+  assert.ok(act('draftPreview', { base: 1, ...primary, section: 'settings' }).draft)
+  const directory = await a.read({ tasks: true, limit: 1 })
+  assert.equal(directory.results[0].draft, draft.draft)
+  assert.equal(directory.results[0].selected, true)
+  assert.equal((await a.read(directory.nextRead)).results[0].objective, '备选21')
+  assert.equal((await a.read({ tasks: true, query: '备选' })).total, 22)
   assert.equal((await a.read()).drafts[0].draft, draft.draft)
   assert.equal((await a.read({ resume: true })).draft, draft.draft)
   a.db.bind('second', a.book)
   const other = api(a, 'second')
   assert.notEqual(other('taskPage', page).rows[0].task, primary.task)
   assert.equal(other('taskPage', { ...page, offset: 20 }).rows.at(-1).readOnly, 1)
+})
+
+test('goal switches refresh the selected draft in preview, list, brief and recovery without a DB write', async (t) => {
+  const goal = { id: 'one', objective: '写第一册', phase: 'active', revision: 1, activation: 'armed',
+    roundsStarted: 1, maxGoalRounds: 5 }
+  const a = authorTools(t, blank('明暗两卷'), 'author', undefined, { goals: { get: () => goal } })
+  const web = (op, args = {}) =>
+    dispatch(a.db, { session: 'author', action: { book: a.book, op, ...args } }, true, {
+      key: digest(goal.id), objective: digest(goal.objective), revision: goal.revision
+    })
+  async function make(name) {
+    const d = await a.edit([claim(name)], { objective: name })
+    const ref = coordinates(d.draft)
+    web('taskControl', { ...ref, command: 'select' })
+    await a.edit([claim(name + '乙')], { objective: name + '乙' })
+    return ref
+  }
+  const one = await make('一')
+  goal.id = 'two'
+  const two = await make('二')
+  const before = web('state')
+  assert.equal(before.liveDraft.task, two.task)
+  assert.equal(web('state', { stamp: before.stamp }).unchanged, true)
+  const preview = (ref) => web('draftPreview', { base: 1, ...ref, section: 'settings' }).draft
+  assert.equal(preview(one), null)
+  assert.ok(preview(two))
+  goal.id = 'one'
+  const after = web('state', { stamp: before.stamp })
+  assert.notEqual(after.stamp, before.stamp)
+  assert.equal(after.liveDraft.task, one.task)
+  assert.equal(after.tasks[0].task, one.task)
+  assert.equal(after.tasks.filter((v) => v.selected).length, 1)
+  assert.equal((await a.read({ resume: true })).task, one.task)
+  assert.equal((await a.read({ tasks: true, limit: 1 })).results[0].task, one.task)
+  assert.equal((await a.read()).drafts[0].draft, one.task + '@1')
+  assert.equal(preview(two), null)
+  assert.ok(preview(one))
+  assert.equal(web('movement', { base: 1 }).draft.task, one.task)
+  const edit = await a.edit([claim('修订')], { draft: one.task + '@1' })
+  assert.equal(preview(one), null)
+  assert.ok(preview(coordinates(edit.draft)))
+  assert.equal(web('state').liveDraft.step, 2)
+  goal.objective = '另查'
+  assert.equal(web('state').liveDraft, undefined)
 })

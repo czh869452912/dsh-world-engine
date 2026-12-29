@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { z } from 'zod'
 import { digest } from './digest.js'
+import type { TaskContext } from './taskRows.js'
 
 // Host session ids and author choices are local. They are never copied
 // into story facts, portable draft data, or a model-writable checkpoint.
@@ -119,6 +120,23 @@ export class TaskAccess {
     return this.db
       .prepare('SELECT task FROM task_choice WHERE book=? AND session=? AND scope=?')
       .get(book, session, digest([base, key ?? null, objective ?? null]))?.task as string | undefined
+  }
+  // A goal owns its own choice. Without a live goal (for example after a
+  // restart), show the last explicit choice on this baseline for inspection.
+  preferred(book: string, session: string, base: number, context?: TaskContext) {
+    const rows = this.db.prepare(`
+      SELECT t.task,q.scope,json_extract(c.meta,'$.context.key') k,json_extract(c.meta,'$.context.objective') o
+      FROM task_choice q JOIN creative_tasks t USING(book,task)
+      LEFT JOIN task_catalog c USING(book,task,step)
+      WHERE q.book=? AND q.session=? AND t.base=?
+        AND json_extract(coalesce(c.meta,t.payload),'$.session')=q.session
+        AND t.step=(SELECT max(step) FROM creative_tasks WHERE book=t.book AND task=t.task)
+      ORDER BY q.rowid DESC
+    `).all(book, session, base)
+    return rows.find((r) =>
+      (!context || (r.k === context.key && r.o === context.objective)) &&
+      r.scope === digest([base, r.k, r.o])
+    )?.task as string | undefined
   }
   terms(book: string, session: string, task = '') {
     const row = this.db

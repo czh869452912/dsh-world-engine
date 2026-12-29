@@ -1,4 +1,7 @@
 import { manuscriptFollow } from '../application/follow.js'
+import type { SessionId } from '@deepseek-ai/dsh-session'
+import type { TaskContext } from '../project/taskRows.js'
+import { hostGoal } from './goal.js'
 import { visibleSetting } from '../project/settingGrants.js'
 import { chronology } from '../project/chronology.js'
 import { digest } from '../project/digest.js'
@@ -378,7 +381,7 @@ const request = z.object({
 })
 // Cache only a bounded set of session stamps. Never cache author payloads.
 const observed = new WeakMap<Library, Map<string, { token: string; stamp: string }>>()
-export function dispatch(db: Library, input: unknown, returnWorkspace = true) {
+export function dispatch(db: Library, input: unknown, returnWorkspace = true, context?: TaskContext) {
   const { session, action: a, knownHead, workspace } = request.parse(input)
   if (a.op === 'projectFile') return transferProject(db, session, a.transfer)
   if (a.op === 'versions') return versions(db, session, a.version)
@@ -669,7 +672,7 @@ export function dispatch(db: Library, input: unknown, returnWorkspace = true) {
     if (a.op === 'network' || a.op === 'threads' || a.op === 'movement' || a.op === 'draftPreview') {
       const head = db.workingHead(book)
       if (!head || head.base + 1 !== a.base) throw Error('版本已变化，请刷新后重试')
-      const draft = activeDraft(db, book, session, a.base, 'agent')
+      const draft = activeDraft(db, book, session, a.base, 'agent', context)
       const live = draft && (!draft.status || draft.status === 'pending') ? draft : null
       if (a.op === 'draftPreview') {
         if (!live || live.task !== a.task || live.step !== a.step) return { draft: null }
@@ -767,7 +770,7 @@ export function dispatch(db: Library, input: unknown, returnWorkspace = true) {
       db.record(book, session, '剧本与作品送审', undefined, saved.request, a.base)
     } else if (a.op === 'taskPage') {
       if (db.currentRevision(book) !== a.base) throw Error('正史已更新，请重新读取创作任务')
-      const rows = authorRows(db, book, session, a.base, db.tasks(book, a, session))
+      const rows = authorRows(db, book, session, a.base, db.tasks(book, a, session, context), context)
       return { total: rows[0]?.total ?? 0, rows: rows.map(({ total, ...row }) => row) }
     } else if (a.op === 'claimOpinion') {
       return recordOpinion(db, book, session, a.target, a.id, a.version, a.note)
@@ -809,7 +812,7 @@ export function dispatch(db: Library, input: unknown, returnWorkspace = true) {
         canManage: !!row,
         selected:
           !!row &&
-          db.access.selected(book, session, result.base, row.contextKey, row.contextObjective) === a.task,
+          db.access.preferred(book, session, result.base, context) === a.task,
         validation: {
           ...result.validation,
           results: compactChecks(result.validation.results, { draft: a.task + '@' + a.step })
@@ -899,7 +902,8 @@ export function dispatch(db: Library, input: unknown, returnWorkspace = true) {
   // Native surfaces reload a small projection and never need the Web workspace.
   if (!returnWorkspace) return
   const resourceStamp = db.resourceStamp()
-  const token = db.changeToken(resourceStamp)
+  const goalStamp = context ? digest([context.key, context.objective]) : ''
+  const token = db.changeToken(resourceStamp) + '/' + goalStamp
   const recent = observed.get(db) ?? new Map<string, { token: string; stamp: string }>()
   const prior = recent.get(session)
   if (
@@ -923,7 +927,7 @@ export function dispatch(db: Library, input: unknown, returnWorkspace = true) {
   const pending = entries.filter((v) => v.book === book && v.status === 'pending')
   const trace = book ? db.trace(book) : []
   const tasks = book
-    ? authorRows(db, book, session, db.currentRevision(book) ?? 0, db.tasks(book, undefined, session))
+    ? authorRows(db, book, session, db.currentRevision(book) ?? 0, db.tasks(book, undefined, session, context), context)
     : []
   for (const item of pending) {
     const task = tasks.find((t) => t.proposal === item.request)
@@ -940,6 +944,7 @@ export function dispatch(db: Library, input: unknown, returnWorkspace = true) {
   const writingMode = db.writingMode(session)
   const scope = db.access.terms(book ?? '', session)
   const parts = [
+    goalStamp,
     resourceStamp,
     scope && digest(scope),
     writingMode,
@@ -961,7 +966,7 @@ export function dispatch(db: Library, input: unknown, returnWorkspace = true) {
   if (a.op === 'state' && a.stamp === stamp) return { unchanged: true }
   const head = book ? db.workingHead(book) : null
   const latest =
-    head && book && tasks.length ? db.liveDraft(book, session, head.base + 1, 'agent') : undefined
+    head && book && tasks.length ? db.liveDraft(book, session, head.base + 1, 'agent', context) : undefined
   const liveDraft =
     latest && (!latest.status || latest.status === 'pending')
       ? {
@@ -969,7 +974,7 @@ export function dispatch(db: Library, input: unknown, returnWorkspace = true) {
           paused: db.access.paused(book!, latest.task),
           passed:
             tasks.find((row) => row.task === latest.task)?.passed ??
-            activeDraft(db, book!, session, head!.base + 1, 'agent')?.passed
+            activeDraft(db, book!, session, head!.base + 1, 'agent', context)?.passed
         }
       : undefined
   const reuse = !!head && !!knownHead && knownHead.book === book && knownHead.request === head.request
@@ -1028,7 +1033,10 @@ export class WorldRemote extends TypertRemoteService {
       const input = JSON.parse(request)
       const measure = process.env.WORLD_QA_TIMING === '1'
       const start = measure ? performance.now() : 0
-      const result = dispatch(this.db, input)
+      const agent = typeof input?.session === 'string'
+        ? this.ctx.get('agents')?.get(input.session as SessionId)
+        : undefined
+      const result = dispatch(this.db, input, true, hostGoal(this.ctx, agent)?.stamp)
       const ready = measure ? performance.now() : 0
       const json = JSON.stringify(result)
       const serialized = measure ? performance.now() : 0

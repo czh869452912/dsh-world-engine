@@ -61,9 +61,10 @@ export function activeDraft(
   book: string,
   session: string,
   base: number,
-  scope: 'session' | 'agent' = 'session'
+  scope: 'session' | 'agent' = 'session',
+  context?: TaskContext
 ) {
-  const live = db.liveDraft(book, session, base, scope)
+  const live = db.liveDraft(book, session, base, scope, context)
   if (!live) return
   const current = freshStatus(
     db,
@@ -84,8 +85,10 @@ export function authorRows(
   book: string,
   session: string,
   base: number,
-  rows: ReturnType<Library['tasks']>
+  rows: ReturnType<Library['tasks']>,
+  context?: TaskContext
 ) {
+  const selected = db.access.preferred(book, session, base, context)
   const summarize = (row: (typeof rows)[number]): (typeof rows)[number] => {
     const task = String(row.task)
     const saved = String(row.status ?? (row.passed ? 'validated' : 'blocked'))
@@ -97,11 +100,7 @@ export function authorRows(
       assessment: live.assessment,
       readOnly: Number(!db.access.own(book, task, session)),
       hasChecks: Number(db.access.shouldRecheck(book, task, Number(row.step))),
-      selected: Number(
-        row.base === base &&
-          (!row.status || row.status === 'rejected') &&
-          db.access.isSelected(book, session, task)
-      ),
+      selected: Number(row.base === base && task === selected),
       paused: Number(db.access.paused(book, task))
     }
   }
@@ -119,6 +118,7 @@ export function taskDirectory(
   context?: TaskContext
 ) {
   const q = query?.trim().toLowerCase()
+  const selected = db.access.preferred(book, session, base, context)
   // Only a status search needs to recheck beyond this page. A name or
   // task-id search can continue to work from the lightweight catalog.
   const statusQuery = q && ['validated', 'blocked'].some((label) => label.includes(q))
@@ -127,10 +127,11 @@ export function taskDirectory(
     .map((row) => summary(row, base, context))
     .map((row) => (statusQuery ? { ...row, ...freshStatus(db, book, row.task, row.step, row.status) } : row))
     .filter((row) => !q || [row.task, row.objective, row.status].some((s) => s.toLowerCase().includes(q)))
+  if (selected) rows.sort((a, b) => Number(b.task === selected) - Number(a.task === selected))
   const results = rows.slice(offset, offset + Math.min(limit, 20)).map((row) => ({
     ...row,
     ...(!statusQuery && freshStatus(db, book, row.task, row.step, row.status)),
-    selected: row.base === base && db.access.isSelected(book, session, row.task),
+    selected: row.base === base && selected === row.task,
     paused: db.access.paused(book, row.task),
     read: { task: row.task }
   }))
@@ -245,7 +246,7 @@ export function recoverTask(
         ? matching
         : available.filter((r) => !r.contextKey)
   const viable = rows.filter((r) => r.base === base && r.status !== 'accepted' && !superseded.has(r.task))
-  const selected = db.access.selected(book, session, base, context?.key, context?.objective)
+  const selected = db.access.preferred(book, session, base, context)
   const chosen = viable.filter((r) => db.access.isSelected(book, session, r.task))
   // A choice among pre-goal drafts is useful for inspection. It cannot
   // establish that the author wants this new goal applied to that draft.

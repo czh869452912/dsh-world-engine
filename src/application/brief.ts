@@ -7,6 +7,7 @@ import { coverageCounts } from '../project/coverage.js'
 import { publicationCounts } from '../project/publication.js'
 import { storyText } from '../project/history.js'
 import type { Library } from '../project/store.js'
+import type { TaskContext } from '../project/taskRows.js'
 import type { View } from '../knowledge/graph.js'
 import { relationPreviews } from '../knowledge/related.js'
 import { lastChapter } from '../project/chapters.js'
@@ -207,7 +208,7 @@ function priorityThreads(v: View) {
     .sort((a, b) => Number(!!b.why) - Number(!!a.why))
 }
 
-export function authorBrief(db: Library, head: NonNullable<ReturnType<Library['head']>>, session?: string) {
+export function authorBrief(db: Library, head: NonNullable<ReturnType<Library['head']>>, session?: string, context?: TaskContext) {
   const { book, project: p, through } = head
   const base = head.base + 1
   const coverage = coverageCounts(head)
@@ -292,13 +293,13 @@ export function authorBrief(db: Library, head: NonNullable<ReturnType<Library['h
   // Keep actionable work ahead of the wider author context.
   // Retain the most recent historical draft as a handle for follow-up questions.
   const history = session
-    ? authorRows(db, book, session, base, db.tasks(book, undefined, session))
+    ? authorRows(db, book, session, base, db.tasks(book, undefined, session, context), context)
     : db.tasks(book)
   const tasks = history
     .filter((t) => t.base === base && t.status !== 'accepted')
     .sort((a, b) => Number(!!b.selected) - Number(!!a.selected))
   if (session && tasks.length) {
-    const live = db.liveDraft(book, session, base)
+    const live = db.liveDraft(book, session, base, 'session', context)
     if (live && live.status !== 'accepted') result.nextRead = { resume: true }
   }
   const previous = history.find((t) => t.status === 'accepted' || t.base !== base)

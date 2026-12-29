@@ -16,10 +16,12 @@ export function DraftPreview({ data, tab, send, inspect, go }) {
   const live = data.liveDraft,
     section = tabs[tab]
   if (!live || !section) return null
+  const row = data.tasks?.find((t) => t.task === live.task)
   return (
     <Preview
       key={JSON.stringify([data.book, live.task, tab])}
       {...{ live, section, send, inspect, go }}
+      row={row}
       book={data.book}
       base={(data.head ?? data.directory).base + 1}
       compact={tab === 'activity' || tab === 'tasks'}
@@ -29,7 +31,7 @@ export function DraftPreview({ data, tab, send, inspect, go }) {
 
 // Keep the old text in place while a new step loads, but never attach a
 // newer step number to it. A different session, book or task remounts us.
-function Preview({ live, section, send, inspect, go, book, base, compact }) {
+function Preview({ live, section, send, inspect, go, book, base, compact, row }) {
   const { task, step, proposal } = live
   const [open, expand] = useState(!compact)
   const [query, select] = useState({ section })
@@ -82,6 +84,7 @@ function Preview({ live, section, send, inspect, go, book, base, compact }) {
       <div className="dwPreviewBar">
         <div role="status">
           <strong>草稿 · {status}</strong>　第 {step} 步{draft && !loading ? ' · T' + draft.through : ''}
+          {row && <small>{row.selected ? ' · 当前稿' : ' · 最近活动'} · {row.caption || row.objective}</small>}
         </div>
         <button aria-expanded={open} onClick={() => expand(!open)}>
           {open ? '收起预览' : '查看变更'}
