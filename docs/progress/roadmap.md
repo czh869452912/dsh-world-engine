@@ -1,4 +1,4 @@
-# 计划与验收 · 2026-12-28
+# 计划与验收 · 2026-12-29
 
 ## 开发分支 · 原著重建、长期创作与版本审阅
 
@@ -6,11 +6,13 @@
 
 | 工作 | 实现与入口 | 可重复验证 |
 | --- | --- | --- |
-| 解析原著、推演场外、核对矛盾 | [陈述、证据、人物投影、时间与版本查询、局部回溯](../reference/reconstruction.md) | `tests/reverse-novel.test.mjs`、`tests/reconstruction.test.mjs`、`tests/query-revisions.test.mjs`、`npm run test:evidence` |
+| 解析原著、推演场外、核对矛盾 | [陈述、证据、人物投影、时间与版本查询、局部回溯](../reference/reconstruction.md) | `tests/reverse-novel.test.mjs`、`tests/reconstruction.test.mjs`、`tests/evidence-dependencies.test.mjs`、`tests/source-ranges.test.mjs`、`tests/query-revisions.test.mjs`、`npm run test:evidence` |
 | 整本目标、交付条件、压缩恢复 | [宿主目标、分块稿件、原著核验、长期规则](../reference/long-tasks.md) | `tests/recovery.test.mjs`、`tests/derived-draft.test.mjs`、`tests/source-quotes.test.mjs`、`tests/project-gates.test.mjs`、`npm run test:analysis`、`npm run test:tasks -- 1000 --archive` |
 | 多工作区、在写稿交接、合并审阅 | [独立私有 Git、三方合并、撤销与恢复](../reference/world-git.md) | `tests/versions.test.mjs`、`tests/version-merge.test.mjs`、`npm run test:versions` |
 
-两组 Web 专项使用隔离的官方 DSH profile 与本地固定回复。原著测试在临时插件副本里降低压缩阈值，检查摘要不保留稿号时的恢复与未授权不送审。版本测试使用本机 Git。规模用例使用生成数据。后续需分别评估真实长篇的漏项、无依据推断、跨章连贯性和调用成本，及多作者随时间变化的协作体验。
+自动轮次受宿主目标和当前选稿约束，作者可手动调整旧稿。指定原著行段的支持引文、按段落或单元检查字句、恢复同一原著的多个历史版本均为可选能力。具体反例见[12 月 29 日复验](author-agent-review.md#2026-12-29-复验)和 `tests/manuscript-gates.test.mjs`。
+
+两组 Web 专项使用隔离的官方 DSH profile 与本地固定回复。原著测试仅在临时插件副本里降低宿主压缩阈值，检查摘要不保留稿号时的恢复与未授权不送审。版本测试使用本机 Git。规模用例使用生成数据。后续需分别评估真实长篇的漏项、无依据推断、跨章连贯性和调用成本，及多作者随时间变化的协作体验。
 
 ## DSH Go 原生创作台
 
