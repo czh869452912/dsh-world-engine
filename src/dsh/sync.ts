@@ -23,7 +23,7 @@ export const syncAction = z
   })
   .strict()
 
-// Web author only. Agent tools and Go actions cannot dispatch network commands.
+// Web author only. Go uses its own per-page tickets, never this generic request.
 export async function sync(db: Library, session: string, a: z.infer<typeof syncAction>['sync']) {
   if (process.env.DSH_WORLD_VIEWER) throw Error('仅限本机作者')
   const subscriptions = db.subscriptions

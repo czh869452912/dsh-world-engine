@@ -1001,7 +1001,7 @@ export class Library {
          FROM world_trace t JOIN entries e ON e.request=t.request AND e.book=t.book
          WHERE t.book=? AND t.session=? AND (?=0 OR e.status='pending')
           AND (? IS NULL OR e.request=?)
-          AND t.source IN ('world_submit','面板送审','草稿送审','剧本与作品送审','素材送审','修订暗线')
+            AND t.source IN ('world_submit','面板送审','草稿送审','剧本与作品送审','素材送审','修订暗线','工作分支送审')
          GROUP BY e.request ORDER BY trace DESC`
       )
       .all(book, session, Number(pending), request ?? null, request ?? null) as {

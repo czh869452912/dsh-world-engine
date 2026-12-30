@@ -160,12 +160,12 @@ export function registerGo(
     return { ...desk(db, id), folder: folder?.(id) }
   }
   const on =
-    (fn: (s: Desk, value: Record<string, unknown>) => Effect | [] | Promise<Effect>): Action =>
+    (fn: (s: Desk, value: Record<string, unknown>, scope: Scope) => Effect | [] | Promise<Effect>): Action =>
     (scope, event) => {
       try {
         const s = resolve(scope)
         if (!s) return { toast: presetHint, refresh: panel }
-        return fn(s, event.value ?? {})
+        return fn(s, event.value ?? {}, scope)
       } catch (error) {
         // Never return a database diagnostic, a full validation dump or paths.
         const message =
@@ -378,6 +378,15 @@ export function registerGo(
       data: feed(surface),
       actions: {
         run: on((s, value) => current(s).invoke(s, value)),
+        transfer: on((s, value, scope) => {
+          const nav = current(s)
+          return nav.transfer(
+            s,
+            value,
+            () => stackFor(surface).get(s.session) === nav && authorize(scope) === s.session,
+            () => go.refresh(surface, { sessionId: s.session })
+          )
+        }),
         ...(surface === panel && { expand }),
         navigate: on((s, value) => current(s).navigate(s, value)),
         'preview-image': on((s, value) =>

@@ -24,6 +24,9 @@ const caps =
 const home = mkdtempSync(join(tmpdir(), 'world-go-'))
 const env = { ...process.env, PATH: path, DSH_HOME: home, DSH_WORLD_DB: join(home, 'fixture.db') }
 delete env.DSH_WORLD_VIEWER
+delete env.DSH_WORLD_GIT_HOME
+const mirror = join(home, 'sync.git')
+env.DSH_WORLD_GIT_REMOTES = JSON.stringify({ test: mirror })
 const ids = join(home, 'sessions.json')
 const bootstrap = join(home, 'sessions.mjs')
 const waitFor = async (fn) => {
@@ -37,6 +40,7 @@ const waitFor = async (fn) => {
 
 let host, socket, db
 try {
+  execFileSync('git', ['init', '--bare', '--initial-branch=main', mirror], { windowsHide: true })
   // Exercise a stock SSH host with the bridge installed as a bundle,
   // or the path-mounted bridge used by Go's bundled runtime.
   if (bundle) {
@@ -73,7 +77,7 @@ try {
       '  setTimeout(async () => {',
       '    const sessions = []',
       '    try {',
-      "      for (const agentPreset of ['world', 'world', undefined, 'world'])",
+      "      for (const agentPreset of ['world', 'world', undefined, 'world', 'world'])",
       '        sessions.push(await ctx.sessionController.create({ cwd: ' +
         JSON.stringify(home) +
         ', agentPreset, sessionId: randomUUID() }))',
@@ -153,8 +157,8 @@ try {
   await waitFor(() => existsSync(ids))
   const sessions = JSON.parse(readFileSync(ids, 'utf8'))
   assert.equal(sessions.find((x) => x.error)?.error, undefined)
-  const [a, b, ordinary, unbound] = sessions.map((x) => x.sessionId)
-  assert.equal(new Set([a, b, ordinary, unbound]).size, 4)
+  const [a, b, ordinary, unbound, subscriber] = sessions.map((x) => x.sessionId)
+  assert.equal(new Set([a, b, ordinary, unbound, subscriber]).size, 5)
   const check = (view, data, budget = 'panel') => {
     const parsed = checkView(view, { budget, data })
     // The SDK reports the host's automatic dark-mode contrast adjustment
@@ -487,6 +491,35 @@ try {
   assert.notEqual(db.bound(unbound), db.bound(a))
   assert.equal(db.lines(db.bound(unbound)).length, 2)
   console.log('PASS confirmed workspace export, native file picker and independent import')
+  const transferred = async (id, expected) => {
+    for (let attempt = 0; attempt < 50; attempt++) {
+      await delay(350)
+      const tree = await view(id)
+      if (tree.title === '正在同步') continue
+      assert.match(JSON.stringify(tree), expected)
+      return
+    }
+    throw Error('Native Git transfer did not finish')
+  }
+  await tap(a, '创作台')
+  await tap(a, '导出迁移')
+  await tap(a, '同步工程')
+  await tap(a, '核对工程仓库', { url: 'dsh://test' })
+  await tap(a, '确认推送完整工程')
+  await transferred(a, /已推送完整工程/)
+  assert.match(JSON.stringify(await tap(a, '复制订阅链接')), /dsh:\/\/test/)
+  await tap(subscriber, '订阅工程')
+  await tap(subscriber, '预览订阅', { url: 'dsh://test' })
+  await transferred(subscriber, /订阅并打开副本/)
+  assert.equal(db.bound(subscriber), undefined)
+  await tap(subscriber, '订阅并打开副本', { title: '同步副本' })
+  assert.notEqual(db.bound(subscriber), db.bound(a))
+  assert.equal(db.lines(db.bound(subscriber)).length, 2)
+  await tap(subscriber, '导出迁移')
+  await tap(subscriber, '同步工程')
+  await tap(subscriber, '检查更新')
+  await transferred(subscriber, /远端没有新版本/)
+  console.log('PASS native Git publish, copy link, subscription, restore and update check')
   await tap(unbound, '档案关系')
   await tap(unbound, '林岚')
   await tap(unbound, '档案素材')

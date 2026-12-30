@@ -140,9 +140,10 @@ export class WorldVersions {
     this.sql.prepare('INSERT OR IGNORE INTO world_git_remotes VALUES(?,?,?)').run(repository, branch, url)
     if (this.remote(repository, branch) !== url) throw Error('工作分支关联已变化，请刷新核对')
   }
-  async subscribe(session: string, input: string) {
+  async subscribe(session: string, input: string, active?: () => void) {
     const { repository, branch, url } = parseBranchLink(input)
     const validate = () => {
+      active?.()
       if (this.db.bound(session)) throw Error('请在新会话订阅分支')
       const known = this.remote(repository, branch)
       if (known && url !== known) throw Error('本机该分支已关联另一仓库，请先断开')
@@ -158,13 +159,22 @@ export class WorldVersions {
     this.sql.prepare('DELETE FROM world_git_remotes WHERE repository=? AND branch=?').run(repository, branch)
     return { disconnected: true }
   }
-  async sync(session: string, book: string, request: string, input: string, push: boolean, cursor: string) {
+  async sync(
+    session: string,
+    book: string,
+    request: string,
+    input: string,
+    push: boolean,
+    cursor: string,
+    active?: () => void
+  ) {
     const link = this.ready(book)
     const repo = new GitRepository(this.location(), link.repository)
     const { url } = destination(input)
     const known = this.remote(repo.id, link.branch)
     if (known && known !== url) throw Error('本机已关联另一仓库，请先断开')
     const validate = () => {
+      active?.()
       this.head(session, book, request)
       if (this.remote(repo.id, link.branch) !== known) throw Error('分支关联已变化，请刷新')
       if (this.ready(book).cursor !== cursor || repo.tip(link.branch) !== cursor)

@@ -65,9 +65,17 @@ export class Subscriptions {
     if (!tip) throw Error('未找到远端工程，请核对仓库及分支。')
     return { tip, changed: tip !== link.tip }
   }
-  async publish(session: string, book: string, request: string, input: string, expected?: string) {
+  async publish(
+    session: string,
+    book: string,
+    request: string,
+    input: string,
+    expected?: string,
+    active?: () => void
+  ) {
     const { url } = destination(input)
     const validate = () => {
+      active?.()
       const prior = this.status(session, book)
       if (prior?.tip !== expected || (prior && prior.url !== url))
         throw Error('本机订阅已变化，请重新打开同步面板')

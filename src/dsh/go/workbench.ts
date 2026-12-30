@@ -28,6 +28,7 @@ import { lineView } from './lines.js'
 import { sketchView } from './sketch.js'
 import { atlasView } from './atlas.js'
 import { fileView } from './files.js'
+import { syncView } from './sync.js'
 import { mediaView } from './media.js'
 import { manuscriptView } from './manuscript.js'
 import { continueView } from './continue.js'
@@ -84,6 +85,7 @@ function welcome(s: Screen) {
       (s.features.includes('files') || !!s.folder) &&
         button('导入工程', s.goto({ kind: 'files', step: 'import' }))
     ),
+    buttons(button('订阅工程', s.goto({ kind: 'sync', step: 'subscribe' }), 'book')),
     caption('也可在对话里说出构想，首稿由你审阅。'),
     heading('从示例试写'),
     list(
@@ -260,6 +262,7 @@ function compose(s: Screen) {
 }
 
 export function workbench(s: Screen, page: Page) {
+  if (page.kind === 'sync') return syncView(s, page)
   if (page.kind === 'files') return fileView(s, page)
   if (!s.book) return library(s, page)
   switch (page.kind) {

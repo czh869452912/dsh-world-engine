@@ -206,6 +206,18 @@ export function review(s: Screen, page: ReviewPage) {
       buttons(button('待审列表', s.goto({ kind: 'queue' })))
     )
   const { item, revision } = record
+  const merge = s.db.versions.review(request)
+  const mergeInfo =
+    !!merge &&
+    note(
+      '合并 ' +
+        merge.source +
+        ' · ' +
+        merge.incoming.slice(0, 10) +
+        ' → ' +
+        merge.branch +
+        '。采纳会更新本机 Git 分支，远端需另行推送。'
+    )
   const baseline = s.db.baseline(item)
   const locks = changedLocks(baseline.project, item.project)
   const gates = changedGates(baseline.project, item.project)
@@ -235,6 +247,7 @@ export function review(s: Screen, page: ReviewPage) {
       title,
       heading(item.label),
       caption(info),
+      mergeInfo,
       note(
         approve
           ? '采纳后将生成正史 v' + (s.base + 1) + '，同一基线的其他稿件将过期。'
@@ -282,6 +295,7 @@ export function review(s: Screen, page: ReviewPage) {
     s,
     item.label,
     caption(info),
+    mergeInfo,
     stale && note('当前正史已到 v' + s.base + '。本稿可以查阅或退回，无法采纳。', 'warn'),
     !!failed.length &&
       note(

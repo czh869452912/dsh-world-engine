@@ -24,6 +24,7 @@ import type { LinePage, LineCommand } from './lines.js'
 import type { SketchPage, SketchCommand } from './sketch.js'
 import type { AtlasPage, AtlasCommand } from './atlas.js'
 import type { FilePage, FileCommand } from './files.js'
+import type { SyncPage, SyncCommand, Transfer } from './sync.js'
 import type { MediaPage } from './media.js'
 import type { ManuscriptPage, ManuscriptCommand } from './manuscript.js'
 import type { ContinuePage, ContinueCommand } from './continue.js'
@@ -62,6 +63,7 @@ export type Page = (
   | SketchPage
   | AtlasPage
   | FilePage
+  | SyncPage
   | MediaPage
   | ManuscriptPage
   | ContinuePage
@@ -103,6 +105,8 @@ export type Command =
   | SketchCommand
   | AtlasCommand
   | FileCommand
+  | SyncCommand
+  | Transfer
   | ManuscriptCommand
   | ContinueCommand
   | SettingsCommand

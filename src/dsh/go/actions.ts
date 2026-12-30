@@ -28,6 +28,7 @@ import { sketchAction } from './sketch.js'
 import { atlasAction, type AtlasFeed, type AtlasPage } from './atlas.js'
 import { takeDefaults, type FormData } from './forms.js'
 import { FileSelection } from './files.js'
+import { gitAction, runTransfer, type SyncPage } from './sync.js'
 import { mediaPreview } from './media.js'
 import { manuscriptAction } from './manuscript.js'
 import { continueAction } from './continue.js'
@@ -62,6 +63,7 @@ export class Navigation {
 
   private control(cmd: Command) {
     if (cmd.op === 'previewImage') return 'preview-image'
+    if (cmd.op === 'transfer') return 'transfer'
     if (cmd.op === 'atlas' && cmd.step === 'canvas') return this.underlay ? 'locate-atlas' : 'show-atlas'
     return 'run'
   }
@@ -278,6 +280,74 @@ export class Navigation {
     this.move({ ...current, step: 'image', picture })
     return { refresh: true }
   }
+  private read(
+    value: Record<string, unknown>,
+    name: string,
+    max: number,
+    required = false,
+    verbatim = false
+  ) {
+    const values = value.values as Record<string, unknown> | undefined
+    const input = values?.[this.path(name)] ?? ''
+    if (typeof input !== 'string' || Array.from(input).length > max || input.includes('\0'))
+      throw Error('请检查输入长度和格式')
+    if (required && !input.trim()) throw Error('请填写必填项')
+    return verbatim ? input : input.trim()
+  }
+
+  // Native invocations have a short deadline. Consume the ticket immediately,
+  // then refresh only the initiating surface if the author is still there.
+  transfer(s: Desk, value: Record<string, unknown>, authorized: () => boolean, refresh: () => void): Effect {
+    this.sync(s)
+    const ticket = typeof value.ticket === 'string' && this.tickets.get(value.ticket)
+    if (!ticket || ticket.op !== 'transfer') return stale
+    const cmd =
+      ticket.step === 'subscribe' && !ticket.url
+        ? { ...ticket, url: this.read(value, 'url', 2000, true) }
+        : ticket
+    const prior = this.page
+    const busy: SyncPage = { kind: 'sync', step: 'busy' }
+    this.move(busy)
+    const active = () =>
+      this.page === busy &&
+      authorized() &&
+      (s.db.bound(s.session) ?? '') === s.book &&
+      (!s.book || s.db.currentRevision(s.book) === s.base)
+    const validate = () => {
+      if (!active()) throw Error('页面已更新，请重新操作')
+    }
+    const replace = (page: Page) => {
+      this.page = page
+      this.reset()
+    }
+    setImmediate(async () => {
+      try {
+        const result = await runTransfer(s, cmd, validate)
+        validate()
+        if ('file' in result) this.selection.preview(s, result.file, replace, result.link)
+        else {
+          if (
+            prior.kind === 'sync' &&
+            (prior.step === result.step ||
+              (prior.step === 'publish' && result.step === 'project') ||
+              (prior.step === 'push' && result.step === 'branch'))
+          )
+            this.history.pop()
+          replace(result)
+        }
+      } catch (error) {
+        if (this.page !== busy) return
+        const message =
+          error instanceof Error && /^[\u4e00-\u9fff]/.test(error.message)
+            ? clip(error.message, 180)
+            : '请检查订阅链接、仓库、版本和宿主 Git 配置后重试。'
+        replace({ kind: 'sync', step: 'error', message })
+      }
+      if (authorized()) refresh()
+      else this.open()
+    })
+    return { refresh: true }
+  }
   invoke(
     s: Desk,
     value: Record<string, unknown>,
@@ -285,16 +355,10 @@ export class Navigation {
   ): Effect {
     this.sync(s)
     const cmd = typeof value.ticket === 'string' ? this.tickets.get(value.ticket) : undefined
-    if (!cmd || cmd.op === 'previewImage' || this.control(cmd) !== control) return stale
+    if (!cmd || cmd.op === 'previewImage' || cmd.op === 'transfer' || this.control(cmd) !== control)
+      return stale
     const { session, book, db, base } = s
-    const read = (name: string, max: number, required = false, verbatim = false) => {
-      const values = value.values as Record<string, unknown> | undefined
-      const input = values?.[this.path(name)] ?? ''
-      if (typeof input !== 'string' || Array.from(input).length > max || input.includes('\0'))
-        throw Error('请检查输入长度和格式')
-      if (required && !input.trim()) throw Error('请填写必填项')
-      return verbatim ? input : input.trim()
-    }
+    const read: Flow['read'] = (...args) => this.read(value, ...args)
     const run = (action: object) => dispatch(db, { session, action }, false)
     const finish = (toast: string, page: Page = home): Effect => {
       this.open(page)
@@ -352,6 +416,8 @@ export class Navigation {
         return continueAction(flow, cmd)
       case 'manuscript':
         return manuscriptAction(flow, cmd)
+      case 'git':
+        return gitAction(flow, cmd)
       case 'file':
         return this.selection.invoke(flow, cmd)
       case 'atlas':

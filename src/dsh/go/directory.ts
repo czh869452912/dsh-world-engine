@@ -107,6 +107,17 @@ export function homeSections(s: Screen) {
 function destinations(s: Screen): Destination[] {
   const rows = sections(s).flatMap(([, items]) => items)
   rows.push(
+    ['同步工程', '私有 Git 仓库、订阅链接与完整工程推送', { kind: 'sync', step: 'project' }, 'book'],
+    ...(s.base
+      ? [
+          [
+            '工作分支',
+            '保存 Git 版本、推送分支、获取更新与合并',
+            { kind: 'sync', step: 'branch' },
+            'fork'
+          ] as Destination
+        ]
+      : []),
     ['继续创作', '准备续写、完善设定和梳理暗线的要求', { kind: 'compose' }],
     ['阅读作品', '手稿、世界剧本与改编作品', { kind: 'reader' }],
     ['送审记录', '查看历史稿件和反馈意见', { kind: 'journal', step: 'entries' }],

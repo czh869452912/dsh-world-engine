@@ -13,6 +13,7 @@ import {
   mkdirSync
 } from 'node:fs'
 import { stageProject, transferProject } from '../projectFile.js'
+import type { Subscription } from '../../project/subscriptions.js'
 import { archiveLimit } from '../../project/archiveLimits.js'
 import { exportWork } from '../../project/works.js'
 import { mediaCopy, prepareMedia, submitMedia, type MediaCommand, type MediaChoice } from './media.js'
@@ -41,7 +42,7 @@ type Preview = ReturnType<typeof stageProject>
 type DiskEntry = { name: string; sub: boolean; size: number; mtime: number }
 export type FilePage = { kind: 'files' } & (
   | { step: 'import' | 'browse' | 'exports' }
-  | { step: 'preview'; upload: Preview }
+  | { step: 'preview'; upload: Preview; link?: Subscription }
   | { step: 'confirm'; doc: Document }
   | { step: 'saved'; name: string; size: number }
 )
@@ -165,7 +166,8 @@ export function fileView(s: Screen, p: Extract<Page, { kind: 'files' }>) {
     const { preview: v, title, token } = p.upload
     return frame(
       s,
-      '导入预览',
+      p.link ? '订阅预览' : '导入预览',
+      !!p.link && caption('远端工程 · ' + p.link.tip.slice(0, 10)),
       heading(v.title),
       caption(v.branch + ' v' + v.revision + ' · ' + v.lines + ' 条世界线'),
       list([
@@ -183,7 +185,7 @@ export function fileView(s: Screen, p: Extract<Page, { kind: 'files' }>) {
       note('将创建「' + title + '」并绑定本会话。原工程保持不变。预览保留 10 分钟。'),
       form(
         s.action({ op: 'file', step: 'restore', token, title }),
-        '确认导入副本',
+        p.link ? '订阅并打开副本' : '确认导入副本',
         field(s.path('title'), '自定义副本书名（可选）', 80, false, title)
       )
     )
@@ -227,6 +229,10 @@ export function fileView(s: Screen, p: Extract<Page, { kind: 'files' }>) {
     s,
     '导出与迁移',
     caption(s.title + ' · ' + s.branch + ' v' + s.base),
+    buttons(
+      button('同步工程', s.goto({ kind: 'sync', step: 'project' })),
+      !!head && button('工作分支', s.goto({ kind: 'sync', step: 'branch' }))
+    ),
     !!s.folder
       ? buttons(button('导出完整工程', target({ kind: 'project' })))
       : note('此会话没有可用宿主目录。可复制短篇正文，或从同一宿主的 Web 工作台下载工程。'),
@@ -246,9 +252,9 @@ export class FileSelection {
     this.release?.()
     this.release = undefined
   }
-  private preview(s: Desk, file: Buffer, open: (p: Page) => void): Effect {
-    const upload = stageProject(s.db, s.session, file)
-    open({ kind: 'files', step: 'preview', upload })
+  preview(s: Desk, file: Buffer, open: (p: Page) => void, link?: Subscription): Effect {
+    const upload = stageProject(s.db, s.session, file, link)
+    open({ kind: 'files', step: 'preview', upload, link })
     this.release = () => {
       try {
         transferProject(s.db, s.session, { kind: 'cancel', token: upload.token })
