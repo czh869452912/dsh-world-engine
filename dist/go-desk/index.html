@@ -1,0 +1,1185 @@
+<!doctype html>
+<html lang="zh-CN" class="dwe dwTerminal">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+    <title>全屏创作台</title>
+    <link id="deskStyle" rel="stylesheet" href="desk.css">
+    <style id="atlasStyle" media="not all">
+.dwe.dwTerminal,.dwSubmission[data-mode],.dwModePicker[data-mode]{
+  color-scheme:light;
+  --ground:#eaeae5;--card:#fbfbf8;--ink:#1e282b;--mute:#556166;--edge:#c9ceca;--accent:#a83a0a;--flare:#fb5814;
+  --wash:#1d303909;--tint:#fa5e121a;--grid:#5564640b;--mono:Consolas,"SFMono-Regular",monospace;
+  --plot:#f7f7f1;--plot-center:#fffefa;--plot-edge:#e4e7df;--rule:#758483;--mesh:#3a4e5316;
+  --mark:#06685f;--org:#654787;--gold:#855506;--danger:#aa301f;--blue:#285c8c;--rose:#913766;
+  --focus-fill:#ffe2ce;--particle:#2c5657;--active-ink:#ffffff;
+}
+.dwe.dwTerminal[data-mode=night],.dwSubmission[data-mode=night],.dwModePicker[data-mode=night]{
+  color-scheme:dark;--ground:#10171b;--card:#182126;--ink:#e4ebec;--mute:#a4b7bf;--edge:#36474e;
+  --accent:#6cecdc;--flare:#51e4d4;--wash:#dafbff0a;--tint:#53ece51a;--grid:#abdfed09;
+  --plot:#0e191e;--plot-center:#1a3038;--plot-edge:#091217;--rule:#77909b;--mesh:#a3d8e317;
+  --mark:#91bffc;--org:#ceafff;--gold:#ffd083;--danger:#ff9785;--blue:#86dbe8;--rose:#ffa4ce;
+  --focus-fill:#1d4546;--particle:#8fccde;--active-ink:#0a1b1e;
+}
+
+.dwNetwork{--item-ink:#97520a;--site-ink:#425ba0;--state-ink:#00704e}
+[data-mode=night] .dwNetwork{--item-ink:#f5b986;--site-ink:#afbaff;--state-ink:#78d7ad}
+
+.dwNetViews,.dwOverviewTools,.dwOverviewTools>span,.dwNetRef,.dwBranchTop,.dwBranchLink{display:flex;align-items:center}
+.dwNetViews,.dwOverviewTools{gap:5px;flex-wrap:wrap}
+.dwNetOverview{min-width:0;container-type:inline-size}
+.dwOverviewTools{padding:8px 12px 4px}
+.dwOverviewTools>span{margin-left:auto;gap:6px;color:var(--mute);font:12px var(--mono)}
+.dwTerminal .dwNetwork .dwOverviewTools input{flex:1 1 130px;width:0;min-width:min(130px,100%);font-size:13px;padding:4px 8px}
+.dwOverviewKey{font:12px/1.55 system-ui;color:var(--mute);padding:3px 12px 9px}
+.dwOverviewPort{max-height:clamp(270px,52vh,620px);overflow:auto;scrollbar-width:thin;overscroll-behavior:contain;
+  background:radial-gradient(var(--mesh) .8px,transparent 1px) 0 0/14px 14px,var(--plot);border-top:1px solid var(--edge)}
+.dwNetDesk .dwOverviewPort{max-height:clamp(250px,calc(90vh - 350px),66vh)}
+.dwNetBranches{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,264px),1fr));align-items:start;gap:10px;padding:10px}
+.dwNetBranch{background:var(--card);border:1px solid var(--edge);border-top:2px solid var(--mark);padding:0 9px 7px;min-width:0}
+.dwNetBranch[data-kind=faction]{border-top-color:var(--org)}
+.dwBranchTop{padding:6px 0;gap:4px;justify-content:space-between;border-bottom:1px solid var(--edge)}
+.dwBranchTop small,.dwBranchLink small,.dwNetBranch>small,.dwNetMatrix small{font:12px/1.5 system-ui;color:var(--mute);flex:none}
+.dwBranchTop small{margin-left:auto}
+.dwNetRef{gap:1px;min-width:0;overflow:hidden;max-width:100%}
+.dwe.dwTerminal .dwNetwork .dwNetRef button{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border:0;
+  text-align:left;padding:2px;background:none;font-size:13px;color:var(--ink)}
+.dwe.dwTerminal .dwNetwork .dwNetRef button:hover{color:var(--accent);text-decoration:underline}
+.dwe.dwTerminal .dwNetwork .dwNetRef button:focus-visible{outline-offset:-2px}
+.dwe.dwTerminal .dwNetwork .dwNetRef button+button{color:var(--mark);width:23px;flex:none;text-align:center}
+.dwe.dwTerminal .dwNetwork .dwBranchTop button:first-child{font-weight:700;font-size:15px}
+.dwe.dwTerminal .dwNetwork .dwNetRef[data-kind=faction] button{color:var(--org)}
+.dwBranchLink{position:relative;gap:4px;padding:2px 0 2px 13px}
+.dwBranchLink:before,.dwBranchLink:after{content:'';position:absolute;left:3px;border-left:1px solid var(--edge);height:50%;top:0}
+.dwBranchLink:before{border-bottom:1px solid var(--edge);width:7px}
+.dwBranchLink:after{top:50%}
+.dwBranchLink:last-child:after{display:none}
+.dwBranchLink[data-hint=true]:before{border-bottom-style:dashed}
+.dwe.dwTerminal .dwNetwork .dwBranchLabel{margin-left:auto;max-width:45%;flex:none;overflow:hidden;white-space:nowrap;
+  text-overflow:ellipsis;border-color:transparent;background:var(--wash);font-size:12px;padding:2px 5px;color:var(--mute)}
+.dwe.dwTerminal .dwNetwork .dwBranchLink[data-hint=true] .dwBranchLabel{border:1px dashed var(--rule)}
+.dwe.dwTerminal .dwNetwork .dwBranchLabel[data-member=true]{color:var(--mark);background:color-mix(in srgb,var(--mark) 9%,transparent)}
+.dwe.dwTerminal .dwNetwork .dwBranchLabel[data-hot=true]{box-shadow:inset 2px 0 var(--flare)}
+.dwe.dwTerminal .dwNetwork .dwBranchLabel:is(:hover,[aria-pressed=true]){border-color:var(--accent);color:var(--accent)}
+.dwe.dwTerminal .dwNetwork .dwMoreTies{display:block;margin:3px auto 0;padding:2px 8px;font-size:12px;color:var(--accent);border:0}
+.dwNetMatrix{border-spacing:0;border-collapse:separate;width:max-content;min-width:100%;font-size:13px;isolation:isolate}
+.dwNetMatrix :is(th,td){background:var(--card);text-align:center;padding:0;border:solid var(--edge);border-width:0 1px 1px 0}
+.dwNetMatrix thead th{position:sticky;top:0;z-index:2;vertical-align:bottom;color:var(--org)}
+.dwNetMatrix tr th:first-child{position:sticky;left:0;z-index:1;text-align:left;padding:1px 6px;background:var(--plot)}
+.dwNetMatrix thead tr th:first-child{z-index:3;vertical-align:middle}
+.dwNetMatrix th .dwNetRef{display:inline-flex;vertical-align:middle;max-width:110px}
+.dwNetMatrix .dwNetRef+small{float:right;line-height:28px}
+.dwNetMatrix tbody tr:hover td{background:var(--focus-fill)}
+.dwNetMatrix td button span{display:inline-block;vertical-align:middle;white-space:nowrap;max-width:6em;margin-left:3px;text-overflow:ellipsis;overflow:hidden}
+.dwe.dwTerminal .dwNetwork .dwNetMatrix :is(th,td)>button{border:0;min-width:34px;width:100%;height:100%;padding:2px 4px;color:var(--mute)}
+.dwe.dwTerminal .dwNetwork .dwNetMatrix th>button{writing-mode:vertical-rl;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  max-height:106px;min-height:50px;height:auto;text-align:left;padding:8px;color:var(--org);font-weight:600}
+.dwe.dwTerminal .dwNetwork .dwNetMatrix td>button[data-member=true]{color:var(--mark);background:color-mix(in srgb,var(--mark) 12%,var(--card))}
+.dwe.dwTerminal .dwNetwork .dwNetMatrix td>button:is(:hover,[aria-pressed=true]){background:var(--accent);color:var(--card)}
+
+.dwTerminal .dwDial{height:82%;aspect-ratio:1;pointer-events:none;border-radius:50%;border:1px solid var(--mesh);
+ box-shadow:0 0 0 11px var(--mesh),0 0 0 12px var(--mesh),0 0 0 35px var(--mesh),0 0 0 36px var(--mesh),inset 0 0 52px var(--mesh)}
+.dwTerminal .dwDial:before,.dwTerminal .dwDial:after{content:'';inset:4%;position:absolute;border-radius:50%}
+.dwTerminal .dwDial:before{background:repeating-conic-gradient(var(--rule) 0 .5deg,transparent .5deg 4deg);mask:radial-gradient(closest-side,transparent 93%,black 94%)}
+.dwTerminal .dwDial:after{inset:12%;border:1px solid var(--mesh);border-top:2px solid var(--light);border-bottom:2px solid var(--light);transform:rotate(-32deg)}
+
+.dwe .dwPoint:is(:focus,:hover) .dwPointRing{stroke:var(--ink);stroke-width:3}
+@media(prefers-reduced-motion:no-preference){
+.dwe .dwMoving{animation:dwLineFlow 5s infinite linear}
+.dwe .dwOrbit{animation:dwLineFlow 18s infinite linear}
+}
+@keyframes dwLineFlow{to{stroke-dashoffset:-156}}
+.dwe .dwLightTrail{opacity:.5;filter:blur(1px)}
+@media(prefers-reduced-motion:no-preference){
+.dwe .dwLightTrail{animation:dwParticle 4s linear infinite}
+@keyframes dwParticle{to{stroke-dashoffset:-162}}
+.dwe .dwBeat[data-hit=met],.dwe .dwPointRing{animation:dwWake .65s ease-out}
+@keyframes dwWake{from{opacity:.25;filter:drop-shadow(0 0 8px var(--mark))}}
+}
+
+.dwe .dwRuler{border-bottom:1px solid var(--edge);display:flex;align-items:flex-end;background:var(--plot);overflow:auto;scrollbar-width:thin;scrollbar-color:var(--rule) var(--plot)}
+.dwe .dwMoment{flex:1 0 auto;padding:7px 12px 6px;border-left:1px solid var(--edge);position:relative;line-height:1}
+.dwe .dwMoment:after{content:'';position:absolute;left:0;right:0;bottom:17px;height:1px;background:var(--rule)}
+.dwe .dwMoment span{color:var(--mute);font-size:11px}
+#stage[data-view="lines"]{background:linear-gradient(90deg,var(--mesh) 1px,transparent 1px) 0 0/24px 24px,linear-gradient(var(--mesh) 1px,transparent 1px) 0 0/24px 24px,radial-gradient(ellipse at 50% 50%,var(--plot-center),var(--plot-edge))}/* The host supplies the surrounding Go app bar. Only this document
+   inherits the paper/night instrument and wire palettes from DSH Web. */
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+[hidden] {
+  display: none !important;
+}
+:root {
+  --light: var(--accent);
+  --control-edge: color-mix(in srgb, var(--rule) 38%, var(--edge));
+  --side: 12px;
+  font:
+    14px/1.45 system-ui,
+    -apple-system,
+    'Microsoft YaHei',
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  background: var(--ground);
+  accent-color: var(--accent);
+  -webkit-text-size-adjust: 100%;
+}
+body,
+main {
+  margin: 0;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+main {
+  display: flex;
+  margin-top: var(--app-overlap, 0px);
+  height: calc(100dvh - var(--app-overlap, 0px));
+  flex-direction: column;
+  background: var(--card);
+  border-top: 3px solid var(--flare);
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+}
+button,
+select,
+input {
+  font: inherit;
+  color: var(--ink);
+  border: 1px solid var(--control-edge);
+  border-radius: 2px;
+  min-width: 0;
+  padding: 0 7px;
+  background: var(--card);
+  margin: 0;
+  height: 32px;
+}
+button,
+select {
+  cursor: pointer;
+  touch-action: manipulation;
+  white-space: nowrap;
+  font-size: 13px;
+}
+button {
+  flex: none;
+  min-width: 33px;
+  font-weight: 550;
+  user-select: none;
+}
+/* Keep the visible outline small. Extend only into the toolbar gaps. */
+:is(header, #tools, #review, #clock, #actions) > button {
+  position: relative;
+}
+:is(header, #tools, #review, #clock, #actions) > button::before {
+  content: '';
+  position: absolute;
+  inset: -4px -1px;
+}
+button svg {
+  display: block;
+  width: 17px;
+  height: 17px;
+  margin: auto;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+}
+button:disabled {
+  cursor: default;
+  opacity: 0.38;
+}
+button:is(:active, [aria-pressed='true'], [aria-expanded='true']):enabled {
+  background: var(--tint);
+  color: var(--accent);
+  border-color: var(--accent);
+  font-weight: 620;
+}
+button.primary {
+  background: var(--accent);
+  color: var(--active-ink);
+  border-color: var(--accent);
+  font-weight: 650;
+}
+button.primary:active {
+  background: var(--ink);
+  color: var(--card);
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+p {
+  margin: 0;
+}
+header,
+#tools,
+.line,
+#legend,
+#review,
+#clock,
+#searchbar,
+#browse,
+#actions,
+#contacts {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+header {
+  padding: 5px var(--side);
+  background: linear-gradient(100deg, var(--card), var(--plot));
+  gap: 5px;
+}
+.title,
+.fill,
+#range,
+#against,
+#name,
+#key,
+#menuTitle {
+  flex: 1;
+  min-width: 0;
+}
+.title strong,
+.title small,
+#range,
+#against,
+#name,
+#type,
+#summary,
+#guide {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.title strong {
+  font-size: 15px;
+  font-weight: 720;
+  letter-spacing: 0.035em;
+}
+.title strong::before {
+  content: '';
+  display: inline-block;
+  width: 12px;
+  height: 11px;
+  margin-right: 5px;
+  transform: skew(-22deg);
+  background: repeating-linear-gradient(90deg, var(--flare) 0 3px, transparent 3px 6px);
+}
+.title small,
+#range,
+#against,
+#guide,
+#summary {
+  color: var(--mute);
+  font-size: 12px;
+}
+.title small {
+  margin-top: 2px;
+}
+#source {
+  max-width: 30%;
+  padding: 0 7px;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+#source::after {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin: 0 3px 3px 9px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+#theme,
+#expand,
+#searchToggle {
+  padding: 0;
+  width: 33px;
+}
+#expand[aria-pressed='false'] .shrink,
+#expand[aria-pressed='true'] .enlarge,
+[data-expanded] :is(nav, #tools, #ruler, #clock, #review, #guide, #source, #theme, #searchToggle) {
+  display: none;
+}
+[data-expanded] #legend {
+  display: flex;
+}
+[data-expanded] header {
+  padding-block: 3px;
+  border-bottom: 1px solid var(--edge);
+}
+[data-expanded] #reset {
+  color: var(--accent);
+}
+#searchbar {
+  padding: 0 var(--side) 7px;
+}
+#term {
+  flex: 1;
+  font-size: 16px;
+}
+nav {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  margin: 0 var(--side);
+  border-bottom: 1px solid var(--ink);
+}
+nav button {
+  font-size: 12.5px;
+  height: 34px;
+  padding: 0 2px;
+  border-radius: 0;
+  border-bottom: none;
+  position: relative;
+}
+nav button + button {
+  border-left: 0;
+}
+nav button[aria-pressed='true']:enabled {
+  color: var(--card);
+  border-color: var(--ink);
+  background: var(--ink);
+  box-shadow: inset 0 3px var(--flare);
+  font-weight: 700;
+}
+#tools {
+  padding: 5px var(--side);
+  gap: 4px;
+  border-bottom: 1px solid var(--edge);
+}
+#tools button,
+#display {
+  padding-inline: 7px;
+  background: var(--card);
+  font-size: 13px;
+}
+#display {
+  width: clamp(84px, 26vw, 165px);
+  padding-left: 5px;
+}
+#scope {
+  max-width: 32%;
+  padding: 0 4px;
+}
+#tools:has(#scope:not([hidden])) #display {
+  width: clamp(98px, 28vw, 165px);
+}
+#directory {
+  position: absolute;
+  inset: 0;
+  max-height: none;
+  border-top: none;
+  touch-action: pan-x pan-y;
+}
+#directory .dwNetMatrix .dwNetRef + small {
+  line-height: 42px;
+  margin-inline-start: 5px;
+}
+#directory .dwNetMatrix :is(td, th) > button {
+  min-height: 46px;
+  min-width: 48px;
+}
+#directory .dwNetMatrix th > button {
+  min-height: 80px;
+  max-height: 135px;
+}
+#directory .dwNetMatrix button[data-hot='true'] {
+  box-shadow: inset 3px 0 var(--flare);
+}
+#directory[data-labels='false'] .dwNetMatrix td button span {
+  display: none;
+}
+#directory .dwNetRef button[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--tint);
+}
+#directory .dwNetRef button {
+  padding: 4px;
+  font-size: 14px;
+}
+#directory .dwNetBranches {
+  padding-bottom: max(20px, env(safe-area-inset-bottom));
+}
+#directory .dwBranchLabel {
+  font-size: 13px;
+  padding-inline: 8px;
+}
+#directory .dwNetBranch[data-kind='faction'] .dwBranchTop small {
+  color: var(--org);
+}
+#mode,
+#locate {
+  color: var(--accent);
+}
+#stage[data-view='lines'] {
+  font-family: var(--mono), system-ui;
+}
+#stage[data-view='lines'] .dwPoint text {
+  paint-order: stroke;
+  stroke: var(--plot);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+#mode[aria-pressed='true'] {
+  background: var(--tint);
+}
+#tools :is(#minus, #plus),
+#earlier,
+#later,
+#close,
+#dismiss {
+  font-size: 20px;
+  line-height: 1;
+}
+#tools #more {
+  padding: 0 7px;
+}
+#tools #fit {
+  min-width: 48px;
+  padding-inline: 2px;
+  font: 13px var(--mono);
+}
+#legend {
+  padding: 3px var(--side);
+  border-bottom: 1px solid var(--edge);
+  gap: 4px;
+}
+.vertical {
+  display: inline-flex;
+  gap: 2px;
+}
+.vertical button {
+  padding: 0;
+  font-size: 18px;
+  color: var(--ink);
+  background: var(--wash);
+  height: 30px;
+  line-height: 1;
+}
+#detail:has(#detailScroll:not([hidden])) .line {
+  position: sticky;
+  top: 0;
+  background: var(--card);
+  z-index: 2;
+  gap: 3px;
+}
+#key,
+#contacts {
+  display: flex;
+  gap: 12px;
+  overflow: auto;
+  white-space: nowrap;
+  scrollbar-width: none;
+}
+#key::-webkit-scrollbar,
+#contacts::-webkit-scrollbar {
+  display: none;
+}
+#key span {
+  font-size: 12px;
+  color: var(--swatch);
+  white-space: nowrap;
+}
+#objects {
+  padding: 0 6px;
+  color: var(--accent);
+  font-size: 12px;
+  height: 29px;
+}
+#stage {
+  flex: 1;
+  min-height: 80px;
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  background:
+    radial-gradient(var(--mesh) 0.85px, transparent 1px) 0 0/18px 18px,
+    radial-gradient(ellipse at center, var(--plot-center), var(--plot-edge));
+}
+#stage[data-view='dial'] {
+  background-color: var(--plot);
+  background-image:
+    radial-gradient(circle at center, var(--wash), transparent 65%),
+    linear-gradient(var(--mesh) 1px, transparent 1px),
+    linear-gradient(90deg, var(--mesh) 1px, transparent 1px),
+    radial-gradient(var(--mesh) 1px, transparent 1px);
+  background-size:
+    auto,
+    24px 24px,
+    24px 24px,
+    24px 24px;
+  background-position: center;
+}
+#dial {
+  position: absolute;
+  height: auto;
+  transform: translate(-50%, -50%);
+}
+#chart [data-part='hub'] .badge {
+  filter: drop-shadow(0 4px 7px #0002);
+}
+#key:has(.subject) {
+  gap: 1px;
+}
+#key button {
+  height: 38px;
+  border: 0;
+  background: none;
+  font-size: 20px;
+}
+#key button.subject {
+  flex: auto;
+  min-width: 0;
+  padding: 0 3px;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+#stage[data-view='sky'] {
+  background: radial-gradient(ellipse at center, var(--plot-center), var(--plot) 65%, var(--plot-edge));
+}
+#chart,
+#stars {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+#chart {
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+  -webkit-user-select: none;
+}
+#chart:active {
+  cursor: grabbing;
+}
+#chart:focus:not(:focus-visible) {
+  outline: none;
+}
+#chart [role='button'],
+#chart [data-wire] {
+  cursor: pointer;
+}
+#chart [role='button']:focus {
+  outline: none;
+}
+#chart [data-node]:focus-visible > circle:first-of-type {
+  stroke: var(--accent);
+}
+#chart [data-node]:focus-visible .badge {
+  fill: var(--focus-fill);
+  stroke: var(--ink);
+  stroke-width: 2;
+}
+#chart [data-wire]:focus-visible .edge {
+  stroke: var(--ink);
+  stroke-width: 3;
+}
+#chart text {
+  pointer-events: none;
+}
+#chart .edgeLabel {
+  stroke: var(--plot);
+  stroke-width: 5;
+  paint-order: stroke;
+  stroke-linejoin: round;
+}
+#bearing {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  pointer-events: none;
+  font: 11px/1.5 var(--mono);
+  color: var(--mute);
+}
+#empty,
+#error {
+  position: absolute;
+  inset: auto 8% 50%;
+  transform: translateY(50%);
+  text-align: center;
+  color: var(--mute);
+  line-height: 1.7;
+  pointer-events: none;
+}
+#error {
+  bottom: 16%;
+  background: var(--card);
+  color: var(--danger);
+  border: 1px solid var(--edge);
+  padding: 10px;
+}
+#browse {
+  padding: 2px var(--side);
+  border-top: 1px solid var(--edge);
+}
+#prev,
+#next {
+  font-size: 20px;
+}
+#range {
+  text-align: center;
+}
+#overview {
+  color: var(--accent);
+}
+footer {
+  padding-bottom: max(22px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--edge);
+  background: var(--card);
+}
+#ruler {
+  align-items: stretch;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+#ruler button {
+  flex: 1 0 auto;
+  min-width: 44px;
+  height: 47px;
+  padding: 3px 7px;
+  border-width: 0 0 0 1px;
+  font-size: 13px;
+  background: var(--plot);
+}
+#ruler .dwMoment:after {
+  bottom: 14px;
+}
+#ruler .dwMoment div {
+  margin-top: 4px;
+  display: flex;
+  gap: 5px;
+  justify-content: center;
+}
+#ruler .dwMoment div span {
+  z-index: 1;
+  background: var(--plot);
+  padding-inline: 3px;
+  font-size: 12px;
+}
+#ruler button:active {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+#review,
+#clock {
+  padding: 4px var(--side);
+}
+#review {
+  background: var(--tint);
+  border-bottom: 1px solid var(--edge);
+}
+#review button {
+  font-size: 13px;
+  padding-inline: 7px;
+}
+#against,
+#compare {
+  color: var(--accent);
+}
+#time {
+  flex: 1;
+  padding: 0;
+  min-width: 45px;
+  height: 32px;
+  cursor: pointer;
+  touch-action: pan-y;
+}
+#play {
+  min-width: 54px;
+}
+#clock :is(#earlier, #later) {
+  padding: 0 5px;
+}
+#latest {
+  max-width: 28%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding-inline: 7px;
+  font: 600 13px var(--mono);
+  color: var(--accent);
+}
+#latest[data-staged] {
+  color: var(--accent);
+  background: var(--tint);
+  border-color: currentColor;
+}
+#latest:disabled {
+  opacity: 1;
+  color: var(--ink);
+  border-color: transparent;
+}
+#time {
+  accent-color: var(--flare);
+}
+#guide {
+  text-align: center;
+  padding: 2px var(--side);
+}
+#detail {
+  border-bottom: 1px solid var(--edge);
+  padding: 1px var(--side) 10px;
+  max-height: 40vh;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+#detail .line,
+#menu .line {
+  gap: 9px;
+}
+#detail .line::before,
+#menu .line::before {
+  content: '';
+  height: 14px;
+  width: 3px;
+  background: var(--flare);
+}
+#type {
+  font-size: 12px;
+  color: var(--swatch);
+  max-width: 38%;
+}
+#name {
+  font-size: 16px;
+  letter-spacing: 0.02em;
+}
+#close,
+#dismiss {
+  color: var(--ink);
+  font-size: 20px;
+}
+#summary {
+  font-size: 13px;
+}
+#contacts {
+  gap: 5px;
+  margin-top: 6px;
+  scroll-snap-type: x proximity;
+}
+#contacts button {
+  scroll-snap-align: start;
+  text-align: left;
+  max-width: 95%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 13px;
+  background: var(--wash);
+}
+#actions {
+  margin-top: 7px;
+}
+#actions button {
+  flex: 1;
+  font-size: 13px;
+}
+dialog {
+  padding: 0;
+  color: var(--ink);
+  background: var(--card);
+  border: 1px solid var(--edge);
+  border-top: 3px solid var(--flare);
+  width: min(100%, 520px);
+  max-width: 100%;
+  max-height: 80vh;
+  max-height: 80dvh;
+  margin: auto auto 0;
+  overscroll-behavior: contain;
+  box-shadow: 0 0 28px #10171b35;
+}
+dialog::backdrop {
+  background: #08151e6b;
+}
+dialog .line {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--card);
+  padding: 4px var(--side);
+  font-size: 16px;
+  border-bottom: 1px solid var(--edge);
+}
+#choices {
+  padding: 6px var(--side) max(24px, env(safe-area-inset-bottom));
+  display: grid;
+  gap: 3px;
+}
+#choices small {
+  color: var(--mute);
+  padding-block: 8px 5px;
+  font-size: 12px;
+}
+#choices button {
+  min-height: 35px;
+  height: auto;
+  text-align: left;
+  padding: 6px 9px;
+  font-size: 13px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#choices button[aria-pressed='true'] {
+  box-shadow: inset 3px 0 0 var(--flare);
+}
+@media (max-width: 358px) {
+  :root {
+    --side: 7px;
+  }
+  #tools,
+  header,
+  #review,
+  #clock,
+  #browse {
+    gap: 3px;
+  }
+  #tools button,
+  #display,
+  #mode {
+    font-size: 12px;
+    padding-inline: 4px;
+  }
+  #tools #fit {
+    min-width: 42px;
+    font-size: 12px;
+  }
+  #display {
+    width: 79px;
+  }
+  #scope {
+    font-size: 12px;
+  }
+  #source {
+    font-size: 12px;
+    max-width: 26%;
+  }
+  .title strong {
+    font-size: 14px;
+  }
+  #key {
+    gap: 7px;
+  }
+}
+@media (max-height: 625px) {
+  header {
+    padding-block: 4px;
+  }
+  .title strong {
+    font-size: 15px;
+  }
+  #guide {
+    display: none;
+  }
+  #review,
+  #clock,
+  #tools {
+    padding-block: 2px;
+  }
+  #detail {
+    padding-bottom: 6px;
+  }
+  #detail #contacts {
+    margin-top: 3px;
+  }
+  #actions {
+    margin-top: 4px;
+  }
+  #legend:has(#pan[hidden]):has(~ footer #detail:not([hidden])) {
+    display: none;
+  }
+}
+@media (max-height: 490px) {
+  main {
+    overflow-y: auto;
+  }
+  #stage {
+    min-height: 180px;
+  }
+  #guide,
+  #legend:has(#pan[hidden]) {
+    display: none;
+  }
+}
+@media (min-width: 800px), (min-width: 640px) and (max-height: 520px) {
+  :root {
+    --side: 18px;
+  }
+  nav {
+    padding: 0;
+  }
+  header {
+    padding-block: 9px;
+  }
+  #source {
+    min-width: 140px;
+  }
+  #display {
+    width: 155px;
+  }
+  #tools button:not(#mode) {
+    min-width: 48px;
+  }
+  #tools #more svg {
+    margin: auto;
+  }
+  #key {
+    gap: 18px;
+  }
+  #detail:not([hidden]) {
+    position: absolute;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    width: min(36vw, 355px);
+    max-height: none;
+    padding: 10px var(--side) max(24px, env(safe-area-inset-bottom));
+    border-left: 1px solid var(--edge);
+    background: var(--card);
+  }
+  main:has(#detail:not([hidden])) {
+    padding-right: min(36vw, 355px);
+    position: relative;
+  }
+  #contacts {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    margin: 12px 0;
+  }
+  #contacts button {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    height: auto;
+    min-height: 42px;
+    padding-block: 8px;
+  }
+  #summary,
+  #name {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+@media (min-width: 640px) and (max-height: 520px) {
+  :root {
+    --side: 9px;
+    --inspector: clamp(226px, 32vw, 300px);
+  }
+  header {
+    padding-block: 2px;
+  }
+  .title strong {
+    font-size: 14px;
+  }
+  #tools button:not(#mode) {
+    min-width: 40px;
+  }
+  nav button {
+    height: 34px;
+  }
+  #stage {
+    min-height: 100px;
+  }
+  #source {
+    min-width: 0;
+  }
+  #display {
+    width: 94px;
+  }
+  main:has(#detail:not([hidden])) {
+    padding-right: var(--inspector);
+  }
+  #detail:not([hidden]) {
+    width: var(--inspector);
+    padding-top: 3px;
+  }
+  #detail #contacts {
+    margin-bottom: 7px;
+  }
+  #contacts button {
+    min-height: 38px;
+  }
+  #actions button {
+    padding-inline: 4px;
+  }
+  footer {
+    padding-bottom: max(7px, env(safe-area-inset-bottom));
+  }
+}
+</style>
+    <script defer src="desk.js"></script>
+  </head>
+  <body>
+    <div id="deskView">
+    <svg id="symbols" width="0" height="0" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+      <symbol id="d-home" viewBox="0 0 20 20"><path d="M2 2h6v7H2zM12 2h6v4h-6zM2 13h6v5H2zM12 10h6v8h-6z"/></symbol>
+      <symbol id="d-book" viewBox="0 0 20 20"><path d="M10 5Q6 2 2 3v13q4-1 8 1 4-2 8-1V3q-4-1-8 2v12"/></symbol>
+      <symbol id="d-explore" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8"/><path d="m13.5 6.5-2 5-5 2 2-5z"/></symbol>
+      <symbol id="d-diff" viewBox="0 0 20 20"><path d="M6 4H3v14h14V4h-3M7 2h6v4H7zM6 12l3 3 5-6"/></symbol>
+      <symbol id="d-write" viewBox="0 0 20 20"><path d="M3 13 14 2l4 4L7 17l-5 1zM11 5l4 4M11 18h7"/></symbol>
+      <symbol id="d-arrow" viewBox="0 0 20 20"><path d="m7 4 6 6-6 6"/></symbol>
+      <symbol id="d-reply" viewBox="0 0 20 20"><path d="M18 10H2l6-6M2 10l6 6"/></symbol>
+      <symbol id="d-open" viewBox="0 0 20 20"><path d="M6 14 17 3M9 3h8v8M5 4H2v14h14v-3"/></symbol>
+      <symbol id="d-history" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8"/><path d="M10 5v6l4 2"/></symbol>
+      <symbol id="d-user" viewBox="0 0 20 20"><circle cx="10" cy="6" r="4"/><path d="M2 18a8 7 0 0 1 16 0"/></symbol>
+      <symbol id="d-quote" viewBox="0 0 20 20"><path d="M8 5Q2 5 2 13v2h6V9H3M18 5q-6 0-6 8v2h6V9h-5"/></symbol>
+      <symbol id="d-diagram" viewBox="0 0 20 20"><circle cx="5" cy="4" r="2.5"/><circle cx="15" cy="10" r="2.5"/><circle cx="5" cy="16" r="2.5"/><path d="M5 6.5v7m2-8 6 3.5m-6 5.5 6-3.5"/></symbol>
+      <symbol id="d-search" viewBox="0 0 20 20"><circle cx="8" cy="8" r="6"/><path d="m12 12 6 6"/></symbol>
+      <symbol id="d-mode" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8"/><path fill="currentColor" d="M10 2a8 8 0 0 0 0 16Z"/></symbol>
+      <symbol id="d-document" viewBox="0 0 20 20"><path d="M4 2h8l4 4v12H4zM7 9h6M7 13h5"/></symbol>
+      <symbol id="d-network" viewBox="0 0 72 34">
+        <path d="M7 12L33 24L46 6L65 20L33 24L18 4"/>
+        <g fill="var(--card)"><circle cx="7" cy="12" r="3"/><circle cx="33" cy="24" r="3"/><circle cx="46" cy="6" r="3"/><circle cx="65" cy="20" r="3"/><circle cx="18" cy="4" r="3"/></g>
+      </symbol>
+      <symbol id="d-profile" viewBox="0 0 72 34"><path d="M14 6H60V29H14ZM37 12H54M37 18H54M37 23H47"/><circle cx="25" cy="14" r="4"/><path d="M18 25Q25 14 32 25"/></symbol>
+      <symbol id="d-timeline" viewBox="0 0 72 34"><path d="M3 8H66M3 25H66M23 8L47 25"/><path d="M19 8l4 -4 4 4 -4 4z M43 25l4 -4 4 4 -4 4z" fill="currentColor"/></symbol>
+      <symbol id="d-branches" viewBox="0 0 72 34"><path d="M2 17H67M14 17C34 17 27 5 42 5H64M23 17C41 17 39 29 52 29H68"/><circle cx="14" cy="17" r="4" fill="var(--card)"/><circle cx="57" cy="5" r="3" fill="currentColor"/></symbol>
+    </svg>
+    <header>
+      <svg class="orbit" viewBox="-160 -55 320 110" aria-hidden="true" fill="none" stroke="currentColor">
+        <g opacity=".58"><path d="M-156 0H156M0 -56V56" stroke-dasharray="3 4"/><circle r="77" stroke-dasharray="1 4" stroke-width="4"/><circle r="69"/><circle r="58"/></g>
+        <g transform="rotate(21)"><ellipse rx="58" ry="16"/><ellipse rx="27" ry="57"/><ellipse rx="46" ry="57"/><ellipse cy="-30" rx="49" ry="13"/><ellipse cy="30" rx="49" ry="13"/></g>
+        <g transform="rotate(-18)" stroke="var(--flare)"><ellipse rx="117" ry="20" stroke-width="2"/><circle cx="-81" cy="14.4" r="3.5" fill="var(--flare)"/><circle cx="81" cy="-14.4" r="6"/><circle cx="81" cy="-14.4" r="2" fill="var(--flare)"/></g>
+      </svg>
+      <div class="identity">
+        <div class="brand"><svg viewBox="0 0 23 16" fill="currentColor" aria-hidden="true"><path d="M0 0h5l5 9 5-9h5L10 16ZM16 16l5-9 2 4-3 5Z"/></svg>WORLD ENGINE</div>
+        <h1 id="title">世界创作</h1>
+        <span id="deskVersion"></span>
+      </div>
+      <div id="deskTools"></div>
+    </header>
+    <nav id="tabs" aria-label="创作台"></nav>
+    <main id="body"><p>正在载入作品…</p></main>
+    <div id="scroll" hidden></div>
+    <div id="deskError" role="status" hidden></div>
+    </div>
+    <div id="deskMap" class="dwNetwork" hidden>
+    <main>
+      <header>
+        <div class="title"><strong id="book">世界图谱</strong><small id="version">等待宿主</small></div>
+        <button id="source" aria-label="查看稿件" aria-haspopup="dialog" hidden></button>
+        <button id="theme" aria-label="切换至深色观测">
+          <svg viewBox="0 0 20 20">
+            <circle cx="10" cy="10" r="8" />
+            <path fill="currentColor" d="M10 2a8 8 0 0 1 0 16Z" />
+          </svg>
+        </button>
+        <button id="searchToggle" aria-label="搜索图谱" aria-expanded="false" aria-controls="searchbar">
+          <svg viewBox="0 0 24 24">
+            <circle cx="10" cy="10" r="6.6" />
+            <path d="m15 15 5 5" />
+          </svg>
+        </button>
+        <button id="reset" hidden>适配</button>
+        <button id="expand" aria-label="展开大图" aria-pressed="false">
+          <svg viewBox="0 0 24 24">
+            <path class="enlarge" d="M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6" />
+            <path class="shrink" d="M9 3v6H3m12-6v6h6M3 15h6v6m6 0v-6h6" />
+          </svg>
+        </button>
+      </header>
+      <div id="searchbar" role="search" hidden>
+        <input
+          id="term"
+          type="search"
+          placeholder="查找名字、类别或关键词"
+          maxlength="60"
+          aria-label="关键词"
+          enterkeyhint="search"
+        />
+        <button id="search" class="primary" type="button">查找</button>
+      </div>
+      <nav aria-label="图层">
+        <button data-layer="relations">关系</button>
+        <button data-layer="groups">势力</button>
+        <button data-layer="events">事件</button>
+        <button data-layer="all">全部</button>
+        <button data-layer="lines">世界线</button>
+      </nav>
+      <div id="tools">
+        <select id="display" aria-label="布局方式"></select>
+        <button id="mode" aria-label="切换立体和平面布局" aria-pressed="false">3D 星图</button>
+        <button id="locate" aria-label="定位到所选版本并恢复原始大小" hidden>◎ 定位</button>
+        <select id="scope" aria-label="筛选本页对象" hidden></select>
+        <button id="labels" aria-pressed="true" hidden>关系名</button>
+        <span class="fill"></span>
+        <button id="minus" aria-label="缩小图谱">−</button>
+        <button id="fit" aria-label="复位视图">适配</button>
+        <button id="plus" aria-label="放大图谱">＋</button>
+        <button id="more" aria-label="显示设置" aria-haspopup="dialog">
+          <svg viewBox="0 0 24 24">
+            <path d="M3 7h3m6 0h9M3 17h9m6 0h3" />
+            <circle cx="9" cy="7" r="3" />
+            <circle cx="15" cy="17" r="3" />
+          </svg>
+        </button>
+      </div>
+      <div id="legend">
+        <div id="key"></div>
+        <button id="objects" aria-label="在本页定位对象" aria-haspopup="dialog">
+          <span id="count"></span> ›
+        </button>
+        <span id="pan" class="vertical" hidden></span>
+      </div>
+      <section id="stage" aria-label="交互图谱">
+        <div id="directory" class="dwOverviewPort" hidden></div>
+        <div id="dial" class="dwDial" aria-hidden="true" hidden></div>
+        <canvas id="stars" aria-hidden="true" hidden></canvas>
+        <svg id="chart" aria-label="选择对象或联系" role="group" tabindex="0"></svg>
+        <span id="bearing" hidden></span>
+        <p id="empty" role="status">正在读取图谱…</p>
+        <p id="error" role="alert" hidden></p>
+      </section>
+      <div id="browse" hidden>
+        <button id="prev" aria-label="上一页">‹</button>
+        <span id="range"></span>
+        <button id="next" aria-label="下一页">›</button>
+        <button id="overview" hidden>返回全局</button>
+      </div>
+      <footer>
+        <div id="ruler" class="dwRuler" role="group" aria-label="按故事时刻查看关系" hidden></div>
+        <section id="detail" aria-label="所选内容" hidden>
+          <div class="line">
+            <span id="type"></span><strong id="name" aria-live="polite"></strong>
+            <span id="detailScroll" class="vertical" hidden></span>
+            <button id="close" aria-label="收起详情">×</button>
+          </div>
+          <p id="summary"></p>
+          <div id="contacts"></div>
+          <div id="actions">
+            <button id="focus">聚焦邻居</button><button id="open" class="primary">查看详情</button>
+          </div>
+        </section>
+        <div id="review" hidden>
+          <span id="against"></span>
+          <button id="changes" aria-pressed="false">只看变化</button>
+          <button id="compare">核对变化</button>
+        </div>
+        <div id="clock">
+          <button id="play">回放</button>
+          <button id="earlier" aria-label="上一刻">‹</button>
+          <input type="range" id="time" aria-label="故事时刻" min="0" max="0" value="0" />
+          <button id="later" aria-label="下一刻">›</button>
+          <button id="latest" aria-label="回到最新时刻"><output id="now" for="time">T0</output></button>
+        </div>
+        <p id="guide">点卡片查看详情，点连线核对关系</p>
+      </footer>
+    </main>
+    <dialog id="menu" aria-labelledby="menuTitle">
+      <div class="line">
+        <strong id="menuTitle">显示设置</strong>
+        <span id="menuScroll" class="vertical" hidden></span>
+        <button id="dismiss" aria-label="关闭">×</button>
+      </div>
+      <div id="choices"></div>
+    </dialog>
+  </div>
+  </body>
+</html>

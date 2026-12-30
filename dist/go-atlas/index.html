@@ -1,0 +1,131 @@
+<!doctype html>
+<html class="dwe dwTerminal" lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <title>世界图谱</title>
+    <link rel="stylesheet" href="atlas.css" />
+    <script src="atlas.js" defer></script>
+  </head>
+  <body class="dwNetwork">
+    <main>
+      <header>
+        <div class="title"><strong id="book">世界图谱</strong><small id="version">等待宿主</small></div>
+        <button id="source" aria-label="查看稿件" aria-haspopup="dialog" hidden></button>
+        <button id="theme" aria-label="切换至深色观测">
+          <svg viewBox="0 0 20 20">
+            <circle cx="10" cy="10" r="8" />
+            <path fill="currentColor" d="M10 2a8 8 0 0 1 0 16Z" />
+          </svg>
+        </button>
+        <button id="searchToggle" aria-label="搜索图谱" aria-expanded="false" aria-controls="searchbar">
+          <svg viewBox="0 0 24 24">
+            <circle cx="10" cy="10" r="6.6" />
+            <path d="m15 15 5 5" />
+          </svg>
+        </button>
+        <button id="reset" hidden>适配</button>
+        <button id="expand" aria-label="展开大图" aria-pressed="false">
+          <svg viewBox="0 0 24 24">
+            <path class="enlarge" d="M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6" />
+            <path class="shrink" d="M9 3v6H3m12-6v6h6M3 15h6v6m6 0v-6h6" />
+          </svg>
+        </button>
+      </header>
+      <div id="searchbar" role="search" hidden>
+        <input
+          id="term"
+          type="search"
+          placeholder="查找名字、类别或关键词"
+          maxlength="60"
+          aria-label="关键词"
+          enterkeyhint="search"
+        />
+        <button id="search" class="primary" type="button">查找</button>
+      </div>
+      <nav aria-label="图层">
+        <button data-layer="relations">关系</button>
+        <button data-layer="groups">势力</button>
+        <button data-layer="events">事件</button>
+        <button data-layer="all">全部</button>
+        <button data-layer="lines">世界线</button>
+      </nav>
+      <div id="tools">
+        <select id="display" aria-label="布局方式"></select>
+        <button id="mode" aria-label="切换立体和平面布局" aria-pressed="false">3D 星图</button>
+        <button id="locate" aria-label="定位到所选版本并恢复原始大小" hidden>◎ 定位</button>
+        <select id="scope" aria-label="筛选本页对象" hidden></select>
+        <button id="labels" aria-pressed="true" hidden>关系名</button>
+        <span class="fill"></span>
+        <button id="minus" aria-label="缩小图谱">−</button>
+        <button id="fit" aria-label="复位视图">适配</button>
+        <button id="plus" aria-label="放大图谱">＋</button>
+        <button id="more" aria-label="显示设置" aria-haspopup="dialog">
+          <svg viewBox="0 0 24 24">
+            <path d="M3 7h3m6 0h9M3 17h9m6 0h3" />
+            <circle cx="9" cy="7" r="3" />
+            <circle cx="15" cy="17" r="3" />
+          </svg>
+        </button>
+      </div>
+      <div id="legend">
+        <div id="key"></div>
+        <button id="objects" aria-label="在本页定位对象" aria-haspopup="dialog">
+          <span id="count"></span> ›
+        </button>
+        <span id="pan" class="vertical" hidden></span>
+      </div>
+      <section id="stage" aria-label="交互图谱">
+        <div id="directory" class="dwOverviewPort" hidden></div>
+        <div id="dial" class="dwDial" aria-hidden="true" hidden></div>
+        <canvas id="stars" aria-hidden="true" hidden></canvas>
+        <svg id="chart" aria-label="选择对象或联系" role="group" tabindex="0"></svg>
+        <span id="bearing" hidden></span>
+        <p id="empty" role="status">正在读取图谱…</p>
+        <p id="error" role="alert" hidden></p>
+      </section>
+      <div id="browse" hidden>
+        <button id="prev" aria-label="上一页">‹</button>
+        <span id="range"></span>
+        <button id="next" aria-label="下一页">›</button>
+        <button id="overview" hidden>返回全局</button>
+      </div>
+      <footer>
+        <div id="ruler" class="dwRuler" role="group" aria-label="按故事时刻查看关系" hidden></div>
+        <section id="detail" aria-label="所选内容" hidden>
+          <div class="line">
+            <span id="type"></span><strong id="name" aria-live="polite"></strong>
+            <span id="detailScroll" class="vertical" hidden></span>
+            <button id="close" aria-label="收起详情">×</button>
+          </div>
+          <p id="summary"></p>
+          <div id="contacts"></div>
+          <div id="actions">
+            <button id="focus">聚焦邻居</button><button id="open" class="primary">查看详情</button>
+          </div>
+        </section>
+        <div id="review" hidden>
+          <span id="against"></span>
+          <button id="changes" aria-pressed="false">只看变化</button>
+          <button id="compare">核对变化</button>
+        </div>
+        <div id="clock">
+          <button id="play">回放</button>
+          <button id="earlier" aria-label="上一刻">‹</button>
+          <input type="range" id="time" aria-label="故事时刻" min="0" max="0" value="0" />
+          <button id="later" aria-label="下一刻">›</button>
+          <button id="latest" aria-label="回到最新时刻"><output id="now" for="time">T0</output></button>
+        </div>
+        <p id="guide">点卡片查看详情，点连线核对关系</p>
+      </footer>
+    </main>
+    <dialog id="menu" aria-labelledby="menuTitle">
+      <div class="line">
+        <strong id="menuTitle">显示设置</strong>
+        <span id="menuScroll" class="vertical" hidden></span>
+        <button id="dismiss" aria-label="关闭">×</button>
+      </div>
+      <div id="choices"></div>
+    </dialog>
+  </body>
+</html>
