@@ -1,4 +1,5 @@
 import { reference } from './composer.js'
+import { Address, CopyLink } from './Sync.jsx'
 import React, { useLayoutEffect, useRef, useState } from 'react'
 
 const short = (hash) => hash?.slice(0, 8) ?? '尚未保存'
@@ -283,7 +284,8 @@ function MergeSummary({ report: r }) {
   )
 }
 
-function OpenBranch({ catalog, call, work, run, busy }) {
+function OpenBranch({ catalog, call, work, run, busy, refresh, sync }) {
+  const [address, change] = useState('')
   const [repository, select] = useState('')
   const [name, setName] = useState('')
   const [preview, show] = useState()
@@ -318,10 +320,30 @@ function OpenBranch({ catalog, call, work, run, busy }) {
   return (
     <>
       <p>从本机的 Git 版本库打开独立工作副本。原书和其他工作分支会保留。只打开可信来源。</p>
+      <details open={!catalog.length || undefined}>
+        <summary>订阅工作分支</summary>
+        <Address label="分支订阅链接" value={address} {...{ change, busy }} />
+        <footer>
+          <button
+            disabled={busy || !address.trim()}
+            onClick={() =>
+              work(async () => {
+                const result = await sync('subscribeBranch', { url: address.trim() })
+                await refresh()
+                select(result.repository)
+                setName(result.branch)
+                list()
+                pick('')
+                show()
+              })
+            }
+          >
+            获取订阅分支
+          </button>
+        </footer>
+      </details>
       {!catalog.length ? (
-        <p role="status">
-          还没有版本库。在已有作品的「更多选项」打开「版本与分支」，或先将私有版本库克隆至本机。
-        </p>
+        <p role="status">可在另一台设备的「版本与分支 → 跨设备同步」推送分支并复制链接。</p>
       ) : (
         <>
           <label>
@@ -483,7 +505,8 @@ function OpenBranch({ catalog, call, work, run, busy }) {
   )
 }
 
-function ManageBranches({ state: s, work, call, refresh, inspect, busy, ask, close }) {
+function ManageBranches({ state: s, work, call, refresh, inspect, busy, ask, close, sync }) {
+  const [address, change] = useState('')
   const [draft, carry] = useState('')
   const [message, describe] = useState('')
   const [name, setName] = useState('')
@@ -500,6 +523,19 @@ function ManageBranches({ state: s, work, call, refresh, inspect, busy, ask, clo
     tell('')
     select('')
   }
+  const transfer = (push) =>
+    work(async () => {
+      reset()
+      const result = await sync('branch', { url: s.remote || address.trim(), cursor: s.cursor, push })
+      await refresh()
+      if (result.pushed) tell('远端已与本地分支一致。可复制订阅链接在其他设备打开。')
+      else if (result.integrated)
+        tell(result.commit === s.cursor ? '远端没有新版本。' : '本机分支领先，可推送当前分支。')
+      else {
+        select(result.branch)
+        tell('已获取 ' + result.branch + '。请点「比较差异」核对更新，采纳后再推送。')
+      }
+    })
   const compare = () =>
     work(async () => {
       const result = await call('compare', { branch: source, commit: selected.commit, choices })
@@ -585,6 +621,42 @@ function ManageBranches({ state: s, work, call, refresh, inspect, busy, ask, clo
           </footer>
         </>
       )}
+      {s.linked && !s.unfinished && !s.advanced && !report && (
+        <details>
+          <summary>跨设备同步</summary>
+          <p>仅传输 {s.branch} 分支和可达历史，可能包含曾携带的草稿。请使用可信私有仓库。</p>
+          {s.remote ? <p>已关联 {s.remote}</p> : <Address value={address} {...{ change, busy }} />}
+          {s.subscription && <CopyLink value={s.subscription} />}
+          <footer>
+            {s.remote && (
+              <button
+                disabled={busy}
+                onClick={() =>
+                  work(async () => {
+                    reset()
+                    await sync('disconnectBranch')
+                    change('')
+                    await refresh()
+                    tell('已断开本机工作分支关联，保留分支与历史。')
+                  })
+                }
+              >
+                断开关联
+              </button>
+            )}
+            <button disabled={busy || !(s.remote || address.trim())} onClick={() => transfer(false)}>
+              获取远端更新
+            </button>
+            <button
+              className="primary"
+              disabled={busy || s.dirty || !(s.remote || address.trim())}
+              onClick={() => transfer(true)}
+            >
+              推送当前分支
+            </button>
+          </footer>
+        </details>
+      )}
       {notice && <p role="status">{notice}</p>}
       {s.linked && !s.unfinished && (
         <>
@@ -660,11 +732,7 @@ function ManageBranches({ state: s, work, call, refresh, inspect, busy, ask, clo
                 </button>
               )}
             </div>
-            {!report && (
-              <small>
-                对比本地已采纳的内容。相同的版本会自动隐藏。可先用 Git 获取其他设备的提交，再刷新。
-              </small>
-            )}
+            {!report && <small>对比本地已采纳的内容。可在「跨设备同步」获取其他设备的提交。</small>}
           </section>
           {report && (
             <>
@@ -693,7 +761,7 @@ function ManageBranches({ state: s, work, call, refresh, inspect, busy, ask, clo
             </>
           )}
           <details>
-            <summary>跨设备同步</summary>
+            <summary>手动使用 Git</summary>
             <p>版本库包含未公开作品。仅在自己的设备或可信的私有仓库之间传递。</p>
             <label>
               本机裸仓库路径
@@ -733,6 +801,11 @@ export function Versions({ data, send, run, close, inspect, ask }) {
   const [busy, wait] = useState(false)
   const [error, fail] = useState('')
   const label = data ? '版本与分支' : '打开工作分支'
+  const sync = (kind, args = {}) =>
+    send({
+      op: 'sync',
+      sync: { kind, ...(data && { book: data.book, request: version.request }), ...args }
+    })
   const call = (kind, args = {}) =>
     send({
       op: 'versions',
@@ -781,9 +854,11 @@ export function Versions({ data, send, run, close, inspect, ask }) {
           </button>
         </header>
         {state && data && (
-          <ManageBranches {...{ state, work, call, refresh, busy, ask, close }} inspect={review} />
+          <ManageBranches {...{ state, work, call, refresh, busy, ask, close, sync }} inspect={review} />
         )}
-        {state && !data && <OpenBranch catalog={state.repositories} {...{ call, work, run, busy }} />}
+        {state && !data && (
+          <OpenBranch catalog={state.repositories} {...{ call, work, run, busy, refresh, sync }} />
+        )}
         {busy && <small role="status">正在核对版本…</small>}
         {error && <p role="alert">{error}</p>}
       </div>

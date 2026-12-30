@@ -7,6 +7,7 @@ import { More, WorkspaceNavigation } from './WorkspaceNavigation.jsx'
 import { usePagePosition, reveal } from './usePagePosition.js'
 import { AuthorSettings } from './AuthorSettings.jsx'
 import { ProjectFile } from './ProjectFile.jsx'
+import { ProjectSync } from './Sync.jsx'
 import { Versions, ReviewSource } from './Versions.jsx'
 import { Claims } from './Claims.jsx'
 import { useReviewNote } from './useReviewNote.js'
@@ -616,10 +617,12 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
   const preferences = () => (head ? setSettings(true) : expand({ settings: true }))
   const [showIndex, setIndex] = useState(false)
   const [exporting, setExporting] = useState(false)
+  const [syncing, sync] = useState(false)
   const [versions, branches] = useState(false)
   const navigate = (id, term) => {
     setIndex(false)
     if (id === 'exportProject') return setExporting(true)
+    if (id === 'syncProject') return sync(true)
     if (id === 'versions') return branches(true)
     if (deskPages.includes(id)) {
       openDesk({ kind: id === 'desk' ? 'read' : id })
@@ -727,6 +730,7 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
         />
       </Masthead>
       {exporting && <ProjectFile {...{ data, send }} close={() => setExporting(false)} />}
+      {syncing && <ProjectSync key={data.book} {...{ data, send }} close={() => sync(false)} />}
       {versions && (
         <Versions
           key={version.request}

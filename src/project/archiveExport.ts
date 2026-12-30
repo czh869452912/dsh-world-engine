@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { Library } from './store.js'
-import { ArchiveMedia, packArchive } from './archive.js'
+import { ArchiveMedia, encodeArchive } from './archive.js'
 import { portableDraft } from './archiveDraft.js'
 import { snapshotReader } from './draftStorage.js'
 import { digest } from './digest.js'
@@ -100,7 +100,7 @@ export function exportArchive(
   const title = db.shelfName(active) ?? head.project.world
   return {
     title,
-    file: packArchive(
+    ...encodeArchive(
       { title, root, active, start, settings: settings(root), branches },
       records(sql, root, session)
     )

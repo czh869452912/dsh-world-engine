@@ -64,6 +64,13 @@ export function More({ panels, navigate, tab, preferences }) {
         >
           导出工程
         </button>
+        <button aria-haspopup="dialog" onClick={() => {
+          ref.current.open = false
+          ref.current.querySelector('summary').focus()
+          navigate('syncProject')
+        }}>
+          同步工程
+        </button>
         <button aria-haspopup="dialog" onClick={()=>{
           ref.current.open=false
           ref.current.querySelector('summary').focus()

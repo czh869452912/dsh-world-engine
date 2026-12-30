@@ -30,6 +30,7 @@ import { modeIds } from '../project/preferences.js'
 import { importMedia, previewMedia, proposeMedia, readMedia } from './media.js'
 import { confirmProject, projectFile, projectImport, transferProject } from './projectFile.js'
 import { versionAction, versionOpen, versions } from './versions.js'
+import { syncAction, sync } from './sync.js'
 import { deliveryChanges } from '../project/deliveries.js'
 import { createSketch, sketchInput } from '../application/sketch.js'
 import { trajectory } from '../knowledge/trajectory.js'
@@ -83,6 +84,7 @@ const request = z.object({
     .strict()
     .optional(),
   action: z.discriminatedUnion('op', [
+    syncAction,
     projectFile,
     projectImport,
     versionAction,
@@ -384,6 +386,7 @@ const request = z.object({
 const observed = new WeakMap<Library, Map<string, { token: string; stamp: string }>>()
 export function dispatch(db: Library, input: unknown, returnWorkspace = true, context?: TaskContext) {
   const { session, action: a, knownHead, workspace } = request.parse(input)
+  if (a.op === 'sync') return sync(db, session, a.sync)
   if (a.op === 'projectFile') return transferProject(db, session, a.transfer)
   if (a.op === 'versions') return versions(db, session, a.version)
   if (a.op === 'mandate' && !a.book) {
@@ -1038,7 +1041,7 @@ export class WorldRemote extends TypertRemoteService {
       const agent = typeof input?.session === 'string'
         ? this.ctx.get('agents')?.get(input.session as SessionId)
         : undefined
-      const result = dispatch(this.db, input, true, hostGoal(this.ctx, agent)?.stamp)
+      const result = await dispatch(this.db, input, true, hostGoal(this.ctx, agent)?.stamp)
       const ready = measure ? performance.now() : 0
       const json = JSON.stringify(result)
       const serialized = measure ? performance.now() : 0

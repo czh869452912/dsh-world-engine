@@ -156,6 +156,10 @@ export class ArchiveMedia {
 // Small archives still use the original JSON Lines format.
 // No file paths, executable code or SQL are interpreted by this codec.
 export function packArchive(info: Omit<ArchiveHeader, 'records' | 'exportedAt'>, rows: Iterable<unknown>) {
+  return encodeArchive(info, rows).file
+}
+
+export function encodeArchive(info: Omit<ArchiveHeader, 'records' | 'exportedAt'>, rows: Iterable<unknown>) {
   const blocks: Buffer[] = []
   const writer = new ArchiveWriter()
   let size = 0
@@ -171,12 +175,18 @@ export function packArchive(info: Omit<ArchiveHeader, 'records' | 'exportedAt'>,
   const meta = header.parse({ ...info, exportedAt: new Date().toISOString(), records })
   const first = Buffer.from(JSON.stringify(meta) + '\n')
   if (size + first.length > expandedLimit) throw Error(tooLarge)
+  // The transfer timestamp alone must not produce another Git snapshot.
+  const signature = createHash('sha256').update(JSON.stringify({ ...meta, exportedAt: undefined }) + '\n')
+  for (const block of blocks) signature.update(block)
   blocks.unshift(first)
   const bytes = brotliCompressSync(Buffer.concat(blocks), {
     params: { [constants.BROTLI_PARAM_QUALITY]: 4 }
   })
   if (bytes.length + frameSize > archiveLimit) throw Error(tooLarge)
-  return Buffer.concat([writer.shared ? sharedMagic : magic, checksum(bytes), bytes])
+  return {
+    file: Buffer.concat([writer.shared ? sharedMagic : magic, checksum(bytes), bytes]),
+    signature: signature.digest('hex')
+  }
 }
 
 function unpack(file: Buffer) {

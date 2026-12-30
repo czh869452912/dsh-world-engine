@@ -165,6 +165,7 @@
     "check:source": "node scripts/check-source.mjs",
     "test:analysis": "npm run build && node scripts/check-native.mjs --analysis",
     "test:versions": "npm run build && node scripts/check-native.mjs --versions",
+    "test:sync": "npm run build && node scripts/check-sync.mjs",
     "test:workspace": "npm run build && node scripts/check-native.mjs --workspace",
     "test:go": "npm run build && node scripts/check-go.mjs",
     "test:go:desk": "npm run build && node scripts/check-go-desk.mjs",

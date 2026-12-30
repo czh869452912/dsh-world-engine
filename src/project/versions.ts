@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto'
+import { branchLink, parseBranchLink, receiveBranch, syncBranch } from './branchSync.js'
+import { destination } from './gitTransport.js'
 import type { DatabaseSync } from 'node:sqlite'
 import { dirname, resolve } from 'node:path'
 import { GitRepository, branchName, branchRef, oid } from './gitRepository.js'
@@ -56,6 +58,9 @@ export class WorldVersions {
       : file === ':memory:'
         ? undefined
         : resolve(dirname(file), 'world-git')
+    sql.exec(
+      'CREATE TABLE IF NOT EXISTS world_git_remotes(repository TEXT NOT NULL,branch TEXT NOT NULL,url TEXT NOT NULL,PRIMARY KEY(repository,branch))'
+    )
     sql.exec(
       'CREATE TABLE IF NOT EXISTS world_git_links(book TEXT PRIMARY KEY,repository TEXT NOT NULL,branch TEXT NOT NULL,cursor TEXT,saved TEXT);' +
         'CREATE TABLE IF NOT EXISTS world_git_writes(book TEXT PRIMARY KEY,request TEXT NOT NULL,expected TEXT,commitId TEXT NOT NULL);' +
@@ -126,6 +131,59 @@ export class WorldVersions {
       }
     })
   }
+  private remote(repository: string, branch: string) {
+    return this.sql
+      .prepare('SELECT url FROM world_git_remotes WHERE repository=? AND branch=?')
+      .get(repository, branch)?.url as string | undefined
+  }
+  private remember(repository: string, branch: string, url: string) {
+    this.sql.prepare('INSERT OR IGNORE INTO world_git_remotes VALUES(?,?,?)').run(repository, branch, url)
+    if (this.remote(repository, branch) !== url) throw Error('工作分支关联已变化，请刷新核对')
+  }
+  async subscribe(session: string, input: string) {
+    const { repository, branch, url } = parseBranchLink(input)
+    const validate = () => {
+      if (this.db.bound(session)) throw Error('请在新会话订阅分支')
+      const known = this.remote(repository, branch)
+      if (known && url !== known) throw Error('本机该分支已关联另一仓库，请先断开')
+    }
+    validate()
+    const result = await receiveBranch(this.db, this.location(), input, validate)
+    this.remember(repository, branch, url)
+    return { repository, ...result }
+  }
+  disconnect(session: string, book: string, request: string) {
+    this.head(session, book, request)
+    const { repository, branch } = this.ready(book)
+    this.sql.prepare('DELETE FROM world_git_remotes WHERE repository=? AND branch=?').run(repository, branch)
+    return { disconnected: true }
+  }
+  async sync(session: string, book: string, request: string, input: string, push: boolean, cursor: string) {
+    const link = this.ready(book)
+    const repo = new GitRepository(this.location(), link.repository)
+    const { url } = destination(input)
+    const known = this.remote(repo.id, link.branch)
+    if (known && known !== url) throw Error('本机已关联另一仓库，请先断开')
+    const validate = () => {
+      this.head(session, book, request)
+      if (this.remote(repo.id, link.branch) !== known) throw Error('分支关联已变化，请刷新')
+      if (this.ready(book).cursor !== cursor || repo.tip(link.branch) !== cursor)
+        throw Error('本地分支已变化，请刷新后比较')
+      if (push && this.ready(book).saved !== request) throw Error('请先保存本机正式版')
+    }
+    validate()
+    const result = await syncBranch(
+      this.db,
+      repo,
+      url,
+      link.branch,
+      validate,
+      push ? cursor : undefined,
+      !!known
+    )
+    if (!known) this.remember(repo.id, link.branch, url)
+    return result
+  }
   status(session: string, book: string, request: string) {
     const head = this.head(session, book, request)
     const link = this.link(book)
@@ -134,7 +192,13 @@ export class WorldVersions {
     const branches = repo.branches()
     const tip = branches.find((b) => b.name === link.branch)?.commit
     const pending = this.pending(book)
+    const remote = this.remote(repo.id, link.branch)
     return {
+      remote,
+      subscription:
+        remote && branches.some((b) => b.name === 'origin/' + link.branch)
+          ? branchLink(remote, repo.id, link.branch)
+          : undefined,
       linked: true as const,
       request,
       revision: head.base + 1,

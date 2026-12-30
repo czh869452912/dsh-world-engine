@@ -2,6 +2,7 @@ import { assessAnchors, changedGates, changedLocks } from './anchors.js'
 import { checkResults, projectResults, requireProjectChecks, requireTaskChecks } from './gates.js'
 import { TaskAccess } from './taskAccess.js'
 import { WorldVersions } from './versions.js'
+import { Subscriptions, type Subscription } from './subscriptions.js'
 import { describeSelection, type NodeFocus } from '../knowledge/selection.js'
 import { responseProblems } from './responses.js'
 import { productionIssues, verifyProductionVersions } from './productionReview.js'
@@ -45,6 +46,7 @@ export interface LineOrigin {
 export class Library {
   private db: DatabaseSync
   readonly versions: WorldVersions
+  readonly subscriptions: Subscriptions
   readonly access: TaskAccess
   constructor(
     file: string,
@@ -135,6 +137,7 @@ export class Library {
     CREATE INDEX IF NOT EXISTS samples_by_scene ON local_samples(book,work,unit);
    `)
     this.access = new TaskAccess(this.db)
+    this.subscriptions = new Subscriptions(this, this.db)
     this.versions = new WorldVersions(this, this.db, file, (fn) => this.tx(fn), gitHome)
   }
   resourceStamp() {
@@ -331,15 +334,17 @@ export class Library {
   exportProject(session: string, book: string, request: string) {
     return this.tx(() => exportArchive(this, this.db, session, book, request), true)
   }
-  importProject(session: string, file: Buffer, title: string) {
+  importProject(session: string, file: Buffer, title: string, link?: Subscription) {
     return this.tx(() => {
       const name = this.availableTitle(id.parse(title))
-      return this.registry.withResources('restore', () =>
+      const book = this.registry.withResources('restore', () =>
         restoreArchive(this, this.db, session, file, name, (parent, first, kind) => {
           this.checkBranch(parent, first.project, kind)
           if (kind === 'fork') this.checkQuotes(parent, first, first.request)
         })
       )
+      if (link) this.subscriptions.remember(book, link)
+      return book
     })
   }
   // Blobs are immutable across the book's branches. Only the references enter

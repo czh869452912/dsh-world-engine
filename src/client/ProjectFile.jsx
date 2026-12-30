@@ -23,7 +23,7 @@ export function FileMark({ exporting = false }) {
   )
 }
 
-function Preview({ preview: p, title, rename, suggested }) {
+export function Preview({ preview: p, title, rename, suggested }) {
   const contents = [
     p.entities && p.entities + ' 个实体',
     p.beats && p.beats + ' 个剧情节点',

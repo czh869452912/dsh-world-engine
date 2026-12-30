@@ -28,11 +28,11 @@ const zero = '0'.repeat(40)
 const maxBlob = 64 * 1024 * 1024
 const refName = (name: string) => 'refs/heads/' + branchName.parse(name)
 const fileName = (name: string) => {
-  if (!/^(world\.json|draft\.json|[0-9a-f]{64}\.media)$/.test(name)) throw Error('版本文件名无效')
+  if (!/^(world\.json|draft\.json|project-[01]\.dshworld|[0-9a-f]{64}\.media)$/.test(name)) throw Error('版本文件名无效')
   return name
 }
 export type Branch = { name: string; commit: string }
-const safeEnv = () => {
+export const safeEnv = () => {
   const env: NodeJS.ProcessEnv = {}
   for (const [k, v] of Object.entries(process.env)) if (!/^GIT_/i.test(k)) env[k] = v
   return {
@@ -187,6 +187,10 @@ export class GitRepository {
     const tree = oid.parse(this.text(['mktree'], entries.join('')))
     const links = [...new Set(parents)].flatMap((p) => ['-p', oid.parse(p)])
     return oid.parse(this.text(['commit-tree', tree, ...links, '-F', '-'], message + '\n'))
+  }
+  track(branch: string, next: string, expected?: string) {
+    const ref = 'refs/remotes/origin/' + branchName.parse(branch)
+    this.run(['update-ref', '--no-deref', ref, oid.parse(next), expected ? oid.parse(expected) : zero])
   }
   update(branch: string, next: string, expected?: string) {
     const args = [

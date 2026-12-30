@@ -3,6 +3,7 @@ import { Masthead } from './Observatory.jsx'
 import { FileMark, ProjectFile } from './ProjectFile.jsx'
 import { Mandate } from './Mandate.jsx'
 import { Versions } from './Versions.jsx'
+import { ProjectSync } from './Sync.jsx'
 
 const starts = [
   [false, '空白世界', '用自己的故事开篇'],
@@ -56,6 +57,7 @@ export function SourceGuide({ send }) {
 
 export function Library({ library, mode, run, send, writingMode, mandate, fail, resourceStamp }) {
   const [importing, open] = useState(false)
+  const [syncing, sync] = useState(false)
   const [versions, branches] = useState(false)
   const [name, rename] = useState('')
   const [choice, choose] = useState(0)
@@ -83,6 +85,8 @@ export function Library({ library, mode, run, send, writingMode, mandate, fail, 
         </button>
       </Masthead>
       {importing && <ProjectFile {...{ send, run }} close={() => open(false)} />}
+      <button className="dwImportButton" disabled={busy} aria-haspopup="dialog" onClick={() => sync(true)}>订阅工程</button>
+      {syncing && <ProjectSync {...{ send, run }} close={() => sync(false)} />}
       <div className="dwWelcome">
         {writingMode === 'analysis' ? (
           <>
