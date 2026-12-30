@@ -6,7 +6,7 @@
 
 | 工作 | 实现与入口 | 可重复验证 |
 | --- | --- | --- |
-| Agent 填写成本与局部修订 | [工具参数对照](author-agent-review.md#2026-12-29-工具参数对照)、[组合读取和按需说明](../reference/agent.md)、[现场与引用简写](../reference/history.md) | `npm run test:tools`、`tests/tool-inputs.test.mjs`、`tests/scene-inputs.test.mjs`、`tests/related.test.mjs` |
+| Agent 填写成本与局部修订 | [工具参数对照](author-agent-review.md#2026-12-29-工具参数对照截至-d55533d)、[组合读取和按需说明](../reference/agent.md)、[现场与引用简写](../reference/history.md) | `npm run test:tools`、`tests/tool-inputs.test.mjs`、`tests/scene-inputs.test.mjs`、`tests/related.test.mjs` |
 | 解析原著、推演场外、核对矛盾 | [陈述、证据、人物投影、时间与版本查询、局部回溯](../reference/reconstruction.md) | `tests/reverse-novel.test.mjs`、`tests/reconstruction.test.mjs`、`tests/evidence-dependencies.test.mjs`、`tests/source-ranges.test.mjs`、`tests/query-revisions.test.mjs`、`npm run test:evidence` |
 | 整本目标、交付条件、压缩恢复 | [宿主目标、分块稿件、原著核验、长期规则](../reference/long-tasks.md) | `tests/recovery.test.mjs`、`tests/derived-draft.test.mjs`、`tests/source-quotes.test.mjs`、`tests/project-gates.test.mjs`、`npm run test:analysis`、`npm run test:tasks -- 1000 --archive` |
 | 多工作区、在写稿交接、合并审阅 | [独立私有 Git、三方合并、撤销与恢复](../reference/world-git.md) | `tests/versions.test.mjs`、`tests/version-merge.test.mjs`、`npm run test:versions` |
