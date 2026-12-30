@@ -1,8 +1,8 @@
-# 计划与验收 · 2026-12-29
+# 计划与验收 · 2026-12-30
 
-## 开发分支 · 原著重建、长期创作与版本审阅
+## Alpha 9 · 原著重建、长期创作与版本审阅
 
-这组能力在源码中提供，尚未发布。边界见[长期设计原则](../reference/design-principles.md)、[设计和验收记录](long-task-review.md)和[作者与 Agent 交互复验](author-agent-review.md)。原有五个世界工具复用同一套领域操作。宿主负责文件访问、执行、授权和上下文管理。作者可根据实际工作选择下面任意入口。
+本版支持在 Web 和 DSH Go 之间[订阅完整工程或工作分支](../reference/world-git.md)。设计边界见[长期设计原则](../reference/design-principles.md)、[设计和验收记录](long-task-review.md)和[作者与 Agent 交互复验](author-agent-review.md)。原有五个世界工具复用同一套领域操作。宿主负责文件访问、执行、授权和上下文管理。作者可根据实际工作选择下面任意入口。
 
 | 工作 | 实现与入口 | 可重复验证 |
 | --- | --- | --- |

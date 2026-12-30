@@ -4,8 +4,8 @@
 
 <p align="center">
   <a href="#快速开始"><strong>快速开始</strong></a>　·　
-  <a href="https://github.com/czh869452912/dsh-world-engine/releases/tag/v0.1.0-alpha.8">下载 Alpha 8</a>　·　
-  <a href="https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.8/dsh-world-engine-atlas-0.1.0-alpha.8.html">试用离线图谱</a>　·　
+  <a href="https://github.com/czh869452912/dsh-world-engine/releases/tag/v0.1.0-alpha.9">下载 Alpha 9</a>　·　
+  <a href="https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.9/dsh-world-engine-atlas-0.1.0-alpha.9.html">试用离线图谱</a>　·　
   <a href="docs/overview/workbench.md">工作台导览</a>　·　
   <a href="docs/overview/dsh-go.md">DSH Go 指南</a>　·　
   <a href="docs/overview/native.md">创作指南</a>　·　
@@ -37,9 +37,9 @@
 
 > 影片用虚构样例演示写作和审阅。让同一个世界延伸到多本小说、游戏与影像，是我们的[产品愿景](docs/overview/experience.md)。已实现的能力见[版本进度](docs/progress/roadmap.md)。
 
-## Alpha 9 候选版
+## Alpha 9 新增能力
 
-当前源码版本为 `0.1.0-alpha.9`。下方公开下载和市场安装仍提供 Alpha 8。要试用以下功能，请从源码运行，或在独立配置中安装本地构建的 Alpha 9 包。
+现在可以用一个私有 Git 订阅链接，在 Web 和 DSH Go 之间接续同一份世界工程。想接着审稿就订阅完整工程，想分别改稿再比较差异就订阅工作分支。
 
 **升级前先停止写入，备份书库和本地 Git 版本库。** 两端使用同版插件，先用书库副本试写。旧版无法完整读取新格式的大稿和部分新字段。需要回退时，请同时恢复升级前的书库备份。
 
@@ -54,28 +54,28 @@
 
 ## 快速开始
 
-**Alpha 8 新增**　[在 DSH Go 里创作](docs/overview/dsh-go.md)。在新聊天展开「世界创作」，进入创作会话后用 `/world` 打开创作台，输入 `@world:林` 引用人物。可在原生面板中读写剧本和手稿、核对关系变化、审稿、分岔和迁移工程。点[「关系图谱」](docs/overview/dsh-go.md#世界图谱)可查连线依据、展开势力框图，或沿世界线回看某一版某一刻的关系。Go 与 Web 使用同一个插件包，连接同一宿主和配置即可接着写。
+**手机创作**　[在 DSH Go 里创作](docs/overview/dsh-go.md)。在新聊天展开「世界创作」，进入创作会话后用 `/world` 打开创作台，输入 `@world:林` 引用人物。可在原生面板中读写剧本和手稿、核对关系变化、审稿、分岔和迁移工程。点[「关系图谱」](docs/overview/dsh-go.md#世界图谱)可查连线依据、展开势力框图，或沿世界线回看某一版某一刻的关系。Go 与 Web 使用同一个插件包，连接同一宿主和配置即可接着写。
 
 ![DSH Go 中的关系图谱、势力框图和夜间事件星图](docs/overview/images/go-atlas.png)
 
 **手机连接方式**　已在 Android 模拟器用 DSH Go 2.3.3 经 SSH 连接官方 DSH 0.3.0-rc.2 验证。请先确认[宿主已安装 Go 桥接](docs/overview/dsh-go.md#电脑上的安装顺序)。DSH Remote 中转暂不提供这些原生入口，安卓本机导入、iOS 和鸿蒙仍需设备验证。
 
-想先体验故事分岔，可以[下载离线图谱「潮汐来信」](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.8/dsh-world-engine-atlas-0.1.0-alpha.8.html)，用浏览器打开。使用源码时也可以在完成 `npm ci` 后运行 `npm run studio`，访问[本地工作台](http://127.0.0.1:4317)。
+想先体验故事分岔，可以[下载离线图谱「潮汐来信」](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.9/dsh-world-engine-atlas-0.1.0-alpha.9.html)，用浏览器打开。使用源码时也可以在完成 `npm ci` 后运行 `npm run studio`，访问[本地工作台](http://127.0.0.1:4317)。
 
-**v0.1.0-alpha.8** 面向单人在本机试用。已在官方 TypeScript 版 DSH Web **0.3.0-rc.1、rc.2、rc.3** 上验证。首次体验建议从样例开始，升级前请停止写入并备份书库。已有书稿可按需补齐档案。
+**v0.1.0-alpha.9** 为预发行版。已在官方 TypeScript 版 DSH Web **0.3.0-rc.1、rc.2、rc.3** 上验证。首次体验建议从样例开始，升级前请停止写入并备份书库。已有书稿可按需补齐档案。
 
 **在 Web 上创作**　先写[世界剧本](docs/overview/script-reading.md)，按目标推进剧情，给不同人物各写一份[视角手稿](docs/overview/native.md#添加和切换视角)。在对话里审阅草稿，点[关系图谱](docs/overview/relationships.md)的跨框箭头查看联系。换机时可[导出整个世界](docs/overview/native.md#导入和导出工程)，保留分支、历版手稿和待审稿。
 
 <details>
 <summary>从 Alpha 1 升级</summary>
 
-为避免与社区同名包冲突，安装标识已改为 `@czh869452912/dsh-world-engine`。先停止写入并备份书库。仅当确认旧版 `dsh-world-engine` 来自本仓库的 Alpha 1 时，才从该配置卸载旧版，然后刷新索引并安装新版。不要同时启用本项目的新旧版本。Alpha 8 沿用此前的书库路径与格式。使用 `npm run dsh` 的本地开发环境会在下次启动时迁移本目录的链接。
+为避免与社区同名包冲突，安装标识已改为 `@czh869452912/dsh-world-engine`。先停止写入并备份书库。仅当确认旧版 `dsh-world-engine` 来自本仓库的 Alpha 1 时，才从该配置卸载旧版，然后刷新索引并安装新版。不要同时启用本项目的新旧版本。Alpha 9 沿用原书库路径，新格式的大稿需要新版插件。使用 `npm run dsh` 的本地开发环境会在下次启动时迁移本目录的链接。
 
 </details>
 
 ### 已有 DSH
 
-[插件安装包](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.8/dsh-world-engine-0.1.0-alpha.8.tgz) · [离线图谱](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.8/dsh-world-engine-atlas-0.1.0-alpha.8.html) · [Alpha 8 美术包](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.8/dsh-world-engine-artwork-0.1.0-alpha.8.zip) · [校验值](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.8/SHA256SUMS)
+[插件安装包](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.9/dsh-world-engine-0.1.0-alpha.9.tgz) · [离线图谱](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.9/dsh-world-engine-atlas-0.1.0-alpha.9.html) · [Alpha 9 美术包](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.9/dsh-world-engine-artwork-0.1.0-alpha.9.zip) · [校验值](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.9/SHA256SUMS)
 
 在「插件 → 实验性插件」启用「自定义插件索引」，进入「发现 → 添加索引源」，粘贴下方地址。添加后关闭「索引源」弹窗，找到「世界引擎」，核对版本和仓库后确认安装。安装完成后点「立即启用」。
 
@@ -83,10 +83,10 @@
 https://raw.githubusercontent.com/czh869452912/dsh-world-engine/main/market/index.json
 ```
 
-也可以用命令行安装[预编译包](https://github.com/czh869452912/dsh-world-engine/releases/tag/v0.1.0-alpha.8)。两种方式任选一种。若 Web 已运行，请在安装后重启该配置。
+也可以用命令行安装[预编译包](https://github.com/czh869452912/dsh-world-engine/releases/tag/v0.1.0-alpha.9)。两种方式任选一种。若 Web 已运行，请在安装后重启该配置。
 
 ```sh
-dsh plugin --profile web add https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.8/dsh-world-engine-0.1.0-alpha.8.tgz
+dsh plugin --profile web add https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.9/dsh-world-engine-0.1.0-alpha.9.tgz
 dsh web
 ```
 
@@ -120,7 +120,7 @@ npm run dsh
 
 ## 从全局到一个人
 
-在「世界创作」输入框旁点「通用」，可切换到「设定优先」「故事推进」「自动推进」，开发分支还提供「作品解析」。自动推进时可以说「从她发现信封破损开始，写到她找到办法确认寄信人，先别揭开身份」。Agent 按目标推进，检查场外人物的行动机会，逐项用剧本里的动作或对白核对进度，最后合稿送审。场数由剧情决定。说「只聊走向」仍可直接讨论。详见[对话中的创作倾向](docs/overview/native.md#对话中的创作倾向)。
+在「世界创作」输入框旁点「通用」，可切换到「设定优先」「故事推进」「自动推进」或「作品解析」。自动推进时可以说「从她发现信封破损开始，写到她找到办法确认寄信人，先别揭开身份」。Agent 按目标推进，检查场外人物的行动机会，逐项用剧本里的动作或对白核对进度，最后合稿送审。场数由剧情决定。说「只聊走向」仍可直接讨论。详见[对话中的创作倾向](docs/overview/native.md#对话中的创作倾向)。
 
 关系图谱包括人物、势力、地点、物品、故事线和世界观。大图默认用「势力框图」，每个势力一个外框。◆ 标明隶属，下属机构可嵌入上级框。普通联系按类型分区，实际持有单列。点图例可原地高亮某类关系，再点一次恢复。密集的跨框联系用带数字的箭头汇总，点数字可搜索明细，点图表左上角的「显示全部联系」可展开所有原线。触控板双指滑动平移，捏合缩放。点线看沿革，点名字聚焦，点 ↗ 打开档案。
 

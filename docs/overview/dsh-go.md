@@ -2,7 +2,7 @@
 
 [项目首页](../../README.md) · [工作台导览](workbench.md) · [技术边界](../reference/architecture.md#dsh-go-原生适配)
 
-DSH Go 原生界面和 Web 工作台共用一个插件包。[已发布的 Alpha 8](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.8/dsh-world-engine-0.1.0-alpha.8.tgz)提供原生面板。下文的全屏创作台和私有 Git 订阅需要 **0.1.0-alpha.9** 候选版。请先停止写入，备份书库和本地 Git 版本库。需要回退时请恢复升级前的备份。
+DSH Go 原生界面和 Web 工作台共用一个插件包。[Alpha 9 安装包](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.9/dsh-world-engine-0.1.0-alpha.9.tgz)包含原生面板、全屏创作台和私有 Git 订阅功能。升级前请先停止写入，备份书库和本地 Git 版本库。需要回退时请恢复升级前的备份。
 
 ## 装在哪台机器
 
@@ -23,7 +23,7 @@ npm pack ./runtime/bridge/dsh-go-bridge --ignore-scripts
 dsh plugin --profile web add ./dsh-go-bridge-0.5.0.tgz
 ```
 
-2. 在存放 World Engine 安装包的目录执行以下命令。示例使用本地构建的 Alpha 9 包，安装已发布版本时请换成对应文件名。测试同一版本的不同构建时请使用独立目录，并确认宿主实际加载的包，避免并用源码链接和安装包。
+2. 在存放 Alpha 9 安装包的目录执行以下命令。测试同一版本的不同构建时请使用独立目录，并确认宿主实际加载的包，避免并用源码链接和安装包。
 
 ```sh
 dsh plugin --profile web add ./dsh-world-engine-0.1.0-alpha.9.tgz
@@ -44,7 +44,7 @@ dsh plugin --profile web add ./dsh-world-engine-0.1.0-alpha.9.tgz
 
 ## 在手机上找功能
 
-当前源码提供原生面板和全屏创作台。已发布的 Alpha 8 可能仍显示原布局。原生面板优先使用独立描边的短按钮，较旧的客户端会显示分段控件或常规按钮。没有折叠栏时工具会直接展开。
+Alpha 9 提供原生面板和全屏创作台。原生面板优先使用独立描边的短按钮，较旧的客户端会显示分段控件或常规按钮。没有折叠栏时工具会直接展开。
 
 - 书架上的「已有作品」打开作品列表。创作台按「创作与审阅」「探索世界」「设置与迁移」分组。点任一格即可打开对应页面，屏幕较窄时选项会自动换行。
 - 「作品库」打开剧本与作品，「倾向」切换本会话的创作模式。首页点「索引」，子页点「功能索引」，都可以用简称、完整名称或用途查找，例如搜「档案关系」或「档案与关系」。长列表底部还可以直达首页或末页。
