@@ -7,6 +7,7 @@ import type { Scene } from './studio.js'
 import {
   button,
   buttons,
+  routes,
   caption,
   field,
   form,
@@ -135,7 +136,10 @@ export function samplesView(s: Screen, p: Extract<Page, { kind: 'samples' }>) {
           )
         : note('尚未保存试样。'),
       (!!offset || nextOffset !== undefined) &&
-        buttons(
+        routes(
+          s,
+          'samples',
+          '翻页',
           offset > 0 && button('上一页', s.goto({ ...p, offset: offset - 10 })),
           nextOffset !== undefined && button('下一页', s.goto({ ...p, offset: nextOffset }))
         )
@@ -215,7 +219,10 @@ export function samplesView(s: Screen, p: Extract<Page, { kind: 'samples' }>) {
     ),
     heading('本次输入'),
     ...prose(s, p, text),
-    buttons(
+    routes(
+      s,
+      'references',
+      '取材工具',
       !!assets.size && button('选择参考素材', s.goto({ ...p, step: 'reference', part: 0, offset: 0 })),
       button('查看取材记录', s.goto({ ...p, step: 'details', part: 0 }))
     ),

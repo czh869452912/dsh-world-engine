@@ -43,6 +43,19 @@ export const press = (label, selected) => ({
   'aria-label': label,
   'aria-pressed': selected
 })
+
+// Android WebView can retarget a synthesized touch click after opening
+// the inspector resizes the chart. Click coordinates round to whole pixels.
+export function repeatsTap(recent, hit, event) {
+  if (!recent || event.timeStamp - recent.time >= 350) return false
+  if (recent.hit && recent.hit.node === hit.node && recent.hit.wire === hit.wire) return true
+  return (
+    (event.pointerType === 'touch' || event.sourceCapabilities?.firesTouchEvents === true) &&
+    Math.abs(event.clientX - recent.x) <= 1 &&
+    Math.abs(event.clientY - recent.y) <= 1
+  )
+}
+
 export const wireName = (edge) => titleOf({ edge, a: edge.a, b: edge.b })
 
 // Give the desktop layout engines synthetic typed references. The actual

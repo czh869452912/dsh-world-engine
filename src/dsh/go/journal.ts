@@ -1,9 +1,11 @@
+import { freshStatus } from '../../application/recovery.js'
 import { changeView } from './changes.js'
 import { candidate } from '../../application/tasks.js'
 import { differences, reviewRecord } from './review.js'
 import {
   button,
   buttons,
+  routes,
   caption,
   frame,
   heading,
@@ -28,8 +30,15 @@ export function sessionStep(s: Desk, t: Target) {
   return s.db.sessionTasks(s.book, s.session, t.task, t.step)[0]
 }
 const labels = { accepted: '已采纳', rejected: '已退回', pending: '待审' }
-const status = (s: Desk, t: Task) =>
-  t.status ? labels[t.status] : t.base !== s.base ? '已过期' : t.passed ? '校验通过' : '待修订'
+const status = (s: Desk, t: Task) => {
+  if (t.status === 'accepted') return labels.accepted
+  if (t.base !== s.base) return '已过期'
+  if (t.step !== t.latest) return t.status ? labels[t.status] : t.passed ? '保存时通过' : '保存时待修订'
+  if (s.db.access.paused(s.book, t.task)) return '已暂停'
+  const check = freshStatus(s.db, s.book, t.task, t.step, t.status ?? (t.passed ? 'validated' : 'blocked'))
+  if (t.status === 'pending' && check.verified === false) return '待审 · 受阻'
+  return t.status ? labels[t.status] : check.status === 'validated' ? '校验通过' : '待修订'
+}
 const at = (version: number) => (version ? '基于 v' + version : '首稿')
 
 export function journalView(s: Screen, p: Extract<Page, { kind: 'journal' }>) {
@@ -44,7 +53,10 @@ export function journalView(s: Screen, p: Extract<Page, { kind: 'journal' }>) {
       history ? '草稿步骤' : '创作记录',
       caption(s.branch + ' · 仅本会话 · ' + tasks.length + (history ? ' 个步骤' : ' 项任务')),
       !history &&
-        buttons(
+        routes(
+          s,
+          'logs',
+          '更多记录',
           button('送审记录', s.goto({ kind: 'journal', step: 'entries' })),
           button('操作记录', s.goto({ kind: 'overview', step: 'trace' }))
         ),
@@ -97,6 +109,7 @@ export function journalView(s: Screen, p: Extract<Page, { kind: 'journal' }>) {
   const detail = p.detail !== undefined ? diff.rows[p.detail] : undefined
   const desc = task ? '第 ' + task.step + ' 步 · ' + status(s, task) : labels[entry!.status]
   if (detail) return frame(s, detail.title, caption(desc + ' · ' + detail.kind), ...prose(s, p, detail.text))
+  const summary = (p.prior ? '与上一步对照' : '与原正史对照') + ' · ' + diff.rows.length + ' 项'
   const feedback = request && db.feedback(request)
   const notes = request && reviewRecord(s, request)
   const current = task && task.step === task.latest && task.base === s.base
@@ -111,7 +124,10 @@ export function journalView(s: Screen, p: Extract<Page, { kind: 'journal' }>) {
     !!feedback && heading('审阅意见'),
     ...(feedback || notes ? prose(s, p, [feedback, notes].filter(Boolean).join('\n\n')) : []),
     (!!task || !!visible) &&
-      buttons(
+      routes(
+        s,
+        'task',
+        '回看稿件',
         !!task && button('全部步骤', steps(task.task)),
         !!visible && button('通读这份稿件', s.goto({ kind: 'reader', source, archive: true }))
       ),
@@ -127,8 +143,11 @@ export function journalView(s: Screen, p: Extract<Page, { kind: 'journal' }>) {
     !!current &&
       (!request || task.status === 'rejected') &&
       buttons(button('引用草稿修订', s.action({ op: 'resume', task: task.task, step: task.step }))),
-    heading((p.prior ? '与上一步对照' : '与原正史对照') + ' · ' + diff.rows.length + ' 项'),
-    buttons(
+    !s.bindRoutes && heading(summary),
+    routes(
+      s,
+      'compare',
+      summary,
       button('逐项对照', s.goto({ ...p, path: [], offset: 0, part: 0 })),
       button(
         '剧情演进',

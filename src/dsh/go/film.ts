@@ -7,6 +7,7 @@ import { shotDetail, shotLink, shotOutput } from './shot.js'
 import {
   button,
   buttons,
+  routes,
   caption,
   field,
   form,
@@ -74,12 +75,18 @@ export function filmOutput(work: Work, rows: Blocks) {
 export function filmControl(s: Screen, work: Work, edit: WriteEdit) {
   const { rows } = edit
   if (work.module === 'storyboard')
-    return buttons(
+    return routes(
+      s,
+      'shots',
+      '分镜工具',
       rows.length < 100 && shotLink(s, '添加镜头', { mode: 'new', index: rows.length }),
       !!rows.length && button('整场预览', s.goto({ kind: 'write', step: 'preview' }))
     )
   if (!rows.length) return buttons(to(s, '填写场头与收尾', { mode: 'head' }))
-  return buttons(
+  return routes(
+    s,
+    'film',
+    '剧本工具',
     rows.length < 100 && to(s, '添加表演内容', { mode: 'select' }),
     rows.length >= 3 && button('整场预览', s.goto({ kind: 'write', step: 'preview' }))
   )
@@ -112,9 +119,19 @@ export function filmTools(
       s,
       title,
       ...shotDetail(s, p, rows, i, unit),
-      buttons(editText(s, i, '镜内动作'), editText(s, i, '声音', 'caption'), covers(s, b, i, unit)),
+      routes(
+        s,
+        'content',
+        '镜头内容',
+        editText(s, i, '镜内动作'),
+        editText(s, i, '声音', 'caption'),
+        covers(s, b, i, unit)
+      ),
       work.moduleVersion !== '1' &&
-        buttons(
+        routes(
+          s,
+          'camera',
+          '镜头设计',
           shotLink(s, b.shot ? '镜头参数' : '补齐镜头参数', {
             mode: b.shot ? 'parameters' : 'new',
             index: i
@@ -132,7 +149,10 @@ export function filmTools(
       '场头',
       caption([part.scene, part.setting, part.time, part.silent ? '无对白' : '有对白'].join(' · ')),
       ...prose(s, p, b.text + '\n\n出场　' + (part.cast.join('、') || '空镜')),
-      buttons(
+      routes(
+        s,
+        'location',
+        '场头工具',
         to(s, '修改场头', { mode: 'head' }),
         editText(s, i, '编辑地点'),
         to(s, '出场人物', { mode: 'people' })
@@ -140,14 +160,22 @@ export function filmTools(
       buttons(button(part.silent ? '改为有对白' : '标为无对白', action(s, { mode: 'silent' })), done(s))
     )
   if (part?.type === 'end')
-    return frame(s, '收尾', ...prose(s, p, b.text), buttons(editText(s, i, '修改收尾'), done(s)))
+    return frame(
+      s,
+      '收尾',
+      ...prose(s, p, b.text),
+      routes(s, 'ending', '收尾工具', editText(s, i, '修改收尾'), done(s))
+    )
   if (!part) return frame(s, '本场', buttons(done(s)))
   return frame(
     s,
     title,
     part.type === 'dialogue' && heading(lineLabel(part)),
     ...prose(s, p, b.text),
-    buttons(
+    routes(
+      s,
+      'performance',
+      '表演内容',
       editText(s, i, '编辑内容'),
       part.type === 'dialogue' && to(s, '说话人与提示', { mode: 'line', index: i, type: 'dialogue' }),
       covers(s, b, i, unit)
@@ -218,7 +246,7 @@ export function filmView(
     return frame(
       s,
       '出场人物',
-      buttons(to(s, '添加人物', { mode: 'cast' }), button('返回场头', s.goto(item(0)))),
+      routes(s, 'cast', '出场人物', to(s, '添加人物', { mode: 'cast' }), button('返回场头', s.goto(item(0)))),
       ...pages(
         s,
         p,

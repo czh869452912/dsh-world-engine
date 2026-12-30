@@ -19,7 +19,7 @@ import { proofAction } from './proof.js'
 import { sessionStep } from './journal.js'
 import { relationsAction } from './relations.js'
 import { dossierAction } from './dossier.js'
-import { changedLocks } from '../../project/anchors.js'
+import { changedGates, changedLocks } from '../../project/anchors.js'
 import { dispatch } from '../remote.js'
 import { submission } from './review.js'
 import { clip, home, type Command, type Desk, type Page, type Screen, type Flow, type Effect } from './ui.js'
@@ -28,6 +28,7 @@ import { sketchAction } from './sketch.js'
 import { atlasAction, type AtlasFeed, type AtlasPage } from './atlas.js'
 import { takeDefaults, type FormData } from './forms.js'
 import { FileSelection } from './files.js'
+import { gitAction, runTransfer, type SyncPage } from './sync.js'
 import { mediaPreview } from './media.js'
 import { manuscriptAction } from './manuscript.js'
 import { continueAction } from './continue.js'
@@ -36,6 +37,7 @@ import { proposeProject, impactAction } from './proposals.js'
 import { revisionText, workbench } from './workbench.js'
 
 export type { Effect } from './ui.js'
+type Canvas = Pick<AtlasFeed, 'enter'> & { readonly showingDesk?: boolean }
 
 export const stale: Effect = { toast: '页面已更新，请核对后重新操作', refresh: true }
 const inserted = (insert: string): Effect => ({ insert, toast: '已填入输入框，请核对后发送' })
@@ -47,19 +49,22 @@ export class Navigation {
   private edits: Screen['edits'] = {}
   private editor?: SettingsEditor
   private selection = new FileSelection()
+  private releaseBranch?: () => void
   private page: Page = home
   private history: Page[] = []
   private tickets = new Map<string, Command>()
+  private destinations = new Map<string, Set<string>>()
   private form = ''
   private values: FormData = {}
   private version = ''
   private launch?: { target: AtlasPage; until: number }
   // Go keeps the opener busy until its route is dismissed. When a canvas
   // opens a sheet, that sheet can reposition the live canvas underneath it.
-  private underlay?: AtlasFeed
+  private underlay?: Canvas
 
   private control(cmd: Command) {
     if (cmd.op === 'previewImage') return 'preview-image'
+    if (cmd.op === 'transfer') return 'transfer'
     if (cmd.op === 'atlas' && cmd.step === 'canvas') return this.underlay ? 'locate-atlas' : 'show-atlas'
     return 'run'
   }
@@ -70,8 +75,11 @@ export class Navigation {
     this.values = {}
     if (!isEditor(this.page)) this.edits = {}
     if (this.page.kind !== 'settings') this.editor = undefined
+    this.releaseBranch?.()
+    this.releaseBranch = undefined
     this.selection.clear()
     this.tickets.clear()
+    this.destinations.clear()
     this.form = 'f' + randomUUID().slice(0, 8)
   }
 
@@ -84,7 +92,7 @@ export class Navigation {
     this.reset()
   }
 
-  private move(page: Page) {
+  move(page: Page) {
     if (page.kind === 'home') return this.open()
     const prior = this.page
     // Returning from a subform keeps one copy of the current edit, so the
@@ -157,16 +165,21 @@ export class Navigation {
     if (this.launch && Date.now() < this.launch.until && this.version === JSON.stringify([s.book, s.base]))
       return this.launch.target
   }
-  follow(s: Desk, page: Page, feed: AtlasFeed) {
+  follow(s: Desk, page: Page, feed: Canvas) {
     this.sync(s)
     this.underlay = feed
-    this.move(page)
+    // Each sheet launched from the desk starts a new detail flow. Back must
+    // never restore an approval left behind in a previously dismissed sheet.
+    if (feed.showingDesk !== undefined) this.open(page)
+    else this.move(page)
   }
   private onMap() {
     return ['atlas', 'movement', 'connections', 'home', 'version', 'lines', 'review'].includes(this.page.kind)
   }
-  detach(feed: AtlasFeed) {
+  detach(feed: Canvas) {
     if (this.underlay !== feed) return false
+    // Retire any hidden approval/edit form on exit.
+    if (this.underlay.showingDesk !== undefined) this.open()
     this.underlay = undefined
     return this.onMap()
   }
@@ -175,21 +188,47 @@ export class Navigation {
     return this.version === JSON.stringify([s.book, s.base]) ? this.values : {}
   }
 
-  render(s: Desk, features: readonly string[] = []) {
+  render(
+    s: Desk,
+    features: readonly string[] = [],
+    components: readonly string[] = [],
+    expand?: Screen['expand']
+  ) {
     this.sync(s)
     this.values = {}
     const current = new Map<string, Command>()
+    const destinations = new Map<string, Set<string>>()
     const existing = new Map(Array.from(this.tickets, ([id, cmd]) => [JSON.stringify(cmd), id]))
     const action: Screen['action'] = (command) => {
       const ticket = existing.get(JSON.stringify(command)) ?? randomUUID()
       current.set(ticket, command)
       return { id: this.control(command), args: { ticket } }
     }
+    const navigation = components.includes('chips')
+      ? 'chips'
+      : components.includes('segmented')
+        ? 'segmented'
+        : undefined
     const screen: Screen = {
       ...s,
       edits: this.edits,
       features,
-      atlasOpen: !!this.underlay && this.onMap(),
+      expand: this.underlay ? undefined : expand,
+      fold: components.includes('collapsible'),
+      navigation,
+      bindRoutes: navigation
+        ? (key, tickets) => {
+            const bind = this.path('nav_' + key)
+            if (destinations.has(bind)) throw Error('Duplicate navigation group')
+            for (const ticket of tickets) {
+              const cmd = current.get(ticket)
+              if (cmd?.op !== 'page' && cmd?.op !== 'back') throw Error('Expected a page destination')
+            }
+            destinations.set(bind, new Set(tickets))
+            return bind
+          }
+        : undefined,
+      atlasOpen: !!this.underlay && !this.underlay.showingDesk && this.onMap(),
       action,
       goto: (page) => action({ op: 'page', page }),
       path: this.path
@@ -199,8 +238,32 @@ export class Navigation {
         ? (this.editor ??= new SettingsEditor(s)).view(screen, this.page)
         : workbench(screen, this.page)
     this.values = takeDefaults(view)
+    this.destinations = destinations
     this.tickets = current
     return view
+  }
+
+  // Go debounces onChange and grants it no gesture. Never dispatch a write,
+  // a form submission or a host effect through this channel.
+  navigate(s: Desk, event: Record<string, unknown>): Effect {
+    this.sync(s)
+    const ticket = event.value
+    if (
+      typeof ticket !== 'string' ||
+      typeof event.bind !== 'string' ||
+      !this.destinations.get(event.bind)?.has(ticket)
+    )
+      return { refresh: true }
+    const cmd = this.tickets.get(ticket)
+    if (cmd?.op !== 'page' && cmd?.op !== 'back') return { refresh: true }
+    return this.invoke(s, { ticket })
+  }
+
+  // Only the host inspects the current destination. The canvas sees the
+  // same opaque links as the native panel and a separate set of tickets.
+  inspect(s: Desk, ticket?: unknown) {
+    this.sync(s)
+    return { page: this.page, command: typeof ticket === 'string' ? this.tickets.get(ticket) : undefined }
   }
 
   selected(s: Desk, value: Record<string, unknown>, read: (handle: string) => Uint8Array) {
@@ -220,6 +283,81 @@ export class Navigation {
     this.move({ ...current, step: 'image', picture })
     return { refresh: true }
   }
+  private read(
+    value: Record<string, unknown>,
+    name: string,
+    max: number,
+    required = false,
+    verbatim = false
+  ) {
+    const values = value.values as Record<string, unknown> | undefined
+    const input = values?.[this.path(name)] ?? ''
+    if (typeof input !== 'string' || Array.from(input).length > max || input.includes('\0'))
+      throw Error('请检查输入长度和格式')
+    if (required && !input.trim()) throw Error('请填写必填项')
+    return verbatim ? input : input.trim()
+  }
+
+  // Native invocations have a short deadline. Consume the ticket immediately,
+  // then refresh only the initiating surface if the author is still there.
+  transfer(s: Desk, value: Record<string, unknown>, authorized: () => boolean, refresh: () => void): Effect {
+    this.sync(s)
+    const ticket = typeof value.ticket === 'string' && this.tickets.get(value.ticket)
+    if (!ticket || ticket.op !== 'transfer') return stale
+    const cmd =
+      ticket.step === 'subscribe' && !ticket.url
+        ? { ...ticket, url: this.read(value, 'url', 2000, true) }
+        : ticket
+    const prior = this.page
+    const busy: SyncPage = { kind: 'sync', step: 'busy' }
+    this.move(busy)
+    const active = () =>
+      this.page === busy &&
+      authorized() &&
+      (s.db.bound(s.session) ?? '') === s.book &&
+      (!s.book || s.db.currentRevision(s.book) === s.base)
+    const validate = (discard?: () => void) => {
+      if (active()) return
+      discard?.()
+      throw Error('页面已更新，请重新操作')
+    }
+    const replace = (page: Page) => {
+      this.page = page
+      this.reset()
+    }
+    setImmediate(async () => {
+      try {
+        const result = await runTransfer(s, cmd, validate)
+        const release =
+          !('file' in result) && result.step === 'open'
+            ? () => s.db.versions.cancelPreview(s.session, result.source.token)
+            : undefined
+        validate(release)
+        if ('file' in result) this.selection.preview(s, result.file, replace, result.link)
+        else {
+          if (
+            prior.kind === 'sync' &&
+            (prior.step === result.step ||
+              (prior.step === 'publish' && result.step === 'project') ||
+              (prior.step === 'push' && result.step === 'branch'))
+          )
+            this.history.pop()
+          replace(result)
+          this.releaseBranch = release
+        }
+      } catch (error) {
+        if (this.page !== busy) return
+        const message =
+          error instanceof Error && /^[\u4e00-\u9fff]/.test(error.message)
+            ? clip(error.message, 180)
+            : '请检查订阅链接、仓库、版本和宿主 Git 配置后重试。'
+        replace({ kind: 'sync', step: 'error', message })
+      }
+      if (authorized()) refresh()
+      else this.open()
+    })
+    return { refresh: true }
+  }
   invoke(
     s: Desk,
     value: Record<string, unknown>,
@@ -227,16 +365,10 @@ export class Navigation {
   ): Effect {
     this.sync(s)
     const cmd = typeof value.ticket === 'string' ? this.tickets.get(value.ticket) : undefined
-    if (!cmd || cmd.op === 'previewImage' || this.control(cmd) !== control) return stale
+    if (!cmd || cmd.op === 'previewImage' || cmd.op === 'transfer' || this.control(cmd) !== control)
+      return stale
     const { session, book, db, base } = s
-    const read = (name: string, max: number, required = false, verbatim = false) => {
-      const values = value.values as Record<string, unknown> | undefined
-      const input = values?.[this.path(name)] ?? ''
-      if (typeof input !== 'string' || Array.from(input).length > max || input.includes('\0'))
-        throw Error('请检查输入长度和格式')
-      if (required && !input.trim()) throw Error('请填写必填项')
-      return verbatim ? input : input.trim()
-    }
+    const read: Flow['read'] = (...args) => this.read(value, ...args)
     const run = (action: object) => dispatch(db, { session, action }, false)
     const finish = (toast: string, page: Page = home): Effect => {
       this.open(page)
@@ -294,6 +426,8 @@ export class Navigation {
         return continueAction(flow, cmd)
       case 'manuscript':
         return manuscriptAction(flow, cmd)
+      case 'git':
+        return gitAction(flow, cmd)
       case 'file':
         return this.selection.invoke(flow, cmd)
       case 'atlas':
@@ -375,8 +509,11 @@ export class Navigation {
           (!revision || revision.task !== cmd.revision?.task || revision.step !== cmd.revision.step)
         )
           return stale
-        const confirmLocks = approve && changedLocks(db.baseline(item).project, item.project).length > 0
-        if (confirmLocks && read('locks', 12) !== '确认变更锚点') return { toast: '请先确认锁定锚点的变更' }
+        const original = db.baseline(item).project
+        const gates = changedGates(original, item.project).length > 0
+        const confirmLocks = approve && (gates || changedLocks(original, item.project).length > 0)
+        if (confirmLocks && read('locks', 12) !== (gates ? '确认变更条件' : '确认变更锚点'))
+          return { toast: gates ? '请先确认长期规则等锁定条件的变更' : '请先确认锁定锚点的变更' }
         const note = read('note', 800)
         if (note.length > 1000) return { toast: '意见过长，请精简后再试' }
         const prompt = revise && revision ? revisionText(s, revision) : undefined

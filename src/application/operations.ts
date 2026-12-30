@@ -1,4 +1,6 @@
 import { assessAnchors } from '../project/anchors.js'
+import { claimDiagnostics } from '../project/claims.js'
+import { checkResults, gateReceipt, projectResults } from '../project/gates.js'
 import { pinSelection, scriptIndex } from '../project/script.js'
 import { digest } from '../project/digest.js'
 import { productionIssues } from '../project/productionReview.js'
@@ -39,6 +41,7 @@ export function editProject(source: Project, ops: Command[], version: string, re
     if (op.op !== 'work.write') index = undefined
     registry.command(op.op).run(p, op, version, context)
     if (op.op === 'remove' && op.type === 'entity') removed.add(String(op.id).trim())
+    if (op.op === 'entity.merge') removed.add(String(op.from).trim())
   }
   // Check the final draft, so corrections can be made in either order and a
   // later command in the batch cannot quietly recreate an implicit node.
@@ -79,11 +82,14 @@ export function editProject(source: Project, ops: Command[], version: string, re
   return p
 }
 export function validate(view: ReturnType<typeof evaluate>, checks: Check[], registry = defaults) {
-  const results = checks.map((c) => ({ check: c, ...registry.check(c.kind).run(view, c) }))
+  const results = [...checkResults(view, checks, registry), ...projectResults(view, registry)]
   const anchors = assessAnchors(view)
   const problems = responseProblems(view)
   const production = productionIssues(view)
+  const claims = claimDiagnostics(view)
   return {
+    ...(results.length && { receipt: gateReceipt(view, checks) }),
+    ...(claims && { claims }),
     ...(production.length && { production: production.slice(0, 12), totalProduction: production.length }),
     ...(problems.length && { responses: problems }),
     ...(anchors.length && { anchors }),

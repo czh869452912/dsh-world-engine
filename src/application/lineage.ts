@@ -4,9 +4,9 @@ import { z } from 'zod'
 import type { Library, LineOrigin } from '../project/store.js'
 import { id, evaluate, type Project } from '../project/schema.js'
 import { mind, snapshot } from '../engine/index.js'
-import { assessAnchors, changedLocks } from '../project/anchors.js'
+import { assessAnchors, changedGates, changedLocks } from '../project/anchors.js'
 import { validate, applyBatch } from './operations.js'
-import { candidate } from './tasks.js'
+import { candidate, editTask } from './tasks.js'
 import { compare } from '../project/changes.js'
 
 const parent = { source: id, name: id }
@@ -119,6 +119,79 @@ export function contrast(db: Library, book: string, left: string, right: string)
   }
 }
 
+function replayTrial(
+  db: Library,
+  book: string,
+  source: Pick<Version, 'base' | keyof ReturnType<typeof evaluate>>,
+  r: Extract<ReturnType<typeof recipe.parse>, { kind: 'trial' }>
+) {
+  let fromDraft: { task: string; step: number } | undefined
+  let v: ReturnType<typeof evaluate> = source
+  if (r.draft) {
+    const i = r.draft.lastIndexOf('@'),
+      task = r.draft.slice(0, i),
+      step = Number(r.draft.slice(i + 1))
+    if (i < 1 || !Number.isSafeInteger(step) || db.task(book, task, step)?.base !== source.base + 1)
+      throw Error('草稿基线不匹配')
+    fromDraft = { task, step }
+    v = candidate(db, book, task, step)
+  }
+  if (r.until < v.through || r.until > 1000000) throw Error('试演时间无效')
+  const ops = r.changes.map((c) => db.registry.parser('op').parse(c))
+  const next = applyBatch({ ...v.project, horizon: r.until }, ops, 'simulation', db.registry)
+  if (
+    digest(next.project.storyAnchors ?? []) !== digest(v.project.storyAnchors ?? []) ||
+    digest(next.project.gates ?? []) !== digest(v.project.gates ?? []) ||
+    next.project.branch !== v.project.branch ||
+    next.through !== r.until ||
+    r.anchors.some((key) => !next.project.storyAnchors?.some((a) => a.id === key))
+  )
+    throw Error('试演范围或锚点不匹配')
+  if (digest(next) !== r.proof || digest(next.events.filter((e) => e.at <= v.through)) !== digest(v.events))
+    throw Error('试演已变化，请重新比较')
+  return { next, fromDraft, ops, through: v.through }
+}
+
+// Only an explicit author action can turn the selected trial into a local
+// working draft. Verify the proof again after applying ordinary draft rules.
+export function saveTrialDraft(db: Library, book: string, session: string, input: unknown) {
+  const r = recipe.parse(input)
+  const source = db.workingHead(book)
+  if (r.kind !== 'trial' || !source || source.request !== r.source || db.bound(session) !== book)
+    throw Error('试演来源已变化。请在当前版本重新比较。')
+  const { fromDraft, ops, through } = replayTrial(db, book, source, r)
+  db.access.requireWrite(book, session, fromDraft?.task)
+  const operations = through === r.until ? ops : [{ op: 'advance', to: r.until }, ...ops]
+  if (!operations.length && !fromDraft) throw Error('该路径与正史相同，无需另存。')
+  if (operations.length > 50) throw Error('本路径含 50 项改动及推进时刻，请缩短路径再保存。')
+  const task = digest(['trial-draft', session, book, r.source, r.draft, r.path, r.proof])
+  const prior = db.taskState(book, task)
+  if (prior) return { task, step: prior.step }
+  const bound = fromDraft && db.sessionTasks(book, session, fromDraft.task, fromDraft.step)[0]
+  const context =
+    bound?.contextKey && bound.contextObjective && bound.contextRevision != null
+      ? { key: bound.contextKey, objective: bound.contextObjective, revision: bound.contextRevision }
+      : undefined
+  const result = editTask(
+    db,
+    book,
+    {
+      task,
+      step: 0,
+      base: source.base + 1,
+      fromDraft,
+      objective: ('试演 · ' + r.path).slice(0, 200),
+      operations
+    },
+    true,
+    { id: session, trialProof: r.proof, context }
+  )
+  const mandate = db.access.terms(book, session, task)
+  db.access.setTerms(book, session, task, { ...mandate, mode: 'draft' })
+  db.record(book, session, '另存试演 · ' + r.path, undefined, undefined, source.base + 1)
+  return { task, step: result.step }
+}
+
 export function planLines(db: Library, book: string, input: unknown) {
   const r = recipe.parse(input)
   const source = db.ancestor(book, r.source)
@@ -135,27 +208,7 @@ export function planLines(db: Library, book: string, input: unknown) {
       throw Error('来源锚点不存在')
     add(r.name, { kind: r.kind, parents: [r.source], anchors: r.anchors }, source.project)
   } else if (r.kind === 'trial') {
-    let v: ReturnType<typeof evaluate> = source
-    if (r.draft) {
-      const i = r.draft.lastIndexOf('@'),
-        task = r.draft.slice(0, i),
-        step = Number(r.draft.slice(i + 1))
-      if (i < 1 || !Number.isSafeInteger(step) || db.task(book, task, step)?.base !== source.base + 1)
-        throw Error('草稿基线不匹配')
-      v = candidate(db, book, task, step)
-    }
-    if (r.until < v.through || r.until > 1000000) throw Error('试演时间无效')
-    const ops = r.changes.map((c) => db.registry.parser('op').parse(c))
-    const next = applyBatch({ ...v.project, horizon: r.until }, ops, 'simulation', db.registry)
-    if (
-      digest(next.project.storyAnchors ?? []) !== digest(v.project.storyAnchors ?? []) ||
-      next.project.branch !== v.project.branch ||
-      next.through !== r.until ||
-      r.anchors.some((key) => !next.project.storyAnchors?.some((a) => a.id === key))
-    )
-      throw Error('试演范围或锚点不匹配')
-    if (digest(next) !== r.proof || digest(next.events.filter((e) => e.at <= v.through)) !== digest(v.events))
-      throw Error('试演已变化，请重新比较')
+    const { next } = replayTrial(db, book, source, r)
     add(
       r.name,
       { kind: r.kind, parents: [r.source], draft: r.draft, path: r.path, anchors: r.anchors },
@@ -246,7 +299,8 @@ export function planLines(db: Library, book: string, input: unknown) {
   }
   const summaries = lines.map((line) => {
     const original = db.ancestor(book, line.origin.parents[0])
-    if (changedLocks(original.project, line.project).length) throw Error('请先单独确认锁定条件变更')
+    if (changedLocks(original.project, line.project).length || changedGates(original.project, line.project).length)
+      throw Error('请先单独确认锁定条件变更')
     const v = evaluate(line.project, db.registry)
     if (!validate(v, [], db.registry).ok) throw Error('锚点、正文或行动依据未通过校验')
     if (

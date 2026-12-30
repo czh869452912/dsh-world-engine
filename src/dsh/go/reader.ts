@@ -6,13 +6,15 @@ import { storyText } from '../../project/history.js'
 import { readableBlocks, scriptIndex, scriptTimeline } from '../../project/script.js'
 import {
   button,
-  buttons,
+  shortcuts,
   caption,
   frame,
   note,
   pages,
   prose,
   row,
+  routes,
+  disclosure,
   type Desk,
   type Page,
   type Screen
@@ -81,7 +83,10 @@ export function reader(s: Screen, page: Reading) {
       origin + ' · 阅读',
       caption(s.title + '　' + s.branch + '　T' + view.through),
       !!source &&
-        buttons(
+        routes(
+          s,
+          'draft',
+          '本稿工具',
           button('本稿图谱', s.goto({ kind: 'atlas', origin: { source, archive: page.archive } })),
           button('剧情演进', s.goto({ kind: 'movement', origin: { source, archive: page.archive } }))
         ),
@@ -141,15 +146,26 @@ export function reader(s: Screen, page: Reading) {
       s,
       selected.title,
       caption(origin + '　' + s.title),
+      // A single row already opens the only entry. Keep both legacy shortcuts
+      // on older clients, but never send duplicate values to a selector.
+      entries.length > (s.bindRoutes ? 1 : 0) &&
+        routes(
+          s,
+          'read',
+          '快速阅读',
+          button('从头阅读', open(0)),
+          button('读最新一节', open(entries.length - 1))
+        ),
       section === 'main' &&
         !source &&
-        buttons(
+        routes(
+          s,
+          'manuscript',
+          '正文工具',
           !!entries.length && button('按章阅读', s.goto({ kind: 'manuscript', step: 'chapters' })),
           !!entries.length && button('查找正文', s.goto({ kind: 'manuscript', step: 'find' })),
           button('追加正文', s.goto({ kind: 'manuscript', step: 'append' }))
         ),
-      entries.length > 0 &&
-        buttons(button('从头阅读', open(0)), button('读最新一节', open(entries.length - 1))),
       ...pages(
         s,
         page,
@@ -169,9 +185,27 @@ export function reader(s: Screen, page: Reading) {
         .join('　')
     ),
     ...prose(s, page, current.read()),
+    routes(
+      s,
+      'turn',
+      '阅读导航',
+      item > 0 && button('上一节', open(item - 1)),
+      button('回到目录', s.goto({ ...page, item: undefined, part: 0, offset: Math.floor(item / 8) * 8 })),
+      item + 1 < entries.length && button('下一节', open(item + 1))
+    ),
+    !source &&
+      shortcuts(
+        s,
+        button(
+          '引用到对话',
+          reference(s, current.context, '请先用 world_read 按以下参数读取原稿，再按我的要求处理。'),
+          'quote'
+        )
+      ),
     !source &&
       section === 'script' &&
-      buttons(
+      shortcuts(
+        s,
         button(
           '节点与改编',
           s.goto({ kind: 'script', step: 'beat', beat: scriptTimeline(index)[item].beat.id })
@@ -179,7 +213,8 @@ export function reader(s: Screen, page: Reading) {
       ),
     !source &&
       section?.startsWith('work/') &&
-      buttons(
+      shortcuts(
+        s,
         button(
           '查看场次编排',
           s.goto({
@@ -192,23 +227,17 @@ export function reader(s: Screen, page: Reading) {
       ),
     section === 'main' &&
       !source &&
-      buttons(
-        button('修改段落', s.goto({ kind: 'manuscript', step: 'write', passage: p.passages[item].id })),
-        button('指定选段', s.goto({ kind: 'manuscript', step: 'pin', passage: p.passages[item].id })),
-        button('埋设伏笔', s.goto({ kind: 'clues', step: 'new', passage: p.passages[item].id }))
-      ),
-    entries.length > 1 &&
-      buttons(
-        item > 0 && button('上一节', open(item - 1)),
-        item + 1 < entries.length && button('下一节', open(item + 1))
-      ),
-    buttons(
-      button('回到目录', s.goto({ ...page, item: undefined, part: 0, offset: Math.floor(item / 8) * 8 })),
-      !source &&
-        button(
-          '引用到对话',
-          reference(s, current.context, '请先用 world_read 按以下参数读取原稿，再按我的要求处理。')
+      disclosure(
+        s,
+        '修改、选段与伏笔',
+        routes(
+          s,
+          'edit',
+          '段落工具',
+          button('修改段落', s.goto({ kind: 'manuscript', step: 'write', passage: p.passages[item].id })),
+          button('指定选段', s.goto({ kind: 'manuscript', step: 'pin', passage: p.passages[item].id })),
+          button('埋设伏笔', s.goto({ kind: 'clues', step: 'new', passage: p.passages[item].id }))
         )
-    )
+      )
   )
 }

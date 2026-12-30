@@ -16,6 +16,59 @@
 
 作者视角切换是核对手段。作者聊天仍可能保留之前看到的消息。手动独立写稿时，按下文核准完整简报并另配干净会话。批量跟随可在创作设置中逐卷授权[独立视角子智能体](script.md#独立视角子智能体)。
 
+## 新场的简写
+
+在作者工具里，给 `beat.put` 直接传 `steps` 可以新建现场。假定人物林岚、周远已登记，当前是 T0。
+
+```js
+world_edit({changes:[
+  {
+    op:"beat.put", title:"雨夜来信", at:2, actor:"林岚",
+    intent:"确认来信人", choice:"林岚当面拆信", stakes:"可能暴露落款",
+    start:"信封还封着。",
+    steps:[
+      {actor:"林岚",action:"林岚拆开信封。"},
+      {actor:"周远",say:"你不该打开它。"}
+    ],
+    end:"封口破了，信纸尚未展开。"
+  },
+  {op:"advance",to:2}
+]})
+```
+
+- `id` 和 `heading` 默认取标题，`act` 默认用本场 ID。跨场同幕可以指定同一个 `act`，手动设置 `order`。默认故事线为正文。新行动的 `at` 和 `actor` 可换成 `attempt` 对象，省略行动 ID 通常生成 `e-场次ID`。复用已有事件时省略这些新行动字段，给 `sources`。同一批用 `advance` 明确推进范围。
+- 步骤用 `action`、`say`、`sound`、`environment` 之一，或保留 `kind,text`。步骤默认编号 `s0`、`s1` 等，每步内的感知编号从 `f0` 起。自定编号优先，发生冲突时请改为明确的唯一编号。即使时刻与已有场次相同，简写也只新建节点。
+- 省略 `present` 时仅收录步骤内明确的表演者和感知者。旁观者需显式列出。`silent` 根据台词计算。显式声明仍按实际经过核对。人物仅在场不会自动获得感知或收到消息。意图、选择、代价和起止状态由作者或 Agent 撰写。
+- `world_read({capabilities:["beat.put"]})` 的 `inputs` 同时给出简写 `short` 和完整写法。简写在存稿之前展开。后续读取、导出和重放沿用完整结构。
+
+## 只给可唯一定位的引用
+
+在下方取信示例中，`window` 场次已有标识为 `knock` 的听觉片段。可直接按片段标识编排，再写成小说。
+
+```js
+world_edit({draft,changes:[
+  {op:"work.plan",unit:"hear",beats:["window"],pov:"lan",picks:["knock"]},
+  {op:"work.write",unit:"hear",paragraphs:["窗里咚的一声。"],uses:["咚的一声"]}
+]})
+```
+
+- `picks` 在本场指定节点中按片段 ID 唯一定位。重名时补 `{step,facet}` 或 `{beat,step,facet}`。内联的 `beat.put.scene` 同样适用。省略编排的 `goal` 与 `stop` 时仅使用通用的可见细节和停笔提示。不会复制作者的隐秘意图和场外结果。仍须通过原有视角、时刻和版本核对。
+- 只有一项取材时，`uses` 可直接给原句。有多项时给 `{pick:0,quote:"咚的一声"}`。省略 `row` 时按本场最终段落、格或镜的原文精确定位。不同位置重复出现时，返回候选行号，补 `row`（从 1 计）或给更长的原句。分镜可先限定 `shot`。多次出现在同一行仍只对应一个行号。
+- 引用只按显式提交的 `uses` 建立。显式行号和镜号不自动改写。追加时如指定 `uses`，请保留本场所有仍需引用的证据。只修订引用时可传 `work.write` 的 `unit` 和 `uses`，原稿和取材仍须有效。
+
+## 只改一句对白或一个场头
+
+从 `world_read({draft,script:true,beat:"window"})` 取得当前节点的 `version` 和稳定的步骤 ID。一次保存可用同一个批前版本修改多处。
+
+```js
+world_edit({draft,changes:[
+  {op:"beat.patch",id:"window",version,changes:{history:{heading:"渡口 · 雨夜"}}},
+  {op:"beat.step",id:"window",version,step:"ask",changes:{text:"赶上末班船了吗？"}}
+]})
+```
+
+未指定字段保持原值。数组（含 `facets`）按整项替换。新增步骤仍用完整的 `replace`，删除用 `remove:true`。不能用补丁替换事件来源、重命名步骤或跳过版本核对。改动后按回执核对旧稿和逐字感知，需要时重选取材或修订成稿。
+
 ## 从空书执行最小示例
 
 可直接调用 `world_read({capabilities:["script"]})`。返回的 `historyExample` 包含一次问答和中间的动作、验收条件、限知编排和成稿引文的写法。默认设置下，第一步写好现场、通过复核后可单独送审。未绑定书的会话使用 `title`，已经建好空书时省略 `title` 并传当前 `base`。

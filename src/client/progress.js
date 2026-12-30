@@ -22,6 +22,7 @@ export function describeCall(name, raw) {
       if (args.threads) return '梳理故事线'
       if (args.scene) return '读取写稿材料'
       if (args.unlinked) return '盘点待关联档案'
+      if (args.refs && (args.related || args.include)) return '核对资料与关联'
       if (args.related) return args.mentions ? '核对文字提及' : '核对生效关系'
       if (args.removal || args.removals) return '核对删除影响'
       if (args.capabilities) return '核对工具用法'
@@ -201,6 +202,12 @@ export function outcome(name, message, result) {
       !progressing && !following && !advancing && (v.status === 'blocked' || v.status === 'stale')
     const clock = v.changes
     const parts = [
+      v.acceptance?.checked === 0
+        ? '无程序验收条件'
+        : v.acceptance?.checked
+          ? '已核对 ' + v.acceptance.passed + '/' + v.acceptance.checked + ' 项'
+          : '',
+      v.validation?.claims?.total ? v.validation.claims.total + ' 条待复核' : '',
       journey
         ? journey.total
           ? '目标 ' +
@@ -255,6 +262,7 @@ export function outcome(name, message, result) {
     ]
     const totals = parts.filter(Boolean).join(' · ')
     const marker = checkpoint(v, totals)
+    if (marker && v.status === 'validated' && v.acceptance?.checked === 0) marker.stage = '仅结构通过'
     if (marker && following) marker.stage = '继续写手稿'
     if (marker && v.preflight && v.status === 'validated') marker.stage = '待复核剧情'
     if (marker && v.reviewError) marker.stage = '复核未完成'

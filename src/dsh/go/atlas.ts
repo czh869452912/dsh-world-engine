@@ -11,7 +11,7 @@ import { readingSnapshot, reference } from './reader.js'
 import { sessionStep } from './journal.js'
 import {
   button,
-  buttons,
+  shortcuts,
   caption,
   clip,
   field,
@@ -23,6 +23,8 @@ import {
   pages,
   prose,
   row,
+  disclosure,
+  routes,
   type Desk,
   type Screen,
   type Page,
@@ -400,7 +402,8 @@ export function atlasView(s: Screen, page: Extract<Page, { kind: 'atlas' }>) {
     current.title + '　T' + at + ' / ' + view.through + '　作者视角' + (page.origin ? ' · 只读' : '')
   const canvas =
     s.features.includes('canvas') &&
-    buttons(
+    shortcuts(
+      s,
       button(
         s.atlasOpen ? '在图谱中定位' : '打开交互图谱',
         s.action({ op: 'atlas', step: 'canvas' }),
@@ -410,32 +413,44 @@ export function atlasView(s: Screen, page: Extract<Page, { kind: 'atlas' }>) {
   if (n) {
     const latest = at === view.through
     const related = contacts(n.ref)
+    const quote =
+      !page.origin &&
+      shortcuts(
+        s,
+        button(
+          '引用到对话',
+          reference(s, { refs: [n.ref], at }, '请先用 world_read 按指定时刻核对这个对象。'),
+          'quote'
+        )
+      )
+    const relatedTools =
+      !page.origin &&
+      (n.type === 'event' || (latest && isEntityKind(n.type))) &&
+      routes(
+        s,
+        'node',
+        '相关资料',
+        n.type === 'event' &&
+          button(
+            '定位此事件',
+            s.goto({
+              kind: 'lens',
+              step: 'selection',
+              focus: { kind: 'event', key: n.ref.slice(6), viewer: '', time: at, base: s.base }
+            })
+          ),
+        latest &&
+          (isEntityKind(n.type)
+            ? button('打开档案', s.goto({ kind: 'people', ref: n.ref }))
+            : n.type === 'event' && button('查看事件', s.goto({ kind: 'events', event: n.ref.slice(6) })))
+      )
     return frame(
       s,
       n.title,
       caption(kind(n.type) + ' · ' + info),
       ...prose(s, page, n.detail || '尚无简介'),
-      !page.origin &&
-        buttons(
-          button(
-            '引用到对话',
-            reference(s, { refs: [n.ref], at }, '请先用 world_read 按指定时刻核对这个对象。')
-          ),
-          n.type === 'event' &&
-            button(
-              '定位此事件',
-              s.goto({
-                kind: 'lens',
-                step: 'selection',
-                focus: { kind: 'event', key: n.ref.slice(6), viewer: '', time: at, base: s.base }
-              })
-            ),
-          latest &&
-            (isEntityKind(n.type)
-              ? button('打开档案', s.goto({ kind: 'people', ref: n.ref }))
-              : n.type === 'event' && button('查看事件', s.goto({ kind: 'events', event: n.ref.slice(6) })))
-        ),
-      canvas,
+      relatedTools,
+      quote && canvas ? disclosure(s, '引用与图谱定位', quote, canvas) : quote || canvas,
       heading('联系 · ' + related.length),
       ...pages(
         s,
@@ -456,33 +471,42 @@ export function atlasView(s: Screen, page: Extract<Page, { kind: 'atlas' }>) {
       )
     )
   }
-  const change = (layer: Layer) => s.goto({ kind: 'atlas', at, layer, origin: page.origin })
+  const change = (target: Layer, label: string) =>
+    (!s.bindRoutes || layer !== target) &&
+    button(label, s.goto({ kind: 'atlas', at, layer: target, origin: page.origin }))
   return frame(
     s,
     '世界图谱',
     caption(info),
     canvas,
-    buttons(
-      button('关系核对', s.goto({ kind: 'connections', origin: page.origin, at: page.at })),
-      button('关系变化', s.goto({ kind: 'connections', origin: page.origin, at: page.at, mode: 'changes' }))
+    routes(
+      s,
+      'layer',
+      '从「' + layers[layer] + '」切换到',
+      change('relations', '人物关系'),
+      change('groups', s.bindRoutes ? '势力任职' : '势力与任职'),
+      change('events', s.bindRoutes ? '事件因果' : '事件与因果'),
+      change('all', '全部资料')
     ),
-    ((!!page.origin && 'source' in page.origin) || current.base > 1 || !!s.db.startingPoint(current.book)) &&
-      buttons(button('剧情演进', s.goto({ kind: 'movement', origin: page.origin }))),
-    buttons(button('人物关系', change('relations')), button('势力与任职', change('groups'))),
-    buttons(button('事件与因果', change('events')), button('全部资料', change('all'))),
-    form(
-      s.action({ op: 'atlas', step: 'filter', layer, through: view.through, origin: page.origin }),
-      '按时刻查找',
-      field(s.path('query'), '名称、类别或关键词', 60, false, '全部对象', page.query),
-      field(
-        s.path('at'),
-        '截至时刻',
-        7,
-        false,
-        String(view.through),
-        page.at !== undefined ? String(at) : undefined
+    disclosure(
+      s,
+      '搜索与时刻筛选',
+      form(
+        s.action({ op: 'atlas', step: 'filter', layer, through: view.through, origin: page.origin }),
+        '按时刻查找',
+        field(s.path('query'), '名称、类别或关键词', 60, false, '全部对象', page.query),
+        field(
+          s.path('at'),
+          '截至时刻',
+          7,
+          false,
+          String(view.through),
+          page.at !== undefined ? String(at) : undefined
+        )
       )
     ),
+    (!!page.query || at !== view.through) &&
+      shortcuts(s, button('清除筛选', s.goto({ kind: 'atlas', layer, origin: page.origin }), 'clear')),
     heading(layers[layer] + ' · ' + rows.length + ' 项' + (page.query ? '　' + page.query : '')),
     ...pages(
       s,
@@ -497,6 +521,17 @@ export function atlasView(s: Screen, page: Extract<Page, { kind: 'atlas' }>) {
           rank(n) + ' 条联系'
         ),
       '暂无匹配对象，可尝试切换图层。'
+    ),
+    routes(
+      s,
+      'inspect',
+      '核对与回看',
+      button('关系核对', s.goto({ kind: 'connections', origin: page.origin, at: page.at })),
+      button('关系变化', s.goto({ kind: 'connections', origin: page.origin, at: page.at, mode: 'changes' })),
+      ((!!page.origin && 'source' in page.origin) ||
+        current.base > 1 ||
+        !!s.db.startingPoint(current.book)) &&
+        button('剧情演进', s.goto({ kind: 'movement', origin: page.origin }))
     )
   )
 }

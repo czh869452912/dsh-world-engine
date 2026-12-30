@@ -64,11 +64,15 @@ export function CurrentTasks({ data, go, inspect }) {
       </button>
     )
   const unfinished = data.tasks.filter((t) => t.base === base && (!t.status || t.status === 'rejected'))
-  if (!unfinished.length) return null
+  if (!data.draftCount && !unfinished.length) return null
+  const focus = unfinished.find((t) => t.selected) ?? unfinished[0]
   return (
-    <button className="dwCall" data-return-key="unfinished" onClick={() => go('tasks')}>
-      <b>继续草稿 · {unfinished.length}</b>
-      <span>{unfinished[0].caption || unfinished[0].objective}　›</span>
+    <button className="dwCall" data-return-key="unfinished" onClick={() => go('tasks', focus?.task)}>
+      <b>
+        {focus?.readOnly || focus?.paused || data.mandate?.mode === 'read' ? '查看草稿' : '继续草稿'} ·{' '}
+        {data.draftCount ?? unfinished.length}
+      </b>
+      <span>{focus?.caption || focus?.objective || '查看全部任务'}　›</span>
     </button>
   )
 }

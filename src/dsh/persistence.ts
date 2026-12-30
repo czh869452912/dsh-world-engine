@@ -3,6 +3,7 @@ import { createUserMessage, type ContextFormed } from '@deepseek-ai/dsh-llm'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 import type { Library } from '../project/store.js'
 import type { review } from '../application/tasks.js'
+import type { goalRounds } from './goal.js'
 
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
@@ -25,9 +26,10 @@ type Turn = { turn: number; active?: Active; reminded?: string; interrupted?: bo
 
 // Use only the official, synchronous end-of-turn boundary. Never start a
 // background turn, poll an old draft or treat opening a draft as consent.
-export function trackJourney(ctx: Context, db: Library) {
+export function trackJourney(ctx: Context, db: Library, rounds: ReturnType<typeof goalRounds>) {
   const turns = new WeakMap<Agent, Turn>()
   ctx.on('agent/inbox/claimed', ({ agent, turn, message }) => {
+    rounds.claim(agent, turn, message.source)
     const state = turns.get(agent)
     if (!state || state.turn !== turn) {
       turns.set(agent, { turn })
@@ -39,7 +41,10 @@ export function trackJourney(ctx: Context, db: Library) {
     }
   })
   ctx.on('agent/status', ({ agent, status }) => {
-    if (status === 'idle') turns.delete(agent)
+    if (status === 'idle') {
+      turns.delete(agent)
+      rounds.clear(agent)
+    }
   })
   ctx.on('agent/turn-stopping', ({ agent, turn, signal }) => {
     const state = turns.get(agent)
@@ -57,6 +62,8 @@ export function trackJourney(ctx: Context, db: Library) {
     const session = agent.session.id
     if (
       db.bound(session) !== item.book ||
+      rounds.inspect(agent, item.book, item.task)?.hold ||
+      !db.access.canRevise(item.book, session, item.task) ||
       db.writingMode(session) !== item.mode ||
       db.currentRevision(item.book) !== item.base
     )

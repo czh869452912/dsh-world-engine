@@ -1,4 +1,5 @@
 import { createServer } from 'node:http'
+import { analysisResponse } from './check-analysis.mjs'
 import { inventoryFixture } from './fixture-inventory.mjs'
 import { filmFixture, shotFixture } from './fixture-film.mjs'
 import { productionFixture } from './fixture-production.mjs'
@@ -10,6 +11,7 @@ export const model = createServer(async (req, res) => {
   const chunks = []
   for await (const c of req) chunks.push(c)
   const r = JSON.parse(Buffer.concat(chunks).toString())
+  if (process.argv.includes('--analysis')) return analysisResponse(r,res)
   if ((process.argv.includes('--progression') || process.argv.includes('--backfill')) && progressionResponse(r, res)) return
   const messages = r.messages || []
   // The host also delivers context updates as user-role blocks between tool calls.

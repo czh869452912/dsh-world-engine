@@ -1,9 +1,11 @@
+import { claimDiagnostics, reviewDelta, type ResolveClaim } from '../project/claims.js'
 import { blockers } from './blockers.js'
 import { digest } from './lineage.js'
 import { z } from 'zod'
 import { id } from '../project/model.js'
 import type { View } from '../knowledge/graph.js'
-import type { Registry } from '../services/registry.js'
+import type { Check, Registry } from '../services/registry.js'
+import { trialChecks } from '../project/gates.js'
 import { assessAnchors } from '../project/anchors.js'
 import { editProject, validate } from './operations.js'
 import { finishProject, parseProject, scenario } from '../project/schema.js'
@@ -37,7 +39,9 @@ export function* exploreRounds(
   registry: Registry,
   until: number,
   paths: unknown,
-  shared: unknown = []
+  shared: unknown = [],
+  checks?: Check[],
+  resolve?: (view: View) => ResolveClaim | undefined
 ) {
   z.number().int().min(source.through).max(1000000).parse(until)
   const common = ids.parse(shared)
@@ -59,7 +63,7 @@ export function* exploreRounds(
     const project = parseProject(
       editProject({ ...source.project, horizon: until }, path.changes, 'simulation', registry)
     )
-    if (!same(source.project.storyAnchors, project.storyAnchors) || source.project.branch !== project.branch)
+    if (!same(source.project.storyAnchors, project.storyAnchors) || !same(source.project.gates, project.gates) || source.project.branch !== project.branch)
       throw Error('先在共同基线定义锚点和分支')
     const rounds = advanceRounds(scenario(project, registry), until, { budget: 5000 })
     let step = rounds.next()
@@ -120,6 +124,7 @@ export function* exploreRounds(
     return { path, view, selected, valid, values: snapshot(log(view), until) }
   })
   const first = runs[0]
+  const previousReview = resolve?.(source)
   const factKeys = new Set(runs.flatMap((r) => [...r.values.keys()]))
   const differentFacts = [...factKeys].filter((k) =>
     runs.some((r) => r.values.get(k)?.value !== first.values.get(k)?.value)
@@ -147,6 +152,8 @@ export function* exploreRounds(
     differentFacts: differentFacts.slice(0, 16),
     differentMinds,
     paths: runs.map(({ path, view, valid, selected, values }) => {
+      const currentReview = resolve?.(view)
+      const claims = currentReview ? claimDiagnostics(view, currentReview) : valid.claims
       const events = view.events.filter((e) => e.at > source.through).map(brief)
       return {
         id: path.id,
@@ -160,6 +167,13 @@ export function* exploreRounds(
         },
         anchors: selected,
         valid: valid.ok,
+        reviewDelta: reviewDelta(source, view, previousReview, currentReview),
+        ...trialChecks(view, checks, registry),
+        ...(valid.results.length && {
+          gates: valid.results.map(({ check, ok, reason, gate }) => ({ kind: check.kind, gate, ok, reason }))
+        }),
+        ...(claims && { claims }),
+        ...(valid.production && { production: valid.production }),
         blockers: blockers(view, path.changes),
         stale: valid.stale,
         responses: valid.responses,

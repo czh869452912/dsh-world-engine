@@ -44,8 +44,18 @@ export function readingDirectory(p, index) {
 
 export function sceneDirectory(p) {
   const labels = new Map(p.entities?.map((e) => [e.kind + ':' + e.id, e.name]))
+  const claims = new Map()
+  for (const claim of p.claims ?? [])
+    for (const ref of new Set(claim.about ?? [])) {
+      if (!ref.startsWith('beat:')) continue
+      const key = ref.slice(5)
+      const rows = claims.get(key) ?? []
+      rows.push(claim)
+      claims.set(key, rows)
+    }
   for (const work of p.works ?? []) labels.set('work:' + work.id, work.title)
   return {
+    claims,
     name: cast(p),
     track: trackNames(p),
     bySource: beatsBySource(p),

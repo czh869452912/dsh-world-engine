@@ -13,6 +13,7 @@ import {
   list,
   note,
   row,
+  routes,
   type Desk,
   type Flow,
   type Screen
@@ -43,22 +44,33 @@ export function continueView(s: Screen, p: ContinuePage) {
   const title = manuscript?.title || profile?.title || (main ? '手稿正文' : '主稿')
   const subtitle =
     title + ' · T' + head.through + (last ? ' · ' + last.title + ' ' + last.characters + ' 字' : '')
-  if (p.count === undefined)
+  if (p.count === undefined) {
+    const counts = [0, 1, 3, 5, 8]
     return frame(
       s,
       '续写范围',
       caption(subtitle),
-      list(
-        [0, 1, 3, 5, 8].map((count) =>
-          row(
-            count ? '写 ' + count + ' 场' : '按目标推进',
-            count > 1 ? '逐场推进，合成一稿送审' : count ? '写一场完整正文' : '根据目标和停笔处自然分场',
-            s.goto({ kind: 'continue', count }),
-            'write'
+      s.bindRoutes
+        ? routes(
+            s,
+            'count',
+            '多场内容合并送审',
+            ...counts.map((count) =>
+              button(count ? '写 ' + count + ' 场' : '按目标', s.goto({ kind: 'continue', count }))
+            )
           )
-        )
-      )
+        : list(
+            counts.map((count) =>
+              row(
+                count ? '写 ' + count + ' 场' : '按目标推进',
+                count > 1 ? '逐场推进，合成一稿送审' : count ? '写一场完整正文' : '根据目标和停笔处自然分场',
+                s.goto({ kind: 'continue', count }),
+                'write'
+              )
+            )
+          )
     )
+  }
   const count = p.count
   const choices: Record<Split, string> = {
     continue: last ? '接续末章' : '写在第一章',

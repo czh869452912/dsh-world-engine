@@ -1,11 +1,9 @@
 // Run against an installed, unmodified official CLI in a disposable local profile.
-import { chromium } from 'playwright-core'
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
-import { join } from 'node:path'
-import { tmpdir } from 'node:os'
-import { spawn, execFileSync } from 'node:child_process'
+import { webFixture } from './dsh-web-fixture.mjs'
 import { once } from 'node:events'
 import { model } from './fixture-model.mjs'
+import { prepareAnalysis, checkAnalysis } from './check-analysis.mjs'
+import { seedVersions, checkVersions } from './check-versions.mjs'
 import assert from 'node:assert/strict'
 import { Library } from '../dist/project/store.js'
 import { beliefs, received } from '../dist/engine/index.js'
@@ -19,10 +17,11 @@ function inspectBook(check) {
   }
 }
 
-import { bundle, cli, node, path } from './dsh.mjs'
 const live = process.argv.includes('--live')
 const workspace = process.argv.includes('--workspace')
 const projectFileTest = process.argv.includes('--project-file')
+const analysisTest = process.argv.includes('--analysis')
+const versionTest = process.argv.includes('--versions')
 const historyTest = process.argv.includes('--history')
 const { WORLD_MODEL_URL: endpoint, WORLD_MODEL: modelId, WORLD_MODEL_KEY: key } = process.env
 if (live) {
@@ -31,26 +30,19 @@ if (live) {
   if (url.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(url.hostname))
     throw Error('外部模型需要 HTTPS')
 }
-const home = mkdtempSync(join(tmpdir(), 'world-dsh-'))
-const env = {
-  ...process.env,
-  PATH: path,
-  DSH_HOME: home,
-  DSH_WORLD_DB: join(home, 'fixture.db'),
-  WORLD_FIXTURE_KEY: live ? key : 'test-only'
-}
-delete env.DSH_WORLD_VIEWER
+const fixture = webFixture(live ? key : undefined)
+const { home, env } = fixture
+if (versionTest) delete process.env.DSH_WORLD_GIT_HOME
 if (workspace) env.WORLD_QA_TIMING = '1'
-const plugin = (...args) =>
-  execFileSync(node, [cli, 'plugin', '--profile', 'web', ...args], {
-    env,
-    stdio: 'pipe',
-    windowsHide: true
-  })
-let host,
-  browser,
-  installed = false
+let analysis
 try {
+  const branches = versionTest && !live ? seedVersions(env.DSH_WORLD_DB) : undefined
+  if (analysisTest) {
+    assert.ok(!live && !workspace)
+    analysis = prepareAnalysis(home)
+    env.DSH_WORLD_SOURCES = analysis.sources
+    delete env.DSH_WORLD_FILES
+  }
   let measure
   if (projectFileTest) {
     assert.ok(!live && !workspace)
@@ -87,89 +79,17 @@ try {
     model.listen(0, '127.0.0.1')
     await once(model, 'listening')
   }
-  plugin('add', process.env.DSH_TEST_PLUGIN || 'link:' + process.cwd())
-  installed = true
-  writeFileSync(
-    join(home, 'profiles/web/cordis.patch.yml'),
-    `
-- insert:
-    - id: world-fixture-model
-      name: '@deepseek-ai/dsh-llm-pi-ai/provider'
-      config:
-        provider: world-fixture
-        displayName: World Fixture
-        apiKeyEnv: WORLD_FIXTURE_KEY
-        api: openai-completions
-        baseURL: ${JSON.stringify(live ? endpoint : `http://127.0.0.1:${model.address().port}/v1`)}
-        models:
-          - id: ${JSON.stringify(live ? modelId : 'world-fixture')}
-            name: World Fixture
-            contextWindow: 65536
-`
-  )
-  host = spawn(node, [cli, 'web', '--no-open', '--port', '0'], {
-    env,
-    windowsHide: true,
-    stdio: ['ignore', 'pipe', 'pipe']
+  const { page, errors, click, wait } = await fixture.start({
+    link: analysis?.link || process.env.DSH_TEST_PLUGIN,
+    cwd: analysis?.cwd,
+    endpoint: live ? endpoint : `http://127.0.0.1:${model.address().port}/v1`,
+    modelId: live ? modelId : undefined,
+    receive: measure?.receive,
+    captureErrors: historyTest || projectFileTest || analysisTest || versionTest
   })
-  if (measure) {
-    host.stdout.on('data', measure.receive)
-    host.stderr.on('data', measure.receive)
-  }
-  const url = await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(Error('DSH startup timeout')), 90000)
-    let output = ''
-    const handle = (chunk) => {
-      output = (output + String(chunk)).slice(-8192)
-      const url = output.match(/http:\/\/127\.0\.0\.1:\d+\/\?token=[^\s]+(?=\s)/)?.[0]
-      if (url) {
-        clearTimeout(timer)
-        resolve(url)
-      }
-    }
-    host.stdout.on('data', handle)
-    host.stderr.on('data', handle)
-    host.once('exit', (code) => {
-      clearTimeout(timer)
-      reject(Error('DSH exited ' + code))
-    })
-  })
-  browser = await chromium.launch({ channel: process.env.CHANNEL || 'chrome' })
-  const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1480, height: 900 } })
-  const errors = []
-  page.on('pageerror', (e) => errors.push(e.message))
-  if (historyTest || projectFileTest) {
-    page.on('console', (m) => {
-      if (m.type() === 'error') errors.push(m.text().replace(/token=[^\s]+/g, 'token=…'))
-    })
-  }
-  page.setDefaultTimeout(12000)
-  const click = (t) => page.getByText(t, { exact: true }).first().click()
-  const wait = (t) => page.getByText(t, { exact: true }).first().waitFor()
-  await page.goto(url)
-  await click('继续')
-  await page
-    .getByRole('button', { name: '关闭', exact: true })
-    .first()
-    .click({ timeout: 1500 })
-    .catch(() => {})
-  await click('标准模式')
-  // DSH may replace the initial session while the preset menu is open.
-  // Retry only a dismissed menu with the original preset still selected.
-  const preset = page.getByText('世界创作', { exact: true }).first()
-  try {
-    await preset.click({ timeout: 4000 })
-  } catch (error) {
-    const standard = page.getByText('标准模式', { exact: true }).first()
-    if (error.name !== 'TimeoutError' || (await preset.isVisible()) || !(await standard.isVisible()))
-      throw error
-    await standard.click()
-    await preset.click()
-  }
-  await wait('选择世界')
-  if (!process.argv.includes('--first-story')) {
+  if (!process.argv.includes('--first-story') && !analysisTest) {
     await click('选择世界')
-    if (!projectFileTest) await click('手动创建世界或从样例开始')
+    if (!projectFileTest && !versionTest) await click('手动创建世界或从样例开始')
   }
   const example = async (name) => {
     await page.getByLabel('创作起点').selectOption({ label: name + '样例' })
@@ -179,7 +99,13 @@ try {
     await click('探索')
     await click('资料库')
   }
-  if (workspace) {
+  if (branches) {
+    await checkVersions(page,env.DSH_WORLD_DB,branches)
+    assert.deepEqual(errors, [])
+  } else if (analysisTest) {
+    await checkAnalysis(page, env.DSH_WORLD_DB, analysis.cwd)
+    assert.deepEqual(errors, [])
+  } else if (workspace) {
     await measure.check(page)
     assert.deepEqual(errors, [])
   } else if (projectFileTest) {
@@ -577,6 +503,13 @@ try {
       await desk.getByText(/已创建「直说」/).waitFor()
       await desk.getByText('关闭').click()
       assert.match(await panel.innerText(), /正史 v1 · T3/)
+      await paths.getByText('保存选中路径 ↗').click()
+      await desk.getByRole('button', { name: '另存为候选稿' }).click()
+      await desk.waitFor({ state: 'hidden' })
+      await panel.locator('.dwTaskReport').getByText('只留草稿', { exact: true }).waitFor()
+      await panel.getByRole('button', { name: '试演 · 直说', exact: true }).waitFor()
+      assert.match(await panel.innerText(), /正史 v1 · T3/)
+      await panel.locator('.dwTasks').screenshot({ path: 'dist/dsh-trial-draft.png' })
     }
     await click('审阅 1')
     await page.locator('.dwProposal').filter({ hasText: '对比基线 v1' }).first().waitFor()
@@ -1317,7 +1250,7 @@ try {
     }
   }
 } catch (error) {
-  for (const p of browser?.contexts()[0]?.pages() ?? [])
+  for (const p of fixture.browser?.contexts()[0]?.pages() ?? [])
     console.log(
       (
         await p
@@ -1329,16 +1262,10 @@ try {
     )
   throw error
 } finally {
-  await browser?.close()
-  if (!live) model.close()
-  if (host && host.exitCode === null) {
-    const ended = once(host, 'exit')
-    host.kill()
-    await ended
-  }
   try {
-    if (installed) plugin('remove', bundle)
+    await fixture.close()
   } finally {
-    rmSync(home, { recursive: true, force: true, maxRetries: 4 })
+    if (!live) model.close()
+    analysis?.dispose()
   }
 }

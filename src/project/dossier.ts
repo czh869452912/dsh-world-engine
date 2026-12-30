@@ -18,10 +18,10 @@ export type EntityKind = keyof typeof templates
 export const entityRef = /^(character|location|object|faction|thread|lore):.+$/s
 // Old books may explicitly name an affiliation without the membership flag.
 // A recorded choice takes precedence. Never infer a role from profile prose.
+export const canAffiliate = (r: { from: string; to: string }) =>
+  r.to.startsWith('faction:') && /^(character|faction):/.test(r.from)
 export const affiliation = (r: { from: string; to: string; label: string; membership?: boolean }) =>
-  r.to.startsWith('faction:') &&
-  /^(character|faction):/.test(r.from) &&
-  (r.membership ?? /^(成员|隶属|所属|隶属于|下属)$/.test(r.label))
+  canAffiliate(r) && (r.membership ?? /^(成员|隶属|所属|隶属于|下属)$/.test(r.label))
 export type Profile = Record<string, string | number | boolean>
 export const kinds = Object.keys(templates) as EntityKind[]
 export const isEntityKind = (kind: string): kind is EntityKind => Object.hasOwn(templates, kind)
@@ -89,10 +89,10 @@ export const relationGuide =
   '物品种类、库存概况写 profile，通用规则及适用范围写 lore。只连有独立依据且值得追踪的具体对象，勿按目录给势力挂满物品或逐件连通用规则。'
 
 export const stockGuide =
-  '剧情要交接的唯一实物在 T0 就登记 {op:"stock.put",item:{id:"物品ID",owner:"人物ID"}}，物品和人物用裸 ID，势力持有人用 faction:势力ID。只写“保管”关系不会产生持有状态，已登记持有也勿重复写成静态关系。'
+  '剧情要交接的唯一实物在 T0 就登记 {op:"stock.put",id:"物品ID",owner:"人物ID"}，物品和人物用裸 ID，势力持有人用 faction:势力ID。只写“保管”关系不会产生持有状态，已登记持有也勿重复写成静态关系。'
 
 export const profileGuide =
-  '实体用 entity.put 的 item {kind,id,name,profile,aliases?,summary?}。profile 逐项填基础字段，' +
+  '新建只需 {op:"entity.put",kind:"character",name:"林岚"}。id 默认用名称，重名另给。可选 aliases、summary 和 profile，资料不足后补。profile 基础字段中，' +
   kinds.map((k) => k + ' 用' + templates[k].core.join('、')).join('，') +
-  '。未知填“待定”，非适用填“不适用”，勿按姓名猜性别。扩展字段直接加在 profile 内，优先沿用同书同类字段名和类型，见 world_read() 的 profileFields。' +
-  '例 {op:"entity.put",item:{kind:"character",id:"lin",name:"林岚",profile:{性别:"女",身份:"领航员",呼号:"南风"}}}。'
+  '。未知可省略，非适用填“不适用”，勿按姓名猜性别。扩展字段直接加在 profile 内，优先沿用同书同类字段名和类型，见 world_read() 的 profileFields。' +
+  '例 {op:"entity.put",kind:"character",id:"lin",name:"林岚",profile:{性别:"女",身份:"领航员",呼号:"南风"}}。'

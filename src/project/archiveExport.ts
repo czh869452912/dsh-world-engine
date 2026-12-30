@@ -1,7 +1,8 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { Library } from './store.js'
-import { ArchiveMedia, packArchive } from './archive.js'
+import { ArchiveMedia, prepareArchive } from './archive.js'
 import { portableDraft } from './archiveDraft.js'
+import { snapshotReader } from './draftStorage.js'
 import { digest } from './digest.js'
 
 // Export a single family, even when invoked on a derived line. In particular,
@@ -39,11 +40,12 @@ function* records(sql: DatabaseSync, root: string, session: string) {
     const { intent, nodes } = JSON.parse(String(plan))
     yield { type: 'sketch', ...meta, plan: { intent, nodes }, report: report && JSON.parse(String(report)) }
   }
+  const readStep = snapshotReader(sql, true)
   for (const { payload, ...meta } of read(
     `SELECT t.book,t.task,t.step,t.base,t.proposal,t.payload
        FROM creative_tasks t JOIN family USING(book) ORDER BY t.rowid`
   )) {
-    const step = portableDraft(String(payload), session)
+    const step = portableDraft(readStep(String(meta.book), String(payload)), session)
     media.reference(step.data.project)
     yield { type: 'step', ...meta, ...step }
   }
@@ -53,7 +55,7 @@ function* records(sql: DatabaseSync, root: string, session: string) {
     yield { type: 'sample', book, data: JSON.parse(String(payload)) }
   for (const meta of read(
     `SELECT t.book,t.source,t.request,t.base,t.recorded
-       FROM world_trace t JOIN family USING(book) ORDER BY t.id`
+       FROM world_trace t JOIN family USING(book) WHERE t.source <> '接收待审稿' ORDER BY t.id`
   ))
     yield { type: 'trace', ...meta }
   for (const { hash, mime, content } of sql
@@ -66,7 +68,7 @@ function* records(sql: DatabaseSync, root: string, session: string) {
   media.check()
 }
 
-export function exportArchive(
+export function prepareExport(
   db: Library,
   sql: DatabaseSync,
   session: string,
@@ -98,7 +100,7 @@ export function exportArchive(
   const title = db.shelfName(active) ?? head.project.world
   return {
     title,
-    file: packArchive(
+    ...prepareArchive(
       { title, root, active, start, settings: settings(root), branches },
       records(sql, root, session)
     )

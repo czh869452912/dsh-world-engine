@@ -14,6 +14,8 @@ import { pinSettings, visibleSetting } from '../../project/settingGrants.js'
 import {
   button,
   buttons,
+  routes,
+  disclosure,
   caption,
   clip,
   field,
@@ -244,7 +246,15 @@ export class SettingsEditor {
         '创作设置',
         caption(s.title + ' · ' + s.branch + ' v' + s.base),
         note('视角和创作要求先在这里调整，预览并确认后保存。返回创作台会放弃尚未保存的调整。'),
-        buttons(button(this.complete ? '新任务要求完整现场' : '新任务按需写现场', cmd({ step: 'complete' }))),
+        list([
+          row(
+            this.complete ? '新任务要求完整现场' : '新任务按需写现场',
+            undefined,
+            cmd({ step: 'complete' }),
+            'edit',
+            '切换'
+          )
+        ]),
         heading('手稿跟随 · ' + this.views.length),
         ...pages(
           s,
@@ -262,7 +272,13 @@ export class SettingsEditor {
             ),
           '还没有跟随视角。可为不同人物建立单独手稿。'
         ),
-        buttons(this.views.length < 32 && button('添加跟随视角', open('pick')), preview()),
+        routes(
+          s,
+          'follow',
+          '调整跟随',
+          this.views.length < 32 && button('添加跟随视角', open('pick')),
+          preview()
+        ),
         heading('仅对当前版本生效'),
         caption('以下开关立即生效，正史推进到下一版后自动失效。'),
         buttons(
@@ -296,7 +312,13 @@ export class SettingsEditor {
             .join(' · ')
         ),
         note(explanations[v.perspective]),
-        buttons(!fixed && button('选择视角', open('perspective')), button('卷名与文风', open('voice'))),
+        routes(
+          s,
+          'voice',
+          '视角与文风',
+          !fixed && button('选择视角', open('perspective')),
+          button('卷名与文风', open('voice'))
+        ),
         list([
           row(
             '写稿方式',
@@ -325,11 +347,16 @@ export class SettingsEditor {
               ]
             : [])
         ]),
-        buttons(
-          button(v.paused ? '恢复跟随' : '暂停跟随', toggle('paused')),
-          work !== this.primary && button('设为主稿', cmd({ step: 'primary', work }))
+        disclosure(
+          s,
+          '调整或移除跟随',
+          buttons(
+            button(v.paused ? '恢复跟随' : '暂停跟随', toggle('paused')),
+            work !== this.primary && button('设为主稿', cmd({ step: 'primary', work })),
+            button('移除跟随', cmd({ step: 'remove', work }))
+          )
         ),
-        buttons(button('移除跟随', cmd({ step: 'remove', work })), back(), preview())
+        routes(s, 'settings', '设置草稿', back(), preview())
       )
     }
     if (p.step === 'voice')

@@ -44,7 +44,9 @@ export function toolCard(title: string) {
           : r.status === 'blocked'
             ? '需要修订'
             : r.status === 'validated'
-              ? '本步校验通过'
+              ? r.acceptance?.checked === 0
+                ? '仅结构通过，尚无验收条件'
+                : '保存时校验通过'
               : r.status === 'accepted'
                 ? '已采纳'
                 : r.status === 'rejected'

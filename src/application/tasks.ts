@@ -1,3 +1,5 @@
+import { evidenceResolver } from './evidenceReview.js'
+import { claimDiagnostics } from '../project/claims.js'
 import { bindDeliveries } from './filmDelivery.js'
 import { prepareSuggestions, type WriterSuggestions } from './quoteSuggestions.js'
 import { deliveryChanges } from '../project/deliveries.js'
@@ -9,9 +11,10 @@ import type { Library } from '../project/store.js'
 import { id, evaluate, type Project } from '../project/schema.js'
 import { writingSummary } from './manuscript.js'
 import { productionSummary, productionDelta } from './production.js'
-import { compare } from '../project/changes.js'
+import { compare, impactSummary } from '../project/changes.js'
 import { assetId, type Unit } from '../project/model.js'
 import { pendingFields } from '../project/dossier.js'
+import { batchRelationId } from '../project/relationBatch.js'
 import { reviewMap } from '../knowledge/reviewMap.js'
 import { unlinkedClues } from '../knowledge/related.js'
 import { applyBatch, validate, type Check, type Command } from './operations.js'
@@ -27,6 +30,10 @@ import { checkCatchUp, followTargets, insertionPages, manuscriptFollow, protectV
 import { sceneReview, ticketFor, reviewNotes, type ReviewNotes, type ReviewInput } from './preflight.js'
 import { sceneCueIssues } from '../project/sceneChecks.js'
 import { digest } from '../project/digest.js'
+import { checkpoint, draftStep, type Checkpoint, type DraftOrigin } from '../project/checkpoints.js'
+import type { TaskContext } from '../project/taskRows.js'
+import { changedGates } from '../project/anchors.js'
+import { entityBlockers } from '../project/removal.js'
 import { unitById } from '../project/script.js'
 
 const edit = (db: Library) =>
@@ -36,6 +43,8 @@ const edit = (db: Library) =>
       step: z.number().int().nonnegative(),
       base: z.number().int().nonnegative(),
       objective: id.optional(),
+      fromDraft: draftStep.optional(),
+      checkpoint: checkpoint.optional(),
       checks: z.array(db.registry.parser('kind')).min(1).max(20).optional(),
       ...journeyFields,
       catchUp: z.literal(true).optional(),
@@ -44,7 +53,15 @@ const edit = (db: Library) =>
     })
     .strict()
     .refine(
-      (a) => a.operations.length || a.milestones || a.reached || a.hold || a.catchUp || a.resume,
+      (a) =>
+        a.operations.length ||
+        a.milestones ||
+        a.reached ||
+        a.hold ||
+        a.catchUp ||
+        a.resume ||
+        a.checkpoint ||
+        a.fromDraft,
       '请提供 changes、推进目标或补写请求'
     )
 // Author-only counts. Neither raw queries nor private lookup results are persisted here.
@@ -73,7 +90,11 @@ export type ViewWrite = {
 export function viewProof(u: Unit, revisions: Map<string, string>) {
   return digest([u.version, u.result, u.result?.pages?.map((id) => revisions.get(id))])
 }
-type Draft = {
+export type Draft = {
+  derivedFrom?: DraftOrigin
+  reverted?: number
+  rebasedFrom?: { task: string; step: number; base: number }
+  checkpoint?: Checkpoint
   settings?: AuthorSettings
   viewWrites?: ViewWrite[]
   followVersion?: 2
@@ -113,7 +134,9 @@ function removedReferences(before: Project, after: Project) {
       ...p.rules.map((r) => 'rule:' + r.id),
       ...(p.beats ?? []).map((b) => 'beat:' + b.id),
       ...(p.works ?? []).map((w) => 'work:' + w.id),
-      ...(p.storyAnchors ?? []).map((a) => 'anchor:' + a.id)
+      ...(p.storyAnchors ?? []).map((a) => 'anchor:' + a.id),
+      ...(p.gates ?? []).map((g) => 'gate:' + g.id),
+      ...(p.claims ?? []).map((c) => 'claim:' + c.id)
     ]
   }
   const next = new Set(refs(after))
@@ -249,37 +272,70 @@ export function editTask(
   book: string,
   input: unknown,
   automatic = false,
-  session?: string,
+  caller?: string | { id: string; context?: TaskContext; trialProof?: string },
   writer?: WriterSuggestions,
   written?: Omit<ViewWrite, 'proof'>
 ) {
+  const session = typeof caller === 'string' ? caller : caller?.id
   const args = edit(db).parse(input)
   const { task, step, base, operations } = args
   const head = db.workingHead(book)
   if (!head || head.base + 1 !== base) throw Error('基线过期，请读取 world_changes 后在最新版本新建任务')
   const prior = db.task(book, task)
-  const encoded = JSON.stringify(writer ? { ...args, writer } : args)
-  if (prior?.step === step + 1 && JSON.parse(prior.payload).input === encoded) return review(db, book, task)
+  const from = args.fromDraft
+  if (session && prior) db.access.requireWrite(book, session, task)
+  if (session && !prior) db.access.requireWrite(book, session, from?.task)
+  if (from && (!session || step || from.task === task || args.resume || writer || written))
+    throw Error('从旧步骤另起稿件需要当前作者会话和新的任务标识。')
+  const retry = writer ? { ...args, writer } : args
+  const encoded = digest(retry)
+  if (prior?.step === step + 1) {
+    const previous = JSON.parse(prior.payload).input
+    if (previous === encoded || previous === JSON.stringify(retry)) return review(db, book, task)
+  }
   if ((prior?.step ?? 0) !== step)
     throw Error(
       automatic ? '草稿步骤已变化。请用 world_read({draft}) 查看 latestDraft。' : '请先读取任务最新 step'
     )
-  const old = prior ? (JSON.parse(prior.payload) as Draft) : undefined
+  const original = from && load(db, book, from.task, from.step)
+  if (original) {
+    const { data, row } = original
+    if (data.session !== session) throw Error('只能从本会话保存的步骤另起一稿。')
+    if (row.base !== base) throw Error('原稿基线已更新，请先核对版本差异并迁移草稿。')
+    if (data.journey?.hold || data.followPause)
+      throw Error('原步骤处于暂停状态，请由作者核对后使用已恢复的步骤。')
+    const now = db.authorSettings(session!, book)
+    if (
+      (data.settings?.follow || now.follow || data.viewWrites?.length) &&
+      digest(now) !== digest(data.settings ?? null)
+    )
+      throw Error('跟随或独立视角授权已变化，不能沿用原稿授权。请核对本会话设置。')
+  }
+  const old = prior ? (JSON.parse(prior.payload) as Draft) : original?.data
+  if (old?.session && old.session !== session && (session || args.checkpoint))
+    throw Error('此任务检查点属于其他会话，请回到原会话修订')
   if (prior && prior.base !== base) throw Error('任务基线过期，请新建任务')
+  if (args.checkpoint && (old?.journey?.hold || old?.followPause) && !args.resume)
+    throw Error('此稿已暂停，按作者要求恢复后再更新检查点。')
   if (prior?.proposal && db.read(prior.proposal).status === 'pending')
     throw Error('任务已送审。请作者在审阅卡片点“退回并修订”后沿用原 draft，勿另建同名草稿。')
   if (
+    prior &&
     old &&
     (args.checks || (args.objective !== undefined && (!automatic || args.objective !== old.objective)))
   )
     throw Error('修订不可更换原目标与验收条件。请保留原 draft，仅传 changes。')
-  const objective = old?.objective ?? args.objective,
-    checks = old?.checks ?? args.checks ?? (automatic ? [] : undefined)
+  const objective = original
+    ? (args.objective ?? original.data.objective)
+    : (old?.objective ?? args.objective)
+  const checks = original
+    ? [...original.data.checks, ...(args.checks ?? [])]
+    : (old?.checks ?? args.checks ?? (automatic ? [] : undefined))
   if (!objective || !checks) throw Error('首步请指定 objective 和 checks')
-  if (!old && automatic && session) {
+  if (!prior && automatic && session) {
     const primary = db.authorSettings(session, book).primary
     if (primary && primary !== 'main')
-      for (const c of checks) if (c.kind === 'scenes' && !c.work) c.work = primary
+      for (const c of args.checks ?? []) if (c.kind === 'scenes' && !c.work) c.work = primary
   }
   // Once an author explicitly requests a draft, preserve its status through
   // acceptance and export. A later final delivery rewrites the reviewed scene.
@@ -295,11 +351,18 @@ export function editTask(
     return draft ? { ...op, draft: true } : op
   })
   const view = applyBatch(old?.project ?? head.project, prepared, randomUUID(), db.registry)
+  if (typeof caller === 'object' && caller.trialProof && caller.trialProof !== digest(view))
+    throw Error('候选稿重放与选中试演不一致。未保存，请重新比较。')
   if (prepared.some((op) => op.op === 'work.write'))
     retainOriginalEvidence(head, old?.project ?? head.project, view)
-  bindDeliveries(checks, operations, view.project, db.registry, old ? undefined : objective)
+  bindDeliveries(checks, operations, view.project, db.registry, prior ? undefined : objective)
+  if (original && checks.length > 20) throw Error('继承与新增的任务条件合计超过 20 条，请减少本次新增条件。')
   const requireScene =
-    old?.requireScene ?? (requestedHistory(objective) || (!!session && db.sceneRequired(session, book, base)))
+    prior && old?.requireScene !== undefined
+      ? old.requireScene
+      : old?.requireScene ||
+        requestedHistory(objective) ||
+        (!!session && db.sceneRequired(session, book, base))
   const settings = old
     ? taskSettings(old, head.through)
     : automatic && !writer && db.registry.domains.some((d) => d.id === 'script')
@@ -377,7 +440,14 @@ export function editTask(
       throw Error('不能删除或解绑本稿独立视角已经写出的场次。请按 validation.follow 核对原稿。')
     viewWrites = next
   }
+  const inherited = original && objective !== old?.objective ? undefined : old?.checkpoint
   const data: Draft = {
+    derivedFrom: original
+      ? { ...from!, base, objective: original.data.objective, checks: original.data.checks.length }
+      : old?.derivedFrom,
+    rebasedFrom: original ? undefined : old?.rebasedFrom,
+    reverted: old?.reverted,
+    checkpoint: args.checkpoint ? { ...inherited, ...args.checkpoint } : inherited,
     viewWrites,
     auto,
     journey,
@@ -389,7 +459,7 @@ export function editTask(
     checks,
     operations,
     removed:
-      old && operations.some((o) => o.op === 'remove')
+      old && operations.some((o) => o.op === 'remove' || o.op === 'entity.merge')
         ? removedReferences(old.project, view.project)
         : undefined,
     project: view.project,
@@ -400,7 +470,8 @@ export function editTask(
     passed: test.ok,
     input: encoded
   }
-  db.saveStep(book, task, base, step + 1, data)
+  const context = typeof caller === 'object' && (args.checkpoint || !prior) ? caller.context : undefined
+  db.saveStep(book, task, base, step + 1, data, context)
   // The saved step already has a parsed project and a complete validation.
   // Only this synchronous response may reuse it. Later reads and submission
   // validate the stored step again against its original accepted revision.
@@ -412,6 +483,54 @@ export function editTask(
     validation: test
   })
 }
+// Restore content, never the previous review decision or preflight ticket.
+export function restoreWorkingDraft(
+  db: Library,
+  book: string,
+  session: string,
+  data: Draft,
+  task: string = randomUUID(),
+  expected?: string
+) {
+  const head = db.workingHead(book)
+  if (!head || db.bound(session) !== book || (expected !== undefined && head.request !== expected))
+    throw Error('工作副本已切换')
+  const view = evaluate(data.project, db.registry)
+  const settings = taskSettings(data, head.through)
+  if (data.catchUp) {
+    if (!settings?.follow) throw Error('补写任务缺少原视角授权')
+    checkCatchUp(head, view, settings, [])
+  }
+  if (data.preserveHistory) {
+    protectPast(head, view, settings)
+    if (settings?.follow) protectVolumes(head, view)
+  }
+  const available = new Set(view.project.entities?.map((e) => e.kind + ':' + e.id))
+  const removed = new Set(
+    head.project.entities?.map((e) => e.kind + ':' + e.id).filter((ref) => !available.has(ref))
+  )
+  if (removed.size) {
+    const issue = entityBlockers(view.project, removed, db.registry, head.project)[0]
+    if (issue) throw Error('工作稿将删除仍被引用的对象 ' + issue.ref + ' · ' + issue.source)
+  }
+  const test = validTask(db, head, view, data.checks, data.requireScene, settings, data.journey, data.catchUp)
+  const next: Draft = {
+    ...data,
+    session,
+    project: view.project,
+    passed: test.ok,
+    operations: [],
+    input: '',
+    review: undefined,
+    pause: undefined,
+    confirmed: undefined,
+    suggestions: undefined,
+    removed: removedReferences(head.project, view.project)
+  }
+  db.saveStep(book, task, head.base + 1, 1, next)
+  return task
+}
+export { load as loadDraft }
 export function savedStep(db: Library, book: string, task: string, step: number) {
   const { data } = load(db, book, task, step)
   return {
@@ -560,15 +679,33 @@ export function reaffirmTask(
   db.record(book, session, '复核原稿依据', undefined, undefined, row.base)
   return { task, step: step + 1, confirmed: target.units.length }
 }
-export function review(db: Library, book: string, task: string, step?: number, authorDetails = false) {
-  return reviewStep(db, book, task, step, authorDetails)
+export function review(
+  db: Library,
+  book: string,
+  task: string,
+  step?: number,
+  authorDetails = false,
+  viewer?: string
+) {
+  const result = reviewStep(db, book, task, step, authorDetails, undefined, viewer)
+  if (viewer && !db.access.own(book, task, viewer)) {
+    const { mandate: _mandate, ...status } = result.acceptance
+    const guidance = '其他会话稿件，只能查阅。由作者在创作任务中复制为自己的稿件，或回原会话处理。'
+    return {
+      ...result,
+      preflightTicket: undefined,
+      readOnly: true,
+      next: guidance,
+      acceptance: { ...status, mode: 'read', readOnly: true, submission: 'unavailable', guidance }
+    }
+  }
+  return result
 }
-function reviewStep(
+function evaluateStep(
   db: Library,
   book: string,
   task: string,
   step: number | undefined,
-  authorDetails: boolean,
   fresh?: {
     step: number
     data: Draft
@@ -610,6 +747,83 @@ function reviewStep(
       : outdated
         ? 'stale'
         : (saved?.status ?? (validation.ok ? 'validated' : 'blocked'))
+  return { row, data, current, head, original, saved, outdated, validation, status }
+}
+
+// List and summary projections use the same validation as a full review,
+// without building diagrams, prose differences or author-only details.
+export function verifySavedStep(db: Library, book: string, task: string, step: number) {
+  const { status, validation } = evaluateStep(db, book, task, step)
+  return { status, verified: validation.ok }
+}
+
+function reviewStep(
+  db: Library,
+  book: string,
+  task: string,
+  step: number | undefined,
+  authorDetails: boolean,
+  fresh?: Parameters<typeof evaluateStep>[4],
+  viewer?: string
+) {
+  const { row, data, current, head, original, saved, outdated, validation, status } = evaluateStep(
+    db,
+    book,
+    task,
+    step,
+    fresh
+  )
+  if (validation.claims) {
+    const resolve = evidenceResolver(db, book, current)
+    if (resolve) validation.claims = claimDiagnostics(current, resolve)
+  }
+  const latestStep = step === undefined ? row.step : db.taskState(book, task)!.step
+  const { mode, pinned: terms } = db.access.limits(book, viewer ?? data.session, task)
+  const authorPaused = db.access.paused(book, task)
+  const readOnly = mode === 'read' || authorPaused
+  const restricted = readOnly || mode === 'draft'
+  const checked = validation.results.length
+  const acceptance = {
+    checked,
+    passed: validation.results.filter((v) => v.ok).length,
+    coverage: checked ? 'registered-only' : 'unregistered',
+    literaryJudgment: 'author',
+    pendingReview: validation.claims?.total ?? 0,
+    mode,
+    readOnly,
+    ...(data.checkpoint?.open?.length && { open: data.checkpoint.open.length }),
+    ...(authorPaused && { paused: true }),
+    ...(terms && { mandate: terms }),
+    submission:
+      status !== 'validated' || row.step !== latestStep || restricted
+        ? 'unavailable'
+        : mode === 'review'
+          ? 'authorized'
+          : 'confirm-intent',
+    guidance: authorPaused
+      ? '作者已暂停，等候作者恢复。'
+      : readOnly
+        ? '作者限定只查阅与试演，不可改稿或送审。'
+        : row.step !== latestStep
+          ? '当前是历史步骤，请查阅最新稿。'
+          : status === 'accepted'
+            ? '作者已采纳该稿，查看 committed 对应的版本。'
+            : status === 'stale'
+              ? '基线已更新，核对差异并迁移后再写。'
+              : status === 'pending'
+                ? validation.ok
+                  ? '已送审，等待作者决定。'
+                  : '已送审，复验未通过。请核对失败项。'
+                : status === 'rejected'
+                  ? '作者已退回，先核对 feedback。'
+                  : status === 'blocked'
+                    ? '本步校验未通过，先处理 validation 中的阻塞项。'
+                    : restricted
+                      ? '当前委托不允许 Agent 送审。保留草稿，等候作者决定。'
+                      : !checked
+                        ? '尚无程序验收条件。仅完成结构检查，请核对目标、缺项与作者送审授权。'
+                        : '仅复验已登记条件。核对语义、未决项及作者授权后再送审。'
+  }
   const preflight = data.settings
     ? sceneReview(
         original,
@@ -626,6 +840,19 @@ function reviewStep(
       return [e.kind + ':' + e.id]
     })
   )
+  const touched = new Set(
+    data.operations.flatMap((op) => {
+      if (op.op === 'relation.put') return [(op.item as { id: string }).id]
+      if (op.op === 'relation.patch') return [String(op.id)]
+      if (op.op === 'relation.batch' && Array.isArray(op.to))
+        return op.to.map((_, index) => batchRelationId(String(op.id), index))
+      return []
+    })
+  )
+  // Keep first-touch order for the receipt, excluding records removed later
+  // in this same atomic step.
+  const remaining = new Set(touched.size ? current.project.relations?.map((r) => r.id) : [])
+  const relations = [...touched].filter((id) => remaining.has(id))
   const incomplete = (current.project.entities ?? []).flatMap((e) => {
     const ref = e.kind + ':' + e.id
     const fields = pendingFields(e.kind, e.profile)
@@ -638,7 +865,6 @@ function reviewStep(
     db.previousSubmission(book, row) ?? original.project
   )
   const mail = deliveryChanges(original, current)
-  const latestStep = step === undefined ? row.step : db.taskState(book, task)!.step
   const scenes = new Set<string>(),
     pages = new Set<string>()
   for (const op of data.operations) {
@@ -682,10 +908,19 @@ function reviewStep(
   )
   return {
     task,
+    acceptance,
     preflight,
+    ...(preflight &&
+      status === 'validated' &&
+      row.step === latestStep && {
+        preflightTicket: ticketFor(book, task, row.base, row.step, preflight)
+      }),
     review: data.review,
     ...(latestStep > row.step && { latestStep }),
     objective: data.objective,
+    ...(data.derivedFrom && { derivedFrom: data.derivedFrom }),
+    ...(data.rebasedFrom && { rebasedFrom: data.rebasedFrom }),
+    ...(data.reverted && { reverted: data.reverted }),
     ...(data.catchUp && { catchUp: true }),
     ...(data.followPause && { followPause: data.followPause }),
     ...(data.requireScene && { requireScene: true }),
@@ -699,13 +934,13 @@ function reviewStep(
     next: (
       {
         accepted: '完成，按 committed 核对采纳版本',
-        stale: 'world_changes 后另建任务',
+        stale: '先用 world_read({since:base}) 核对差异，再通过 world_edit 的 rebase 迁移。',
         pending: '等待作者决定',
         rejected: '根据反馈继续 world_edit',
         blocked: '根据证据修订 world_edit',
         validated: preflight
-          ? '先用 world_read({draft,preflight:true}) 复核场外、关系、事实与消息。修订后重新复核。'
-          : 'world_submit 送审'
+          ? '复核场外、关系、事实与消息。按需用 world_read({draft,preflight:true}) 展开依据。送审时传本步 preflight.ticket 和 required 各项理由。'
+          : acceptance.guidance
       } as Record<string, string>
     )[status],
     validation,
@@ -721,6 +956,8 @@ function reviewStep(
     writing: writingSummary(original, current, diff.passages),
     // Keep the author's full passages and graph out of model tool receipts.
     ...(authorDetails && {
+      ...(data.checkpoint && { checkpoint: data.checkpoint }),
+      ...((current.project.claims?.length || original.project.claims?.length) && { hasClaims: true }),
       ...(status === 'blocked' &&
         row.step === latestStep &&
         !row.proposal &&
@@ -826,12 +1063,23 @@ function reviewStep(
     ...(past.length && {
       historyChange: {
         through: diff.from,
+        impact: impactSummary(diff.impact),
         count: past.length,
         events: past.slice(0, 6).map((e) => e.id),
         hint: '本稿影响既有时段。若只续写，先 advance 到新时刻再追加段落，并核对 event.put 的时刻。若有意补叙，请向作者说明。'
       }
     }),
     changes: {
+      ...(diff.fields.includes('gates') && {
+        gates: {
+          current: current.project.gates?.map((g) => g.id) ?? [],
+          confirm: changedGates(original.project, current.project).map((g) => g.id)
+        }
+      }),
+      ...(relations.length && {
+        relations: relations.slice(0, 20).map((id) => 'relation:' + id),
+        totalRelations: relations.length
+      }),
       ...(edited.size && { entities: [...edited].slice(0, 20), totalEntities: edited.size }),
       ...(clues && { unlinked: clues }),
       ...(incomplete.length && {
@@ -873,6 +1121,7 @@ function reviewStep(
         .slice(0, 12)
         .map((e) => ({ id: e.id, status: e.after?.status ?? 'removed', issues: e.after?.issues })),
       passages: diff.passages.slice(0, 12).map((e) => e.id),
+      totalPassages: diff.passages.length,
       totalEvents: diff.events.length
     }
   }
@@ -902,6 +1151,7 @@ export function preflightTask(
   session?: string,
   call?: string
 ) {
+  if (session) db.access.requireOwner(book, task, session)
   const report = review(db, book, task, step)
   if (report.latestStep || report.status !== 'validated' || !report.preflight)
     throw Error(
@@ -929,10 +1179,15 @@ export function submit(
   task: string,
   step: number,
   pause?: string,
-  input?: ReviewInput
+  input?: ReviewInput,
+  agentSession?: string
 ) {
+  if (agentSession) db.access.requireWrite(book, agentSession, task, true)
   const { data, row } = load(db, book, task)
   if (step !== row.step) throw Error('请提交最新任务步骤')
+  // Keep the public submit contract for a removed provider. A read of the
+  // same draft remains possible and marks the unavailable check unverified.
+  if (!row.proposal) for (const check of data.checks) db.registry.check(check.kind)
   const report = review(db, book, task)
   if (!row.proposal && report.status === 'validated') {
     let notes: ReviewNotes | undefined

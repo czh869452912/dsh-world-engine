@@ -1,5 +1,6 @@
 import type { Project, Entity } from '../project/model.js'
 import { threadNames } from '../project/threads.js'
+import { expandScenes } from './sceneInput.js'
 
 type Change = Record<string, unknown>
 const object = (value: unknown): value is Change =>
@@ -9,16 +10,17 @@ const object = (value: unknown): value is Change =>
 // Join only complementary fields of the same operation. Never infer an
 // event, a recipient, a disclosure, a version or a relationship.
 export function scriptChanges(raw: Change[], project: Project) {
+  raw = expandScenes(raw, project)
   const threads = new Map(project.entities?.filter((e) => e.kind === 'thread').map((e) => [e.id, e]))
   for (const change of raw) {
     const v = object(change.item) ? change.item : change
     if (
       change.op === 'entity.put' &&
       v.kind === 'thread' &&
-      typeof v.id === 'string' &&
+      (v.id === undefined || typeof v.id === 'string') &&
       typeof v.name === 'string'
     ) {
-      const item: Entity = { kind: 'thread', id: v.id.trim(), name: v.name.trim() }
+      const item: Entity = { kind: 'thread', id: (v.id ?? v.name).trim(), name: v.name.trim() }
       if (Array.isArray(v.aliases))
         item.aliases = v.aliases.filter((s): s is string => typeof s === 'string').map((s) => s.trim())
       threads.set(item.id, item)
@@ -92,7 +94,7 @@ export function scriptChanges(raw: Change[], project: Project) {
     }
     if (c.op === 'beat.step') {
       const { step } = c
-      if (object(step) && typeof step.id === 'string' && !('replace' in c || 'remove' in c)) {
+      if (object(step) && typeof step.id === 'string' && !('replace' in c || 'changes' in c || 'remove' in c)) {
         c = { ...c, step: step.id, replace: step }
       }
       if (object(c.replace) && typeof c.step === 'string' && c.step === c.replace.id) {

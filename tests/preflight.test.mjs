@@ -71,6 +71,19 @@ test('ambient checks distinguish actors, aliases, speech, static names and envir
   assert.equal(db.head(book).through, 0)
 })
 
+test('an edit receipt can authorize review without fetching the same report twice', async (t) => {
+  const { edit, call, submit } = fixture(t)
+  const one = await edit([beat, advance])
+  assert.ok(one.preflight.ticket)
+  const two = await edit([{ op: 'entity.patch', ref: 'character:pei', profile: { 动机: '上船' } }], one.draft)
+  assert.notEqual(one.preflight.ticket, two.preflight.ticket)
+  assert.equal((await call('world_read', { draft: one.draft })).preflight, undefined)
+  const input = (r) => reviewed({ preflight: r.preflight.ticket, required: r.preflight.required })
+  assert.equal((await submit(two.draft, input(one))).status, 'blocked')
+  assert.equal((await submit(two.draft, { preflight: two.preflight.ticket })).status, 'blocked')
+  assert.equal((await submit(two.draft, input(two))).status, 'pending')
+})
+
 test('preflight is explicit, latest-step only and shared by tool and author submission paths', async (t) => {
   const { db, book, edit, call, submit, check, run } = fixture(t)
   const r = await edit([beat, advance])
@@ -89,6 +102,7 @@ test('preflight is explicit, latest-step only and shared by tool and author subm
   ])
     await assert.rejects(call('world_read', args))
   const first = await check(r.draft)
+  assert.equal(first.preflight, r.preflight.ticket)
   assert.equal(first.details.outside[0].id, 'pei')
   assert.deepEqual(first.details.recordOnly, ['close'])
   const input = reviewed(first)

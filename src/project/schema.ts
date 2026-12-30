@@ -1,5 +1,7 @@
 import { defaults } from '../plugins/index.js'
 import { checkStructure } from './script.js'
+import { canAffiliate } from './dossier.js'
+import { checkClaimLinks } from './claims.js'
 import type { Project } from './model.js'
 import type { SimulationInput } from '../services/registry.js'
 import { schema, compiledActions, assetId } from './model.js'
@@ -58,6 +60,7 @@ export function parseProject(input: unknown) {
   const { promises } = project
   const refs = [
     ...(project.beats ?? []).map((b) => 'beat:' + b.id),
+    ...(project.claims ?? []).map((c) => 'claim:' + c.id),
     ...(project.works ?? []).map((w) => 'work:' + w.id),
     ...(project.relations ?? []).map((r) => 'relation:' + r.id),
     ...(project.entities ?? []).map((e) => e.kind + ':' + e.id),
@@ -71,7 +74,7 @@ export function parseProject(input: unknown) {
   for (const r of project.relations ?? []) {
     if (!known.has(r.from) || !known.has(r.to) || r.from === r.to)
       throw Error('关系两端须为不同的已有实体，使用 类型:ID · ' + r.id)
-    if (r.membership && (!/^(character|faction):/.test(r.from) || !r.to.startsWith('faction:')))
+    if (r.membership && !canAffiliate(r))
       throw Error('隶属关系须从人物或下属势力指向所属势力 · ' + r.id)
     if (r.event && !actions.has(r.event)) throw Error('关系依据事件不存在 · ' + r.event)
   }
@@ -89,5 +92,6 @@ export function finishProject(project: Project, run: Run) {
   if (run.paused) throw Error('推演超出 5000 轮，请缩短范围')
   const { events, through, waiting } = run
   const review = readWork({ id: world, world, branch, passages, promises }, run)
+  checkClaimLinks({ project, events, through })
   return { project, events, through, waiting, review }
 }

@@ -326,7 +326,7 @@ function ReviewLines({ plan }) {
     </div>
   )
 }
-function Plan({ book, source, other, kind, trial, send, run, done }) {
+function Plan({ book, source, other, kind, trial, send, run, done, fromLine }) {
   const [name, rename] = useState(trial?.name ?? ''),
     [otherName, setOtherName] = useState(''),
     [note, write] = useState(''),
@@ -394,7 +394,27 @@ function Plan({ book, source, other, kind, trial, send, run, done }) {
       {trial && (
         <p>
           从试演「{trial.path}」保存到 T{trial.until}，
-          {trial.draft ? '包含本次试演所用的草稿。' : '使用所选正史版本。'}
+          {trial.draft ? '另存候选稿会继承原稿验收条件。' : '使用所选正史版本。'}
+          <br />
+          <button
+            disabled={busy || !!preview}
+            onClick={async () => {
+              wait(true)
+              fail('')
+              try {
+                const result = await send({ op: 'trialDraft', book, recipe: trial })
+                await run({ op: 'state' })
+                fromLine('tasks', result.task)
+              } catch (e) {
+                fail(String(e))
+              } finally {
+                wait(false)
+              }
+            }}
+          >
+            另存为候选稿
+          </button>
+          <small>　仅留在创作任务中，不送审。也可在下方新建世界线。</small>
         </p>
       )}
       <fieldset disabled={busy || !!preview}>
@@ -810,6 +830,7 @@ export function LineDesk({
                   other: other?.request,
                   kind,
                   trial: kind === 'trial' ? trial : null,
+                  fromLine,
                   send,
                   run,
                   done

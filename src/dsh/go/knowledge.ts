@@ -6,7 +6,7 @@ import { reference } from './reader.js'
 import { implicit } from './dossier.js'
 import {
   button,
-  buttons,
+  shortcuts,
   caption,
   field,
   form,
@@ -16,6 +16,8 @@ import {
   pages,
   prose,
   row,
+  disclosure,
+  routes,
   type Page,
   type Screen
 } from './ui.js'
@@ -42,16 +44,23 @@ export function people(s: Screen, page: Extract<Page, { kind: 'people' }>) {
     return frame(
       s,
       '档案与关系',
-      buttons(
+      routes(
+        s,
+        'people',
+        '档案工具',
         button('新建档案', s.goto({ kind: 'dossier', step: 'types' })),
-        button('关系核对', s.goto({ kind: 'connections' }))
+        button('关系核对', s.goto({ kind: 'connections' })),
+        !!key && button('清除筛选', s.goto({ kind: 'people' }))
       ),
-      form(
-        s.action({ op: 'search' }),
-        '搜索档案',
-        field(s.path('search'), '名字、别名或类别', 60, false, '例如 人物、势力、地点')
+      disclosure(
+        s,
+        key ? '修改筛选条件' : '按名字、别名或类别搜索',
+        form(
+          s.action({ op: 'search' }),
+          '搜索档案',
+          field(s.path('search'), '名字、别名或类别', 60, false, '例如 人物、势力、地点', page.search)
+        )
       ),
-      !!key && buttons(button('清除筛选', s.goto({ kind: 'people' }))),
       caption((key ? '“' + key + '”　' : '') + filtered.length + ' 个对象 · v' + s.base),
       ...pages(
         s,
@@ -74,7 +83,7 @@ export function people(s: Screen, page: Extract<Page, { kind: 'people' }>) {
       s,
       '修改档案 · ' + current.name,
       caption('只更新填写的字段，其他资料原样保留。提交后可先对照，再决定是否采纳。'),
-      current.summary && current.summary.length > 0 ? note('原简介　' + current.summary) : undefined,
+      current.summary && current.summary.length > 700 ? note('原简介　' + current.summary) : undefined,
       form(
         s.action({ op: 'edit', ref: current.ref }),
         '提交待审稿',
@@ -106,27 +115,33 @@ export function people(s: Screen, page: Extract<Page, { kind: 'people' }>) {
   ]
     .filter(Boolean)
     .join('\n')
+  const atTime =
+    !!current.registered &&
+    current.ref.startsWith('character:') &&
+    button('当时所知', s.goto({ kind: 'lens', step: 'actor', actor: current.ref.slice(10) }), 'history')
+  const compact = s.navigation === 'chips'
+  const tools =
+    current.registered &&
+    routes(
+      s,
+      'profile',
+      '管理档案',
+      compact && atTime,
+      button('修改档案', s.goto({ kind: 'people', ref: current.ref, edit: true })),
+      button('管理关系', s.goto({ kind: 'relations', step: 'index', from: current.ref })),
+      button('档案字段', s.goto({ kind: 'dossier', step: 'profile', ref: current.ref })),
+      button('档案素材', s.goto({ kind: 'media', step: 'list', ref: current.ref, request: head.request }))
+    )
   return frame(
     s,
     current.name,
     caption(category(current.ref) + (current.registered ? ' · 已建档' : ' · 剧情中出现') + '　v' + s.base),
     ...(profile ? prose(s, page, profile) : []),
-    buttons(
-      button('引用到对话', reference(s, { refs: [current.ref] }, '请用 world_read 核对以下档案和有效关系。')),
-      !!current.registered &&
-        current.ref.startsWith('character:') &&
-        button('当时所知', s.goto({ kind: 'lens', step: 'actor', actor: current.ref.slice(10) })),
-      !!current.registered && button('修改档案', s.goto({ kind: 'people', ref: current.ref, edit: true }))
-    ),
+    !compact && atTime && shortcuts(s, atTime),
     !current.registered && implicit(s, current.ref, current.name),
-    !!current.registered &&
-      buttons(
-        button('管理关系', s.goto({ kind: 'relations', step: 'index', from: current.ref })),
-        button('档案字段', s.goto({ kind: 'dossier', step: 'profile', ref: current.ref })),
-        button('档案素材', s.goto({ kind: 'media', step: 'list', ref: current.ref, request: head.request }))
-      ),
+    tools && (compact ? tools : disclosure(s, '编辑档案、关系与素材', tools)),
     heading('关系记录 · ' + edges.length),
-    caption('按时间倒序，包含历史关系。点按可查看对方档案。'),
+    caption('含历史关系，点按查看对方档案。'),
     ...pages(
       s,
       page,
@@ -153,6 +168,14 @@ export function people(s: Screen, page: Extract<Page, { kind: 'people' }>) {
       },
       '尚无关联记录。',
       6
+    ),
+    shortcuts(
+      s,
+      button(
+        '引用到对话',
+        reference(s, { refs: [current.ref] }, '请用 world_read 核对以下档案和有效关系。'),
+        'quote'
+      )
     )
   )
 }
@@ -192,7 +215,10 @@ export function events(s: Screen, page: Extract<Page, { kind: 'events' }>) {
           .join(' · ')
       ),
       ...prose(s, page, detail),
-      buttons(
+      routes(
+        s,
+        'event',
+        '事件追踪',
         button('前因与后果', s.goto({ kind: 'story', step: 'trace', event: event.id })),
         button('剧本处理', s.goto({ kind: 'script', step: 'event', event: event.id })),
         !!event.fragment?.origin &&
@@ -205,8 +231,10 @@ export function events(s: Screen, page: Extract<Page, { kind: 'events' }>) {
           head.project.actions.some((x) => x.id === event.id) &&
           button('调整关联', s.goto({ kind: 'story', step: 'origin', event: event.id, items: [] }))
       ),
-      buttons(
-        button('引用到对话', reference(s, { refs: ['event:' + event.id] }, '请用 world_read 复核这条事件。')),
+      routes(
+        s,
+        'followEvent',
+        '事件与人物',
         button(
           '定位此事件',
           s.goto({
@@ -216,6 +244,14 @@ export function events(s: Screen, page: Extract<Page, { kind: 'events' }>) {
           })
         ),
         !!who && button('查看人物', s.goto({ kind: 'people', ref: 'character:' + who.id }))
+      ),
+      shortcuts(
+        s,
+        button(
+          '引用到对话',
+          reference(s, { refs: ['event:' + event.id] }, '请用 world_read 复核这条事件。'),
+          'quote'
+        )
       )
     )
   }
@@ -234,11 +270,14 @@ export function events(s: Screen, page: Extract<Page, { kind: 'events' }>) {
           timeline.filter(tracks.hidden).length +
           ' 条'
       ),
-      buttons(button('故事锚点', s.goto({ kind: 'anchors', step: 'list' }))),
-      buttons(
+      routes(
+        s,
+        'events',
+        '浏览与查找',
         button('全部事件', s.goto({ kind: 'events', lane: '' })),
         button('查找事件', s.goto({ kind: 'story', step: 'lookup' })),
-        button('故事线进展', s.goto({ kind: 'story', step: 'ledger' }))
+        button(s.bindRoutes ? '各线进展' : '故事线进展', s.goto({ kind: 'story', step: 'ledger' })),
+        button('故事锚点', s.goto({ kind: 'anchors', step: 'list' }))
       ),
       ...pages(
         s,

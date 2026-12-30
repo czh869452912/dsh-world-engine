@@ -1,10 +1,16 @@
 import type { Project } from '../project/model.js'
-import type { Domain } from '../services/registry.js'
-import { z } from 'zod'
+import type { Registry } from '../services/registry.js'
+import { itemFields } from './inputGuide.js'
+import { normalizeTitles } from './displayTitles.js'
+import { scriptChanges } from './editInput.js'
+import { expandScenes } from './sceneInput.js'
+import { pinCitations } from './sources.js'
 import { isEntityKind, profileFor, stockGuide, templates } from '../project/dossier.js'
 import type { Library } from '../project/store.js'
 import { modeGuide, pointOfView, activeViews } from '../project/preferences.js'
 import { threadNames } from '../project/threads.js'
+import { digest } from '../project/digest.js'
+export { historyExample } from './inputGuide.js'
 
 // DSH appends a complete runtime snapshot whenever its text changes, even
 // between two tool calls. Draft state and the head revision belong in reads
@@ -12,10 +18,13 @@ import { threadNames } from '../project/threads.js'
 export function sessionContext(db: Library, session: string) {
   const mode = modeGuide(db.writingMode(session))
   const book = db.bound(session)
+  const mandate = db.access.terms(book ?? '', session)
   const settings = book && db.authorSettings(session, book)
   const focus = book && (db.nodeFocus(book, session) ?? db.focus(book, session))
   return [
     mode,
+    mandate && '作者委托（依会话与稿件中较严格的权限执行）' + JSON.stringify(mandate),
+    '压缩后用 world_read({resume:true}) 核对目标、基线与验收。多稿待选、已暂停或授权不明时先询问作者。validated 只说明已登记的程序检查通过，按 acceptance 核对未决项和送审权限。',
     (db.writingMode(session) === 'auto' || (settings && settings.complete)) &&
       '本轮新增剧本包括场外线都要完整 scene。不得用 note 或阶段稿。新事件的 beat.put、advance 分成 changes 里两项，checks 在顶层。一步标记目标时，parallel 必须是另一场已发生的场外节点 ID，暂缓原因只填 wait。blocked 时先修 next，未达到 validated 不预检、不送审。',
     settings &&
@@ -46,127 +55,63 @@ export function sessionContext(db: Library, session: string) {
 }
 
 export const scriptGuide =
-  '剧情默认只写世界剧本。手稿自动跟随开启时按 validation.follow 同步各卷。先查 world_read({capabilities:["script"]}) 的 historyExample。' +
-  'beat.put 用 history.kind=scene 交付一场：场头、在场者、初态、连续动作、原话与反应、收场。同场多步。环境只写场地或天气，声音只写非语言声响。人物动作和发言分别用 action 与 dialogue，写清 actor。' +
+  '剧情默认只写世界剧本。手稿自动跟随开启时按 validation.follow 同步各卷。新场简写见 capabilities:["beat.put"] 的 inputs[0].short，完整示例见 capabilities:["script"] 的 historyExample。' +
+  'beat.put 用 steps 或 history.kind=scene 交付一场，包含场头、在场者、初态、连续动作、原话与反应、收场。同场多步。环境只写场地或天气，声音只写非语言声响。动作和对白都要写清 actor。' +
   'advance 核对后果。按人物所知、动机和机会推进场外线，交汇列齐 threads，无依据可只写明线。' +
   'validated 后按回执复核。仅普通大纲用 history.kind=note。自动推进的场外线也要完整现场。普通作品用 work.plan 按视角选 picks，再用 work.write。独立跟随卷仅按 validation.follow 用 writeView。'
 
-// Keep the runnable example in the opt-in capability response. It demonstrates
-// several actions and turns of speech attached to one resolved event.
-export const historyExample = {
-  setup:
-    '新场示例中 beat 与 advance 是 changes 的两个并列操作，check 是首次调用顶层 checks 数组的一项。不要把 advance、check 写进 beat，也不要拆开 beat 的字段。先登记 character:lan、character:zhou、location:gate。同一时空内连续的动作与回应写在 steps。切到别处或跳时再分场，同幕沿用 act。场外线用已登记 thread 的 ID，交汇时只写一次。无对白填 silent:true。门铃响用 sound，来人推门用 action，问候原话用 dialogue，门外雾气用 environment。',
-  beat: {
-    op: 'beat.put',
-    id: 'window',
-    title: '关窗之前',
-    threads: ['正文'],
-    place: 'location:gate',
-    cast: [
-      { ref: 'character:lan', role: '取件人' },
-      { ref: 'character:zhou', role: '值守人' }
-    ],
-    intent: '藏好原信',
-    choice: '周叔趁林岚低头时合上抽屉',
-    stakes: '声响引起注意',
-    attempt: { id: 'close', actor: 'zhou', at: 8 },
-    history: {
-      format: 1,
-      kind: 'scene',
-      act: 'letter',
-      order: 2,
-      heading: '内景 · 渡口寄存处取件窗 · 夜',
-      present: ['lan', 'zhou'],
-      start: '磨砂玻璃隔开两人。柜台下抽屉半开，信角露在外面。',
-      silent: false,
-      steps: [
-        { id: 'slip', kind: 'action', actor: 'lan', text: '林岚低头，把取件条推过窗缝。' },
-        {
-          id: 'ask',
-          kind: 'dialogue',
-          actor: 'lan',
-          text: '末班船的信到了吗？',
-          links: [{ ref: 'character:zhou', role: '问话对象' }]
-        },
-        {
-          id: 'drawer',
-          kind: 'action',
-          actor: 'zhou',
-          text: '周叔用膝盖顶回抽屉。木头磕响。',
-          facets: [
-            { id: 'knock', viewer: 'lan', via: 'hearing', text: '窗里咚的一声。' },
-            { id: 'knee', scope: 'narrator', text: '周叔用膝盖合上抽屉。' }
-          ]
-        },
-        { id: 'wait', kind: 'action', actor: 'lan', text: '林岚按住取件条的一角，抬头望向玻璃。' },
-        { id: 'answer', kind: 'dialogue', actor: 'zhou', text: '明早再来。' }
-      ],
-      end: '抽屉关紧，原信留在柜内。两人各捏着取件条的一端。'
-    }
-  },
-  advance: { op: 'advance', to: 8 },
-  check: { kind: 'history.delivery', beats: ['window'] },
-  adaptation: {
-    op: 'work.plan',
-    unit: 'hear',
-    beats: ['window'],
-    pov: 'lan',
-    at: 8,
-    picks: [{ beat: 'window', step: 'drawer', facet: 'knock' }],
-    goal: '写意外听见的响声',
-    stop: '声响落下'
-  },
-  manuscript: {
-    op: 'work.write',
-    unit: 'hear',
-    paragraphs: ['窗里咚的一声。'],
-    uses: [{ pick: 0, row: 1, quote: '咚的一声' }]
-  }
-}
-
 type Change = Record<string, unknown>
-const examples: Record<string, Change> = {
-  'beat.put': historyExample.beat,
-  'beat.step': {
-    op: 'beat.step',
-    id: 'window',
-    version: '先读取节点版本',
-    step: 'drawer',
-    replace: historyExample.beat.history.steps.find((s) => s.id === 'drawer')
-  },
-  'work.plan': historyExample.adaptation,
-  'work.write': historyExample.manuscript,
-  'work.bind': { op: 'work.bind', unit: 'hear', event: historyExample.beat.attempt.id },
-  'work.remove': { op: 'work.remove', unit: 'hear', mode: 'unbind' },
-  'work.order': { op: 'work.order', work: 'main', unit: 'hear', before: 'leave' },
-  'work.profile': { op: 'work.profile', work: 'ink', module: 'comic', title: '取信' },
-  'script.defer': { op: 'script.defer', event: 'old', status: 'uncertain', reason: '原件缺失' }
-}
-
-export const hasScriptExample = (op: unknown): op is string =>
-  typeof op === 'string' && Object.hasOwn(examples, op)
-
-// Only an explicit operation lookup pays for these details. Conditional fields
-// (e.g. replace vs remove) are still described by the registered command help.
-export function scriptInputs(domain: Domain, requested: string[]) {
-  const inputs = []
-  for (const [op, command] of Object.entries(domain.commands ?? {})) {
-    if (!requested.includes(op)) continue
-    let schema: z.ZodTypeAny = command.schema
-    while (schema instanceof z.ZodEffects) schema = schema.innerType()
-    if (!(schema instanceof z.ZodObject)) continue
-    const required: string[] = [],
-      optional: string[] = []
-    for (const [key, field] of Object.entries<z.ZodTypeAny>(schema.shape))
-      (field.isOptional() ? optional : required).push(key)
-    const example = examples[op]
-    inputs.push({ op, required, optional, ...(example && { example }) })
-  }
-  return inputs.length ? { inputs } : {}
-}
-
 const record = (value: unknown): value is Change =>
   !!value && typeof value === 'object' && !Array.isArray(value)
+
+// Omitted identifiers are create-only shorthand. An ambiguous name or a
+// duplicate in the same batch cannot turn a creation into a replacement.
+export function normalizeRecords(
+  changes: Change[],
+  p: Project,
+  registry: Registry,
+  checks?: Change[],
+  trialScope?: string
+): Change[] {
+  // Normalize once, before resolving new thread names or generating IDs.
+  changes = normalizeTitles(changes, trialScope)
+  if (trialScope) changes = expandScenes(changes, p, trialScope)
+  else if (registry.domains.some((d) => d.id === 'script')) changes = scriptChanges(changes, p)
+  const reserved = new Set<string>(),
+    generated = new Set<string>()
+  for (const e of p.entities ?? [])
+    for (const name of [e.id, e.name, ...(e.aliases ?? [])]) reserved.add(e.kind + ':' + name)
+  for (const r of p.relations ?? []) reserved.add('relation:' + r.id)
+  return pinCitations(changes, checks, trialScope).map((change) => {
+    const { op, ...fields } = change
+    if (op !== 'entity.put' && op !== 'relation.put') {
+      if (typeof op === 'string' && !('item' in change)) {
+        const command = registry.domains.find((d) => Object.hasOwn(d.commands ?? {}, op))?.commands?.[op]
+        if (command && itemFields(command.schema)) return { op, item: fields }
+      }
+      return normalizeRecord(change, p)
+    }
+    const item = 'item' in change ? change.item : fields
+    if (!record(item)) return normalizeRecord(change, p)
+    const kind = op === 'entity.put' ? item.kind : 'relation'
+    const implicit = item.id === undefined && change.id === undefined
+    const id = implicit
+      ? op === 'entity.put'
+        ? item.name
+        : 'rel-' + digest([item.from, item.to, item.label, item.event]).slice(0, 16)
+      : (item.id ?? change.id)
+    if (typeof kind !== 'string' || typeof id !== 'string') return normalizeRecord(change, p)
+    const ref = kind + ':' + id.trim()
+    if ((implicit && reserved.has(ref)) || generated.has(ref))
+      throw Error('名称或编号已占用 ' + ref + '。同名新建请指定不同 id，修改请用 patch。')
+    reserved.add(ref)
+    if (op === 'entity.put' && typeof item.name === 'string') reserved.add(kind + ':' + item.name.trim())
+    if (!implicit) return normalizeRecord(change, p)
+    generated.add(ref)
+    const entry = { ...item, id }
+    return normalizeRecord('item' in change ? { ...change, item: entry } : { op, item: entry }, p)
+  })
+}
 
 // Accept shallow records at the tool boundary. The registry still validates
 // every normalized operation, and the entire batch remains atomic.
@@ -214,7 +159,7 @@ export function normalizeRecord(change: Change, project: Project): Change {
   return { ...wrapped, item: { ...item, profile: { ...profileFor(item.kind), ...profile } } }
 }
 
-export function checkScriptInput(changes: Change[], project: Project) {
+export function checkScriptInput(changes: Change[], project: Project, analysis = false) {
   const pages = new Set(project.passages.map((p) => p.id))
   const actions = new Set(project.actions.map((a) => a.id))
   const { resolve } = threadNames(project)
@@ -289,7 +234,7 @@ export function checkScriptInput(changes: Change[], project: Project) {
           '] 新的场外情节请用 beat.put，threads 填登记线 ID，省略 scene。' +
           '同刻补叙可用 event.put 并在同批用 beat.put 的 sources:["event:行动ID"] 关联。'
       )
-    if (change.op === 'event.put' && record(change.item) && record(change.item.fragment)) {
+    if (!analysis && change.op === 'event.put' && record(change.item) && record(change.item.fragment)) {
       const { id, fragment } = change.item
       const track = fragment.track
       if (
@@ -372,6 +317,7 @@ export function draftObjective(operations: Change[], prose: boolean) {
         'entity.put',
         'entity.patch',
         'relation.put',
+        'relation.patch',
         'relation.batch',
         'faction.put',
         'stock.put',

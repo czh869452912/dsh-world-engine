@@ -64,6 +64,18 @@ export function More({ panels, navigate, tab, preferences }) {
         >
           导出工程
         </button>
+        <button aria-haspopup="dialog" onClick={() => {
+          ref.current.open = false
+          ref.current.querySelector('summary').focus()
+          navigate('syncProject')
+        }}>
+          同步工程
+        </button>
+        <button aria-haspopup="dialog" onClick={()=>{
+          ref.current.open=false
+          ref.current.querySelector('summary').focus()
+          navigate('versions')
+        }}>版本与分支</button>
         {panels
           .filter((p) => p.placement === 'diagnostics')
           .map((p) => (
@@ -113,7 +125,18 @@ export function WorkspaceNavigation({
               aria-pressed={group === id}
               data-pending={id === 'review' && pending.length > 0}
               data-editing={id === 'production' && !!draft}
-              title={id === 'production' && draft ? '继续编辑手稿' : undefined}
+              title={
+                id === 'production' && draft
+                  ? '继续编辑手稿'
+                  : id === 'review'
+                    ? '待审提案 ' + pending.length + ' 份，未送审草稿 ' + data.draftCount + ' 份'
+                    : undefined
+              }
+              aria-description={
+                id === 'review'
+                  ? '待审提案 ' + pending.length + ' 份，未送审草稿 ' + data.draftCount + ' 份'
+                  : undefined
+              }
               onClick={() =>
                 navigate(
                   id === 'production' && (draft || !data.scriptEnabled)
@@ -139,11 +162,20 @@ export function WorkspaceNavigation({
                 <button
                   key={id}
                   data-return-key={'page:' + id}
+                  aria-label={id === 'tasks' ? title : undefined}
+                  aria-description={id === 'tasks' ? '未送审草稿 ' + data.draftCount + ' 份' : undefined}
                   aria-pressed={parent === id}
                   aria-current={tab === id ? 'page' : undefined}
                   onClick={() => navigate(id)}
                 >
-                  {title}
+                  {id === 'tasks' ? (
+                    <>
+                      <span>{title}</span>
+                      {data.draftCount > 0 && <span aria-hidden="true"> · {data.draftCount}</span>}
+                    </>
+                  ) : (
+                    title
+                  )}
                 </button>
               ))}
             </div>

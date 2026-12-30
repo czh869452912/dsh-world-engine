@@ -1,11 +1,26 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { layoutMap, networkModel, wireName, badgeLines, condensed } from '../go-atlas/diagram.js'
+import { layoutMap, networkModel, wireName, badgeLines, condensed, repeatsTap } from '../go-atlas/diagram.js'
 import { frameViewport, compoundLayout } from '../src/client/compound.js'
 import { arrange } from '../src/client/network.js'
 import { wireLabels, wireRoutes } from '../src/client/freeRoutes.js'
 import { lineage } from '../go-atlas/lineage.js'
 import { geometry, traceTo } from '../src/client/lineGeometry.js'
+
+test('Go ignores a retargeted touch click after the inspector moves a different badge under the finger', () => {
+  const tap = { hit: { node: 0 }, time: 7617, x: 88, y: 438.86 }
+  const click = { timeStamp: 7617, pointerType: 'touch', clientX: 88, clientY: 438 }
+  assert.equal(repeatsTap(tap, { node: 1 }, click), true)
+  assert.equal(repeatsTap(tap, { wire: 0 }, click), true)
+  assert.equal(repeatsTap(tap, tap.hit, { timeStamp: 7650 }), true)
+  assert.equal(repeatsTap(undefined, { node: 1 }, click), false)
+  assert.equal(repeatsTap(tap, { node: 1 }, { ...click, pointerType: '' }), false)
+  const fallback = { ...click, pointerType: '', sourceCapabilities: { firesTouchEvents: true } }
+  assert.equal(repeatsTap(tap, { node: 1 }, fallback), true)
+  assert.equal(repeatsTap({ ...tap, hit: null }, { node: 1 }, click), true)
+  assert.equal(repeatsTap(tap, { node: 1 }, { ...click, clientY: 540 }), false)
+  assert.equal(repeatsTap(tap, { node: 1 }, { ...click, timeStamp: 8000 }), false)
+})
 
 test('Short links on a replayed phone map keep their labels without moving existing badges', () => {
   const field = {

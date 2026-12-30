@@ -2,6 +2,9 @@
 
 [回到项目首页](../../README.md)
 
+- [作品解析、时间线、推测与反证](../reference/reconstruction.md)
+- [长任务、检查点、引文与交付条件](../reference/long-tasks.md)
+- [工作分支、版本回退、跨机同步与审阅](../reference/world-git.md)
 - [世界工作台导览、关系沙盘与功能索引](workbench.md)
 - [在 DSH Go 里选书、创作、阅读与审稿](dsh-go.md)
 - [导入和导出整个世界，换机后继续写作](native.md#导入和导出工程)
@@ -18,12 +21,15 @@
 - [Cordis 领域插件开发、能力注册和行程示例](../reference/plugins.md)
 - [Agent 探索、局部编辑、任务验收与恢复](../reference/agent.md)
 - [工作台用法、存储与 DSH 绑定](studio.md)
+- [委托、证据与多稿恢复实测](../progress/author-agent-review.md)
 - [工作台交互审查与窄栏对比](../progress/interaction-review.md)
 - [关系图布局评测](../progress/relationship-layout.md)
 - [工作台交互调研与浏览器实测](../progress/studio-research.md)
 - [工作台设计提案、信息展示与验收](../progress/studio-design.md)
 
 - [产品体验与样例](experience.md)
+- [长期设计原则、确定性门禁与评审清单](../reference/design-principles.md)
+- [长期创作的工作分支与审查（Git 方案提案）](../progress/long-task-review.md)
 - [历代设计评审、开源调研与六个反例](../progress/engine-review.md)
 - [世界引擎内核设计提案](../reference/engine-kernel.md)
 - [场外行动、下一次变化与修订影响](../reference/offstage.md)

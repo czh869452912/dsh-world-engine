@@ -25,7 +25,13 @@ const status = {
 function describe(v) {
   if (!v) return '已完成'
   if (v.paths?.length) return v.paths.length + ' 条候选路径'
-  if (v.status && status[v.status]) return [v.objective, status[v.status]].filter(Boolean).join(' · ')
+  if (v.status && status[v.status])
+    return [
+      v.objective,
+      v.status === 'validated' && v.acceptance?.checked === 0 ? '仅结构通过' : status[v.status]
+    ]
+      .filter(Boolean)
+      .join(' · ')
   if (v.results) return v.results.length + ' 项资料'
   if (v.timeline) return '至 T' + v.until + ' · ' + v.timeline.length + ' 个事件'
   if (v.world) return v.world + (v.base ? ' · v' + v.base : '')
@@ -84,6 +90,8 @@ const fields = {
   promises: '伏笔',
   assets: '素材',
   storyAnchors: '故事锚点',
+  gates: '长期规则',
+  claims: '陈述与证据',
   extensions: '扩展设定',
   world: '书名',
   branch: '世界线'
@@ -415,12 +423,31 @@ export function Submission({ receipt, sessionId, send, openWorld, subscribe, ask
         <>
           {stale && <p role="alert">正史已更新到 v{card.current}，请按新版修订。</p>}
           {card.stale > 0 && <p role="alert">{card.stale} 段正文依据失效，请先修订。</p>}
+          {!!card.deliveryChecks?.length && (
+            <button className="dwExpandText" disabled={busy} onClick={() => reload((n) => n + 1)}>
+              重新核验交付条件
+            </button>
+          )}
+          {card.deliveryChecks
+            ?.filter((v) => !v.ok)
+            .map((v, i) => (
+              <p role="alert" key={i}>
+                复验未通过 · {v.reason ?? v.check.kind}。请核对来源或退回修订。
+              </p>
+            ))}
           {card.blocked.length > 0 && <p role="alert">未满足锁定锚点 · {card.blocked.join('、')}</p>}
           {card.productionIssues?.map((issue, i) => (
             <p role="alert" key={i}>
               {[issue.beat, issue.work, issue.unit, issue.reason].filter(Boolean).join(' · ')}
             </p>
           ))}
+          {!!card.gates?.length && (
+            <details>
+              <summary>本稿长期规则 · {card.gates.length}</summary>
+              {card.gates.map((g) => <p key={g.id}>{g.title} · {g.kind}</p>)}
+              <button onClick={() => openWorld(card.request)}>核对长期规则明细 ↗</button>
+            </details>
+          )}
           {card.locks.length > 0 && (
             <label>
               <input
@@ -444,6 +471,7 @@ export function Submission({ receipt, sessionId, send, openWorld, subscribe, ask
                 stale ||
                 card.stale > 0 ||
                 card.blocked.length > 0 ||
+                card.deliveryChecks?.some((v) => !v.ok) ||
                 !!card.productionIssues?.length ||
                 (card.locks.length > 0 && confirmed !== card.request)
               }

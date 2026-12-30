@@ -23,7 +23,7 @@ export function FileMark({ exporting = false }) {
   )
 }
 
-function Preview({ preview: p, title, rename, suggested }) {
+export function Preview({ preview: p, title, rename, suggested }) {
   const contents = [
     p.entities && p.entities + ' 个实体',
     p.beats && p.beats + ' 个剧情节点',
@@ -55,6 +55,20 @@ function Preview({ preview: p, title, rename, suggested }) {
             </div>
           ))}
         </dl>
+        {!!p.pending && <p>确认后，副本中的待审稿可在本会话继续审阅。原会话与原稿保持不变。</p>}
+        {p.sources?.length > 0 && (
+          <details>
+            <summary>原著核验 · {p.sources.length}{p.moreSources ? '+' : ''} 个版本</summary>
+            <p>请在本机登记当前原著和历史版本。恢复时会核对原始文件字节，工程包不含原著文件。</p>
+            {p.sources.map(({ source, version }) => (
+              <p key={source + version}>
+                {source}<br />
+                <code style={{ overflowWrap: 'anywhere' }}>{version}</code>
+              </p>
+            ))}
+            {p.moreSources && <p>仅列前 64 个版本，导入时仍会核对全部历史验收条件。</p>}
+          </details>
+        )}
       </div>
       <label>
         书架名称

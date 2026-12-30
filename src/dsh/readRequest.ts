@@ -1,23 +1,58 @@
 // The official host exposes one flat tool schema. Resolve one read mode before
 // loading data, including on an empty book. Never let a more general branch
 // silently swallow a cursor, a version guard or a different requested scope.
-export function checkReadRequest(args: Record<string, unknown>) {
+export function checkReadRequest(args: Record<string, unknown>, line?: string) {
   const keys = Object.keys(args)
   const any = (...fields: string[]) => fields.some((k) => Object.hasOwn(args, k))
+  const related = any('related') || (Array.isArray(args.include) && args.include.includes('related'))
   const only = <T extends string>(mode: T, allowed: string[], hint: string) => {
     const extra = keys.filter((k) => !allowed.includes(k))
-    if (extra.length) throw Error(hint + '。不能同时使用 ' + extra.join('、'))
+    if (extra.length) {
+      // A suggested retry is itself a read. Never widen a limited viewpoint or
+      // silently drop a version/time guard. Keep only the original spelling.
+      const actor = any('actor') && !any('request', 'mode', 'cut', 'passage', 'scene')
+      const keep = actor ? ['actor', 'base', 'draft', 'revision', 'at'] : allowed
+      const example = Object.fromEntries(keep.filter((k) => any(k)).map((k) => [k, args[k]]))
+      if (line !== undefined) example.line = line
+      const lost = ['actor', 'request', 'mode', 'cut', 'base', 'draft', 'revision', 'at', 'since'].some(
+        (k) => any(k) && !Object.hasOwn(example, k)
+      )
+      const read = lost || JSON.stringify(example).length > 460 ? { capabilities: ['world_read'] } : example
+      throw Error(
+        hint +
+          '。不能同时使用 ' +
+          extra.join('、') +
+          '。请拆开读取。\n' +
+          JSON.stringify({
+            code: 'incompatible_read',
+            mode,
+            extra,
+            read
+          })
+      )
+    }
     return mode
   }
   if (args.draft !== undefined && !args.draft) throw Error('读取草稿须提供有效的 draft')
   if (args.base !== undefined && (!Number.isSafeInteger(args.base) || Number(args.base) < 0))
     throw Error('base 须为非负整数')
-  for (const key of ['selected', 'lines', 'threads', 'script', 'preflight']) {
+  for (const key of ['selected', 'lines', 'threads', 'script', 'preflight', 'resume', 'tasks']) {
     if (any(key) && args[key] !== true) throw Error(key + ' 须为 true，或省略此参数')
   }
   if (any('offset', 'limit')) readWindow(args.offset as number | undefined, args.limit as number | undefined)
   for (const key of ['actor', 'passage', 'request', 'compareTo', 'beat', 'event', 'thread', 'step', 'shot']) {
     if (any(key) && !String(args[key]).trim()) throw Error(key + ' 不能为空')
+  }
+  if (any('tasks'))
+    return only('tasks', ['tasks', 'query', 'offset', 'limit', 'base'], '任务检索仅限当前会话')
+  if (any('resume', 'task'))
+    return only('resume', ['resume', 'task', 'base'], '按任务恢复只需 task 或 resume:true')
+  if (any('check')) {
+    if (!!args.request === !!args.draft || !Number.isSafeInteger(args.check) || Number(args.check) < 0)
+      throw Error('用 draft 和从 0 开始的 check 查看验收条件。提案用 request 代替 draft。')
+    if (args.request)
+      return only('check', ['request', 'base', 'check', 'limit', 'offset'], '提案验收清单请单独读取')
+    return only('check', ['draft', 'base', 'check', 'limit', 'offset'], '验收清单请单独读取')
   }
   if (any('preflight')) {
     if (!args.draft) throw Error('复核需要最新 draft')
@@ -25,6 +60,12 @@ export function checkReadRequest(args: Record<string, unknown>) {
   }
   const version = ['base', 'draft']
   const page = [...version, 'offset']
+  if (any('include') && !any('refs')) throw Error('include 需要指定 refs')
+  if (any('revision') && !any('refs', 'actor', 'related'))
+    throw Error('revision 仅支持 refs、related 或 actor，也可用 world_query')
+  if (any('revision') && (any('draft') || !Number.isSafeInteger(args.revision) || Number(args.revision) < 1))
+    throw Error('revision 必须是已采纳的版本号，不能同时读取草稿')
+  if (any('edgeOffset') && !any('refs')) throw Error('edgeOffset 仅用于 refs 关联分页')
   if (any('script', 'thread', 'beat', 'event', 'coverage', 'step')) {
     if (any('beat', 'event', 'coverage', 'step') && any('thread', 'query'))
       throw Error('精读请单独指定 beat、event 或 coverage')
@@ -39,14 +80,15 @@ export function checkReadRequest(args: Record<string, unknown>) {
   }
   if (any('focus')) return only('focus', ['focus'], '请单独读取星图引用')
   if (any('sketch')) return only('sketch', ['sketch'], '请在原会话单独读取草图引用')
-  if (any('kind') && !any('related', 'unlinked', 'mentions', 'labels', 'direction', 'followKinds'))
+  if (any('kind') && !related && !any('unlinked', 'mentions', 'labels', 'direction', 'followKinds'))
     return only('search', [...page, 'query', 'limit', 'kind'], '档案分类可用 kind 或 world_query 的 type')
-  if (any('related', 'unlinked', 'mentions', 'kind', 'labels', 'direction', 'followKinds'))
+  if (related || any('unlinked', 'mentions', 'kind', 'labels', 'direction', 'followKinds'))
     return only(
       'related',
       [
         ...page,
         'related',
+        ...(related ? ['refs', 'include', 'edgeOffset', 'revision'] : []),
         'followKinds',
         'unlinked',
         'mentions',
@@ -80,6 +122,12 @@ export function checkReadRequest(args: Record<string, unknown>) {
     !any('request', 'actor', 'cut', 'at')
   )
     return only('scene', [...page, 'scene', 'mode'], '作者草稿不能混入回看参数')
+  if (any('request') && any('refs'))
+    return only(
+      'requestRefs',
+      ['request', 'refs', 'base', 'fields', 'offset', 'edgeOffset'],
+      '请按指定稿件读取陈述'
+    )
   if (any('request', 'mode', 'cut')) {
     only(
       'observation',
@@ -102,16 +150,19 @@ export function checkReadRequest(args: Record<string, unknown>) {
   if (any('selected')) return only('selected', ['selected'], '请单独读取工作台选择')
   if (any('capabilities')) return only('capabilities', [...version, 'capabilities'], '请单独读取操作说明')
   if (any('actor')) {
+    if (any('refs'))
+      return only('refs', [...page, 'actor', 'refs', 'at', 'fields', 'revision'], '人物视角仅支持本人所知的引用')
     if (any('passage'))
       return only(
         'passage',
         ['passage', 'actor', 'base', 'offset', 'limit'],
         '人物段落仅支持已采纳版本，请单独选择时刻或段落'
       )
-    return only('actor', [...page, 'actor', 'at', 'limit'], '人物视角仅支持场景和段落')
+    return only('actor', [...page, 'actor', 'at', 'limit', 'revision'], '人物视角仅支持场景和段落')
   }
   if (any('passage')) return only('passage', [...version, 'passage'], '请仅传 draft 和 passage 读取草稿原段')
-  if (any('refs')) return only('refs', [...page, 'refs', 'fields', 'at'], '按 refs 读取对象')
+  if (any('refs'))
+    return only('refs', [...page, 'refs', 'fields', 'at', 'edgeOffset', 'revision', 'include'], '按 refs 读取对象')
   if (any('query', 'limit') && !any('fields', 'at'))
     return only('search', [...page, 'query', 'limit'], '按关键词搜索')
   return only('home', version, '对象字段、时刻和分页需要 refs、actor 或 query')

@@ -6,6 +6,8 @@ import { reference } from './reader.js'
 import {
   button,
   buttons,
+  shortcuts,
+  routes,
   caption,
   field,
   form,
@@ -67,7 +69,8 @@ export function cluesView(s: Screen, p: Extract<Page, { kind: 'clues' }>) {
         caption((work?.title || r.work) + ' · ' + (r.shot ? '镜头 ' + r.shot : '第 ' + r.row + ' 行')),
         note('这是旧稿的引用记录。请对照当前稿件重新核对，不能把它直接当作有效证据。', 'warn'),
         ...prose(s, p, [r.quote, r.source && '旧依据　' + r.source].filter(Boolean).join('\n\n')),
-        buttons(
+        shortcuts(
+          s,
           index >= 0 && button('对照正文', read(index)),
           button(
             '引用到对话',
@@ -75,7 +78,8 @@ export function cluesView(s: Screen, p: Extract<Page, { kind: 'clues' }>) {
               s,
               { scene: { work: r.work, unit: r.unit }, manuscript: true },
               '请核对本场旧引文及现稿取材。'
-            )
+            ),
+            'quote'
           )
         )
       )
@@ -100,7 +104,10 @@ export function cluesView(s: Screen, p: Extract<Page, { kind: 'clues' }>) {
       '伏笔与引文',
       caption('当前手稿 ' + passages.length + ' 段 · ' + promises.length + ' 条伏笔'),
       note('从手稿的具体段落点「埋设伏笔」，再指定铺垫原句与回收窗口。'),
-      buttons(
+      routes(
+        s,
+        'cluePassage',
+        '手稿与引文',
         button('前往手稿', s.goto({ kind: 'reader', section: 'main' })),
         !!retained && button('旧引文核对', s.goto({ kind: 'clues', step: 'retained' }))
       ),
@@ -239,7 +246,10 @@ export function cluesView(s: Screen, p: Extract<Page, { kind: 'clues' }>) {
         ),
       '没有引用。'
     ),
-    buttons(
+    routes(
+      s,
+      'evidence',
+      '伏笔工具',
       button('添加证据', pick(item.evidence.length)),
       !changed && button('调整回收窗口', s.goto({ kind: 'clues', step: 'window', index }))
     ),

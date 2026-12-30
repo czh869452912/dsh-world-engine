@@ -2,15 +2,17 @@ import { changeView, fieldNames } from './changes.js'
 import { inspectWork } from '../../engine/index.js'
 import type { Outcome } from '../../engine/index.js'
 import type { View } from '../../knowledge/graph.js'
-import { assessAnchors, changedLocks, conditionLabel } from '../../project/anchors.js'
+import { assessAnchors, changedGates, changedLocks, conditionLabel } from '../../project/anchors.js'
 import type { StoryAnchor } from '../../project/model.js'
-import { compare } from '../../project/changes.js'
+import { changes, compare } from '../../project/changes.js'
+import { claimLabels } from '../../project/claims.js'
 import { deliveryChanges } from '../../project/deliveries.js'
 import { settingChanges } from '../../project/settingChanges.js'
 import {
   atlasButton,
   button,
   buttons,
+  shortcuts,
   caption,
   field,
   form,
@@ -20,6 +22,8 @@ import {
   pages,
   prose,
   row,
+  routes,
+  disclosure,
   type Desk,
   type Page,
   type Screen
@@ -42,7 +46,10 @@ export function submission(s: Desk, request: string) {
   if (!record || (record.call && s.db.submitted(s.book, s.session, record.call) !== request)) return
   const item = s.db.read(request)
   if (item.book !== s.book || item.status !== 'pending') return
-  return { item, call: record.call ?? undefined, revision: s.db.revisionTarget(s.book, request) }
+  const target = s.db.revisionTarget(s.book, request)
+  const revision =
+    target && s.db.sessionTasks(s.book, s.session, target.task, target.step).length ? target : undefined
+  return { item, call: record.call ?? undefined, revision }
 }
 
 const categories = {
@@ -104,6 +111,22 @@ export function differences(before: View, after: View) {
     rows.push({ kind, title, text: text || '此项的结构或顺序发生变化，可在「逐项对照」查看字段。' })
   }
   const locks = changedLocks(before.project, after.project)
+  for (const c of changes(before.project.claims ?? [], after.project.claims ?? [])) {
+    const item = (c.after ?? c.before)!
+    add(
+      '陈述 · ' + claimLabels[item.status],
+      item.text.slice(0, 80),
+      c.before && JSON.stringify(c.before, null, 2),
+      c.after ? JSON.stringify(c.after, null, 2) : '移除此陈述'
+    )
+  }
+  for (const old of changedGates(before.project, after.project)) {
+    const next = after.project.gates?.find((x) => x.id === old.id)
+    add('长期规则', old.title, JSON.stringify(old), next ? JSON.stringify(next) : '移除此规则')
+  }
+  for (const g of after.project.gates ?? [])
+    if (!before.project.gates?.some((x) => x.id === g.id))
+      add('新增长期规则', g.title, undefined, JSON.stringify(g.check))
   for (const old of locks) {
     const next = after.project.storyAnchors?.find((x) => x.id === old.id)
     add('锁定锚点', old.title, anchorText(old), next ? anchorText(next) : '移除此锚点')
@@ -186,11 +209,26 @@ export function review(s: Screen, page: ReviewPage) {
       buttons(button('待审列表', s.goto({ kind: 'queue' })))
     )
   const { item, revision } = record
+  const merge = s.db.versions.review(request)
+  const mergeInfo =
+    !!merge &&
+    note(
+      '合并 ' +
+        merge.source +
+        ' · ' +
+        merge.incoming.slice(0, 10) +
+        ' → ' +
+        merge.branch +
+        '。采纳会更新本机 Git 分支，远端需另行推送。'
+    )
   const baseline = s.db.baseline(item)
   const locks = changedLocks(baseline.project, item.project)
+  const gates = changedGates(baseline.project, item.project)
   const stale = item.base !== s.base
   const blocked = assessAnchors(item).filter((x) => x.blocked)
-  const canApprove = !stale && !blocked.length && !item.review.stale.length
+  const checks = s.db.deliveryChecks(item)
+  const failed = checks.filter((v) => !v.ok)
+  const canApprove = !stale && !blocked.length && !item.review.stale.length && !failed.length
   const canRevise = !stale && !!revision
   const info =
     s.title +
@@ -206,12 +244,13 @@ export function review(s: Screen, page: ReviewPage) {
       return frame(s, '审阅', note('稿件状态已变化，请返回重新核对。', 'warn'))
     const approve = verdict === 'approve'
     const title = approve ? '确认采纳' : verdict === 'revise' ? '退回并修订' : '确认退回'
-    const locked = approve && locks.length > 0
+    const locked = approve && (locks.length > 0 || gates.length > 0)
     return frame(
       s,
       title,
       heading(item.label),
       caption(info),
+      mergeInfo,
       note(
         approve
           ? '采纳后将生成正史 v' + (s.base + 1) + '，同一基线的其他稿件将过期。'
@@ -220,12 +259,24 @@ export function review(s: Screen, page: ReviewPage) {
             : '本稿将从待审列表移除，正史保持不变。',
         approve ? 'warn' : 'info'
       ),
-      locked && note('将变更 ' + locks.length + ' 项已锁定锚点。请先核对变更明细。', 'warn'),
+      locked &&
+        !!locks.length &&
+        note('将变更 ' + locks.length + ' 项已锁定锚点。请先核对变更明细。', 'warn'),
+      locked && !!gates.length && note('将变更长期规则　' + gates.map((g) => g.title).join('、'), 'warn'),
       form(
         s.action({ op: 'decide', request, verdict, ...(verdict === 'revise' && { revision }) }),
         title,
         field(s.path('note'), '审阅意见（可选）', 800),
-        ...(locked ? [field(s.path('locks'), '输入“确认变更锚点”以授权', 12, true)] : [])
+        ...(locked
+          ? [
+              field(
+                s.path('locks'),
+                gates.length ? '输入“确认变更条件”以授权' : '输入“确认变更锚点”以授权',
+                12,
+                true
+              )
+            ]
+          : [])
       )
     )
   }
@@ -247,9 +298,19 @@ export function review(s: Screen, page: ReviewPage) {
     s,
     item.label,
     caption(info),
+    mergeInfo,
     stale && note('当前正史已到 v' + s.base + '。本稿可以查阅或退回，无法采纳。', 'warn'),
+    !!failed.length &&
+      note(
+        failed.length +
+          ' 项验收未通过 · ' +
+          (failed[0].reason ?? failed[0].check.kind) +
+          '。核对来源或退回修订。',
+        'bad'
+      ),
     !!blocked.length && note('违反已锁定锚点　' + blocked.map((x) => x.title).join('、'), 'bad'),
     !!locks.length && note('涉及已锁定锚点　' + locks.map((x) => x.title).join('、'), 'warn'),
+    !!gates.length && note('涉及长期规则　' + gates.map((x) => x.title).join('、'), 'warn'),
     !!item.review.stale.length && note('正文引用需要修复，请退回修订。', 'bad'),
     !!pause && note('暂缓原因　' + String(pause)),
     !!notes && buttons(button('查看复核意见', s.goto({ kind: 'review', request, detail: -1 }))),
@@ -263,21 +324,42 @@ export function review(s: Screen, page: ReviewPage) {
       '没有可列出的摘要。可点「逐项对照」核对具体字段与顺序。',
       5
     ),
-    buttons(
+    routes(
+      s,
+      'review',
+      '核对稿件',
       button('逐项对照', s.goto({ ...page, path: [], offset: 0, part: 0 })),
-      button('剧情演进', s.goto({ kind: 'movement', origin: { source: { request } } }))
+      button('剧情演进', s.goto({ kind: 'movement', origin: { source: { request } } })),
+      !!readable &&
+        button(
+          s.navigation === 'chips' ? '通读' : s.bindRoutes ? '通读本稿' : '通读待审稿',
+          s.goto({ kind: 'reader', source: { request } })
+        )
     ),
-    buttons(
-      button('待审稿图谱', s.goto({ kind: 'atlas', origin: { source: { request } } })),
-      atlasButton(s, '关系图谱', { origin: { source: { request } } })
-    ),
-    !!item.project.assets.length &&
-      buttons(button('查看书稿素材', s.goto({ kind: 'media', step: 'list', request }))),
-    (!!readable || canApprove) &&
-      buttons(
-        !!readable && button('通读待审稿', s.goto({ kind: 'reader', source: { request } })),
-        canApprove && button('采纳本稿', confirm('approve'))
+    disclosure(
+      s,
+      item.project.assets.length ? '图谱与书稿素材' : '查看图谱',
+      shortcuts(
+        s,
+        button('待审稿图谱', s.goto({ kind: 'atlas', origin: { source: { request } } })),
+        atlasButton(s, '关系图谱', { origin: { source: { request } } })
       ),
-    buttons(button('退回', confirm('reject')), canRevise && button('退回并修订', confirm('revise')))
+      !!item.project.assets.length &&
+        shortcuts(s, button('查看书稿素材', s.goto({ kind: 'media', step: 'list', request }), 'gallery'))
+    ),
+    s.navigation === 'chips' && (canApprove || canRevise)
+      ? routes(
+          s,
+          'decision',
+          '审阅决定 · 下一步确认',
+          canApprove && button('采纳本稿', confirm('approve')),
+          button('退回', confirm('reject')),
+          canRevise && button('退回并修订', confirm('revise'))
+        )
+      : buttons(
+          canApprove && button('采纳本稿', confirm('approve'), 'check'),
+          button('退回', confirm('reject'), 'reply')
+        ),
+    s.navigation !== 'chips' && canRevise && buttons(button('退回并修订', confirm('revise'), 'edit'))
   )
 }

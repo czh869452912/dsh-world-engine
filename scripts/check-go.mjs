@@ -20,10 +20,13 @@ const bundle = process.env.DSH_GO_BRIDGE
 const { checkView } = await import(file(resolve(go, 'sdk/plugin-kit/lib/view-check.js')))
 const { mergeApply } = await import(file(resolve(go, 'runtime/bridge/dsh-go-bridge/lib/native/util.js')))
 const caps =
-  'v=1&app=2.3.3&locale=zh-CN&surfaces=composer.strip,panels,composer.tools,composer.commands,composer.mentions,message.fences,composer.docks,canvases&features=canvas,open-params,files&components=stack,row,text,metric,callout,list,actions,form,textField'
+  'v=1&app=2.3.3&locale=zh-CN&surfaces=composer.strip,panels,composer.tools,composer.commands,composer.mentions,message.fences,composer.docks,canvases&features=canvas,open-params,files&components=stack,row,text,metric,callout,list,actions,form,textField,segmented,chips,collapsible'
 const home = mkdtempSync(join(tmpdir(), 'world-go-'))
 const env = { ...process.env, PATH: path, DSH_HOME: home, DSH_WORLD_DB: join(home, 'fixture.db') }
 delete env.DSH_WORLD_VIEWER
+delete env.DSH_WORLD_GIT_HOME
+const mirror = join(home, 'sync.git')
+env.DSH_WORLD_GIT_REMOTES = JSON.stringify({ test: mirror })
 const ids = join(home, 'sessions.json')
 const bootstrap = join(home, 'sessions.mjs')
 const waitFor = async (fn) => {
@@ -37,6 +40,7 @@ const waitFor = async (fn) => {
 
 let host, socket, db
 try {
+  execFileSync('git', ['init', '--bare', '--initial-branch=main', mirror], { windowsHide: true })
   // Exercise a stock SSH host with the bridge installed as a bundle,
   // or the path-mounted bridge used by Go's bundled runtime.
   if (bundle) {
@@ -73,7 +77,7 @@ try {
       '  setTimeout(async () => {',
       '    const sessions = []',
       '    try {',
-      "      for (const agentPreset of ['world', 'world', undefined, 'world'])",
+      "      for (const agentPreset of ['world', 'world', undefined, 'world', 'world', 'world'])",
       '        sessions.push(await ctx.sessionController.create({ cwd: ' +
         JSON.stringify(home) +
         ', agentPreset, sessionId: randomUUID() }))',
@@ -153,8 +157,8 @@ try {
   await waitFor(() => existsSync(ids))
   const sessions = JSON.parse(readFileSync(ids, 'utf8'))
   assert.equal(sessions.find((x) => x.error)?.error, undefined)
-  const [a, b, ordinary, unbound] = sessions.map((x) => x.sessionId)
-  assert.equal(new Set([a, b, ordinary, unbound]).size, 4)
+  const [a, b, ordinary, unbound, subscriber, reader] = sessions.map((x) => x.sessionId)
+  assert.equal(new Set([a, b, ordinary, unbound, subscriber, reader]).size, 6)
   const check = (view, data, budget = 'panel') => {
     const parsed = checkView(view, { budget, data })
     // The SDK reports the host's automatic dark-mode contrast adjustment
@@ -178,7 +182,7 @@ try {
       id,
       surface,
       ...event,
-      userGesture: true,
+      userGesture: event.action !== 'navigate',
       locale: 'zh-CN',
       scope: { sessionId, backend: 'dsh' }
     })
@@ -192,41 +196,48 @@ try {
   const tap = async (session, label, values) =>
     invoke(session, findAction(await view(session), label, values))
   assert.match(JSON.stringify(await view(ordinary)), /主会话/)
-  assert.match(JSON.stringify(await view(a)), /新建世界/)
-  assert.match(JSON.stringify(await view(b)), /新建世界/)
-  const files = await api('canvas/' + pkg + '/world-atlas/_manifest')
-  assert.deepEqual(files.files.map((f) => f.path).sort(), ['atlas.css', 'atlas.js', 'index.html'])
-  // The archive may contain different line endings from this machine's
-  // checkout. Compare against the exact files loaded by the test host.
-  const installedAtlas = join(home, 'profiles/web/node_modules', pkg, 'dist/go-atlas')
-  // Unlike fetch(), Go's bounded binary download preserves Content-Encoding
-  // bytes. Its loopback cache replays only the MIME type to the WebView.
-  for (const item of files.files) {
-    const route =
-      '/dsh-go/v1/canvas/' + pkg.split('/').map(encodeURIComponent).join('/') + '/world-atlas/' + item.path
-    const raw = await new Promise((ok, fail) =>
-      get(
-        url.origin + route,
-        {
-          headers: { cookie, 'accept-encoding': 'gzip' },
-          signal: AbortSignal.timeout(15000)
-        },
-        ok
-      ).on('error', fail)
-    )
-    assert.equal(raw.statusCode, 200)
-    assert.equal(raw.headers['content-encoding'], undefined, item.path + ' must reach WebView as-is')
-    assert.match(raw.headers['cache-control'], /no-transform/)
-    const bytes = []
-    for await (const part of raw) bytes.push(part)
-    const payload = Buffer.concat(bytes)
-    assert.equal(payload.length, item.bytes)
-    assert.ok(
-      payload.equals(readFileSync(join(installedAtlas, item.path))),
-      item.path + ' differs from the installed bytes'
-    )
+  assert.match(JSON.stringify(await view(a)), /新建/)
+  assert.match(JSON.stringify(await view(b)), /新建/)
+  for (const id of ['atlas', 'desk']) {
+    const files = await api('canvas/' + pkg + '/world-' + id + '/_manifest')
+    assert.deepEqual(files.files.map((f) => f.path).sort(), [id + '.css', id + '.js', 'index.html'])
+    // The archive may contain different line endings from this machine's
+    // checkout. Compare against the exact files loaded by the test host.
+    const installed = join(home, 'profiles/web/node_modules', pkg, 'dist/go-' + id)
+    // Unlike fetch(), Go's bounded binary download preserves Content-Encoding
+    // bytes. Its loopback cache replays only the MIME type to the WebView.
+    for (const item of files.files) {
+      const route =
+        '/dsh-go/v1/canvas/' +
+        pkg.split('/').map(encodeURIComponent).join('/') +
+        '/world-' +
+        id +
+        '/' +
+        item.path
+      const raw = await new Promise((ok, fail) =>
+        get(
+          url.origin + route,
+          {
+            headers: { cookie, 'accept-encoding': 'gzip' },
+            signal: AbortSignal.timeout(15000)
+          },
+          ok
+        ).on('error', fail)
+      )
+      assert.equal(raw.statusCode, 200)
+      assert.equal(raw.headers['content-encoding'], undefined, item.path + ' must reach WebView as-is')
+      assert.match(raw.headers['cache-control'], /no-transform/)
+      const bytes = []
+      for await (const part of raw) bytes.push(part)
+      const payload = Buffer.concat(bytes)
+      assert.equal(payload.length, item.bytes)
+      assert.ok(
+        payload.equals(readFileSync(join(installed, item.path))),
+        item.path + ' differs from the installed bytes'
+      )
+    }
   }
-  console.log('PASS Go binary cache receives byte-identical uncompressed canvas files')
+  console.log('PASS Go binary cache receives byte-identical uncompressed desk and atlas files')
   console.log('PASS official DSH sessions, preset guard and native surfaces')
   socket = new WebSocket(url.origin.replace('http:', 'ws:') + '/dsh-go/v1/stream', { headers: { cookie } })
   const received = []
@@ -271,7 +282,7 @@ try {
   const opened = (await launch())[0]
   assert.equal(opened.page, 'session')
   assert.ok(opened.params.sessionId)
-  findAction(await view(opened.params.sessionId), '选择已有作品')
+  findAction(await view(opened.params.sessionId), '已有作品')
   assert.equal((await launch())[0].type, 'toast')
   console.log('PASS empty chat → new world session → book selection without a model')
   send({ t: 'sub', sub: 'status', pkg, id: 'world-status', scope: { sessionId: a } })
@@ -321,7 +332,7 @@ try {
   assert.equal(db.head(db.bound(b)), null)
   assert.equal(db.feedback(two.request), '请核对身份')
   console.log('PASS accept, replay guard, reject, persisted feedback and unsent revision')
-  await tap(a, '档案与关系')
+  await tap(a, '档案关系')
   await tap(a, '林岚')
   await tap(a, '修改档案')
   const profile = await view(a)
@@ -333,7 +344,56 @@ try {
   assert.equal(db.bound(ordinary), undefined)
   console.log('PASS native dossier form → pending proposal without a canon write')
   await tap(a, '创作台')
-  await tap(a, '世界线与版本')
+  const homeView = await view(a)
+  assert.ok(homeView.children.some((node) => node.type === 'chips'))
+  const expand = findAction(homeView, '渡船')
+  const full = await invoke(a, { ...expand, stream: welcome.conn })
+  assert.equal(full[0].page, 'canvas:world-desk')
+  send({ t: 'sub', sub: 'desk', pkg, id: 'world-desk', scope: { sessionId: a } })
+  const deskFrame = (kind) =>
+    waitFor(() => {
+      const frame = streams.get('desk')?.data
+      return frame?.kind === kind && frame
+    })
+  const deskHome = await deskFrame('home')
+  assert.equal(deskHome.pending, 1)
+  const activate = (frame, payload) =>
+    invoke(
+      a,
+      { action: 'activate', value: { frame: frame.ticket, ...payload }, stream: welcome.conn },
+      'world-desk',
+      'canvas'
+    )
+  assert.deepEqual(await activate(deskHome, { tab: 'review' }), [])
+  const reviewDesk = await deskFrame('review')
+  const readOnly = findAction(reviewDesk.view, '采纳本稿')
+  assert.equal((await activate(reviewDesk, readOnly.value))[0].page, 'panel:world-detail')
+  assert.ok(findAction(await view(a, 'world-detail'), '确认采纳'))
+  assert.equal((await view(a)).title, homeView.title)
+  assert.equal(db.currentRevision(db.bound(a)), 1)
+  assert.equal((await activate(deskHome, { tab: 'home' }))[0].type, 'toast')
+  assert.deepEqual(await activate(reviewDesk, { tab: 'home' }), [])
+  const backAtDesk = await deskFrame('home')
+  assert.deepEqual(await activate(backAtDesk, findAction(backAtDesk.view, '关系图谱').value), [])
+  const graph = await waitFor(() => streams.get('desk')?.data?.map && streams.get('desk').data)
+  const index = graph.map.nodes.findIndex((n) => n.name === '林岚')
+  assert.ok(index >= 0)
+  const nodeInfo = await invoke(
+    a,
+    { action: 'explore', value: { op: 'open', ticket: graph.map.ticket, index }, stream: welcome.conn },
+    'world-desk',
+    'canvas'
+  )
+  assert.equal(nodeInfo[0].page, 'panel:world-detail')
+  const modal = await view(a, 'world-detail')
+  assert.ok(findAction(modal, '打开档案'))
+  assert.ok(findAction(modal, '在图谱中定位'))
+  assert.deepEqual(await activate(graph, { tab: 'desk' }), [])
+  assert.equal((await deskFrame('home')).pending, 1)
+  assert.equal((await view(a)).title, homeView.title)
+  send({ t: 'unsub', sub: 'desk' })
+  console.log('PASS Go desk opens a pending item and delegates confirmation to the native panel')
+  await tap(a, '世界线')
   await tap(a, db.head(db.bound(a)).project.branch)
   await tap(a, 'v1　' + db.head(db.bound(a)).label)
   await tap(a, '试演两种走向')
@@ -414,7 +474,7 @@ try {
   assert.doesNotMatch(previewMap, /打开档案|引用到对话/)
   console.log('PASS offline atlas resources, subscribed map and native node drill-down')
   await tap(a, '创作台')
-  await tap(a, '导出与迁移')
+  await tap(a, '导出迁移')
   await tap(a, '导出完整工程')
   await tap(a, '确认保存到会话目录')
   const saved = await view(a)
@@ -431,7 +491,77 @@ try {
   assert.notEqual(db.bound(unbound), db.bound(a))
   assert.equal(db.lines(db.bound(unbound)).length, 2)
   console.log('PASS confirmed workspace export, native file picker and independent import')
-  await tap(unbound, '档案与关系')
+  const transferred = async (id, expected) => {
+    for (let attempt = 0; attempt < 50; attempt++) {
+      await delay(350)
+      const tree = await view(id)
+      if (tree.title === '正在同步') continue
+      assert.match(JSON.stringify(tree), expected)
+      return
+    }
+    throw Error('Native Git transfer did not finish')
+  }
+  await tap(a, '创作台')
+  await tap(a, '导出迁移')
+  await tap(a, '同步工程')
+  await tap(a, '核对工程仓库', { url: 'dsh://test' })
+  await tap(a, '确认推送完整工程')
+  await transferred(a, /已推送完整工程/)
+  assert.match(JSON.stringify(await tap(a, '复制订阅链接')), /dsh:\/\/test/)
+  await tap(subscriber, '订阅工程')
+  await tap(subscriber, '预览订阅', { url: 'dsh://test' })
+  await transferred(subscriber, /订阅并打开副本/)
+  assert.equal(db.bound(subscriber), undefined)
+  await tap(subscriber, '订阅并打开副本', { title: '同步副本' })
+  assert.notEqual(db.bound(subscriber), db.bound(a))
+  assert.equal(db.lines(db.bound(subscriber)).length, 2)
+  await tap(subscriber, '导出迁移')
+  await tap(subscriber, '同步工程')
+  await tap(subscriber, '检查更新')
+  await transferred(subscriber, /远端没有新版本/)
+  await tap(subscriber, '推送完整工程')
+  await tap(subscriber, '确认推送完整工程')
+  await transferred(subscriber, /内容未变化/)
+  const copyBook = db.bound(subscriber)
+  const [receivedDraft] = db.submissions(copyBook, subscriber)
+  assert.equal(receivedDraft.call, null)
+  await tap(subscriber, '创作台')
+  await tap(subscriber, '审阅稿件')
+  await tap(subscriber, receivedDraft.label)
+  await tap(subscriber, '采纳本稿')
+  await tap(subscriber, '确认采纳')
+  assert.equal(db.head(copyBook).project.entities[0].summary, '熟悉进港航线。')
+  assert.equal(db.submissions(db.bound(a), a).length, 1)
+  console.log('PASS native Git subscription, unchanged push and imported review isolated from the original')
+
+  await tap(a, '创作台')
+  await tap(a, '导出迁移')
+  await tap(a, '工作分支')
+  await tap(a, '建立本地版本库')
+  await tap(a, '核对分支仓库', { url: 'dsh://test' })
+  await tap(a, '确认推送分支')
+  await transferred(a, /已与远端分支一致/)
+  const branchStatus = (id) => db.versions.status(id, db.bound(id), db.head(db.bound(id)).request)
+  const branchLink = branchStatus(a).subscription
+  assert.ok(JSON.stringify(await tap(a, '复制订阅链接')).includes(branchLink))
+  await tap(a, '断开分支关联')
+  const before = db.versions.catalog()
+  await tap(reader, '订阅工程')
+  await tap(reader, '预览订阅', { url: branchLink })
+  await transferred(reader, /工作分支预览/)
+  await tap(reader, '返回')
+  assert.equal(db.bound(reader), undefined)
+  assert.deepEqual(db.versions.catalog(), before)
+  assert.equal(branchStatus(a).remote, undefined)
+  await tap(reader, '预览订阅', { url: branchLink })
+  await transferred(reader, /工作分支预览/)
+  await tap(reader, '打开工作副本', { branch: '试读' })
+  const copyBranch = branchStatus(reader)
+  assert.equal(copyBranch.branch, '试读')
+  assert.equal(copyBranch.remote, undefined)
+  assert.equal(branchStatus(a).remote, undefined)
+  console.log('PASS native branch preview, cancel and independent rename leave existing copies disconnected')
+  await tap(unbound, '档案关系')
   await tap(unbound, '林岚')
   await tap(unbound, '档案素材')
   await pick(unbound, '从相册选择', 'lin.png', 'image/png', pixel, 'pickImage')
@@ -476,7 +606,7 @@ try {
   db.createBound(long, project(1000).project)
   const snapshot = db.head(db.bound(long))
   const size = db.snapshotBytes(snapshot.request)
-  await tap(long, '功能索引')
+  await tap(long, '索引')
   await tap(long, '查找功能', { query: '分镜' })
   assert.match(JSON.stringify(await view(long)), /新建作品/)
   await tap(long, '创作台')
@@ -556,8 +686,7 @@ try {
   assert.match(comparison, /北风吹来/)
   console.log('PASS changed scene and exact before/after passage in a 1000-scene proposal')
   send({ t: 'sub', sub: 'replay', pkg, id: 'world-atlas', scope: { sessionId: long } })
-  const frameAt = (at) =>
-    waitFor(() => received.find((m) => m.sub === 'replay' && m.data?.at === at)?.data)
+  const frameAt = (at) => waitFor(() => received.find((m) => m.sub === 'replay' && m.data?.at === at)?.data)
   const end = await frameAt(1000)
   const playback = (op, ticket) =>
     invoke(long, { action: 'explore', value: { op, ticket }, stream: welcome.conn }, 'world-atlas', 'canvas')

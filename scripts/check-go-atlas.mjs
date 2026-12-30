@@ -289,6 +289,8 @@ try {
   await selectSource('pending')
   await page.locator('#review').waitFor()
   assert.match(await page.locator('#against').textContent(), /v1 · 2 项/)
+  // The reviewer text updates immediately. The SVG is redrawn on the next frame.
+  await page.locator('#chart .amended').first().waitFor({ state: 'attached' })
   assert.equal(await page.locator('#chart .amended').count(), 1)
   await shot('atlas-review')
   await page.locator('#earlier').tap()
@@ -596,6 +598,7 @@ try {
   await page.waitForFunction(() => document.querySelector('#pan button:last-child').disabled)
   await shot('atlas-dense-lower')
   await page.getByRole('button', { name: '图谱向上翻' }).tap()
+  await page.waitForFunction(() => document.querySelector('#pan button:first-child').disabled)
   assert.equal(await page.locator('#clock').isVisible(), false)
   const top = await page.locator('#chart').boundingBox()
   assert.ok((await page.locator('#chart [data-box=faction]').first().boundingBox()).y >= top.y)

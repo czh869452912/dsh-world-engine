@@ -4,6 +4,7 @@ import { inspectArchive } from '../project/archive.js'
 import { archiveChunk, archiveLimit } from '../project/archiveLimits.js'
 import { id } from '../project/model.js'
 import type { Library } from '../project/store.js'
+import type { Subscription } from '../project/subscriptions.js'
 
 const token = z.string().uuid()
 const offset = z.number().int().nonnegative().max(archiveLimit)
@@ -35,6 +36,7 @@ type Transfer = {
   session: string
   book?: string // Absent only for uploads into a new conversation.
   file: Buffer
+  link?: Subscription
   offset: number
   expiry?: NodeJS.Timeout
 }
@@ -136,14 +138,16 @@ export function transferProject(
 
 // A native picker already delivered the bytes. Keep the same bounded preview
 // lifetime and single-use confirmation as the Web chunked transfer.
-export function stageProject(db: Library, session: string, file: Buffer) {
+export function stageProject(db: Library, session: string, file: Buffer, link?: Subscription) {
   if (db.bound(session)) throw Error('请新建会话后再导入工程')
   if (!file.length || file.length > archiveLimit) throw Error('工程包为空或超过 128 MiB')
   const preview = inspectArchive(file)
   const title = db.availableTitle(preview.title)
   const files = transfers(db, session)
   const token = files.start(file)
-  files.get(token).offset = file.length
+  const item = files.get(token)
+  item.offset = file.length
+  item.link = link
   return { preview, token, title }
 }
 
@@ -152,7 +156,7 @@ export function confirmProject(db: Library, session: string, action: z.infer<typ
   const item = files.get(action.token)
   if (item.book || item.offset !== item.file.length) throw Error('请先选择完整的工程包')
   try {
-    db.importProject(session, item.file, action.title)
+    db.importProject(session, item.file, action.title, item.link)
   } catch (error) {
     if (error instanceof z.ZodError) throw Error('工程中的数据格式不符，未写入书库。请核对插件版本。')
     throw error

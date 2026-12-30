@@ -14,7 +14,15 @@ await writeFile(
 await build({ entryPoints: ['src/studio/main.ts'], bundle: true, outfile: 'dist/studio.js' })
 await writeFile('dist/studio.html', await readFile('src/studio/index.html'))
 // Go's loopback WebView has neither an npm resolver nor a network. Ship
-// exactly the three local resources served by the canvas transport.
+// exactly the three local resources per canvas served by the transport.
+await build({
+  entryPoints: ['go-desk/desk.js'],
+  bundle: true,
+  format: 'iife',
+  target: 'es2022',
+  outfile: 'dist/go-desk/desk.js'
+})
+await writeFile('dist/go-desk/desk.css', instrumentPalette + (await readFile('go-desk/desk.css', 'utf8')))
 await build({
   entryPoints: ['go-atlas/atlas.js'],
   bundle: true,
@@ -22,20 +30,28 @@ await build({
   target: 'es2022',
   outfile: 'dist/go-atlas/atlas.js'
 })
-await writeFile('dist/go-atlas/index.html', await readFile('go-atlas/index.html'))
-await writeFile(
-  'dist/go-atlas/atlas.css',
+const atlasPage = await readFile('go-atlas/index.html', 'utf8')
+const atlasStyle =
   instrumentPalette +
-    wirePalette +
-    overviewStyle +
-    dialStyle +
-    lineMotion +
-    rulerStyle +
-    '#stage[data-view="lines"]{background:' +
-    lineBackdrop +
-    '}' +
-    (await readFile('go-atlas/atlas.css', 'utf8'))
-)
+  wirePalette +
+  overviewStyle +
+  dialStyle +
+  lineMotion +
+  rulerStyle +
+  '#stage[data-view="lines"]{background:' +
+  lineBackdrop +
+  '}' +
+  (await readFile('go-atlas/atlas.css', 'utf8'))
+await writeFile('dist/go-atlas/index.html', atlasPage)
+await writeFile('dist/go-atlas/atlas.css', atlasStyle)
+// Go permits just one live WebView. Keep its exact atlas controls in the
+// desk document so the user can return without creating a second lease.
+const content = atlasPage.match(/<body[^>]*>([\s\S]+)<\/body>/)?.[1]
+if (!content) throw Error('Missing Go atlas template')
+const deskPage = (await readFile('go-desk/index.html', 'utf8'))
+  .replace('<!-- atlas -->', () => content)
+  .replace('/* atlas */', () => atlasStyle)
+await writeFile('dist/go-desk/index.html', deskPage)
 await build({
   entryPoints: ['src/client/main.jsx'],
   bundle: true,

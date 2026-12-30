@@ -1,6 +1,8 @@
 import { z } from 'zod'
+import { checkpoint, draftOrigin } from './checkpoints.js'
 import { authorSettings } from './preferenceSchema.js'
 import { evaluate, id } from './schema.js'
+import type { Project } from './model.js'
 import type { Registry } from '../services/registry.js'
 
 const count = z.number().int().nonnegative()
@@ -21,10 +23,15 @@ const research = z.object({
 })
 // Tool retry inputs and DSH child-session identities must stay on the source
 // machine. The manuscript, evidence and counts are useful in a later review.
-export function portableDraft(payload: string, session: string) {
-  const { session: owner, input, viewWrites, ...data } = JSON.parse(payload)
-  if (viewWrites) data.viewWrites = viewWrites.map(({ child, ...write }: Record<string, unknown>) => write)
-  return { own: owner === session, data }
+export function portableDraft(
+  payload: { project: Project; session?: string; input?: unknown; viewWrites?: Record<string, unknown>[] },
+  session: string
+) {
+  const { session: owner, input, viewWrites, ...data } = payload
+  return {
+    own: owner === session,
+    data: viewWrites ? { ...data, viewWrites: viewWrites.map(({ child, ...write }) => write) } : data
+  }
 }
 
 export function draftReader(registry: Registry) {
@@ -32,6 +39,10 @@ export function draftReader(registry: Registry) {
     .object({
       project: z.unknown(),
       objective: id,
+      checkpoint: checkpoint.optional(),
+      derivedFrom: draftOrigin.optional(),
+      reverted: count.positive().optional(),
+      rebasedFrom: z.object({ task: id, step: count.positive(), base: count }).strict().optional(),
       passed: z.boolean(),
       checks: z.array(registry.parser('kind')),
       // The original commands are audit data. Never execute them on import.

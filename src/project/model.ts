@@ -260,6 +260,39 @@ export const storyAnchor = z
   )
 export type StoryAnchor = z.infer<typeof storyAnchor>
 
+// Statements are author annotations, never actions, observations or actor memories.
+// A locator in an external work is a citation, not proof that we checked that work.
+const citation = z.union([
+  z.object({ passage: id, version: id, quote: z.string().trim().min(1).max(2000) }).strict(),
+  z
+    .object({ source: id, version: id, locator: id, quote: z.string().trim().min(1).max(2000).optional() })
+    .strict(),
+  z.object({ ref: z.string().trim().min(3).max(1208) }).strict()
+])
+export const claim = z
+  .object({
+    id,
+    text: z.string().trim().min(1).max(4000),
+    status: z
+      .enum(['observed', 'reported', 'hypothesis', 'confirmed', 'refuted', 'unknown'])
+      .default('unknown'),
+    at: time.optional(),
+    tags: z.array(id).max(24).optional(),
+    about: z.array(z.string().trim().min(3).max(1208)).max(32).optional(),
+    supports: z.array(citation).max(32).optional(),
+    counters: z.array(citation).max(32).optional(),
+    test: storyAnchor.innerType().shape.condition.optional()
+  })
+  .strict()
+  .refine(
+    ({ test }) =>
+      !test ||
+      test.kind !== 'event' ||
+      (test.from < test.before && !!(test.event || test.actor || Object.keys(test.sets ?? {}).length)),
+    '事件断言需要非空时间窗及匹配条件'
+  )
+export type Claim = z.infer<typeof claim>
+
 // Author decisions and approved writing cues live outside the simulation input.
 const note = z.string().trim().min(1).max(1200)
 const list = (item: z.ZodString, max = 12) =>
@@ -354,10 +387,7 @@ export const beat = z
       .regex(/^location:.+$/s)
       .max(209)
       .optional(),
-    cast: z
-      .array(sceneLink)
-      .max(20)
-      .optional(),
+    cast: z.array(sceneLink).max(20).optional(),
     turn: z
       .object({ before: note, evidence: note, after: note })
       .strict()
@@ -560,10 +590,17 @@ export type Unit = Work['units'][number]
 export const scriptDecision = z
   .object({ event: id, status: z.enum(['deferred', 'uncertain', 'archived']), reason: note })
   .strict()
+// An adopted gate contains only a registered check's input. A project never
+// supplies executable code. A missing provider leaves its gate unverified.
+export const gate = z.object({ id, title: id, check: z.object({ kind: id }).passthrough() }).strict()
 export const schema = z
   .object({
     world: id,
     branch: id,
+    claims: z.array(claim).max(20000).optional(),
+    gates: z.array(gate).max(32)
+      .refine((list) => new Set(list.map((g) => g.id)).size === list.length, '长期规则 ID 重复')
+      .optional(),
     storyAnchors: z
       .array(storyAnchor)
       .max(128)

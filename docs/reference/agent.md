@@ -1,22 +1,49 @@
 # 世界创作工具
 
-默认作者预设提供五个工具。使用哪几个、按什么顺序、何时继续调查由模型结合作者意图决定。讨论可以完全不调用工具。引擎保护版本、权限和正史审批。
+世界插件向作者预设提供五个世界工具。官方 DSH 另提供原文读取、文件查找和目标管理。使用哪几个、按什么顺序、何时继续调查由模型结合作者意图决定。讨论可以完全不调用工具。引擎保护版本、权限和正史审批。
+
+反向拆解原作、组合查询和回溯修订见[作品解析](reconstruction.md)。长篇连续写作、终局锚点、逐字引文检查与恢复见[长任务与验收](long-tasks.md)。书库版本、工作分支与跨机协作见[私有 Git](world-git.md)。
 
 新故事和续写优先参照[剧本、编排与作品](script.md)。设计剧情、编排故事和写剧本默认用 `beat.put` 记录作者视角的世界历史，`advance` 推演到指定时刻，按草稿回执复核后送审。作者要求作品或开启手稿自动跟随时，再做场次编排和 `work.write`。要求影视剧本或分镜时按[影视交付](film.md)给出正式稿，首步声明 `work.delivery`。
 
-明确要求写完整现场时，读取 `world_read({capabilities:["script"]})` 中的 `historyExample`，使用 `history` 与 `history.delivery`。精读用 `world_read({script:true,beat,step})`，局部修订用 `beat.step`。盘点旧稿用 `script:true` 配 `coverage` 或 `event`。选材和原句证据分别用 `work.plan.picks` 与 `work.write.uses`。[取信示例](history.md)给出从空书开始的参数、错位修复与复核方式。
+新场可从 `world_read({capabilities:["beat.put"]})` 的 `inputs[0].short` 开始。完整示例见 `world_read({capabilities:["script"]})` 的 `historyExample`。精读用 `world_read({script:true,beat,step})`，局部修订用 `beat.patch` 或 `beat.step`。盘点旧稿用 `script:true` 配 `coverage` 或 `event`。选材和原句证据分别用 `work.plan.picks` 与 `work.write.uses`。[新场简写和取信示例](history.md)给出从空书开始的参数、错位修复与复核方式。
 
 | 入口 | 常见参数 | 返回 |
 | --- | --- | --- |
-| `world_read` | 空参数、`line`、`base`、`focus`、`sketch`、`manuscript`、`shot`、`scene`、`script`、`thread`、`threads`、`selected`、`actor`、`passage`、`refs`、`related`、`unlinked`、`removal`、`removals`、`since`、`draft`、`preflight` 或 `capabilities` | 当前场景与最近五个任务、作品简报、线索、选段、角色投影、对象、当前联系、独立档案、删除影响、版本增量、审核状态或能力说明 |
-| `world_query` | `query`、`type`、`state`、`from`、`to`、`depth`、`at`、`draft` | 每页最多 20 条，过大的 `limit` 按 20 返回。用 `offset=nextOffset` 继续 |
-| `world_simulate` | `until`、可选 `assumptions` 与 `draft` | 下一次变化，或将假设与原方案推演至同一时刻并比较 |
-| `world_edit` | `changes`，可选 `base`、`draft`，首次可带 `objective`、`checks`，新会话起稿可带 `title` | 草稿引用、验收证据及变化摘要 |
+| `world_read` | 空参数、`line`、`base`、`focus`、`sketch`、`manuscript`、`shot`、`scene`、`script`、`thread`、`threads`、`selected`、`actor`、`passage`、`refs`、`related`、`unlinked`、`removal`、`removals`、`since`、`draft`、`preflight`、`revision`、`resume`、`tasks`、`task`、`check` 或 `capabilities` | 当前场景与最近五个任务、作品简报、线索、选段、角色投影、对象、当前联系、独立档案、删除影响、版本增量、审核状态或能力说明 |
+| `world_query` | `query`、`type`、`types`、`refs`、`state`、`from`、`to`、`depth`、`at`、`draft`、`revision`、`since`、`fields`、`include`、`where`、`sort`、`order`、`actor` 或 `batch` | 每页最多 20 条，过大的 `limit` 按 20 返回。用 `offset=nextOffset` 继续 |
+| `world_simulate` | `until`、`draft`、`rewind`、`assumptions` 或 `paths` | 下一次变化，或将假设与原方案推演至同一时刻并比较 |
+| `world_edit` | `changes`，可选 `base`、`draft`、`checkpoint`，首次可带 `objective`、`checks`、`key`，新会话起稿可带 `title`。另起一稿可用 `fromDraft` 代替 `draft`，旧稿可选 `rebase`，撤销某版用 `revert` | 草稿引用、验收证据及变化摘要 |
 | `world_submit` | `draft`，需复核时加 `preflight` 和要求的 `offstage`、`relations`、`effects` | 待审回执或阻塞原因。只有作者能采纳 |
+
+## 按需查看工具
+
+首轮只展示常用参数。完整字段仍在各工具的顶层，原有调用和回执中的 `nextRead` 可以直接执行。按工具名查询完整定义，按操作或检查名获取相应示例，允许同次查询。
+
+```js
+world_read({capabilities:["world_read","world_query"]}) // 版本、投影、关系与检索
+world_read({capabilities:["world_edit","entity.put","coverage"]}) // 分稿、检查点、建档与验收
+```
+
+工具条目的 `parameters.properties` 包含嵌套参数和字段说明。只想检索时先用 `world_query`。需要已知对象的原档、人物所知、当前关系或剧本时用 `world_read`。传错参数名会返回 `unknown_parameter` 和查询定义的 `read`，操作不会执行。
+
+拆解长篇时，可在 `source.quotes` 中一次锁定版本。该条件已明确覆盖的陈述和来源，后续只需重复位置、原句和来源。详见[原著与引文版本](long-tasks.md)。
+
+按操作名读到的 `required` 是完整形式始终必填的字段。互斥或有条件的选择见同条说明，例如 `beat.step` 还要选 `changes`、`replace` 或 `remove` 之一。使用新场简写时看 `short.required` 和 `short.guide`。只查局部操作会省去整组创作流程。需要完整取信示例或媒介总表时查 `script`。
+
+例如把 `coverage` 的清单误写成空数组时，末行给出 `path:"checks.0.refs"` 和 `read:{capabilities:["coverage"]}`，可直接调用 `world_read` 查对应格式。新场简写混用动作与对白时，错误位置也会区分 `changes`、`assumptions` 和 `paths.1.changes`。
+
+## 从回执决定下一步
+
+- 先看 `world_read()` 的 `mandate` 和 `drafts`。长任务用 `world_read({resume:true})` 查 `goalState`、`selection` 与 `acceptance`。出现 `readOnly`、`paused`、`selection:"required"` 时先核对，不自动改稿。检查点只记录计划和进度，不能替代作者授权。详见[恢复与交付](long-tasks.md)。
+- `world_read({capabilities:[]})` 也列尚未激活领域的检查名。按操作或检查名精读，例如 `world_read({capabilities:["claim.put","coverage"]})`。每个领域的 `inputs` 列操作、必填和可选字段及示例，`checkInputs` 和 `checkExamples` 给出验收条件。按领域名读取用于了解全貌。用 `capabilities:["remove"]` 查通用删除。例子只说明格式，执行还要满足引用、时间和当前稿件的约束。读取 `source.quotes` 时按作者登记的 `resources` 固定版本，并填入实际原句与位置。
+- `acceptsItem:true` 的操作可把记录字段直接与 `op` 并列，或保留旧的 `{op,item:{…}}`，不要混用。草稿、`assumptions`、各条 `paths[].changes` 都能使用这两种写法。例如 `{op:"event.put",id:"ring",at:2}`。指定已有编号的整条写入仍会替换原记录，局部修改优先用对应的 `patch`。
+- 组合不兼容的读法会给出 `incompatible_read` 与拆分后的 `read`。批量查询失败按 `invalid_query` 的 `index`、`path` 定位子查询，再参考 `example` 修正。写入校验失败时，错误末行的 JSON 记录原始字段路径、`saved`、`retry` 及建议读取。收到 `check_latest` 先读回最新步，避免重复创建。
+- `validated` 只报告程序能判断的部分。`acceptance.coverage` 说明是否有登记条件，`pendingReview` 记录仍需复核的陈述数，`open` 来自进度笔记。查验条件用结果中的 `read` 与 `nextRead`。提交前还要核对作者目标、剩余分歧、必要的剧情复核和 `acceptance.submission`。送审后只报告待审状态，采纳结果以作者操作为准。
 
 ## 对话倾向与指令优先级
 
-「世界创作」输入框的[创作倾向](../overview/native.md#对话中的创作倾向)按会话保存，绑定世界前也可设置。只允许 `general`、`setting`、`story`、`auto` 四个值。宿主给创作 Agent 注入对应的短提示。倾向不写入作品、版本或角色记忆，不更换工具集，也不启动后台循环。作者本轮的明确要求优先，包括只讨论、修改设定、控制篇幅、暂不送审等。
+「世界创作」输入框的[创作倾向](../overview/native.md#对话中的创作倾向)按会话保存，绑定世界前也可设置。只允许 `general`、`setting`、`story`、`auto`、`analysis` 五个值。宿主给创作 Agent 注入对应的短提示。倾向不写入作品、版本或角色记忆，不更换工具集，也不启动后台循环。作者本轮的明确要求优先，包括只讨论、修改设定、控制篇幅、暂不送审等。
 
 模式提示只使用会话偏好、世界线及选择状态。创作、送审与审核过程中变化的版本、时刻、任务和作者意见由 `world_read()`、`world_read({draft})` 和操作回执提供。先核对工具返回的 `line`、`base` 和 `drafts`，避免沿用上轮基线。
 
@@ -28,11 +55,44 @@
 
 首稿以 `base: 0` 起步，通过校验和所需复核后调用 `world_submit` 送审。作者在对话卡片或侧栏采纳、退回或退回并修订。首次采纳前，书库里没有已发布版本，首稿与退回意见可从原会话找回。首次采纳建立 v1，此后可在其他会话绑定该作品。
 
+### 从查询结果改标题
+
+已知编号可直接修改。纠正两条误录的关系名时，把两项放在同一批。用最新的 `line`、`base`，修订已有草稿时再带上 `draft`。
+
+```js
+world_edit({line, base, changes:[
+  {op:"relation.patch", id:"r1", changes:{title:"引航"}},
+  {op:"relation.patch", id:"r2", changes:{title:"代管"}}
+]})
+```
+
+关系 `relation:r1` 的编号是 `r1`。操作内的 `title`、`changes.title` 和 `changes.label` 等价，只填一种即可。引擎仍只存 `label`。修改保留两端、事件依据、显式隶属和解除标记。剧情中新发生的关系变化仍用新编号与事件登记。顶层 `world_edit.title` 仅供新会话首创故事使用。
+
+旧关系若从人物或下级势力指向势力且未标 `membership`，图谱会按“成员”“隶属”等名称判断归属。改名前留意 `edit.note`，有明确依据时在同一项的 `changes` 中写明 `membership:true` 或 `false`。`relation.put`、`relation.patch` 和 `relation.batch` 的回执在 `changes.relations` 中列出本步仍存在的前 20 个去重引用，`changes.totalRelations` 给出总数。
+
+需要核对编号、版本或字段时，在作者查询中加 `include:["edit"]`。不加时，结果不附修改提示。批量查询时放在相应的 `batch` 项内。
+
+```js
+world_query({type:"relation", query:"临时", include:["edit"]})
+world_read({refs:["relation:r1","character:lin"], include:["edit"]})
+```
+
+查看 `results[].edit`。例如关系的 `target` 是 `{op:"relation.patch",id:"r1"}`，`fields.title` 是 `"changes.label"`。复制 `target` 并补要改的字段。需要完整格式时，用 `world_read({capabilities:["relation.patch"]})` 查示例和 `inputs[].aliases`。保存后用回执中的新 `draft` 读回。
+
+| `edit.mode` | 怎么用 |
+| --- | --- |
+| `patch` | 局部改动。实体改 `name` 或 `title`，编号不变。已有行动片段用 `event.patch` 加 `event` 和 `title`。剧本节点用 `beat.patch` 和 `changes.title`，保留目标中的 `version`。作品用 `work.profile` 加 `work` 和 `title` |
+| `replace` | 按操作要求核对完整定义后写入。段落标题是所在章节，`passage.write` 还需全文。素材按 `mediaId` 和 `revision` 指定版本。省略的字段、截断的摘要和推演报告都不能代替原始定义 |
+| `derived` | 没有可直接修改的目标。按 `note` 查原行动、消息、规则或档案。推演结果和占位节点不会自动转成新记录 |
+| `readOnly` | 历史时刻、版本对比、显式 `revision`、旧步骤、待审稿或受限委托等只供核对。恢复编辑前重新核对当前稿和授权 |
+
+提示只附在本页直接命中的对象上。人物和读者投影不开放此功能。即使有 `target`，仍需通过写入权限、版本与验收检查。陈述的标题是前 80 个字符的节选，修改须核对全文后用 `claim.patch` 的 `changes.text`。写入和试演都会拒绝互相冲突的别名值，并指出原输入中的字段位置。
+
 ### 实体档案
 
 先用 `world_query` 查类型、名称或别名，拿到完整引用。用 `world_read({"refs":["character:lin"]})` 查原档。若命中的是事件或消息派生的人物，沿用其编号补建。改名保留 `id`，同名的不同实体各用不同编号。
 
-每份档案都要有 `kind`、`id`、`name` 和 `profile`。别名放在 `aliases` 数组，一句话介绍写在 `summary`。按下表把两个基础值都写成非空文本。未知用「待定」，确实不适用用「不适用」。性别可以自由填写，不依姓名推断。
+新增档案最少给 `kind`、`name`，省略 `id` 时采用名称，重名需另给编号，缺失的基础字段补为「待定」。别名放在 `aliases` 数组，一句话介绍写在 `summary`。有依据时按下表补全两个基础值。未知用「待定」，确实不适用用「不适用」。性别可以自由填写，不依姓名推断。
 
 | 类型 | 基础字段 | 可选示例 |
 | --- | --- | --- |
@@ -78,7 +138,17 @@
 
 写剧情、改设定和试演时，可从 `world_read()` 的 `connections` 查看最多四个近期对象的各类邻居数和至多两个样例。尚无场景时优先取最近登记的初始关系。查名称、别名和历史路径用 `world_query`。
 
-直接读档案 `world_read({refs})` 或读段落 `world_read({passage})` 时，也会在 640 字符的预算内给出 `connections`，优先列数量，每个对象最多一个样例。段落按场景发生时刻取行动者的联系。指定档案字段、后续分页、工作台选段、读者和角色投影不附带这份摘要。`results[].edges` 仍为可能包含旧记录的图索引。需要清单时用 `related` 一次查 1–8 个对象。以下例子假定人物、物品、地点与规则都已建档。
+作者可一次读取档案、当前关系和关联事件。
+
+```js
+world_read({refs:["character:lin"], include:["related","event"], at:2})
+```
+
+- `results` 给出原档。`include` 中的 `related` 等同于把同一组实体引用传给 `related`。两组不同时直接传 `refs` 和 `related`。当前生效关系在顶层 `relations`，受 `kind`、`labels`、`limit` 等关系筛选约束。两部分共用 `at`、版本和 `fields`。`offset` 翻关系页。长档案按各自的 `nextOffset` 单独传 `refs` 和 `offset` 续读。
+- `include` 还可以给图节点类型，如 `event`、`claim`。每条原档的 `neighbors` 按时刻倒序列出一跳可达的前四条记录，可含历史关联。按 `nextQuery` 调用 `world_query` 续查，保留相同世界线、版本或草稿。作者可用 `revision` 回看已采纳版本，或用 `draft` 查草稿。组合读取不开放给角色或读者投影。
+- 同时查档案和关系时，`fields:["身份"]` 和 `fields:["profile.身份"]` 都能查双方的身份。档案 `data` 沿用传入的键名，关系对象仍在 `profile` 下按字段原名返回。不兼容的请求会尝试给出保留视角、时刻和版本的 `read`，无法保留时建议先核对参数说明。
+
+直接读档案 `world_read({refs})` 或读段落 `world_read({passage})` 时，也会在 640 字符的预算内给出 `connections`，优先列数量，每个对象最多一个样例。段落按场景发生时刻取行动者的联系。指定档案字段、已含关系清单、后续分页、工作台选段、读者和角色投影不附带这份摘要。`results[].edges` 仍为可能包含旧记录的图索引。需要清单时用 `related` 一次查 1–8 个对象。以下例子假定人物、物品、地点与规则都已建档。
 
 ```js
 // 同场人物和地点各自有哪些已确认联系
@@ -111,7 +181,7 @@ world_simulate({draft,until:8,assumptions,related:["character:lin"],kind:"object
 
 ### 正式关系
 
-每条变更都需要 `op`。`entity.put` 和 `relation.put` 可把字段直接放在 `op` 同级，也可以沿用下面的 `item` 写法。已有档案的局部修改用 `entity.patch` 加 `ref` 和改动字段。关系两端填写已登记的完整引用。
+每条变更都需要 `op`。`entity.put` 和 `relation.put` 可把字段直接放在 `op` 同级，也可以沿用下面的 `item` 写法。已有档案的局部修改用 `entity.patch` 加 `ref` 和改动字段。关系两端填写已登记的完整引用。新增关系可省略 `id`，后续使用回执里的编号。`relation.patch` 局部修改端点或字段，`entity.merge` 将重名档案并入指定对象，未处理的历史引用会阻止保存。
 
 ```json
 [
@@ -166,7 +236,7 @@ world_simulate({draft,until:8,assumptions,related:["character:lin"],kind:"object
 | 需要纠正 | 操作 |
 | --- | --- |
 | 一条正式关系 | `{"op":"remove","type":"relation","id":"r1"}`。仅删指定记录，可能恢复此前状态。剧情中解除用新记录和 `ended:true`。未生效的作者记录可查 `type:"relation",state:"inactive"` |
-| 场景角色、简写关系或故事线 | `event.patch(event,actor?,relation?,track?)`。用 `null` 清除可省略的行动者或关系。保留正文。其他修改先读 `action:事件ID`，再用 `event.put` 整条替换 |
+| 场景角色、标题、简写关系或故事线 | `event.patch(event,at?,changes?,actor?,relation?,title?,track?)`。用 `null` 清除可省略的行动者或关系。只改已有片段标题用 `title`，不同时传整段 `changes.fragment`。调整时刻用 `at`，按字段修订用 `changes`，整条替换用 `event.put`，多条平移用 `history.shift` |
 | 误挂主场景 | `thread.detach(event,origin)`，保留当前时刻、场外事件和因果依赖 |
 | 一条消息 | `message.remove(event,index,to,via,onFailure?)`，按原行动的消息数组从 0 编号，多条从后往前删。若消息已有回应，先修正回应依据 |
 | 任职或初始位置 | `member.remove(faction,actor)` 保留其他成员。只剩一人时用 `faction.put` 更正或 `remove` 的 `faction` 删除成员表。势力档案用 `entity` 和 `faction:ID`。初始位置用 `remove` 的 `position` 和人物 ID，先处理行程 |
@@ -295,14 +365,14 @@ world_simulate({draft,until:8,assumptions,related:["character:lin"],kind:"object
 
 ## 送审前复核剧情
 
-在启用剧本领域的 DSH 创作会话中，新任务推进世界时刻或在同一时刻新增已裁决的剧本事件后，只有已校验通过的最新草稿才提示读取 `preflight`。已请求送审却漏填复核项时，按 `reviewError` 修正。纯设定、只编排已发生的现场、改旧段落和预排尚未发生的行动通常不触发。独立写稿会话沿用原来的材料授权。
+在启用剧本领域的 DSH 创作会话中，新任务推进世界时刻或在同一时刻新增已裁决的剧本事件后，已校验通过的最新草稿会在回执中给出 `preflight.ticket` 和待复核项。已请求送审却漏填复核项时，按 `reviewError` 修正。纯设定、只编排已发生的现场、改旧段落和预排尚未发生的行动通常不触发。独立写稿会话沿用原来的材料授权。
 
 工具输入不完整时，先按 `changes[i]` 修正同一批操作，失败不会保存其中一部分。登记线名称只有在能唯一确定时才会转成 ID。精读剧本可传 `limit`，按 `nextOffset` 翻页。只知道作品编号时，`world_read({draft,scene:{work}})` 可以返回单元目录。
 
 1. 先读 `validation`，沿用 `draft` 修订。遇到 `historyIssue` 先按顶层 `next` 处理。自动推进的场外线也需要完整现场。把简记补成现场时保留同一节点 ID 和原 `sources`，避免重复生成事件。环境、声音中夹入表演会定位到节点和步骤。若 `validation.follow` 中还有 `remaining` 或 `reviews`，按[手稿跟随](script.md#手稿自动跟随)在本稿继续。`validated` 表示内容校验通过。
-2. 有 `preflight` 时，单独调用 `world_read({draft,preflight:true})`。只有最新且通过内容校验的步骤会返回 `preflightReport.preflight`。普通读稿仅列计数，人物、读者和作品简报不可混读复核材料。
-3. 对照 `details` 中的事件、场外人物、目标、消息和可回收伏笔。通过 `world_read({draft,actor})` 核对知情和行动机会。对未动的线可查 `world_read({draft,threads:true})`。有遗漏就用 `world_edit` 续改，重新读取最新步骤复核。
-4. `world_submit` 回传最新 `draft`、`preflight` 码和 `preflightReport.required` 指定的各项理由。缺码、旧码、缺项、空泛占位或重复理由会返回 `blocked` 和 `reviewError`，不会产生提案。每项应有独立的场内依据，去掉标点至少 6 个字符，全文至多 500 字。理由保存在审阅记录中。
+2. 有 `preflight` 时，已有足够依据可直接用 `preflight.ticket`。如需核对详情，单独调用 `world_read({draft,preflight:true})`。只有最新且通过内容校验的步骤会返回 `preflightReport.preflight`。人物、读者和作品简报不可混读复核材料。
+3. 对照回执或 `details` 中的事件、场外人物、目标、消息和可回收伏笔。通过 `world_read({draft,actor})` 核对知情和行动机会。对未动的线可查 `world_read({draft,threads:true})`。有遗漏就用 `world_edit` 续改，重新读取最新步骤复核。
+4. `world_submit` 回传最新 `draft`、`preflight` 码和 `preflight.required` 或 `preflightReport.required` 指定的各项理由。缺码、旧码、缺项、空泛占位或重复理由会返回 `blocked` 和 `reviewError`，不会产生提案。每项应有独立的场内依据，去掉标点至少 6 个字符，全文至多 500 字。理由保存在审阅记录中。
 
 | 字段 | 复核范围 | 怎样处理 |
 | --- | --- | --- |
@@ -410,7 +480,7 @@ world_simulate({draft,until:8,assumptions,related:["character:lin"],kind:"object
 
 ## 存储与限制
 
-SQLite 的 creative_tasks 逐步保存任务目标、条件、操作、完整候选快照和关联提案。review_notes 保存作者意见。Agent 只需传局部数据。当前搜索按请求构建内存图并匹配字符串，长篇索引、语义排序、快照压缩、事件主动唤醒和自动合并分支仍有待实现。旧数据无 ID 的伏笔和素材使用版本内序号，不能把序号当作跨版本稳定引用。素材带版本号，例如 asset:seal@2。
+SQLite 的 creative_tasks 逐步保存任务目标、条件、操作、完整候选快照和关联提案。review_notes 保存作者意见。Agent 只需传局部数据。大稿在同一本书内共享压缩块，回读时按内容摘要核对。搜索按请求构建内存图，以字段、引用和文本匹配，历史断言复用重放证据索引。正式版本可选择存入 Git 并审阅三方合并。语义排序和跨设备自动同步仍未实现。旧数据无 ID 的伏笔和素材使用版本内序号，不能把序号当作跨版本稳定引用。素材带版本号，例如 asset:seal@2。
 
 ## 验收
 

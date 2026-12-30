@@ -10,14 +10,28 @@ import { perception } from './characters.js'
 export async function requestRevision({ task, step, head, status, request }, ask, action) {
   const latest = await action({ op: 'task', task, step })
   if (!latest) return
+  if (latest.acceptance?.readOnly) throw Error(latest.acceptance.guidance)
   if (
     latest.latestStep ||
+    latest.readOnly ||
+    latest.paused ||
     latest.status !== status ||
     latest.head !== head ||
     (request && latest.request !== request) ||
-    !['rejected', 'blocked', 'validated'].includes(status)
+    !['rejected', 'blocked', 'validated', 'stale'].includes(status)
   )
     throw Error('草稿已变化，请刷新后再继续。')
+  if (status === 'stale') {
+    await ask(
+      reference(
+        '迁移过期草稿',
+        latest.objective + ' · 第 ' + step + ' 步',
+        { draft: task + '@' + step, previous: latest.base, head },
+        '先用 world_read({draft}) 核对旧稿和验收条件，再用 world_read({since:previous}) 查看正史变化。若基线或稿件再次变化，先告知作者。按本轮授权用 world_edit({draft,base:head,rebase:true,changes:[]}) 迁移为新稿。冲突时先说明影响，待作者选择。保留原稿，不送审。'
+      )
+    )
+    return true
+  }
   await ask(
     reference(
       '修订草稿',
@@ -26,7 +40,7 @@ export async function requestRevision({ task, step, head, status, request }, ask
       (latest.validation?.journey
         ? '沿用本稿的 validation.journey，从未完成的目标继续，保留已完成的场和人物视角。'
         : '') +
-        '先用 world_read({line,base,draft}) 核对原稿和作者意见。按本轮要求用 world_edit({draft,changes}) 直接修订这份草稿，保留无关内容，回执有 preflight 则先用 world_read({draft,preflight:true}) 复核，再用最新 draft 和复核结果一次 world_submit 重新送审。仅讨论时不改稿，版本已变时先告知作者。'
+        '先用 world_read({line,base,draft}) 核对原稿和作者意见。按本轮要求用 world_edit({draft,changes}) 直接修订这份草稿，保留无关内容，只在作者允许送审时继续。有 preflight 则先用 world_read({draft,preflight:true}) 复核，再用最新 draft 和复核结果一次 world_submit 重新送审。仅讨论时不改稿，版本已变时先告知作者。'
     )
   )
   return true
@@ -199,6 +213,7 @@ export function DraftActions({ report, ask, action, inspect, fail }) {
   const [busy, setBusy] = useState(false)
   const [selected, choose] = useState([])
   const { task, step, status, writing } = report
+  const writable = !report.readOnly && !report.paused && !report.latestStep
   const follow = report.validation.follow
   const [check, setCheck] = useState(null)
   const [notes, setNotes] = useState({})
@@ -347,7 +362,7 @@ export function DraftActions({ report, ask, action, inspect, fail }) {
           ) && <p>写稿前请核对本场能感知的问答、动作回应和转场线索。</p>}
         </details>
       )}
-      {report.preflight && status === 'validated' && !report.latestStep && (
+      {writable && report.preflight && status === 'validated' && (
         <Preflight check={check ?? report.preflight} {...{ ticket, notes, setNotes, busy }} />
       )}
       <ReviewRecord notes={report.review} />
@@ -355,7 +370,7 @@ export function DraftActions({ report, ask, action, inspect, fail }) {
       {report.validation.production?.map(({ work, unit, beat, reason }, i) => (
         <p key={i}>{[work, unit, beat, reason].filter(Boolean).join(' · ')}</p>
       ))}
-      {report.suggestions && (
+      {writable && report.suggestions && (
         <div className="dwProof dwSuggestedQuotes">
           <strong>{report.suggestions.title} · 写稿者建议的引文</strong>
           <p>核对感知和成稿原句。确认后只把勾选项记入下一步草稿。直接修订或送审将略过这些建议。</p>
@@ -394,7 +409,7 @@ export function DraftActions({ report, ask, action, inspect, fail }) {
           </button>
         </div>
       )}
-      {report.confirmation && (
+      {writable && report.confirmation && (
         <div className="dwProof">
           <strong>复核后保留原稿</strong>
           <p>历史有调整，以下场次的结果、可见材料和原文一致。确认后将另存一步，供你再审。</p>
@@ -440,19 +455,22 @@ export function DraftActions({ report, ask, action, inspect, fail }) {
             查看送审版本
           </button>
         )}
-        {!report.latestStep && status === 'validated' && (
+        {writable && status === 'validated' && (
           <button className="primary" disabled={busy} onClick={() => resume(true)}>
             {report.preflight && !ticket ? '复核剧情' : '送审此稿'}
           </button>
         )}
-        {ask && !report.latestStep && ['rejected', 'blocked', 'validated'].includes(status) && (
-          <button disabled={busy} onClick={() => resume(false)}>
-            {busy ? '正在引用…' : '引用到对话修订'}
-          </button>
-        )}
+        {ask &&
+          writable &&
+          !report.acceptance?.readOnly &&
+          ['rejected', 'blocked', 'validated', 'stale'].includes(status) && (
+            <button disabled={busy} onClick={() => resume(false)}>
+              {busy ? '正在引用…' : status === 'stale' ? '引用到对话迁移' : '引用到对话修订'}
+            </button>
+          )}
       </div>
-      {status === 'stale' && (
-        <small>正史已更新，这一稿仅供查阅。可在聊天中让 Agent 对照新版本另起草稿。</small>
+      {status === 'stale' && writable && !report.acceptance?.readOnly && (
+        <small>正史已更新。可让 Agent 对照新版迁移这份草稿，原稿和验收条件都会保留。</small>
       )}
     </>
   )

@@ -25,7 +25,7 @@ npm run release:pack
 
 ## 验证并发布
 
-1. 在安装了 Chrome 的开发机上运行 `npm run setup:dsh` 和 `npm run build`。将环境变量 `DSH_TEST_PLUGIN` 设置为 `file:` 加安装包绝对路径。运行下方两项测试。测试创建临时 DSH 配置、独立书库和本地模拟模型，结束时尝试卸载插件。可用 `DSH_CLI` 指向其他官方版本的 `lib/bin.js`，依次核对各宿主。
+1. 在安装了 Chrome 的开发机上运行 `npm run setup:dsh` 和 `npm run build`。将环境变量 `DSH_TEST_PLUGIN` 设置为 `file:` 加安装包绝对路径。运行下方的安装测试。测试创建临时 DSH 配置、独立书库和本地模拟模型，结束时尝试卸载插件。可用 `DSH_CLI` 指向其他官方版本的 `lib/bin.js`，依次核对各宿主。
 2. 复核通过后执行打包脚本输出的 `git tag @czh869452912/dsh-world-engine@<版本> <Runtime>`，仅推送这个运行包标签。运行 `npm run release:index`。脚本从标签读取元数据并调用官方解析器校验。将 `DSH_TEST_PLUGIN` 改为输出的 `git+https` 安装地址，再测试一次。
 3. 提交 `market/index.json`，运行 `npm run verify` 并推送。检查公开索引与图标能通过 HTTPS 直接返回 200。用独立 DSH 配置在「发现」页添加索引，核对安装对话框的版本和提交，安装后选「立即启用」，在新会话中打开「世界创作」并创建样例。
 4. 在最终源码提交上再次运行 `npm run release:pack`，对比两次 `.tgz` 摘要和运行包文件树。源码标签 `v<版本>` 应指向通过 CI 的提交。在 GitHub Release 中上传这次生成的四个附件。Alpha 标为预发布，附上升级前备份提醒和已知限制。最后用公开下载链接再次测试安装。
@@ -34,6 +34,9 @@ npm run release:pack
 ```sh
 node scripts/check-native.mjs --network
 node scripts/check-native.mjs --first-story
+node scripts/check-sync.mjs
 ```
+
+在核对过的每个 Web 宿主上串行运行前两项，再用第三项检查独立书库之间的完整工程订阅和分支接续。另按[Go 验证步骤](../overview/dsh-go.md#开发验证)配置 `DSH_GO_ROOT`，保持同一 `DSH_TEST_PLUGIN`，运行 `node scripts/check-go.mjs`。检查取消预览、接续待审稿和未编辑时的重复推送。同步脚本使用临时裸仓库和测试书库。
 
 测试后清除 `DSH_TEST_PLUGIN` 再运行本地源码回归。该变量会改变安装来源，请只设置为核对过的本项目制品。

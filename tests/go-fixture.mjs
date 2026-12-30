@@ -78,6 +78,11 @@ export function bindInputs(view, data) {
 
 export function findAction(view, label, fields = {}) {
   const all = controls(view)
+  for (const node of all) {
+    if (node.type !== 'segmented' && node.type !== 'chips') continue
+    const option = node.options.find((item) => item.label === label)
+    if (option) return { action: node.onChange.id, value: { bind: node.bind, value: option.value } }
+  }
   const target = all.find(
     (n) => ((n.label === label || n.title === label) && n.action) || n.submitLabel === label
   )
@@ -101,7 +106,7 @@ export function findAction(view, label, fields = {}) {
   return { action: id, value: target.submit ? { ...args, values } : args }
 }
 
-export function fixture(t, features = [], overrides = {}, folder) {
+export function fixture(t, features = [], overrides = {}, folder, components = []) {
   const db = new Library(':memory:')
   const allowed = new Set(['a', 'b', 'c'])
   const handlers = new Map()
@@ -130,10 +135,11 @@ export function fixture(t, features = [], overrides = {}, folder) {
   const session = (sessionId = 'a') => {
     const scope = { sessionId }
     const view = (id = 'world') => {
-      const tree = handlers.get(id).view(scope, { features })
+      const tree = handlers.get(id).view(scope, { features, components })
       const raw = JSON.stringify(tree)
       let data
-      if (id === 'world') handlers.get(id).data(scope, (current) => (data = current))()
+      const panel = id === 'world' || id === 'world-detail'
+      if (panel) handlers.get(id).data(scope, (current) => (data = current))()
       if (sdk) {
         const { issues } = sdk.checkView(tree, { budget: 'panel', data: data ?? {} })
         assert.deepEqual(
@@ -142,7 +148,7 @@ export function fixture(t, features = [], overrides = {}, folder) {
           tree.title
         )
       }
-      assert.ok(Buffer.byteLength(raw) < (id === 'world' ? 32768 : 12288))
+      assert.ok(Buffer.byteLength(raw) < (panel ? 32768 : 12288))
       assert.doesNotMatch(raw, /当前内容已变化/)
       return bindInputs(tree, data)
     }

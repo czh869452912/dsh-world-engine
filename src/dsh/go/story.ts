@@ -5,6 +5,7 @@ import { reference } from './reader.js'
 import {
   button,
   buttons,
+  routes,
   caption,
   field,
   form,
@@ -174,7 +175,10 @@ export function storyView(s: Screen, p: Extract<Page, { kind: 'story' }>) {
           .join(' · ')
       ),
       ...(detail ? prose(s, p, detail) : []),
-      buttons(
+      routes(
+        s,
+        'story',
+        '故事线工具',
         !!lane.id && button('故事线档案', s.goto({ kind: 'people', ref: 'thread:' + lane.id })),
         button(p.planned ? '已发生事件' : '将来安排', s.goto({ ...p, offset: 0, planned: !p.planned }))
       ),

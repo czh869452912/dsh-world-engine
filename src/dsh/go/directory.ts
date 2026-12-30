@@ -9,6 +9,8 @@ import {
   list,
   pages,
   row,
+  routes,
+  button,
   type Flow,
   type Page,
   type Screen
@@ -66,7 +68,36 @@ function sections(s: Screen): [string, Destination[]][] {
   ]
 }
 
+// Three columns on a 360 dp phone leave room for four CJK characters.
+// Keep full names and descriptions in the searchable directory.
+const compact: Record<string, string> = {
+  剧本与作品: '剧本作品',
+  档案与关系: '档案关系',
+  故事线与事件: '故事线',
+  伏笔与引文: '伏笔引文',
+  世界线与版本: '世界线',
+  导出与迁移: '导出迁移'
+}
+const shortName = (name: string) => (Object.hasOwn(compact, name) ? compact[name] : name)
+
+// The 320 dp app sheet leaves 232 dp after its two nested insets.
+// Outlined controls can fit at most 11 CJK characters across three buttons.
+const narrow: Record<string, string> = { 剧本与作品: '作品库', 世界概览: '概览', 创作倾向: '倾向' }
+const chipName = (name: string) => (Object.hasOwn(narrow, name) ? narrow[name] : shortName(name))
+
 export function homeSections(s: Screen) {
+  if (s.bindRoutes)
+    return sections(s).map(([title, items], i) =>
+      routes(
+        s,
+        'section' + i,
+        (s.navigation === 'chips' ? '0' + (i + 1) + '   ' : '') +
+          (i === 2 ? title + ' · ' + writingModes[s.mode].title : title),
+        ...items.map(([name, , page]) =>
+          button(s.navigation === 'chips' ? chipName(name) : shortName(name), s.goto(page))
+        )
+      )
+    )
   return sections(s).flatMap(([title, items], i) => [
     panelTitle(title, i + 1),
     list(items.map(([name, , page, icon, trailing]) => row(name, undefined, s.goto(page), icon, trailing)))
@@ -76,6 +107,17 @@ export function homeSections(s: Screen) {
 function destinations(s: Screen): Destination[] {
   const rows = sections(s).flatMap(([, items]) => items)
   rows.push(
+    ['同步工程', '私有 Git 仓库、订阅链接与完整工程推送', { kind: 'sync', step: 'project' }, 'book'],
+    ...(s.base
+      ? [
+          [
+            '工作分支',
+            '保存 Git 版本、推送分支、获取更新与合并',
+            { kind: 'sync', step: 'branch' },
+            'fork'
+          ] as Destination
+        ]
+      : []),
     ['继续创作', '准备续写、完善设定和梳理暗线的要求', { kind: 'compose' }],
     ['阅读作品', '手稿、世界剧本与改编作品', { kind: 'reader' }],
     ['送审记录', '查看历史稿件和反馈意见', { kind: 'journal', step: 'entries' }],
@@ -149,9 +191,9 @@ function destinations(s: Screen): Destination[] {
 export function directoryView(s: Screen, p: Extract<Page, DirectoryPage>) {
   const term = (p.query ?? '').toLowerCase()
   const rank = ([name, hint]: Destination) =>
-    !term || name.toLowerCase() === term
+    !term || name.toLowerCase() === term || shortName(name) === term || chipName(name) === term
       ? 0
-      : name.toLowerCase().includes(term)
+      : name.toLowerCase().includes(term) || shortName(name).includes(term) || chipName(name).includes(term)
         ? 1
         : hint.toLowerCase().includes(term)
           ? 2

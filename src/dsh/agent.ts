@@ -1,3 +1,4 @@
+import { authorRows } from '../application/recovery.js'
 import { authorContext } from '../services/context.js'
 import type { Context } from '@deepseek-ai/cordis'
 import { defineTool } from '@deepseek-ai/dsh-tools'
@@ -77,7 +78,13 @@ export function registerAgent(
           h = current(book)
         return JSON.stringify({
           context: authorContext(db, h, exec.agent?.session.id),
-          tasks: db.tasks(book).map((t) => ({
+          tasks: authorRows(
+            db,
+            book,
+            exec.agent?.session.id ?? '',
+            h.base + 1,
+            db.tasks(book, undefined, exec.agent?.session.id)
+          ).map((t) => ({
             ...t,
             status:
               t.status === 'accepted'
@@ -181,7 +188,7 @@ export function registerAgent(
       output,
       async execute(args, exec) {
         const book = resolve(exec),
-          report = editTask(db, book, args)
+          report = editTask(db, book, args, false, exec.agent?.session.id)
         if (exec.agent) db.record(book, exec.agent.session.id, exec.name, exec.callId, undefined, args.base)
         return JSON.stringify(report)
       }
@@ -198,7 +205,7 @@ export function registerAgent(
         parameters: { task: required, step: integer },
         output,
         async execute({ task, step }, exec) {
-          return JSON.stringify(review(db, resolve(exec), task, step))
+          return JSON.stringify(review(db, resolve(exec), task, step, false, exec.agent?.session.id))
         }
       })
     )
@@ -211,7 +218,7 @@ export function registerAgent(
       output,
       async execute({ task, step }, exec) {
         const book = resolve(exec),
-          r = submit(db, book, task, step)
+          r = submit(db, book, task, step, undefined, undefined, exec.agent?.session.id)
         if (exec.agent)
           db.record(book, exec.agent.session.id, exec.name, exec.callId, r.request ?? undefined, r.base)
         return JSON.stringify(r)

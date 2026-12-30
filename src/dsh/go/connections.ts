@@ -14,6 +14,9 @@ import { atlasSnapshot, type AtlasPage, type AtlasPin } from './atlas.js'
 import {
   button,
   buttons,
+  routes,
+  disclosure,
+  clip,
   caption,
   field,
   form,
@@ -99,23 +102,27 @@ export function connectionsView(s: Screen, p: Extract<Page, ConnectionsPage>) {
     !!n &&
     (!query ||
       [n.name, n.ref, category(n.ref), ...(n.aliases ?? [])].some((t) => t.toLowerCase().includes(query)))
-  const filter = form(
-    s.action({ op: 'connections', scope, through: view.through }),
-    '筛选关系',
-    field(s.path('query'), '名称、别名、类别或编号', 60, false, '所有对象', p.query),
-    field(s.path('at'), '截至时刻', 7, false, String(view.through), p.at?.toString()),
-    ...(mode === 'home' || mode === 'changes'
-      ? [
-          field(
-            s.path('since'),
-            '对照时刻',
-            7,
-            false,
-            p.pin ? '留空沿用固定对照' : '留空对照原版本',
-            p.since?.toString()
-          )
-        ]
-      : [])
+  const filter = disclosure(
+    s,
+    p.query ? '筛选 · ' + clip(p.query, 12) : '筛选关系与时刻',
+    form(
+      s.action({ op: 'connections', scope, through: view.through }),
+      '筛选关系',
+      field(s.path('query'), '名称、别名、类别或编号', 60, false, '所有对象', p.query),
+      field(s.path('at'), '截至时刻', 7, false, String(view.through), p.at?.toString()),
+      ...(mode === 'home' || mode === 'changes'
+        ? [
+            field(
+              s.path('since'),
+              '对照时刻',
+              7,
+              false,
+              p.pin ? '留空沿用固定对照' : '留空对照原版本',
+              p.since?.toString()
+            )
+          ]
+        : [])
+    )
   )
   const baseline = p.origin && 'source' in p.origin ? base : base - 1
   let before: LinkFrame | undefined
@@ -216,7 +223,10 @@ export function connectionsView(s: Screen, p: Extract<Page, ConnectionsPage>) {
           ),
         !p.old &&
           !!(item.event || passage >= 0) &&
-          buttons(
+          routes(
+            s,
+            'origin',
+            '来源',
             !!item.event &&
               button(
                 '来源事件',
@@ -288,7 +298,10 @@ export function connectionsView(s: Screen, p: Extract<Page, ConnectionsPage>) {
       info,
       ...prose(s, p, profile),
       !!person &&
-        buttons(
+        routes(
+          s,
+          'node',
+          '查看对象',
           button('在图谱查看', s.goto({ kind: 'atlas', ref, origin: p.origin, at })),
           !p.origin && at === view.through && button('打开档案', s.goto({ kind: 'people', ref }))
         ),
@@ -317,7 +330,7 @@ export function connectionsView(s: Screen, p: Extract<Page, ConnectionsPage>) {
       s,
       modes[mode],
       info,
-      buttons(link('changes'), link('overview')),
+      routes(s, 'connections', '关系视图', link('changes'), link('overview')),
       list([
         entry('active', active.length, '任职、信任、态度、位置与持有等'),
         entry('ended', ended.length, '查阅历史依据'),
@@ -402,7 +415,7 @@ export function connectionsView(s: Screen, p: Extract<Page, ConnectionsPage>) {
     modes[mode],
     info,
     matrix && caption('◆ 任职或隶属　● 其他往来　点人物核对依据'),
-    matrix && buttons(link('matrix'), link('shared'), link('multiple')),
+    matrix && routes(s, 'matrix', '势力视图', link('matrix'), link('shared'), link('multiple')),
     ...pages(
       s,
       p,

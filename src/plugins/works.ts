@@ -1,15 +1,5 @@
 import { z } from 'zod'
-import {
-  arrangement,
-  blocks,
-  id,
-  slate,
-  style,
-  unit,
-  uses,
-  type Project,
-  type Work
-} from '../project/model.js'
+import { arrangement, blocks, id, slate, style, unit, type Project, type Work } from '../project/model.js'
 import { continuationTitle } from '../project/chapters.js'
 import { bindingIndex } from '../project/bindings.js'
 import { keepDraft } from '../project/publication.js'
@@ -17,7 +7,21 @@ import { removalModes, unitRemoval } from '../project/unitRemoval.js'
 import { material, visibleScene } from '../project/material.js'
 import { placeholder } from '../project/delivery.js'
 import { usageEvidence } from '../project/historyReview.js'
-import { mainPageId, matchesPages, pinSelection, unitById, unitSources } from '../project/script.js'
+import {
+  mainPageId,
+  matchesPages,
+  pinSelection,
+  readableBlocks,
+  unitById,
+  unitSources
+} from '../project/script.js'
+import {
+  defaultDirection,
+  pickInputs,
+  resolvePicks,
+  resolveUses,
+  useInputs
+} from '../project/workReferences.js'
 import type { WorkModule } from '../services/outputs.js'
 import { operation, type Registry, type EditContext } from '../services/registry.js'
 import { put, byId } from './shared.js'
@@ -106,6 +110,9 @@ function ensureWork(p: Project, registry: Registry, id: string, module?: string)
 }
 
 const plan = arrangement.extend({
+  picks: pickInputs.optional(),
+  goal: arrangement.shape.goal.default(defaultDirection.goal),
+  stop: arrangement.shape.stop.default(defaultDirection.stop),
   work: id.optional(),
   unit: id,
   before: id.optional()
@@ -120,7 +127,8 @@ export function arrange(p: Project, input: z.infer<typeof plan>, version: string
     throw Error('逐镜计时与关键姿势请编排到分镜作品')
   if (rest.spec?.keyPoses && !rest.spec.fps) throw Error('关键姿势请指定本场帧率 spec.fps')
   const old = work.units.find((u) => u.id === key)
-  const next = unit.parse({ ...rest, id: key, version, result: old?.result })
+  const picks = rest.picks && resolvePicks(p, rest.beats, rest.picks, { work: workId, unit: key })
+  const next = unit.parse({ ...rest, ...(picks && { picks }), id: key, version, result: old?.result })
   if (old && (!before || work.units[work.units.indexOf(old) + 1]?.id === before)) {
     const { selection, version: _, ...previous } = old
     const { version: __, ...proposed } = next
@@ -217,7 +225,7 @@ export const workCommands = {
   ),
   'work.plan': operation(
     plan.extend({ op: z.literal('work.plan') }),
-    'work.plan(work?,unit,beats:[剧情节点ID],pov?,view?,at?,tellingAt?,entry?,picks?:[{beat,step,facet}],show?:string[],reports?:[{source:"event:事件ID",index:0}],requires?:[{unit,beat,step,facet}],goal,stop,direction?,before?,spec?) 现场选人物 pov 或 view:narrator/external/global。全局视角允许全场片段，须由作者指定。按视角选 picks，或选已送达本人的 reports，show 只补正面要求。缺省时刻取最后来源。事后转述另给 tellingAt，不能把证词写成亲历。requires 指本作前场实际披露。影视可选 spec={speech?:"silent"|"dialogue",cues?:[指定动作]，分镜另可填 seconds、fps、keyPoses:true}。',
+    'work.plan(work?,unit,beats:[剧情节点ID],pov?,view?,at?,tellingAt?,entry?,picks?:[{beat,step,facet}],show?:string[],reports?:[{source:"event:事件ID",index:0}],requires?:[{unit,beat,step,facet}],goal?,stop?,direction?,before?,spec?) 可简写 picks:["片段ID"]，本场内重名须补 step 和 beat。省略 goal 和 stop 时用通用可见范围提示。现场选人物 pov 或 view:narrator/external/global。全局视角允许全场片段，须由作者指定。按视角选 picks，或选已送达本人的 reports，show 只补正面要求。缺省时刻取最后来源。事后转述另给 tellingAt，不能把证词写成亲历。requires 指本作前场实际披露。影视可选 spec={speech?:"silent"|"dialogue",cues?:[指定动作]，分镜另可填 seconds、fps、keyPoses:true}。',
     (p, { op, ...item }, version, ctx) => arrange(p, item, version, ctx!)
   ),
   'work.bind': operation(
@@ -263,7 +271,7 @@ export const workCommands = {
         append: z.literal(true).optional(),
         replaceShot: slate.optional(),
         draft: z.literal(true).optional(),
-        uses: uses.optional(),
+        uses: useInputs.optional(),
         output: z.unknown().optional(),
         disclosed: z.array(z.number().int().nonnegative()).max(8).optional()
       })
@@ -282,7 +290,7 @@ export const workCommands = {
             !c.chapter),
         '仅填写 paragraphs 或 output。已有成稿可单独更新 disclosed 或 uses'
       ),
-    'work.write(unit,work?,paragraphs?,chapter?,append?,output?,disclosed?,uses?,replaceShot?,draft?) 小说给完整段落数组。阶段稿可设 draft:true，追加、换镜和单独确认披露均保留原阶段。仅给主手稿本场追加用 append:true。其他媒介按 world_read({scene:{work,unit},draft}) 给 output。单镜传 replaceShot:镜号 和 output:[完整同号镜头]。disclosed 按简报 reports 下标从 0 计。uses:[{pick:0,row:1,quote:"成稿原句",shot?:镜号}] 按 picks 从 0 计，段、行或格从 1 计，分镜另给镜号。只记实际使用，缺省不披露。可单独更新 disclosed 或 uses。',
+    'work.write(unit,work?,paragraphs?,chapter?,append?,output?,disclosed?,uses?,replaceShot?,draft?) 小说给完整段落数组。阶段稿可设 draft:true，追加、换镜和单独确认披露均保留原阶段。仅给主手稿本场追加用 append:true。其他媒介按 world_read({scene:{work,unit},draft}) 给 output。单镜传 replaceShot:镜号 和 output:[完整同号镜头]。disclosed 按简报 reports 下标从 0 计。uses:[{pick:0,row:1,quote:"成稿原句",shot?:镜号}] 按 picks 从 0 计，段、行或格从 1 计，分镜另给镜号。唯一取材可省 pick，原句仅在一行出现可省 row。二者均唯一时用 uses:["成稿原句"]。只记实际使用，缺省不披露。可单独更新 disclosed 或 uses。',
     (p, c, version, ctx) => {
       const { work, unit } = unitById(p, c.work ?? 'main', c.unit)
       const adapter = ctx!.registry.workModule(work.module, work.moduleVersion)
@@ -325,7 +333,7 @@ export const workCommands = {
             : usageEvidence(p, work, unit)
                 .filter((e) => e.located && !e.expired)
                 .map((e) => e.link)
-        const links = c.uses ?? stillUsed
+        const links = c.uses ? resolveUses(c.uses, work.id, unit, readableBlocks(p, work, unit)) : stillUsed
         unit.result = {
           ...unit.result,
           version,
@@ -362,7 +370,11 @@ export const workCommands = {
         content = [...original.map(({ text }) => ({ text })), ...content]
       }
       const notes = adapter.review?.(scene, structuredClone(content))
-      const links = c.uses ?? (c.replaceShot || c.append ? unit.result?.uses : undefined)
+      const links = c.uses
+        ? resolveUses(c.uses, work.id, unit, content)
+        : c.replaceShot || c.append
+          ? unit.result?.uses
+          : undefined
       const result = {
         version,
         basis,

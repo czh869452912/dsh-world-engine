@@ -7,6 +7,7 @@ import { previewLine } from './lines.js'
 import {
   button,
   buttons,
+  routes,
   caption,
   field,
   form,
@@ -214,7 +215,10 @@ function result(s: Screen, page: Extract<Page, { kind: 'report' }>) {
       ),
       index !== undefined &&
         frames.length > 1 &&
-        buttons(
+        routes(
+          s,
+          'replay',
+          '推演回放',
           index > 0 && button('上一步', s.goto({ ...page, frame: index - 1, part: 0 })),
           index + 1 < frames.length && button('下一步', s.goto({ ...page, frame: index + 1, part: 0 }))
         ),

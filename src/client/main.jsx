@@ -273,7 +273,16 @@ export async function apply(ctx) {
             <>
               <RunPanel turn={turn} />
               {turn?.status !== 'open' && (
-                <Library library={data.library} mode={mode} run={run} send={(a) => send(sessionId, a)} />
+                <Library
+                  resourceStamp={data.resourceStamp}
+                  library={data.library}
+                  mode={mode}
+                  writingMode={data.writingMode}
+                  mandate={data.mandate}
+                  fail={fail}
+                  run={run}
+                  send={(a) => send(sessionId, a)}
+                />
               )}
             </>
           ) : (
@@ -395,7 +404,9 @@ export async function apply(ctx) {
       const bound = summary?.world
       return (
         <div className="dwEntry">
-          {first && !bound && <span>直接说出故事构想，或</span>}
+          {first && !bound && (
+            <span>{summary?.writingMode === 'analysis' ? '引用原著，或' : '直接说出故事构想，或'}</span>
+          )}
           <button type="button" onClick={() => open(sessionId)} title="打开世界动态">
             {turn?.status === 'open' ? <RunLabel turn={turn} /> : <b>{bound || '选择世界'}</b>}
             {!!summary?.pending && <span>待审 {summary.pending}</span>}

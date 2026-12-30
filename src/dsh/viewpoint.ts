@@ -151,7 +151,8 @@ export function viewpointWriter(ctx: Context, db: Library) {
     task: string,
     step: number,
     chapter?: string,
-    unheard?: string
+    unheard?: string,
+    guard?: () => void
   ) => {
     const parent = exec.agent
     if (!parent) throw Error('需要世界创作会话。')
@@ -185,6 +186,7 @@ export function viewpointWriter(ctx: Context, db: Library) {
         signal.throwIfAborted()
         if (!claimed) throw Error('未确认本场委派来源。')
         try {
+          guard?.()
           authorized(db, session, book, task, step, job.work)
         } catch (error) {
           cancel.abort(error)

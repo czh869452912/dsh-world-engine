@@ -12,8 +12,8 @@
         "zh": "世界引擎 · DSH World Engine"
       },
       "description": {
-        "en": "Write and review stories in DSH Web and DSH Go. Trace relationships, compare branches, follow different viewpoints and move a world between devices.",
-        "zh": "在 DSH Web 和 DSH Go 写剧本与多视角手稿。点图谱查关系沿革，回看故事分支，对照原文审稿，导出整个世界后换机续写。"
+        "en": "Write and review stories in DSH Web and DSH Go. Explore relationships, compare branches and transfer worlds. Alpha 9 adds private Git subscriptions.",
+        "zh": "在 DSH Web 和 DSH Go 写剧本与多视角手稿，查关系图谱、比较分支、对照原文审稿。从 Alpha 9 起可通过私有 Git 订阅工程，换机续写。"
       },
       "icon": "../docs/overview/images/icon.png",
       "author": "czh869452912",

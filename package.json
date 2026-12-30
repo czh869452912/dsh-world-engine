@@ -1,6 +1,6 @@
 {
   "name": "@czh869452912/dsh-world-engine",
-  "version": "0.1.0-alpha.8",
+  "version": "0.1.0-alpha.9",
   "description": "Local world simulation and interactive storytelling for DeepSeek Harness",
   "license": "MIT",
   "repository": {
@@ -40,9 +40,11 @@
     "dist/engine",
     "dist/services",
     "dist/plugins",
+    "scripts/check-source.mjs",
     "dist/sample",
     "dist/atlas.html",
     "dist/go-atlas",
+    "dist/go-desk",
     "src/engine/media.ts",
     "cordis.patch.yml",
     "locale",
@@ -51,11 +53,18 @@
     "docs/overview",
     "docs/reference",
     "docs/progress/engine-review.md",
+    "docs/progress/author-agent-review.md",
+    "docs/progress/images/review-conflict.png",
+    "docs/progress/images/review-evidence.png",
+    "docs/progress/images/review-evidence-narrow.png",
+    "docs/progress/images/review-manifest.png",
+    "docs/progress/images/review-recheck.png",
     "docs/progress/interaction-review.md",
     "docs/progress/relationship-layout.md",
     "docs/progress/images/interaction-320.png",
     "docs/progress/handoff.md",
     "docs/progress/roadmap.md",
+    "docs/progress/long-task-review.md",
     "docs/progress/perspectives.md",
     "docs/progress/script-and-works.md",
     "docs/progress/world-script-history.md",
@@ -102,6 +111,16 @@
           "placement": ["session.tab", "chat.panel"],
           "presentation": "page",
           "fallbackPanel": "world"
+        },
+        {
+          "id": "world-desk",
+          "title": { "zh": "全屏创作台", "en": "Writing desk" },
+          "icon": "panel",
+          "root": "dist/go-desk",
+          "entry": "index.html",
+          "placement": ["session.tab", "chat.panel"],
+          "presentation": "page",
+          "fallbackPanel": "world"
         }
       ],
       "composer.tools": [
@@ -123,7 +142,8 @@
         { "id": "world-dock", "title": { "zh": "世界创作", "en": "World Engine" }, "icon": "book", "collapsible": true, "defaultCollapsed": true }
       ],
       "panels": [
-        { "id": "world", "title": { "zh": "世界动态", "en": "World desk" }, "icon": "book", "placement": ["session.tab", "chat.panel"], "presentation": "sheet" }
+        { "id": "world", "title": { "zh": "世界动态", "en": "World desk" }, "icon": "book", "placement": ["session.tab", "chat.panel"], "presentation": "sheet" },
+        { "id": "world-detail", "title": { "zh": "创作详情", "en": "Writing details" }, "icon": "edit", "placement": ["plugin"], "presentation": "sheet" }
       ],
       "message.fences": [
         { "id": "world-receipt", "languages": ["world-review"], "label": { "zh": "送审记录", "en": "Review" }, "icon": "document" }
@@ -138,8 +158,17 @@
     "build": "tsc && node scripts/atlas.mjs",
     "test": "node --test tests/*.test.mjs",
     "test:scale": "npm run build && node scripts/check-script-scale.mjs",
+    "test:tasks": "npm run build && node scripts/check-task-scale.mjs",
+    "test:evidence": "npm run build && node scripts/check-evidence-scale.mjs",
+    "test:review": "npm run build && node scripts/check-review-workflows.mjs",
+    "test:tools": "npm run build && node scripts/check-tool-surface.mjs",
+    "check:source": "node scripts/check-source.mjs",
+    "test:analysis": "npm run build && node scripts/check-native.mjs --analysis",
+    "test:versions": "npm run build && node scripts/check-native.mjs --versions",
+    "test:sync": "npm run build && node scripts/check-sync.mjs",
     "test:workspace": "npm run build && node scripts/check-native.mjs --workspace",
     "test:go": "npm run build && node scripts/check-go.mjs",
+    "test:go:desk": "npm run build && node scripts/check-go-desk.mjs",
     "test:go:atlas": "npm run build && node scripts/check-go-atlas.mjs",
     "test:pilot": "npm run build && node scripts/check-script-pilot.mjs",
     "verify": "npm run build && npm test",

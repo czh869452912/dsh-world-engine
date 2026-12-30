@@ -1,12 +1,18 @@
 // Writing mode is scoped to a DSH conversation, not to a world,
 // a revision, or a character. Only static text enters the host context.
-export const modeIds = ['general', 'setting', 'story', 'auto'] as const
+export const modeIds = ['general', 'setting', 'story', 'auto', 'analysis'] as const
 export type WritingMode = (typeof modeIds)[number]
 export const writingModes = {
   general: {
     title: '通用',
     hint: '随对话切换讨论、设定、写作和修订。',
     guide: '可在同一轮结合设定、写作与修订。'
+  },
+  analysis: {
+    title: '作品解析',
+    hint: '从原文重建世界、明暗线和伏笔，核对证据与矛盾。',
+    guide:
+      '用宿主的只读工具读取作者指定的原作，标注版本和位置。没有原文访问能力时说明缺口。按需抽取世界观及演变、时间线、人物所知、明暗线和伏笔。用 claim.put 区分原文、转述、推测与反证，about 可挂同场多条陈述。已启用 sources 时，可查 capabilities:["source.quotes"] 的原著版本，按行号验引文。锚点用来核对结果，场外假设用 world_simulate 的 rewind、paths 检验。区分矛盾、缺证与多种解释，未经确认的支线保留为推测。长期任务在 world_edit 记 checkpoint，压缩后 world_read({resume:true}) 核对目标与缺项。'
   },
   setting: {
     title: '设定优先',

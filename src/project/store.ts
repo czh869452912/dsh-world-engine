@@ -1,4 +1,8 @@
-import { assessAnchors, changedLocks } from './anchors.js'
+import { assessAnchors, changedGates, changedLocks } from './anchors.js'
+import { checkResults, projectResults, requireProjectChecks, requireTaskChecks } from './gates.js'
+import { TaskAccess } from './taskAccess.js'
+import { WorldVersions } from './versions.js'
+import { Subscriptions, type Subscription } from './subscriptions.js'
 import { describeSelection, type NodeFocus } from '../knowledge/selection.js'
 import { responseProblems } from './responses.js'
 import { productionIssues, verifyProductionVersions } from './productionReview.js'
@@ -9,10 +13,11 @@ import { sceneCueIssues } from './sceneChecks.js'
 import { viewCards } from './preferences.js'
 import { pinSettings } from './settingGrants.js'
 import { digest } from './digest.js'
-import { insertStep, type TaskSummary } from './taskRows.js'
-import { exportArchive } from './archiveExport.js'
+import { insertStep, type TaskContext, type TaskSummary } from './taskRows.js'
+import { expandDraft } from './draftStorage.js'
+import { prepareExport } from './archiveExport.js'
 import { restoreArchive } from './archiveRestore.js'
-import { Registry } from '../services/registry.js'
+import { Registry, type Check } from '../services/registry.js'
 import { builtin } from '../plugins/index.js'
 import { DatabaseSync } from 'node:sqlite'
 import { randomUUID } from 'node:crypto'
@@ -40,9 +45,13 @@ export interface LineOrigin {
 }
 export class Library {
   private db: DatabaseSync
+  readonly versions: WorldVersions
+  readonly subscriptions: Subscriptions
+  readonly access: TaskAccess
   constructor(
     file: string,
-    readonly registry = new Registry(builtin)
+    readonly registry = new Registry(builtin),
+    gitHome?: string
   ) {
     mkdirSync(dirname(file), { recursive: true })
     this.db = new DatabaseSync(file)
@@ -61,6 +70,9 @@ export class Library {
       book TEXT NOT NULL, task TEXT NOT NULL, step INTEGER NOT NULL, base INTEGER NOT NULL,
       payload TEXT NOT NULL, proposal TEXT UNIQUE, PRIMARY KEY(book,task,step)
     );
+    CREATE TABLE IF NOT EXISTS draft_chunks(
+      book TEXT NOT NULL, hash TEXT NOT NULL, content BLOB NOT NULL, PRIMARY KEY(book,hash)
+    ) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS task_catalog(
       book TEXT NOT NULL, task TEXT NOT NULL, step INTEGER NOT NULL, meta TEXT NOT NULL,
       PRIMARY KEY(book,task,step)
@@ -124,16 +136,24 @@ export class Library {
     );
     CREATE INDEX IF NOT EXISTS samples_by_scene ON local_samples(book,work,unit);
    `)
+    this.access = new TaskAccess(this.db)
+    this.subscriptions = new Subscriptions(this, this.db)
+    this.versions = new WorldVersions(this, this.db, file, (fn) => this.tx(fn), gitHome)
+  }
+  resourceStamp() {
+    const resources = this.registry.domains.filter((d) => d.resourceRevision)
+    return resources.length ? digest(resources.map((d) => [d.id, d.resourceRevision!()])) : undefined
   }
   // data_version tracks commits on other connections. total_changes covers
   // this connection, including conservative invalidations after rollback.
-  changeToken() {
+  changeToken(stamp = this.resourceStamp()) {
     const row = this.db
       .prepare('SELECT data_version, total_changes() AS local FROM pragma_data_version')
       .get()!
-    return [row.data_version, row.local, this.registry.generation].join('/')
+    return [row.data_version, row.local, this.registry.generation, stamp].join('/')
   }
   close() {
+    this.versions.close()
     this.db.close()
   }
   approvedBrief(scope: string) {
@@ -312,16 +332,29 @@ export class Library {
     }
     return name
   }
-  exportProject(session: string, book: string, request: string) {
-    return this.tx(() => exportArchive(this, this.db, session, book, request), true)
+  prepareProject(session: string, book: string, request: string) {
+    return this.tx(() => prepareExport(this, this.db, session, book, request), true)
   }
-  importProject(session: string, file: Buffer, title: string) {
+  exportProject(session: string, book: string, request: string) {
+    const { title, signature, pack } = this.prepareProject(session, book, request)
+    return { title, signature, file: pack() }
+  }
+  importProject(session: string, file: Buffer, title: string, link?: Subscription) {
     return this.tx(() => {
       const name = this.availableTitle(id.parse(title))
-      return restoreArchive(this, this.db, session, file, name, (parent, first, kind) => {
-        this.checkBranch(parent, first.project, kind)
-        if (kind === 'fork') this.checkQuotes(parent, first, first.request)
-      })
+      const book = this.registry.withResources('restore', () =>
+        restoreArchive(this, this.db, session, file, name, (parent, first, kind) => {
+          this.checkBranch(parent, first.project, kind)
+          if (kind === 'fork') this.checkQuotes(parent, first, first.request)
+        })
+      )
+      if (link) {
+        // The local copy has new book, proposal and trace IDs. Pin its exact
+        // post-restore content before any other author can change the family.
+        const { signature } = this.prepareProject(session, book, this.workingHead(book)!.request)
+        this.subscriptions.remember(book, link, signature)
+      }
+      return book
     })
   }
   // Blobs are immutable across the book's branches. Only the references enter
@@ -450,13 +483,15 @@ export class Library {
     }
   }
   task(book: string, task: string, step?: number) {
-    return this.db
+    const row = this.db
       .prepare(
         'SELECT * FROM creative_tasks WHERE book=? AND task=? AND (? IS NULL OR step=?) ORDER BY step DESC LIMIT 1'
       )
       .get(book, task, step ?? null, step ?? null) as
       | { book: string; task: string; step: number; base: number; payload: string; proposal: string | null }
       | undefined
+    if (row) row.payload = expandDraft(this.db, book, row.payload)
+    return row
   }
   taskState(book: string, task: string) {
     return this.db
@@ -488,15 +523,22 @@ export class Library {
     if (!step || step.step === 1) return
     const prior = this.db
       .prepare(
-        `SELECT json_extract(payload, '$.project') project FROM creative_tasks
+        `SELECT payload FROM creative_tasks
        WHERE book=? AND task=? AND step<? AND proposal IS NOT NULL ORDER BY step DESC LIMIT 1`
       )
       .get(book, step.task, step.step)
-    if (prior) return JSON.parse(String(prior.project)) as ReturnType<typeof blank>
+    if (prior) return JSON.parse(expandDraft(this.db, book, String(prior.payload))).project as ReturnType<typeof blank>
   }
   // A panel-authored thread revision belongs in the author's history and
   // review queue. It must not displace the agent currently followed by Web.
-  liveDraft(book: string, session: string, base: number, scope: 'session' | 'agent' = 'session') {
+  liveDraft(
+    book: string,
+    session: string,
+    base: number,
+    scope: 'session' | 'agent' = 'session',
+    context?: TaskContext
+  ) {
+    const preferred = this.access.preferred(book, session, base, context)
     return this.db
       .prepare(
         `SELECT t.task,t.step,e.status,t.proposal,json_extract(COALESCE(c.meta,t.payload),'$.passed') passed FROM creative_tasks t
@@ -507,9 +549,11 @@ export class Library {
         SELECT 1 FROM world_trace r WHERE r.book=t.book AND r.session=? AND r.request=t.proposal AND r.source='修订暗线'
       ))
       AND t.step=(SELECT MAX(step) FROM creative_tasks WHERE book=t.book AND task=t.task)
-      ORDER BY t.rowid DESC LIMIT 1`
+      AND (? IS NULL OR (json_extract(c.meta,'$.context.key')=? AND json_extract(c.meta,'$.context.objective')=?))
+      ORDER BY (t.task IS ?) DESC,t.rowid DESC LIMIT 1`
       )
-      .get(book, base, session, Number(scope === 'agent'), session) as
+      .get(book, base, session, Number(scope === 'agent'), session, context?.key ?? null,
+        context?.key ?? null, context?.objective ?? null, preferred ?? null) as
       | {
           task: string
           step: number
@@ -519,10 +563,33 @@ export class Library {
         }
       | undefined
   }
-  tasks(book: string) {
-    return this.db
-      .prepare(
-        `SELECT t.task,t.step,t.base,t.proposal,e.status,json_extract(COALESCE(c.meta,t.payload),'$.objective') objective,
+  draftCount(book: string, base: number) {
+    return Number(
+      this.db
+        .prepare(
+          `
+      SELECT count(*) n FROM creative_tasks t LEFT JOIN entries e ON t.proposal=e.request
+      WHERE t.book=? AND t.base=? AND (t.proposal IS NULL OR e.status='rejected')
+      AND t.step=(SELECT max(step) FROM creative_tasks WHERE book=t.book AND task=t.task)
+    `
+        )
+        .get(book, base)?.n
+    )
+  }
+  tasks(
+    book: string,
+    page?: {
+      base: number
+      filter: 'all' | 'past' | 'current' | 'tracked'
+      query: string
+      offset: number
+    },
+    session?: string,
+    context?: TaskContext
+  ) {
+    const latest = `SELECT t.rowid pos,t.task,t.step,t.base,t.proposal,e.status,
+      json_extract(c.meta,'$.tracked') tracked,
+      json_extract(COALESCE(c.meta,t.payload),'$.objective') objective,
       json_extract(COALESCE(c.meta,t.payload),'$.passed') passed,
       json_extract(COALESCE(c.meta,t.payload),'$.project.horizon') through,
       CASE WHEN json_extract(COALESCE(c.meta,t.payload),'$.objective')='创作草稿'
@@ -534,10 +601,30 @@ export class Library {
       END caption
       FROM creative_tasks t LEFT JOIN task_catalog c USING(book,task,step)
       LEFT JOIN entries e ON t.proposal=e.request
-      WHERE t.book=? AND t.step=(SELECT MAX(step) FROM creative_tasks WHERE book=t.book AND task=t.task)
-      ORDER BY t.rowid DESC LIMIT 20`
+      WHERE t.book=? AND t.step=(SELECT MAX(step) FROM creative_tasks WHERE book=t.book AND task=t.task)`
+    const columns = 'task,step,base,proposal,status,objective,passed,through,caption'
+    // Select before LIMIT so the author's current draft stays reachable
+    // even after a full page of newer alternatives has been saved.
+    const chosen = session && this.access.preferred(book, session, page?.base ?? this.currentRevision(book) ?? 0, context)
+    const priority = chosen ? '(task=?) DESC,' : ''
+    const bindings = chosen ? [chosen] : []
+    if (!page)
+      return this.db
+        .prepare(`SELECT ${columns} FROM (${latest}) ORDER BY ${priority} pos DESC LIMIT 20`)
+        .all(book, ...bindings)
+    return this.db
+      .prepare(
+        `
+      WITH latest AS (${latest}), listed AS (
+        SELECT *, (base<>? OR COALESCE(status,'')='accepted') past FROM latest
       )
-      .all(book)
+      SELECT ${columns},tracked,count(*) OVER () total FROM listed
+      WHERE CASE ? WHEN 'past' THEN past WHEN 'current' THEN NOT past WHEN 'tracked' THEN tracked ELSE 1 END
+      AND instr(lower(objective || char(10) || coalesce(caption,'') || char(10) || task), lower(?))>0
+      ORDER BY past ASC, ${priority} pos DESC LIMIT 20 OFFSET ?
+    `
+      )
+      .all(book, page.base, page.filter, page.query.trim(), ...bindings, page.offset)
   }
   // Native history has a narrower audience than the author Web workspace.
   // Use catalogued metadata, never step payloads, for a conversation list.
@@ -546,6 +633,14 @@ export class Library {
       .prepare(
         `
       SELECT t.task,t.step,t.base,t.proposal,e.status,
+        json_extract(c.meta,'$.tracked') tracked,
+        json_extract(c.meta,'$.context.key') contextKey,
+        json_extract(c.meta,'$.context.objective') contextObjective,
+        json_extract(c.meta,'$.context.revision') contextRevision,
+        json_extract(c.meta,'$.origin') origin,
+        json_extract(c.meta,'$.stage') stage,
+        json_extract(c.meta,'$.next') planned,
+        json_extract(COALESCE(c.meta,t.payload),'$.rebasedFrom.task') supersedes,
         json_extract(COALESCE(c.meta,t.payload),'$.objective') objective,
         json_extract(COALESCE(c.meta,t.payload),'$.passed') passed,
         (SELECT MAX(n.step) FROM creative_tasks n WHERE n.book=t.book AND n.task=t.task) latest
@@ -561,6 +656,14 @@ export class Library {
       step: number
       base: number
       latest: number
+      tracked: number | null
+      contextKey: string | null
+      contextObjective: string | null
+      contextRevision: number | null
+      origin: string | null
+      stage: string | null
+      planned: string | null
+      supersedes: string | null
       objective: string
       passed: number
       status: 'accepted' | 'pending' | 'rejected' | null
@@ -578,14 +681,31 @@ export class Library {
       .all(book, task, step)
       .reverse()
   }
-  saveStep<T extends TaskSummary | string>(book: string, task: string, base: number, step: number, data: T) {
+  saveStep<T extends TaskSummary | string>(
+    book: string,
+    task: string,
+    base: number,
+    step: number,
+    data: T,
+    context?: TaskContext
+  ) {
     return this.tx(() => {
       const prior = this.taskState(book, task)
       if (this.currentRevision(book) !== base || (prior?.step ?? 0) !== step - 1)
         throw Error('版本已更新，请重新查询任务')
       if (prior?.proposal && this.read(String(prior.proposal)).status !== 'rejected')
         throw Error('任务已送审')
-      insertStep(this.db, book, task, base, step, data)
+      insertStep(this.db, book, task, base, step, data, null, { context })
+      if (step === 1 && typeof data !== 'string' && data.session) {
+        const source = data.rebasedFrom ?? data.derivedFrom
+        const scope = this.access.terms(book, data.session)
+        const inherited = source && this.access.terms(book, data.session, source.task)
+        const terms =
+          inherited && scope?.mode === 'draft'
+            ? { ...inherited, mode: 'draft' as const }
+            : (inherited ?? scope)
+        if (terms) this.access.setTerms(book, data.session, task, terms)
+      }
     })
   }
   reviewNotes(request: string) {
@@ -612,9 +732,12 @@ export class Library {
       const row = this.task(book, task)
       if (!row || row.step !== step) throw Error('任务步骤已更新')
       if (row.proposal) return this.read(row.proposal)
+      const draft = JSON.parse(row.payload)
+      if (digest(draft.project) !== digest(project)) throw Error('送审版本与原草稿不符')
       const saved = this.propose(book, row.base, label, project, undefined, {
-        requireScene: !!JSON.parse(row.payload).requireScene
+        requireScene: !!draft.requireScene
       })
+      requireTaskChecks(saved, draft.checks ?? [], this.registry)
       this.db
         .prepare(
           'UPDATE creative_tasks SET proposal=?,payload=json_patch(payload,?) WHERE book=? AND task=? AND step=?'
@@ -799,7 +922,8 @@ export class Library {
     project: ReturnType<typeof evaluate>['project'],
     kind: LineOrigin['kind']
   ) {
-    if (changedLocks(parent.project, project).length) throw Error('不能在分岔时更改锁定条件')
+    if (changedLocks(parent.project, project).length || changedGates(parent.project, project).length)
+      throw Error('不能在分岔时更改锁定条件')
     if (kind === 'fork') verifyProductionVersions(parent.project, project)
   }
   publishLines(
@@ -887,7 +1011,7 @@ export class Library {
          FROM world_trace t JOIN entries e ON e.request=t.request AND e.book=t.book
          WHERE t.book=? AND t.session=? AND (?=0 OR e.status='pending')
           AND (? IS NULL OR e.request=?)
-          AND t.source IN ('world_submit','面板送审','草稿送审','剧本与作品送审','素材送审','修订暗线')
+            AND t.source IN ('world_submit','面板送审','草稿送审','剧本与作品送审','素材送审','修订暗线','工作分支送审','接收待审稿')
          GROUP BY e.request ORDER BY trace DESC`
       )
       .all(book, session, Number(pending), request ?? null, request ?? null) as {
@@ -939,6 +1063,7 @@ export class Library {
       writingMode,
       book,
       pending: Number(count?.n),
+      drafts: this.draftCount(book, row?.version ?? 0),
       ...(row ?? { version: 0, world: this.startingPoint(book)?.project.world, branch: '主线' }),
       ...(title && { world: title })
     }
@@ -1120,6 +1245,7 @@ export class Library {
       const last = this.head(book)
       if (base !== (last ? last.base + 1 : 0)) throw Error('版本已过期，请重新载入')
       verifyProductionVersions(last?.project, result.project)
+      requireProjectChecks(result, this.registry)
       const cue = last && sceneCueIssues(last.project, result.project)[0]
       if (cue) throw Error(cue.beat + ' · ' + cue.reason)
       this.scriptIdentities(book, last, result, false)
@@ -1176,6 +1302,20 @@ export class Library {
       | string
       | undefined
   }
+  proposalRequirements(book: string, request: string) {
+    const row = this.db
+      .prepare(
+        "SELECT json_extract(payload,'$.requireScene') needsScene, json_extract(payload,'$.checks') checks FROM creative_tasks WHERE book=? AND proposal=?"
+      )
+      .get(book, request)
+    const checks: Check[] = row?.checks ? JSON.parse(String(row.checks)) : []
+    return { checks, needsScene: !!row?.needsScene }
+  }
+  deliveryChecks(item: ReturnType<Library['read']>) {
+    if (item.status !== 'pending') return []
+    const { checks } = this.proposalRequirements(item.book, item.request)
+    return [...checkResults(item, checks, this.registry), ...projectResults(item, this.registry)]
+  }
   decide(request: string, approve: boolean, note?: string, confirmLocks = false) {
     return this.tx(() => {
       const row = this.read(request)
@@ -1186,15 +1326,13 @@ export class Library {
         const head = this.head(row.book)
         if (row.base !== (head ? head.base + 1 : 0)) throw Error('版本已过期，请重新载入')
         const replay = evaluate(row.project, this.registry)
+        requireProjectChecks(replay, this.registry)
         verifyProductionVersions(head?.project, replay.project)
         const cue = head && sceneCueIssues(head.project, replay.project)[0]
         if (cue) throw Error(cue.beat + ' · ' + cue.reason)
-        const needsScene = this.db
-          .prepare(
-            "SELECT 1 FROM creative_tasks WHERE book=? AND proposal=? AND json_extract(payload,'$.requireScene')=1"
-          )
-          .get(row.book, row.request)
-        if (needsScene) {
+        const task = this.proposalRequirements(row.book, row.request)
+        requireTaskChecks(replay, task.checks, this.registry)
+        if (task.needsScene) {
           const gap = completeHistory(head?.project, replay)
           if (gap) throw Error(gap)
         }
@@ -1206,6 +1344,8 @@ export class Library {
           throw Error('推演结果变化，请重新提案')
         if (!confirmLocks && changedLocks(head?.project, replay.project).length)
           throw Error('请作者单独确认已锁定锚点的更改')
+        if (!confirmLocks && changedGates(head?.project, replay.project).length)
+          throw Error('请作者单独确认长期规则的变更')
         if (assessAnchors(replay).some((r) => r.blocked)) throw Error('违反已锁定的故事锚点，请先修订')
         if (responseProblems(replay).length) throw Error('人物回应的依据或行动未成立，请先复核')
         const issue = productionIssues(replay)[0]
@@ -1214,6 +1354,7 @@ export class Library {
         if (replay.review.stale.length)
           throw Error('正文引用缺失或未成功的事件 ' + replay.review.stale.join('、'))
         this.scriptIdentities(row.book, head, replay, true)
+        this.versions.approve(row, head, replay)
       }
       if (note?.trim())
         this.db.prepare('INSERT INTO review_notes(request,note) VALUES(?,?)').run(request, note.trim())
