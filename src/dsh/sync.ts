@@ -17,6 +17,7 @@ export const syncAction = z
       z.object({ kind: z.literal('disconnect'), book: id, tip: oid }).strict(),
       z.object({ kind: z.literal('publish'), ...target, url, tip: oid.optional() }).strict(),
       z.object({ kind: z.literal('subscribeBranch'), url }).strict(),
+      z.object({ kind: z.literal('cancelBranch'), token: z.string().uuid() }).strict(),
       z.object({ kind: z.literal('branch'), ...target, url, push: z.boolean(), cursor: oid }).strict(),
       z.object({ kind: z.literal('disconnectBranch'), ...target }).strict()
     ])
@@ -45,6 +46,9 @@ export async function sync(db: Library, session: string, a: z.infer<typeof syncA
     }
     case 'subscribeBranch':
       return db.versions.subscribe(session, a.url)
+    case 'cancelBranch':
+      db.versions.cancelPreview(session, a.token)
+      return { cancelled: true }
     case 'branch':
       return db.versions.sync(session, a.book, a.request, a.url, a.push, a.cursor)
     case 'disconnectBranch':

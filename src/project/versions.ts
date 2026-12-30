@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { branchLink, parseBranchLink, receiveBranch, syncBranch } from './branchSync.js'
+import { branchLink, BranchPreviews, installBranch, syncBranch, type PreviewKey } from './branchSync.js'
 import { destination } from './gitTransport.js'
 import type { DatabaseSync } from 'node:sqlite'
 import { dirname, resolve } from 'node:path'
@@ -45,6 +45,7 @@ type Tx = <T>(fn: () => T) => T
 // editorial copies. They never create narrative forks or copy session grants.
 export class WorldVersions {
   readonly root: string | undefined
+  private previews = new BranchPreviews()
   constructor(
     private db: Library,
     private sql: DatabaseSync,
@@ -141,17 +142,18 @@ export class WorldVersions {
     if (this.remote(repository, branch) !== url) throw Error('工作分支关联已变化，请刷新核对')
   }
   async subscribe(session: string, input: string, active?: () => void) {
-    const { repository, branch, url } = parseBranchLink(input)
     const validate = () => {
       active?.()
       if (this.db.bound(session)) throw Error('请在新会话订阅分支')
-      const known = this.remote(repository, branch)
-      if (known && url !== known) throw Error('本机该分支已关联另一仓库，请先断开')
     }
     validate()
-    const result = await receiveBranch(this.db, this.location(), input, validate)
-    this.remember(repository, branch, url)
-    return { repository, ...result }
+    return this.previews.receive(this.db, this.location(), session, input, validate)
+  }
+  cancelPreview(session: string, token: string) {
+    this.previews.cancel(session, token)
+  }
+  close() {
+    this.previews.close()
   }
   disconnect(session: string, book: string, request: string) {
     this.head(session, book, request)
@@ -225,19 +227,19 @@ export class WorldVersions {
       unfinished: pending?.commitId
     }
   }
-  history(repository: string, branch: string, tip: string, offset = 0) {
-    const repo = new GitRepository(this.location(), repository)
-    if (repo.tip(branch) !== oid.parse(tip)) throw Error('所选分支已变化，请重新载入')
+  history(repository: string, branch: string, tip: string, offset = 0, preview?: PreviewKey) {
+    const { repo } = this.selected(repository, branch, tip, tip, preview)
     return repo.history(tip, offset)
   }
-  private selected(repository: string, branch: string, tip: string, commit: string) {
-    const repo = new GitRepository(this.location(), repository)
+  private selected(repository: string, branch: string, tip: string, commit: string, preview?: PreviewKey) {
+    const receipt = preview && this.previews.get(preview, repository, branch, tip)
+    const repo = receipt?.repo ?? new GitRepository(this.location(), repository)
     if (repo.tip(branch) !== oid.parse(tip)) throw Error('所选分支已变化，请重新载入')
     if (tip !== commit && !repo.ancestor(oid.parse(commit), tip)) throw Error('版本不属于所选分支')
-    return repo
+    return { repo, receipt }
   }
-  inspect(repository: string, branch: string, commit: string, tip = commit) {
-    const repo = this.selected(repository, branch, tip, commit)
+  inspect(repository: string, branch: string, commit: string, tip = commit, preview?: PreviewKey) {
+    const { repo } = this.selected(repository, branch, tip, commit, preview)
     const { view, draft } = readSnapshot(this.db, repo, commit)
     const p = view.project
     return {
@@ -263,16 +265,18 @@ export class WorldVersions {
     commit: string,
     title?: string,
     tip = commit,
-    localBranch?: string
+    localBranch?: string,
+    token: string | null = this.previews.current(session, repository, branch, tip)?.token ?? null
   ) {
-    const repo = this.selected(repository, branch, tip, commit)
+    const key = token ? { session, token } : undefined
+    const { repo, receipt } = this.selected(repository, branch, tip, commit, key)
     const local = localBranch === undefined ? undefined : branchName.parse(localBranch)
     if (!local && (branch.startsWith('origin/') || tip !== commit))
       throw Error('请为远端版本或历史版本指定新的本地分支')
     if (local && repo.tip(local)) throw Error('本地工作分支已存在，请另取分支名')
     if (this.db.bound(session)) throw Error('请在未绑定世界的新会话中打开分支')
     const source = readSnapshot(this.db, repo, commit)
-    return this.tx(() => {
+    const opened = this.tx(() => {
       if (this.db.bound(session) || repo.tip(branch) !== tip) throw Error('会话或分支已变化，请重新载入')
       const name = this.db.availableTitle(id.parse(title ?? source.view.project.world))
       this.db.createBound(session, source.view.project)
@@ -285,11 +289,22 @@ export class WorldVersions {
         restoreWorkingDraft(this.db, book, session, { ...source.draft, session })
       }
       this.sql.prepare('INSERT INTO world_titles(root,title) VALUES(?,?)').run(book, name)
+      if (local && receipt) {
+        // Never attach to a copy whose local ref has gone missing. An address
+        // without a working copy may be left over from an older preview.
+        const bound = this.sql.prepare('SELECT 1 FROM world_git_links WHERE repository=? AND branch=?')
+        if (bound.get(repo.id, local)) throw Error('本地工作分支已存在，请另取分支名')
+        this.sql.prepare('DELETE FROM world_git_remotes WHERE repository=? AND branch=?').run(repo.id, local)
+        if (local === receipt.branch) this.remember(repo.id, local, receipt.url)
+      }
       this.bind(book, repo, local ?? branch, commit, head.request)
       this.db.record(book, session, '打开工作分支', undefined, head.request, 0)
-      if (local) repo.update(local, commit)
+      if (local && receipt) installBranch(this.location(), receipt, local, commit)
+      else if (local) repo.update(local, commit)
       return book
     })
+    if (receipt) this.cancelPreview(session, receipt.token)
+    return opened
   }
   fork(session: string, book: string, request: string, name: string, selection?: DraftSelection) {
     const head = this.head(session, book, request)
@@ -426,14 +441,23 @@ export class WorldVersions {
     return this.tx(() => {
       this.head(session, book, args.request)
       const l = this.ready(book)
-      if (l.repository !== identity.repository || l.cursor !== identity.cursor)
+      if (l.repository !== identity.repository || l.branch !== identity.branch || l.cursor !== identity.cursor)
         throw Error('目标工作副本已更新')
       this.validateRefs(repo, identity)
+      // Saving the local edition can move the Git cursor without changing the
+      // accepted SQLite request or the merged text. Reuse only a review that
+      // would pass the same checks in approve() and is visible in this session.
       const existing = this.sql
         .prepare(
-          "SELECT r.request FROM world_git_reviews r JOIN entries e USING(request) WHERE r.book=? AND r.baseRequest=? AND r.source=? AND r.incoming=? AND r.candidate=? AND e.status='pending'"
+          `SELECT r.request FROM world_git_reviews r
+           JOIN entries e USING(request) JOIN world_trace t USING(request)
+           WHERE r.book=:book AND r.baseRequest=:baseRequest AND r.repository=:repository
+             AND r.branch=:branch AND r.cursor=:cursor AND r.target=:target
+             AND r.source=:source AND r.incoming=:incoming AND r.ancestor=:ancestor
+             AND r.checker=:checker AND r.candidate=:candidate AND e.status='pending'
+             AND t.book=r.book AND t.session=:session AND t.source='工作分支送审'`
         )
-        .get(book, args.request, identity.source, identity.incoming, digest(view.project))
+        .get({ ...identity, candidate: digest(view.project), session })
       if (existing) return { request: String(existing.request) }
       const entry = this.db.propose(
         book,

@@ -46,7 +46,10 @@ export function submission(s: Desk, request: string) {
   if (!record || (record.call && s.db.submitted(s.book, s.session, record.call) !== request)) return
   const item = s.db.read(request)
   if (item.book !== s.book || item.status !== 'pending') return
-  return { item, call: record.call ?? undefined, revision: s.db.revisionTarget(s.book, request) }
+  const target = s.db.revisionTarget(s.book, request)
+  const revision =
+    target && s.db.sessionTasks(s.book, s.session, target.task, target.step).length ? target : undefined
+  return { item, call: record.call ?? undefined, revision }
 }
 
 const categories = {

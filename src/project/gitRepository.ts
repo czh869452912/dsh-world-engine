@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process'
 import { existsSync, lstatSync, mkdirSync, readdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { z } from 'zod'
 
 export const repositoryId = z.string().uuid()
@@ -187,6 +188,34 @@ export class GitRepository {
     const tree = oid.parse(this.text(['mktree'], entries.join('')))
     const links = [...new Set(parents)].flatMap((p) => ['-p', oid.parse(p)])
     return oid.parse(this.text(['commit-tree', tree, ...links, '-F', '-'], message + '\n'))
+  }
+  // The source is an engine-owned preview repository, never a user path.
+  // Create the local ref and attach its tracking ref as a single transaction.
+  installBranch(preview: GitRepository, source: string, tip: string, local: string, commit: string) {
+    const ref = 'refs/remotes/origin/' + branchName.parse(source)
+    const commands = ['create ' + refName(local) + ' ' + oid.parse(commit)]
+    if (preview === this) {
+      if (local !== source) commands.push('delete ' + ref + ' ' + oid.parse(tip))
+    } else {
+      if (this.tip(local)) throw Error('本地工作分支已存在，请另取分支名')
+      this.run([
+        '-c',
+        'protocol.file.allow=always',
+        'fetch',
+        '--no-tags',
+        '--no-write-fetch-head',
+        '--no-recurse-submodules',
+        '--',
+        pathToFileURL(preview.directory).href,
+        oid.parse(tip)
+      ])
+      if (local === source) {
+        const prior = this.tip('origin/' + source)
+        if (prior && !this.ancestor(prior, tip)) throw Error('已有跟踪版本更新或远端历史已改写，请重新获取')
+        commands.push('update ' + ref + ' ' + tip + ' ' + (prior ?? zero))
+      }
+    }
+    this.run(['update-ref', '--no-deref', '--stdin'], commands.join('\n') + '\n')
   }
   track(branch: string, next: string, expected?: string) {
     const ref = 'refs/remotes/origin/' + branchName.parse(branch)

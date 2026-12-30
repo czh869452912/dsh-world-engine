@@ -156,10 +156,12 @@ export class ArchiveMedia {
 // Small archives still use the original JSON Lines format.
 // No file paths, executable code or SQL are interpreted by this codec.
 export function packArchive(info: Omit<ArchiveHeader, 'records' | 'exportedAt'>, rows: Iterable<unknown>) {
-  return encodeArchive(info, rows).file
+  return prepareArchive(info, rows).pack()
 }
 
-export function encodeArchive(info: Omit<ArchiveHeader, 'records' | 'exportedAt'>, rows: Iterable<unknown>) {
+// A restored subscription needs a baseline in its new local IDs. Compute
+// the signature from the same validated records without compressing a copy.
+export function prepareArchive(info: Omit<ArchiveHeader, 'records' | 'exportedAt'>, rows: Iterable<unknown>) {
   const blocks: Buffer[] = []
   const writer = new ArchiveWriter()
   let size = 0
@@ -179,13 +181,15 @@ export function encodeArchive(info: Omit<ArchiveHeader, 'records' | 'exportedAt'
   const signature = createHash('sha256').update(JSON.stringify({ ...meta, exportedAt: undefined }) + '\n')
   for (const block of blocks) signature.update(block)
   blocks.unshift(first)
-  const bytes = brotliCompressSync(Buffer.concat(blocks), {
-    params: { [constants.BROTLI_PARAM_QUALITY]: 4 }
-  })
-  if (bytes.length + frameSize > archiveLimit) throw Error(tooLarge)
   return {
-    file: Buffer.concat([writer.shared ? sharedMagic : magic, checksum(bytes), bytes]),
-    signature: signature.digest('hex')
+    signature: signature.digest('hex'),
+    pack() {
+      const bytes = brotliCompressSync(Buffer.concat(blocks), {
+        params: { [constants.BROTLI_PARAM_QUALITY]: 4 }
+      })
+      if (bytes.length + frameSize > archiveLimit) throw Error(tooLarge)
+      return Buffer.concat([writer.shared ? sharedMagic : magic, checksum(bytes), bytes])
+    }
   }
 }
 

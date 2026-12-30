@@ -284,8 +284,9 @@ function MergeSummary({ report: r }) {
   )
 }
 
-function OpenBranch({ catalog, call, work, run, busy, refresh, sync }) {
+function OpenBranch({ catalog: saved, call, work, run, busy, sync }) {
   const [address, change] = useState('')
+  const [received, stage] = useState()
   const [repository, select] = useState('')
   const [name, setName] = useState('')
   const [preview, show] = useState()
@@ -293,13 +294,37 @@ function OpenBranch({ catalog, call, work, run, busy, refresh, sync }) {
   const [history, list] = useState()
   const [revision, pick] = useState('')
   const [local, create] = useState('')
+  const token = received?.token
+  const catalog = received
+    ? [
+        {
+          repository: received.repository,
+          title: '订阅预览',
+          branches: [{ name: received.branch, commit: received.commit }]
+        }
+      ]
+    : saved
+  useLayoutEffect(
+    () => () => {
+      if (token) sync('cancelBranch', { token }).catch(() => {})
+    },
+    [token]
+  )
+  const selectSource = (source) => {
+    stage(source)
+    select(source?.repository ?? '')
+    setName(source?.branch ?? '')
+    list()
+    pick('')
+    show()
+  }
   const item = catalog.find((r) => r.repository === repository)
   const branches = item?.branches ?? []
   const branch = branches.find((b) => b.name === name)
   const asNew = name.startsWith('origin/') || (revision && revision !== branch?.commit)
   const readHistory = (offset = 0) =>
     work(async () => {
-      const result = await call('history', { repository, branch: name, tip: branch.commit, offset })
+      const result = await call('history', { repository, branch: name, tip: branch.commit, offset, token })
       list({ ...result, offset })
       pick('')
       show()
@@ -310,36 +335,39 @@ function OpenBranch({ catalog, call, work, run, busy, refresh, sync }) {
         repository,
         branch: name,
         commit: revision || branch.commit,
-        tip: branch.commit
+        tip: branch.commit,
+        token
       })
       show(p)
       rename(p.title)
       const suggested = name.replace(/^origin\//, '')
-      create(asNew && !branches.some((b) => b.name === suggested) ? suggested : '')
+      const existing = saved.find((r) => r.repository === repository)?.branches
+      create(asNew && !existing?.some((b) => b.name === suggested) ? suggested : '')
     })
   return (
     <>
       <p>从本机的 Git 版本库打开独立工作副本。原书和其他工作分支会保留。只打开可信来源。</p>
-      <details open={!catalog.length || undefined}>
+      <details open={!catalog.length || !!received || undefined}>
         <summary>订阅工作分支</summary>
-        <Address label="分支订阅链接" value={address} {...{ change, busy }} />
+        <Address label="分支订阅链接" value={address} change={change} busy={busy || !!received} />
+        {received && (
+          <p role="status">预览保留 10 分钟。打开同名分支后才关联远端，改名会建立独立分支。</p>
+        )}
         <footer>
-          <button
-            disabled={busy || !address.trim()}
-            onClick={() =>
-              work(async () => {
-                const result = await sync('subscribeBranch', { url: address.trim() })
-                await refresh()
-                select(result.repository)
-                setName(result.branch)
-                list()
-                pick('')
-                show()
-              })
-            }
-          >
-            获取订阅分支
-          </button>
+          {received ? (
+            <button disabled={busy} onClick={() => selectSource()}>
+              取消预览
+            </button>
+          ) : (
+            <button
+              disabled={busy || !address.trim()}
+              onClick={() =>
+                work(async () => selectSource(await sync('subscribeBranch', { url: address.trim() })))
+              }
+            >
+              获取订阅分支
+            </button>
+          )}
         </footer>
       </details>
       {!catalog.length ? (
@@ -350,7 +378,7 @@ function OpenBranch({ catalog, call, work, run, busy, refresh, sync }) {
             世界工程
             <select
               value={repository}
-              disabled={busy}
+              disabled={busy || !!received}
               onChange={(e) => {
                 select(e.target.value)
                 setName('')
@@ -373,7 +401,7 @@ function OpenBranch({ catalog, call, work, run, busy, refresh, sync }) {
               <select
                 aria-label="工作分支"
                 value={name}
-                disabled={busy}
+                disabled={busy || !!received}
                 onChange={(e) => {
                   setName(e.target.value)
                   list()
@@ -484,6 +512,7 @@ function OpenBranch({ catalog, call, work, run, busy, refresh, sync }) {
                           branch: name,
                           commit: preview.commit,
                           tip: branch.commit,
+                          token,
                           localBranch: asNew ? local.trim() : undefined,
                           title: title.trim()
                         },
@@ -857,7 +886,7 @@ export function Versions({ data, send, run, close, inspect, ask }) {
           <ManageBranches {...{ state, work, call, refresh, busy, ask, close, sync }} inspect={review} />
         )}
         {state && !data && (
-          <OpenBranch catalog={state.repositories} {...{ call, work, run, busy, refresh, sync }} />
+          <OpenBranch catalog={state.repositories} {...{ call, work, run, busy, sync }} />
         )}
         {busy && <small role="status">正在核对版本…</small>}
         {error && <p role="alert">{error}</p>}

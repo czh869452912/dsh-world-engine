@@ -49,6 +49,7 @@ export class Navigation {
   private edits: Screen['edits'] = {}
   private editor?: SettingsEditor
   private selection = new FileSelection()
+  private releaseBranch?: () => void
   private page: Page = home
   private history: Page[] = []
   private tickets = new Map<string, Command>()
@@ -74,6 +75,8 @@ export class Navigation {
     this.values = {}
     if (!isEditor(this.page)) this.edits = {}
     if (this.page.kind !== 'settings') this.editor = undefined
+    this.releaseBranch?.()
+    this.releaseBranch = undefined
     this.selection.clear()
     this.tickets.clear()
     this.destinations.clear()
@@ -313,8 +316,10 @@ export class Navigation {
       authorized() &&
       (s.db.bound(s.session) ?? '') === s.book &&
       (!s.book || s.db.currentRevision(s.book) === s.base)
-    const validate = () => {
-      if (!active()) throw Error('页面已更新，请重新操作')
+    const validate = (discard?: () => void) => {
+      if (active()) return
+      discard?.()
+      throw Error('页面已更新，请重新操作')
     }
     const replace = (page: Page) => {
       this.page = page
@@ -323,7 +328,11 @@ export class Navigation {
     setImmediate(async () => {
       try {
         const result = await runTransfer(s, cmd, validate)
-        validate()
+        const release =
+          !('file' in result) && result.step === 'open'
+            ? () => s.db.versions.cancelPreview(s.session, result.source.token)
+            : undefined
+        validate(release)
         if ('file' in result) this.selection.preview(s, result.file, replace, result.link)
         else {
           if (
@@ -334,6 +343,7 @@ export class Navigation {
           )
             this.history.pop()
           replace(result)
+          this.releaseBranch = release
         }
       } catch (error) {
         if (this.page !== busy) return

@@ -33,10 +33,10 @@ export class Subscriptions {
       .prepare('SELECT url,tip FROM world_subscriptions WHERE root=?')
       .get(this.db.family(book)) as Subscription | undefined
   }
-  remember(book: string, link: Subscription) {
+  remember(book: string, link: Subscription, signature: string) {
     this.sql
-      .prepare('INSERT OR REPLACE INTO world_subscriptions(root,url,tip) VALUES(?,?,?)')
-      .run(this.db.family(book), link.url, link.tip)
+      .prepare('INSERT INTO world_subscriptions(root,url,tip,signature) VALUES(?,?,?,?)')
+      .run(this.db.family(book), link.url, link.tip, signature)
   }
   disconnect(session: string, book: string, tip: string) {
     this.status(session, book)
@@ -85,12 +85,15 @@ export class Subscriptions {
       const remote = await git.tip(branch)
       if (remote !== expected) throw Error(stale)
       validate()
-      const { file, signature } = this.db.exportProject(session, book, request)
+      const { signature, pack } = this.db.prepareProject(session, book, request)
       if (remote) {
         const last = this.sql
           .prepare('SELECT signature FROM world_subscriptions WHERE root=? AND tip=?')
           .get(this.db.family(book), remote)
         if (last?.signature === signature) return { url, tip: remote, unchanged: true }
+      }
+      const file = pack()
+      if (remote) {
         await git.fetch(remote)
         validate()
         if (this.db.workingHead(book)?.request !== request) throw Error('本机版本已更新，请重新推送')

@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { once } from 'node:events'
 import { webFixture } from './dsh-web-fixture.mjs'
 import { model } from './fixture-model.mjs'
+import { Library } from '../dist/project/store.js'
 
 const author = webFixture(),
   archive = webFixture(),
@@ -14,6 +15,7 @@ const url = 'dsh://private'
 async function open(fixture) {
   fixture.env.DSH_WORLD_GIT_REMOTES = JSON.stringify({ private: remote })
   const { page, click, errors } = await fixture.start({
+    link: process.env.DSH_TEST_PLUGIN,
     endpoint: 'http://127.0.0.1:' + model.address().port + '/v1',
     modelId: 'world-fixture'
   })
@@ -64,14 +66,34 @@ try {
   assert.ok(await b.modal.evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
   await b.modal.screenshot({ path: 'dist/project-sync-phone.png' })
   await b.button('推送完整工程')
-  await b.modal.getByText(/已推送完整工程/).waitFor()
+  await b.modal.getByText(/内容未变化/).waitFor()
   await a.menu('同步工程')
+  await a.button('检查更新')
+  await a.modal.getByText(/远端没有新版本/).waitFor()
+
+  // A new submission changes the archive without advancing the accepted edition.
+  const db = new Library(archive.env.DSH_WORLD_DB)
+  try {
+    const { book } = db.list()[0]
+    const { project, base } = db.head(book)
+    project.claims = [...(project.claims ?? []), { id: 'reply', text: '回信', status: 'reported' }]
+    db.propose(book, base + 1, '异地编辑', project)
+  } finally {
+    db.close()
+  }
+  await b.button('推送完整工程')
+  await b.modal.getByText(/已推送完整工程/).waitFor()
   await a.button('检查更新')
   await a.modal.getByText(/远端版本已变化/).waitFor()
 
   const c = await open(branch)
   await c.button('打开工作分支')
   await c.modal.getByLabel('分支订阅链接').fill(subscription)
+  await c.button('获取订阅分支')
+  await c.button('浏览历史')
+  await c.modal.getByLabel('Git 提交').waitFor()
+  await c.button('取消预览')
+  await c.modal.getByText(/可在另一台设备/).waitFor()
   await c.button('获取订阅分支')
   await c.button('预览工作副本')
   assert.equal(await c.modal.getByLabel('新本地分支名').inputValue(), 'main')

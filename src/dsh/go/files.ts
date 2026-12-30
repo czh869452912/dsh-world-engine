@@ -175,6 +175,7 @@ export function fileView(s: Screen, p: Extract<Page, { kind: 'files' }>) {
         row('创作', v.tasks + ' 项任务 · ' + v.steps + ' 个步骤 · ' + v.media + ' 个素材'),
         row('当前线', v.entities + ' 份档案 · ' + v.beats + ' 个节点 · ' + v.passages + ' 段正文')
       ]),
+      !!v.pending && caption('确认后可在本会话「审阅稿件」处理副本中的待审稿。其他世界线请先切换到对应分支。'),
       ...(v.sources?.length
         ? [
             note('原著文件需另行登记。导入时会核验历史版本。'),

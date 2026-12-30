@@ -77,7 +77,7 @@ try {
       '  setTimeout(async () => {',
       '    const sessions = []',
       '    try {',
-      "      for (const agentPreset of ['world', 'world', undefined, 'world', 'world'])",
+      "      for (const agentPreset of ['world', 'world', undefined, 'world', 'world', 'world'])",
       '        sessions.push(await ctx.sessionController.create({ cwd: ' +
         JSON.stringify(home) +
         ', agentPreset, sessionId: randomUUID() }))',
@@ -157,8 +157,8 @@ try {
   await waitFor(() => existsSync(ids))
   const sessions = JSON.parse(readFileSync(ids, 'utf8'))
   assert.equal(sessions.find((x) => x.error)?.error, undefined)
-  const [a, b, ordinary, unbound, subscriber] = sessions.map((x) => x.sessionId)
-  assert.equal(new Set([a, b, ordinary, unbound, subscriber]).size, 5)
+  const [a, b, ordinary, unbound, subscriber, reader] = sessions.map((x) => x.sessionId)
+  assert.equal(new Set([a, b, ordinary, unbound, subscriber, reader]).size, 6)
   const check = (view, data, budget = 'panel') => {
     const parsed = checkView(view, { budget, data })
     // The SDK reports the host's automatic dark-mode contrast adjustment
@@ -519,7 +519,48 @@ try {
   await tap(subscriber, '同步工程')
   await tap(subscriber, '检查更新')
   await transferred(subscriber, /远端没有新版本/)
-  console.log('PASS native Git publish, copy link, subscription, restore and update check')
+  await tap(subscriber, '推送完整工程')
+  await tap(subscriber, '确认推送完整工程')
+  await transferred(subscriber, /内容未变化/)
+  const copyBook = db.bound(subscriber)
+  const [receivedDraft] = db.submissions(copyBook, subscriber)
+  assert.equal(receivedDraft.call, null)
+  await tap(subscriber, '创作台')
+  await tap(subscriber, '审阅稿件')
+  await tap(subscriber, receivedDraft.label)
+  await tap(subscriber, '采纳本稿')
+  await tap(subscriber, '确认采纳')
+  assert.equal(db.head(copyBook).project.entities[0].summary, '熟悉进港航线。')
+  assert.equal(db.submissions(db.bound(a), a).length, 1)
+  console.log('PASS native Git subscription, unchanged push and imported review isolated from the original')
+
+  await tap(a, '创作台')
+  await tap(a, '导出迁移')
+  await tap(a, '工作分支')
+  await tap(a, '建立本地版本库')
+  await tap(a, '核对分支仓库', { url: 'dsh://test' })
+  await tap(a, '确认推送分支')
+  await transferred(a, /已与远端分支一致/)
+  const branchStatus = (id) => db.versions.status(id, db.bound(id), db.head(db.bound(id)).request)
+  const branchLink = branchStatus(a).subscription
+  assert.ok(JSON.stringify(await tap(a, '复制订阅链接')).includes(branchLink))
+  await tap(a, '断开分支关联')
+  const before = db.versions.catalog()
+  await tap(reader, '订阅工程')
+  await tap(reader, '预览订阅', { url: branchLink })
+  await transferred(reader, /工作分支预览/)
+  await tap(reader, '返回')
+  assert.equal(db.bound(reader), undefined)
+  assert.deepEqual(db.versions.catalog(), before)
+  assert.equal(branchStatus(a).remote, undefined)
+  await tap(reader, '预览订阅', { url: branchLink })
+  await transferred(reader, /工作分支预览/)
+  await tap(reader, '打开工作副本', { branch: '试读' })
+  const copyBranch = branchStatus(reader)
+  assert.equal(copyBranch.branch, '试读')
+  assert.equal(copyBranch.remote, undefined)
+  assert.equal(branchStatus(a).remote, undefined)
+  console.log('PASS native branch preview, cancel and independent rename leave existing copies disconnected')
   await tap(unbound, '档案关系')
   await tap(unbound, '林岚')
   await tap(unbound, '档案素材')

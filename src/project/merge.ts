@@ -136,6 +136,12 @@ export function mergeProjects(
       const combined = order.flatMap((k) => [...(before.get(k) ?? []).reverse(), k])
       order.splice(0, order.length, ...combined, ...(before.get(undefined) ?? []).reverse())
     }
+    // Compare the relative ranks of surviving local rows in the final order.
+    // Insertions and deletions have their own paths and must not shift the count.
+    let rank = 0
+    for (const key of order) {
+      if (left.has(key) && l[rank++] !== key) changed.push([...path, key, '(order)'])
+    }
     return order.map((k) => kept.get(k)!)
   }
   const merged = Object.fromEntries(

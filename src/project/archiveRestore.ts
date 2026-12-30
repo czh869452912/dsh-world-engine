@@ -344,6 +344,12 @@ export function restoreArchive(
   // project name, simulation input, or saved path proof.
   sql.prepare('INSERT INTO world_titles VALUES(?,?)').run(root, id.parse(title))
   sql.prepare('INSERT INTO world_sessions VALUES(?,?)').run(id.parse(session), active)
+  // A confirmed import creates new proposals, never a grant on the original
+  // conversation. Only the importing session can review them in Go. Historical
+  // traces retain their empty session and no original tool call is reactivated.
+  for (const { request, book, base, status } of requests.values()) {
+    if (status === 'pending') db.record(book, session, '接收待审稿', undefined, request, base)
+  }
   db.record(active, session, '导入工程', undefined, db.head(active)?.request, db.currentRevision(active))
   return active
 }

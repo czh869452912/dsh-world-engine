@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { GitRepository, branchName, repositoryId } from './gitRepository.js'
@@ -18,20 +19,111 @@ export function parseBranchLink(input: string) {
   return { url: destination(address).url, repository, branch }
 }
 
-// A failed initial subscription must not pollute the local Git catalog.
-export async function receiveBranch(db: Library, root: string, input: string, validate: () => void) {
-  const { url, repository, branch } = parseBranchLink(input)
-  const path = join(root, repository + '.git')
-  mkdirSync(root, { recursive: true })
-  const tmp = existsSync(path) ? undefined : mkdtempSync(join(root, '.receive-'))
-  try {
-    const repo = new GitRepository(tmp ?? root, repository, !!tmp)
-    const result = await syncBranch(db, repo, url, branch, validate)
-    if (tmp) renameSync(repo.directory, path)
-    return result
-  } finally {
-    if (tmp) rmSync(tmp, { recursive: true, force: true, maxRetries: 3 })
+const previewLifetime = 10 * 60 * 1000
+
+type Receipt = {
+  token: string
+  repo: GitRepository
+  url: string
+  branch: string
+  commit: string
+  expires: number
+  discard: () => void
+}
+
+export type PreviewKey = { session: string; token: string }
+
+// A preview may contain an unpublished draft and its entire history. Keep it
+// out of the catalogue, including the objects and refs of an existing repo.
+export class BranchPreviews {
+  private receipts = new Map<string, Receipt>()
+  private loading = 0
+  private closed = false
+
+  async receive(db: Library, root: string, session: string, input: string, validate: () => void) {
+    const { url, repository, branch } = parseBranchLink(input)
+    if (this.closed || this.receipts.size + this.loading >= 8)
+      throw Error('正在处理其他分支，请关闭未完成的预览或稍后重试')
+    mkdirSync(root, { recursive: true })
+    const tmp = mkdtempSync(join(root, '.receive-'))
+    const discard = () => {
+      try {
+        rmSync(tmp, { recursive: true, force: true, maxRetries: 3 })
+      } catch {
+        // Cleanup may race an OS file lock. Never turn a committed open into
+        // an apparent failure or throw from the expiry timer.
+        process.emitWarning('分支预览清理失败，请在关闭书库后检查 Git 存储目录下的 .receive- 临时目录')
+      }
+    }
+    this.loading++
+    try {
+      const repo = new GitRepository(tmp, repository, true)
+      const result = await syncBranch(db, repo, url, branch, validate)
+      validate()
+      if (this.closed) throw Error('书库已关闭')
+      const token = randomUUID()
+      this.receipts.get(session)?.discard()
+      const timer = setTimeout(() => this.cancel(session, token), previewLifetime)
+      timer.unref()
+      this.receipts.set(session, {
+        repo,
+        token,
+        url,
+        branch,
+        commit: result.commit,
+        expires: Date.now() + previewLifetime,
+        discard: () => {
+          clearTimeout(timer)
+          discard()
+        }
+      })
+      return { repository, token, ...result }
+    } catch (error) {
+      discard()
+      throw error
+    } finally {
+      this.loading--
+    }
   }
+
+  current(session: string, repository: string, branch: string, tip: string) {
+    const receipt = this.receipts.get(session)
+    if (receipt && receipt.expires <= Date.now()) {
+      this.cancel(session, receipt.token)
+      return
+    }
+    if (receipt?.repo.id === repository && 'origin/' + receipt.branch === branch && receipt.commit === tip)
+      return receipt
+  }
+
+  get(key: PreviewKey, repository: string, branch: string, tip: string) {
+    const receipt = this.current(key.session, repository, branch, tip)
+    if (!receipt || receipt.token !== key.token) throw Error('分支预览已过期或会话不符，请重新获取订阅分支')
+    return receipt
+  }
+
+  cancel(session: string, token: string) {
+    const receipt = this.receipts.get(session)
+    if (receipt?.token !== token) return
+    this.receipts.delete(session)
+    receipt.discard()
+  }
+
+  close() {
+    this.closed = true
+    for (const receipt of this.receipts.values()) receipt.discard()
+    this.receipts.clear()
+  }
+}
+
+// Called only after the selected snapshot has passed the working-copy checks.
+// A first subscription can publish the staged bare repository with one rename.
+export function installBranch(root: string, receipt: Receipt, local: string, commit: string) {
+  const { repo, branch, commit: tip } = receipt
+  const path = join(root, repo.id + '.git')
+  const dest = existsSync(path) ? new GitRepository(root, repo.id) : repo
+  dest.installBranch(repo, branch, tip, local, commit)
+  if (dest === repo) renameSync(repo.directory, path)
 }
 
 export function syncBranch(

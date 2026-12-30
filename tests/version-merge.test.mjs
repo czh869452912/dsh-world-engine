@@ -49,6 +49,30 @@ test('prose is version-atomic and simultaneous insertions require an explicit or
   right.passages[0].version = 'v2'
   assert.equal(mergeProjects(p, left, right).unresolved, 1)
 })
+test('the final candidate counts reorderings separately from edits, insertions and deletions', () => {
+  const order = (...ids) => ({ ...seed(), passages: ids.map(passage) })
+  const base = order('a', 'b', 'c')
+  const incoming = order('c', 'b', 'a')
+  const moves = (ids) => ids.map((id) => ['passages', id, '(order)'])
+  assert.deepEqual(mergeProjects(base, base, incoming).changed, moves(['c', 'a']))
+  assert.deepEqual(mergeProjects(base, incoming, incoming).changed, [])
+  const edit = order('x', 'a', 'c')
+  edit.passages[1].text = '修改'
+  assert.deepEqual(mergeProjects(base, base, edit).changed, [
+    ['passages', 'a'], ['passages', 'b'], ['passages', 'x']
+  ])
+  const local = order('a', 'c', 'b')
+  const clash = mergeProjects(base, local, incoming)
+  assert.equal(clash.unresolved, 1)
+  assert.deepEqual(clash.changed, [])
+  const key = clash.conflicts[0].key
+  assert.deepEqual(mergeProjects(base, local, incoming, { [key]: 'local' }).changed, [])
+  const resolved = mergeProjects(base, local, incoming, { [key]: 'incoming' })
+  assert.equal(resolved.unresolved, 0)
+  assert.deepEqual(resolved.project.passages, incoming.passages)
+  assert.deepEqual(resolved.changed, moves(['c', 'b', 'a']))
+})
+
 test('a clean textual merge can invalidate a response or reveal that prose used a quote before delivery', (t) => {
   const db = new Library(':memory:')
   t.after(() => db.close())

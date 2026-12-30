@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { Library } from './store.js'
-import { ArchiveMedia, encodeArchive } from './archive.js'
+import { ArchiveMedia, prepareArchive } from './archive.js'
 import { portableDraft } from './archiveDraft.js'
 import { snapshotReader } from './draftStorage.js'
 import { digest } from './digest.js'
@@ -55,7 +55,7 @@ function* records(sql: DatabaseSync, root: string, session: string) {
     yield { type: 'sample', book, data: JSON.parse(String(payload)) }
   for (const meta of read(
     `SELECT t.book,t.source,t.request,t.base,t.recorded
-       FROM world_trace t JOIN family USING(book) ORDER BY t.id`
+       FROM world_trace t JOIN family USING(book) WHERE t.source <> '接收待审稿' ORDER BY t.id`
   ))
     yield { type: 'trace', ...meta }
   for (const { hash, mime, content } of sql
@@ -68,7 +68,7 @@ function* records(sql: DatabaseSync, root: string, session: string) {
   media.check()
 }
 
-export function exportArchive(
+export function prepareExport(
   db: Library,
   sql: DatabaseSync,
   session: string,
@@ -100,7 +100,7 @@ export function exportArchive(
   const title = db.shelfName(active) ?? head.project.world
   return {
     title,
-    ...encodeArchive(
+    ...prepareArchive(
       { title, root, active, start, settings: settings(root), branches },
       records(sql, root, session)
     )

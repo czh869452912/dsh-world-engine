@@ -6,7 +6,8 @@ import type { Library } from '../project/store.js'
 
 const target = { book: id, request: id }
 const sha = z.string().regex(/^[a-f0-9]{64}$/)
-const selection = { repository: repositoryId, branch: branchRef, commit: oid, tip: oid.optional() }
+const token = z.string().uuid().optional()
+const selection = { repository: repositoryId, branch: branchRef, commit: oid, tip: oid.optional(), token }
 const candidate = {
   ...target,
   branch: branchRef,
@@ -24,6 +25,7 @@ export const versionAction = z
           repository: repositoryId,
           branch: branchRef,
           tip: oid,
+          token,
           offset: z.number().int().nonnegative().optional()
         })
         .strict(),
@@ -65,8 +67,9 @@ export function versions(db: Library, session: string, a: z.infer<typeof version
   if (a.kind === 'catalog' || a.kind === 'inspect' || a.kind === 'history') {
     if (db.bound(session)) throw Error('请在新会话中打开工作分支')
     if (a.kind === 'catalog') return { repositories: db.versions.catalog() }
-    if (a.kind === 'history') return db.versions.history(a.repository, a.branch, a.tip, a.offset)
-    return db.versions.inspect(a.repository, a.branch, a.commit, a.tip)
+    const key = a.token ? { session, token: a.token } : undefined
+    if (a.kind === 'history') return db.versions.history(a.repository, a.branch, a.tip, a.offset, key)
+    return db.versions.inspect(a.repository, a.branch, a.commit, a.tip, key)
   }
   const api = db.versions
   switch (a.kind) {

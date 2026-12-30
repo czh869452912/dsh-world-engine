@@ -15,7 +15,7 @@ import { pinSettings } from './settingGrants.js'
 import { digest } from './digest.js'
 import { insertStep, type TaskContext, type TaskSummary } from './taskRows.js'
 import { expandDraft } from './draftStorage.js'
-import { exportArchive } from './archiveExport.js'
+import { prepareExport } from './archiveExport.js'
 import { restoreArchive } from './archiveRestore.js'
 import { Registry, type Check } from '../services/registry.js'
 import { builtin } from '../plugins/index.js'
@@ -153,6 +153,7 @@ export class Library {
     return [row.data_version, row.local, this.registry.generation, stamp].join('/')
   }
   close() {
+    this.versions.close()
     this.db.close()
   }
   approvedBrief(scope: string) {
@@ -331,8 +332,12 @@ export class Library {
     }
     return name
   }
+  prepareProject(session: string, book: string, request: string) {
+    return this.tx(() => prepareExport(this, this.db, session, book, request), true)
+  }
   exportProject(session: string, book: string, request: string) {
-    return this.tx(() => exportArchive(this, this.db, session, book, request), true)
+    const { title, signature, pack } = this.prepareProject(session, book, request)
+    return { title, signature, file: pack() }
   }
   importProject(session: string, file: Buffer, title: string, link?: Subscription) {
     return this.tx(() => {
@@ -343,7 +348,12 @@ export class Library {
           if (kind === 'fork') this.checkQuotes(parent, first, first.request)
         })
       )
-      if (link) this.subscriptions.remember(book, link)
+      if (link) {
+        // The local copy has new book, proposal and trace IDs. Pin its exact
+        // post-restore content before any other author can change the family.
+        const { signature } = this.prepareProject(session, book, this.workingHead(book)!.request)
+        this.subscriptions.remember(book, link, signature)
+      }
       return book
     })
   }
@@ -1001,7 +1011,7 @@ export class Library {
          FROM world_trace t JOIN entries e ON e.request=t.request AND e.book=t.book
          WHERE t.book=? AND t.session=? AND (?=0 OR e.status='pending')
           AND (? IS NULL OR e.request=?)
-            AND t.source IN ('world_submit','面板送审','草稿送审','剧本与作品送审','素材送审','修订暗线','工作分支送审')
+            AND t.source IN ('world_submit','面板送审','草稿送审','剧本与作品送审','素材送审','修订暗线','工作分支送审','接收待审稿')
          GROUP BY e.request ORDER BY trace DESC`
       )
       .all(book, session, Number(pending), request ?? null, request ?? null) as {

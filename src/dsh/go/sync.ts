@@ -22,7 +22,7 @@ import {
 
 type Target = { request: string; url: string }
 type Branch = Target & { cursor: string; branch: string }
-type Selection = { repository: string; branch: string; commit: string }
+type Selection = { repository: string; branch: string; commit: string; token: string }
 type Comparison = { request: string; branch: string; commit: string; choices: Resolutions }
 type Report = ReturnType<WorldVersions['preview']>
 type Detail = ReturnType<WorldVersions['conflict']>
@@ -159,7 +159,12 @@ function compareView(s: Screen, p: Extract<SyncPage, { step: 'comparison' }>) {
         ]
       : [
           caption('已处理 ' + r.conflicts.length + ' 处分歧 · ' + r.total + ' 处变化'),
-          !!r.changes.length && list(r.changes.slice(0, 8).map((path) => row(path.join(' / ')))),
+          !!r.changes.length &&
+            list(
+              r.changes.slice(0, 8).map((path) =>
+                row(path.at(-1) === '(order)' ? path.slice(0, -1).join(' / ') + ' · 调序' : path.join(' / '))
+              )
+            ),
           r.total > 8 && caption('这里只列前 8 处。送审后可在审阅页核对实际候选稿。'),
           r.canPropose
             ? note('重放与结构检查通过。送审后仍需作者确认采纳。')
@@ -221,7 +226,7 @@ export function syncView(s: Screen, p: SyncPage) {
           ' 个素材'
       ),
       !!preview.draft && note('含工作稿 · ' + preview.draft, 'warn'),
-      caption('新建独立副本。沿用同名分支可继续同步。若本地已存在，请回到原副本获取更新或另取分支名。'),
+      caption('预览保留 10 分钟。打开同名分支后才关联远端，改名会建立独立分支。已有同名分支请回原副本获取更新。'),
       form(
         s.action({ op: 'git', step: 'open', source: p.source, title: preview.title }),
         '打开工作副本',
@@ -356,7 +361,8 @@ export function gitAction(f: Flow, cmd: SyncCommand): Effect {
         commit,
         f.read('title', 80) || cmd.title,
         commit,
-        f.read('branch', 100, true)
+        f.read('branch', 100, true),
+        cmd.source.token
       )
       return f.finish('已打开工作副本')
     }
@@ -381,10 +387,15 @@ export async function runTransfer(
     case 'subscribe': {
       if (book || !cmd.url) throw Error('请在新会话中输入订阅链接')
       if (!cmd.url.includes('#')) return db.subscriptions.download(session, cmd.url)
-      const { repository, branch, commit } = await db.versions.subscribe(session, cmd.url, validate)
-      validate()
-      const preview = db.versions.inspect(repository, branch, commit)
-      return { kind: 'sync', step: 'open', source: { repository, branch, commit }, preview }
+      const { repository, branch, commit, token } = await db.versions.subscribe(session, cmd.url, validate)
+      try {
+        validate()
+        const preview = db.versions.inspect(repository, branch, commit, commit, { session, token })
+        return { kind: 'sync', step: 'open', source: { repository, branch, commit, token }, preview }
+      } catch (error) {
+        db.versions.cancelPreview(session, token)
+        throw error
+      }
     }
     case 'check': {
       if (db.subscriptions.status(session, book)?.tip !== cmd.tip) throw Error('订阅已变化，请刷新')

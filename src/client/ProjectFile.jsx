@@ -55,6 +55,7 @@ export function Preview({ preview: p, title, rename, suggested }) {
             </div>
           ))}
         </dl>
+        {!!p.pending && <p>确认后，副本中的待审稿可在本会话继续审阅。原会话与原稿保持不变。</p>}
         {p.sources?.length > 0 && (
           <details>
             <summary>原著核验 · {p.sources.length}{p.moreSources ? '+' : ''} 个版本</summary>

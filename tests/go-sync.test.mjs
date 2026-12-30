@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { setTimeout as delay } from 'node:timers/promises'
 import { blank } from '../dist/project/schema.js'
-import { fixture, findAction } from './go-fixture.mjs'
+import { fixture, findAction, manuscript } from './go-fixture.mjs'
 
 const url = 'dsh://private'
 function setup(t) {
@@ -83,6 +83,13 @@ test('Go publishes only on confirmation, binds the reviewed archive, detects new
   await settle(b, /订阅并打开副本/)
   b.tap('订阅并打开副本', { title: '夜航副本' })
   assert.equal(b.db.subscriptions.status('a', b.db.bound('a')).tip, first)
+  b.tap('导出迁移')
+  b.tap('同步工程')
+  b.tap('推送完整工程')
+  b.tap('确认推送完整工程')
+  await settle(b, /内容未变化/)
+  assert.equal(read('rev-parse', 'dsh-world'), first)
+  b.tap('创作台')
   assert.equal(b.session('b').tap('订阅工程').refresh, true)
   assert.match(b.session('b').text(), /最近订阅/)
   edit(a.db, '来自甲')
@@ -105,6 +112,39 @@ test('Go publishes only on confirmation, binds the reviewed archive, detects new
   b.tap('同步工程')
   b.tap('断开工程关联')
   assert.equal(b.db.subscriptions.status('a', b.db.bound('a')), undefined)
+})
+
+test('only the importing author can review a received submission, without inheriting a tool call or another draft', async (t) => {
+  const { a, b } = setup(t)
+  const original = a.db.bound('a')
+  a.db.bind('c', original)
+  await manuscript(a.db, 'c', undefined, 'old-call')
+  const source = a.db.submissions(original, 'c')[0]
+  const link = await a.db.subscriptions.publish('a', original, a.db.head(original).request, url)
+  b.tap('订阅工程')
+  b.tap('预览订阅', { url })
+  await settle(b, /1 份待审/)
+  assert.match(b.text(), /审阅稿件/)
+  assert.equal(b.db.bound('a'), undefined)
+  b.tap('订阅并打开副本', { title: '接收方' })
+  const book = b.db.bound('a')
+  b.db.bind('b', book)
+  const [received] = b.db.submissions(book, 'a')
+  assert.notEqual(received.request, source.request)
+  assert.equal(received.call, null)
+  assert.equal(b.db.submitted(book, 'a', 'old-call'), undefined)
+  assert.deepEqual(b.db.sessionTasks(book, 'a'), [])
+  assert.deepEqual(b.db.submissions(book, 'b'), [])
+  const retry = await b.db.subscriptions.publish('a', book, b.db.head(book).request, url, link.tip)
+  assert.equal(retry.unchanged, true)
+  b.tap('审阅稿件')
+  b.tap(received.label)
+  assert.doesNotMatch(b.text(), /退回并修订/)
+  b.tap('采纳本稿')
+  assert.match(b.tap('确认采纳').toast, /已采纳/)
+  assert.equal(b.db.head(book).project.entities[0].name, '林岚')
+  assert.deepEqual(b.db.submissions(book, 'a'), [])
+  assert.equal(a.db.read(source.request).status, 'pending')
 })
 
 test('Go subscription form cannot deliver a late preview to a different page or a revoked session', async (t) => {
@@ -134,6 +174,42 @@ test('Go subscription form cannot deliver a late preview to a different page or 
   assert.equal(b.db.bound('a'), undefined)
 })
 
+test('Go reports a pure reorder before submission and only adopts it after author approval', async (t) => {
+  const { a, b } = setup(t)
+  const book = a.db.bound('a')
+  const { project } = a.db.head(book)
+  project.horizon = 10
+  project.actions = [{ id: '到港', at: 1 }]
+  project.passages = ['序', '正文', '尾'].map((id) => ({
+    id, text: id, version: 'v1', reveals: [], event: '到港'
+  }))
+  const push = async (title) => {
+    const head = a.db.decide(a.db.propose(book, a.db.currentRevision(book), title, project).request, true)
+    const { cursor } = a.db.versions.save('a', book, head.request)
+    return a.db.versions.sync('a', book, head.request, url, true, cursor)
+  }
+  const first = await push('原序')
+  b.tap('订阅工程')
+  b.tap('预览订阅', { url: first.link })
+  await settle(b, /工作分支预览/)
+  b.tap('打开工作副本')
+  project.passages.reverse()
+  await push('调序')
+  b.tap('导出迁移')
+  b.tap('工作分支')
+  b.tap('获取远端更新')
+  await settle(b, /已获取远端更新/)
+  b.tap('比较差异')
+  await settle(b, /2 处变化/)
+  assert.match(b.text(), /调序/)
+  const order = () => b.db.head(b.db.bound('a')).project.passages.map((r) => r.id)
+  b.tap('提交合并审阅')
+  assert.deepEqual(order(), ['序', '正文', '尾'])
+  b.tap('采纳本稿')
+  b.tap('确认采纳')
+  assert.deepEqual(order(), ['尾', '正文', '序'])
+})
+
 test('Go branch subscriptions preserve local changes until a conflict is resolved, proposed and approved', async (t) => {
   const { a, b, edit, read } = setup(t)
   const open = (f) => {
@@ -151,6 +227,13 @@ test('Go branch subscriptions preserve local changes until a conflict is resolve
   b.tap('预览订阅', { url: link })
   await settle(b, /工作分支预览/)
   assert.equal(b.db.bound('a'), undefined)
+  assert.deepEqual(b.db.versions.catalog(), [])
+  const cancelled = findAction(b.view(), '打开工作副本')
+  b.tap('返回')
+  assert.match(b.invoke(cancelled).toast, /更新/)
+  assert.deepEqual(b.db.versions.catalog(), [])
+  b.tap('预览订阅', { url: link })
+  await settle(b, /工作分支预览/)
   b.tap('打开工作副本')
   const book = b.db.bound('a')
   assert.ok(book)

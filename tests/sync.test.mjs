@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Library } from '../dist/project/store.js'
@@ -20,7 +20,7 @@ function fixture(t) {
   const previous = process.env.DSH_WORLD_GIT_REMOTES
   const backup = join(dir, 'backup.git')
   git('init', '--bare', '--initial-branch=main', backup)
-  process.env.DSH_WORLD_GIT_REMOTES = JSON.stringify({ private: remote, backup })
+  process.env.DSH_WORLD_GIT_REMOTES = JSON.stringify({ private: remote, alias: remote, backup })
   const dbs = []
   function open(name) {
     const db = new Library(join(dir, name, 'library.db'))
@@ -46,7 +46,7 @@ function fixture(t) {
     project.claims = [...(project.claims ?? []), { id, text: id, status: 'reported' }]
     db.decide(db.propose(book, base + 1, '修订', project).request, true)
   }
-  return { a, b, edit, target, read: (...args) => git('-C', remote, ...args) }
+  return { a, b, open, edit, target, read: (...args) => git('-C', remote, ...args) }
 }
 
 test('project link transfers drafts, pins preview bytes, rejects stale uploads and preserves both copies', async (t) => {
@@ -103,6 +103,105 @@ test('project link transfers drafts, pins preview bytes, rejects stale uploads a
   await call(b, 'fresh', { kind: 'disconnect', book: b.bound('fresh'), tip: third.tip })
   assert.equal(read('rev-parse', 'dsh-world'), third.tip)
   assert.equal(b.subscriptions.status('fresh', b.bound('fresh')), undefined)
+})
+
+test('the imported baseline survives reopening under a new title and detects draft edits', async (t) => {
+  const { a, b, open, target, read } = fixture(t)
+  const first = await call(a, 'a', { kind: 'publish', url, ...target(a, 'a') })
+  const { token } = await call(b, 'b', { kind: 'subscribe', url })
+  dispatch(b, { session: 'b', action: { op: 'projectImport', token, title: '新机' } })
+  const reopened = open('B')
+  const publish = () => call(reopened, 'b', { kind: 'publish', ...first, ...target(reopened, 'b') })
+  assert.deepEqual(await publish(), { ...first, unchanged: true })
+  assert.equal(read('rev-parse', 'dsh-world'), first.tip)
+  assert.equal((await a.subscriptions.check('a', a.bound('a'))).changed, false)
+  editTask(
+    reopened,
+    reopened.bound('b'),
+    {
+      task: 'reply',
+      base: 1,
+      step: 0,
+      objective: '异地回信',
+      operations: [{ op: 'claim.put', item: { id: 'letter', text: '回信', status: 'reported' } }]
+    },
+    true,
+    'b'
+  )
+  const second = await publish()
+  assert.notEqual(second.tip, first.tip)
+  assert.equal(read('rev-parse', 'dsh-world^'), first.tip)
+  await assert.rejects(call(a, 'a', { kind: 'publish', ...first, ...target(a, 'a') }), /远端工程已变化/)
+})
+
+async function published(t) {
+  const f = fixture(t)
+  const { a, target } = f
+  const send = async () => {
+    const { book, request } = target(a, 'a')
+    const { cursor } = a.versions.save('a', book, request)
+    return call(a, 'a', { kind: 'branch', book, request, cursor, url, push: true })
+  }
+  const first = await send()
+  return { ...f, first, send }
+}
+
+test('a branch preview is scoped to session, commit and token, and disappears on cancel or expiry', async (t) => {
+  const { b, first } = await published(t)
+  const receive = (url) => call(b, 'b', { kind: 'subscribeBranch', url })
+  const { token, repository, branch, commit } = await receive(first.link)
+  const ref = { repository, branch, tip: commit, token }
+  const versions = (session, version) => dispatch(b, { session, action: { op: 'versions', version } })
+  const inspect = (session, extra) => versions(session, { kind: 'inspect', ...ref, commit, ...extra })
+  const open = (session) =>
+    dispatch(b, { session, action: { op: 'versionOpen', ...ref, commit, localBranch: 'main' } })
+  assert.deepEqual(b.versions.catalog(), [])
+  assert.equal(versions('b', { kind: 'history', ...ref }).rows[0].commit, commit)
+  assert.throws(() => inspect('guest'), /会话/)
+  assert.throws(() => inspect('b', { tip: '0'.repeat(40) }), /过期/)
+  assert.throws(() => open('guest'), /会话/)
+  await call(b, 'guest', { kind: 'cancelBranch', token })
+  assert.equal(inspect('b').title, '夜航')
+  await call(b, 'b', { kind: 'cancelBranch', token })
+  assert.throws(() => open('b'), /过期/)
+  assert.deepEqual(readdirSync(b.versions.root), [])
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const next = await receive(first.link.replace(url, 'dsh://alias'))
+  assert.notEqual(next.token, token)
+  assert.throws(() => open('b'), /过期/)
+  t.mock.timers.tick(10 * 60 * 1000 + 1)
+  assert.throws(() => inspect('b', { token: next.token }), /过期/)
+  assert.deepEqual(readdirSync(b.versions.root), [])
+  assert.equal(b.bound('b'), undefined)
+})
+
+test('preview and renamed copies leave existing working copies and tracking refs unchanged', async (t) => {
+  const { a, b, edit, first, send } = await published(t)
+  const receive = (session) => b.versions.subscribe(session, first.link)
+  const open = (session, ref, name) =>
+    b.versions.open(session, ref.repository, ref.branch, ref.commit, '夜航', ref.commit, name, ref.token)
+  const copy = open('copy', await receive('copy'), '独立')
+  const status = (session, book) => b.versions.status(session, book, b.head(book).request)
+  assert.equal(status('copy', copy).remote, undefined)
+  assert.deepEqual(status('copy', copy).branches.map((r) => r.name), ['独立'])
+  const original = open('b', await receive('b'), 'main')
+  assert.equal(status('b', original).subscription, first.link)
+  b.versions.disconnect('b', original, b.head(original).request)
+  const before = status('b', original)
+  edit(a, 'a', '第三封信')
+  const newer = await send()
+  const preview = await receive('guest')
+  assert.equal(preview.commit, newer.commit)
+  assert.deepEqual(status('b', original), before)
+  assert.throws(() => open('guest', preview, 'main'), /已存在/)
+  assert.equal(b.bound('guest'), undefined)
+  assert.deepEqual(status('b', original), before)
+  const renamed = open('guest', preview, '试读')
+  assert.equal(status('guest', renamed).remote, undefined)
+  assert.equal(status('b', original).remote, undefined)
+  assert.equal(status('b', original).branches.find((r) => r.name === 'origin/main').commit, first.commit)
+  assert.equal(b.head(renamed).project.claims[0].text, '第三封信')
+  assert.equal(b.head(original).project.claims?.length ?? 0, 0)
 })
 
 test('branch subscriptions fetch into tracking refs and reconcile concurrent changes through approval', async (t) => {
