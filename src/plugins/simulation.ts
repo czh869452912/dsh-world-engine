@@ -91,6 +91,8 @@ export const simulation: Domain = {
         .object({
           op: z.literal('event.patch'),
           event: id,
+          sets: z.record(id, value).optional(),
+          failureSets: z.record(id, value).optional(),
           actor: id.nullable().optional(),
           at: time.optional(),
           changes: fields.actions.element
@@ -104,8 +106,11 @@ export const simulation: Domain = {
           track: id.optional()
         })
         .strict()
-        .refine((o) => Object.keys(o).length > 2, '请指定 at、changes、actor、relation、title 或 track'),
-      'event.patch(event,at?,changes?,actor?,relation?,title?,track?) 修正已有行动。title 仅改已有片段标题，track 改挂故事线，relation:null 清除场景内简写关系。三者均不能与整段替换 changes.fragment 同填。actor:null 清除行动者。',
+        .refine(
+          (o) => Object.keys(o).length > 2,
+          '请指定 sets、failureSets、at、changes、actor、relation、title 或 track'
+        ),
+      'event.patch(event,sets?,failureSets?,at?,changes?,actor?,relation?,title?,track?) 补效果用顶层 sets 按键合并，失败效果用 failureSets，保留其他键。changes.sets 整组替换。title 仅改已有片段标题，track 改挂故事线，relation:null 清除场景内简写关系。三者均不能与整段替换 changes.fragment 同填。actor:null 清除行动者。',
       (p, op) => {
         const a = p.actions.find((a) => a.id === op.event)
         if (!a) throw Error('找不到预设事件 ' + op.event)
@@ -119,6 +124,11 @@ export const simulation: Domain = {
             throw Error('请勿同时在 changes 和外层填写同一字段')
           Object.assign(a, op.changes)
         }
+        if ((op.sets && op.changes?.sets) || (op.failureSets && op.changes?.onFailure))
+          throw Error('按键补充用 sets 或 failureSets，勿与 changes 中的同组替换并用')
+        if (op.sets) a.sets = { ...a.sets, ...op.sets }
+        if (op.failureSets)
+          a.onFailure = { ...a.onFailure, sets: { ...a.onFailure?.sets, ...op.failureSets } }
         if (op.at !== undefined) a.at = op.at
         if (op.actor === null && (a.duration || a.response || a.expects || a.consume))
           throw Error('该行动需要行动者，请指定替代人物或用 event.put 核对整条定义 ' + op.event)

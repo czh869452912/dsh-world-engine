@@ -56,7 +56,10 @@ export function editGuide(p: Project, registry: Registry, ref: string, state?: s
       'patch',
       'entity.patch',
       { ref },
-      { title: titleAliases('entity.patch')?.title, summary: 'summary' }
+      { title: titleAliases('entity.patch')?.title, summary: 'summary' },
+      p.stateBindings?.some((b) => b.ref === ref)
+        ? '动态字段见 data.state。新变化写新事件，漏记才用 event.patch 的 sets 补当时行动。勿覆盖旧来源或 profile。'
+        : undefined
     )
   }
   switch (type) {

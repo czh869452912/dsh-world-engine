@@ -1,4 +1,7 @@
 export const dossierStyle = `
+.dwTerminal .dwStateTime{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:10px 0;font-size:13px}
+.dwTerminal .dwStateTime select{max-width:100%;padding:4px 8px}
+.dwTerminal .dwFile .dwStateSource{display:block;font:12px/1.5 var(--mono);color:var(--accent);overflow-wrap:anywhere}
 .dwTerminal :is(.dwFile,.dwFileTile,.dwProfileEdit,.dwMediaView,.dwFileLinks) {box-sizing:border-box;min-width:0}
 .dwTerminal .dwCatalogHead,.dwTerminal .dwFileFilters,.dwTerminal .dwFileTag,.dwTerminal .dwFileFoot,
 .dwTerminal .dwFileActions,.dwTerminal .dwSuggestions{display:flex;flex-wrap:wrap;align-items:center;gap:6px}

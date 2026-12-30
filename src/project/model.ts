@@ -41,6 +41,18 @@ export const entity = z
 export type Entity = z.infer<typeof entity>
 const facts = z.record(id, value)
 const party = z.string().max(210).regex(entityRef)
+// Attribute IDs are scoped to this book and entity kind. Values live in domains
+// and outcomes only. Keep displaced author notes for an explicit unbind.
+export const stateBinding = z.object({
+  ref: party,
+  key: id,
+  attribute: id,
+  field,
+  aliases: z.array(field).max(16).optional(),
+  ordered: z.boolean().optional(),
+  archived: z.record(field, fieldValue).optional()
+}).strict()
+export type StateBinding = z.infer<typeof stateBinding>
 export const relation = z
   .object({
     id,
@@ -331,7 +343,11 @@ export const historyStep = z
     actor: id.optional(),
     text: note,
     source: eventRef.optional(),
-    links: z.array(sceneLink).min(1).max(12).optional(),
+    links: z
+      .array(sceneLink.extend({ keys: list(id).optional() }))
+      .min(1)
+      .max(12)
+      .optional(),
     outcome: z.enum(['success', 'failed', 'expired']).optional(),
     changes: z
       .array(z.object({ key: id, from: value.optional(), to: value }).strict())
@@ -615,6 +631,7 @@ export const schema = z
       .record(z.string().regex(/^[a-z][a-z0-9.-]*$/), z.object({ version: id, data: z.unknown() }).strict())
       .optional(),
     entities: z.array(entity).optional(),
+    stateBindings: z.array(stateBinding).max(5000).optional(),
     domains: z.record(id, z.array(value).min(1)),
     actions: z.array(action).max(5000),
     goals: z.array(goal).max(100),

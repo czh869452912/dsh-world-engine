@@ -1,6 +1,7 @@
 import { defaults } from '../plugins/index.js'
 import { checkStructure } from './script.js'
 import { canAffiliate } from './dossier.js'
+import { checkBindings } from './state.js'
 import { checkClaimLinks } from './claims.js'
 import type { Project } from './model.js'
 import type { SimulationInput } from '../services/registry.js'
@@ -69,6 +70,7 @@ export function parseProject(input: unknown) {
   ]
   if (new Set(refs).size !== refs.length) throw Error('对象引用重复')
   const known = new Set(refs)
+  checkBindings(project)
   checkStructure(project, known)
   const actions = new Map(project.actions.map((a) => [a.id, a]))
   for (const r of project.relations ?? []) {

@@ -27,6 +27,8 @@ import {
 import { viewCards, type AuthorSettings } from '../project/preferences.js'
 import { journeyFields, journeyProgress, journeyLabels, updateJourney, type Journey } from './journey.js'
 import { checkCatchUp, followTargets, insertionPages, manuscriptFollow, protectVolumes } from './follow.js'
+import { consequences, consequenceSummary } from './consequences.js'
+import { stateReader, bindingChanges, similarFields } from '../project/state.js'
 import { sceneReview, ticketFor, reviewNotes, type ReviewNotes, type ReviewInput } from './preflight.js'
 import { sceneCueIssues } from '../project/sceneChecks.js'
 import { digest } from '../project/digest.js'
@@ -441,13 +443,28 @@ export function editTask(
     viewWrites = next
   }
   const inherited = original && objective !== old?.objective ? undefined : old?.checkpoint
+  let checkpointData = args.checkpoint ? { ...inherited, ...args.checkpoint } : inherited
+  if (checkpointData?.reviewed?.length) {
+    const ids = new Set(
+      consequences(head, view, JSON.stringify([book, task, base]))
+        .map((r) => r.id)
+        .filter(Boolean)
+    )
+    const reviewed = new Map(inherited?.reviewed?.filter((n) => ids.has(n.id)).map((n) => [n.id, n]))
+    for (const n of args.checkpoint?.reviewed ?? []) {
+      if (!ids.has(n.id))
+        throw Error('剧情核对项已变化，请用 world_read({draft,consequences:true}) 重新读取，勿沿用旧判断')
+      reviewed.set(n.id, n)
+    }
+    checkpointData = { ...checkpointData, reviewed: [...reviewed.values()].slice(-100) }
+  }
   const data: Draft = {
     derivedFrom: original
       ? { ...from!, base, objective: original.data.objective, checks: original.data.checks.length }
       : old?.derivedFrom,
     rebasedFrom: original ? undefined : old?.rebasedFrom,
     reverted: old?.reverted,
-    checkpoint: args.checkpoint ? { ...inherited, ...args.checkpoint } : inherited,
+    checkpoint: checkpointData,
     viewWrites,
     auto,
     journey,
@@ -694,6 +711,7 @@ export function review(
     return {
       ...result,
       preflightTicket: undefined,
+      consequences: undefined,
       readOnly: true,
       next: guidance,
       acceptance: { ...status, mode: 'read', readOnly: true, submission: 'unavailable', guidance }
@@ -834,7 +852,7 @@ function reviewStep(
   const diff = compare(original, current)
   const edited = new Set(
     data.operations.flatMap((op) => {
-      if (op.op === 'entity.patch') return [String(op.ref)]
+      if (['entity.patch', 'state.bind', 'state.unbind'].includes(op.op)) return [String(op.ref)]
       if (op.op !== 'entity.put') return []
       const e = op.item as { kind: string; id: string }
       return [e.kind + ':' + e.id]
@@ -853,9 +871,10 @@ function reviewStep(
   // in this same atomic step.
   const remaining = new Set(touched.size ? current.project.relations?.map((r) => r.id) : [])
   const relations = [...touched].filter((id) => remaining.has(id))
+  const readEntity = stateReader(current)
   const incomplete = (current.project.entities ?? []).flatMap((e) => {
     const ref = e.kind + ':' + e.id
-    const fields = pendingFields(e.kind, e.profile)
+    const fields = pendingFields(e.kind, readEntity(e).profile)
     return edited.has(ref) && fields.length ? [{ ref, fields }] : []
   })
   const time = chronology(
@@ -909,6 +928,20 @@ function reviewStep(
   return {
     task,
     acceptance,
+    consequences:
+      !outdated && data.settings && row.step === latestStep && status !== 'accepted'
+        ? consequenceSummary(
+            consequences(
+              original,
+              current,
+              JSON.stringify([book, task, row.base]),
+              data.checkpoint?.reviewed
+            ),
+            task + '@' + row.step,
+            readOnly || status === 'pending',
+            data.preserveHistory ? original.through : -1
+          )
+        : undefined,
     preflight,
     ...(preflight &&
       status === 'validated' &&
@@ -1070,6 +1103,10 @@ function reviewStep(
       }
     }),
     changes: {
+      fieldReview: similarFields(original.project, current.project, edited),
+      ...(diff.fields.includes('stateBindings') && {
+        bindings: bindingChanges(original.project, current.project)
+      }),
       ...(diff.fields.includes('gates') && {
         gates: {
           current: current.project.gates?.map((g) => g.id) ?? [],
@@ -1085,7 +1122,7 @@ function reviewStep(
       ...(incomplete.length && {
         incomplete: incomplete.slice(0, 8),
         totalIncomplete: incomplete.length,
-        hint: '这些基础字段仍为待定。已有依据请用 entity.patch 补齐，没有依据请留待作者确认。'
+        hint: '基础字段仍待定。静态资料用 entity.patch，动态字段用事件 sets。没有依据时留待作者确认。'
       }),
       removed: removedReferences(original.project, current.project),
       stepRemoved: data.removed,
@@ -1171,7 +1208,13 @@ export function preflightTask(
     )
   const { preflight: check, base } = report
   if (session) db.record(book, session, '送审前复核', call, undefined, base)
-  return { step, base, preflight: ticketFor(book, task, base, step, check), ...check }
+  return {
+    step,
+    base,
+    preflight: ticketFor(book, task, base, step, check),
+    ...check,
+    ...(report.consequences && { consequences: report.consequences })
+  }
 }
 export function submit(
   db: Library,

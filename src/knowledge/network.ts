@@ -1,3 +1,4 @@
+import { stateSeries, projectState, type StateSeries, type stateAt } from '../project/state.js'
 import type { View } from './graph.js'
 import { memberships } from '../plugins/society.js'
 import { affiliation, orderedProfile, type Profile } from '../project/dossier.js'
@@ -13,6 +14,7 @@ type Party = {
   registered?: boolean
   summary?: string
   profile?: Profile
+  state?: ReturnType<typeof stateAt>
   aliases?: string[]
 }
 type RecordEdge = {
@@ -266,5 +268,14 @@ export function network(view: View, includeMentions = true) {
   const times = [...new Set([0, through, ...events.map((e) => e.at), ...records.map((e) => e.at)])].sort(
     (a, b) => a - b
   )
-  return { nodes: [...nodes.values()], records, assignments, times, through }
+  const series = stateSeries(view)
+  const entries = [...nodes.values()].map((n) => projectState(n, series.get(n.ref), through))
+  return {
+    nodes: entries,
+    records,
+    assignments,
+    times,
+    through,
+    ...(series.size && { timelines: [...series] as [string, StateSeries[]][] })
+  }
 }

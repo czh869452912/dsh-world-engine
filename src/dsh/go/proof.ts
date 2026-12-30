@@ -45,6 +45,9 @@ function summary(r: Report) {
   const lines = [
     r.followPause && '跟随已暂停　' + r.followPause,
     r.historyChange && '影响已有时段的 ' + r.historyChange.count + ' 个事件。请核对是否需要补叙。',
+    ...(r.consequences?.samples ?? []).map(
+      (c) => '建议核对　' + [c.name ?? c.ref, c.reason, c.key, c.text].filter(Boolean).join(' · ')
+    ),
     ...missing.map((e) => '待补资料　' + e.ref + ' · ' + e.fields.join('、')),
     ...(v.production ?? []).map((i) => '作品　' + i.reason),
     !v.results.length && '尚无程序验收条件，仅核对结构。',

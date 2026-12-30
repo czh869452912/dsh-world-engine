@@ -1,5 +1,6 @@
 import { z } from 'zod'
-import { schema, id, relation, entity, profilePatch } from '../project/model.js'
+import { bindState, unbindState, stateReader } from '../project/state.js'
+import { schema, id, relation, entity, profilePatch, stateBinding } from '../project/model.js'
 import { profileFor, profileGuide, relationGuide, stockGuide } from '../project/dossier.js'
 import { operation, condition, type Domain } from '../services/registry.js'
 import { plan, received } from '../engine/index.js'
@@ -26,6 +27,14 @@ export const characters: Domain = {
   ],
   panels: [{ id: 'people', title: '人物', order: 50 }],
   context: ({ view }) => [
+    ...(view.project.stateBindings?.length
+      ? [
+          {
+            priority: 94,
+            text: '续写前用 world_read({refs,at,draft}) 查当时的 profile 与 state 来源。新变化写新事件，漏记补当时行动，勿重复改档。按 consequences 核对被作用者和物品。'
+          }
+        ]
+      : []),
     ...((view.project.entities?.length ?? 0) > 1
       ? [
           {
@@ -38,7 +47,13 @@ export const characters: Domain = {
   ],
   graph(view, at, { add, edge }) {
     const p = view.project
-    for (const e of p.entities ?? []) add(e.kind, e.id, e.name, e, e.summary)
+    const read = stateReader(view, at)
+    for (const e of p.entities ?? []) {
+      const entry = read(e)
+      const ref = add(e.kind, e.id, e.name, entry, e.summary)
+      for (const item of entry.state ?? [])
+        if ('source' in item) edge(ref, 'fact:' + item.key, 'state', 'event:' + item.source)
+    }
     const character = (name: string) => add('character', name)
 
     const events = view.events.filter((e) => e.at <= at)
@@ -108,6 +123,24 @@ export const characters: Domain = {
     rule: (p, id) => removeById(p.rules, id)
   },
   commands: {
+    'state.bind': operation(
+      stateBinding
+        .omit({ archived: true, attribute: true })
+        .extend({
+          op: z.literal('state.bind'),
+          attribute: id.optional(),
+          values: fields.domains.valueSchema.optional()
+        })
+        .strict(),
+      'state.bind(ref,field,key,values?,aliases?,ordered?,attribute?) 将本书单值档案字段绑定事实，已有值域省略 values。attribute 默认 field，同类同编号沿用别名及有序值域。ordered:true 按值域排序，可降阶。显式别名及同名旧资料收存，不推断初值。初值与变化用事件 sets，查 world_read({refs,at,draft}) 的 state。',
+      (p, { op: _, values, attribute, ...b }) =>
+        bindState(p, { ...b, attribute: attribute ?? b.field }, values)
+    ),
+    'state.unbind': operation(
+      z.object({ op: z.literal('state.unbind'), ref: stateBinding.shape.ref, key: id }).strict(),
+      'state.unbind(ref,key) 解除指定绑定并还原旧档资料，保留值域和所有事件。仅用于整理资料。',
+      (p, c) => unbindState(p, c.ref, c.key)
+    ),
     'relation.batch': operation(
       relationBatch,
       '批量前逐项核对独立依据。共同出现在清单或适用同一通则只需记在档案或世界观中。' +
@@ -144,7 +177,7 @@ export const characters: Domain = {
         })
         .strict()
         .refine((v) => Object.keys(v).length > 2, '请指定要修订的字段'),
-      'entity.patch(ref,name?,aliases?,summary?,profile?) 按完整引用局部改档，如 {op:"entity.patch",ref:"character:lin",profile:{身份:"船长",旧称:null}}。只改指定项，null 只可移除扩展字段。姓名更改不改引用。',
+      'entity.patch(ref,name?,aliases?,summary?,profile?) 按完整引用局部更正静态资料，如 {op:"entity.patch",ref:"character:lin",profile:{籍贯:"海州",旧称:null}}。剧情变化用 state.bind 与事件。只改指定项，null 只可移除扩展字段。姓名更改不改引用。',
       (p, op) => {
         const old = p.entities?.find((e) => e.kind + ':' + e.id === op.ref)
         if (!old) throw Error('找不到档案 ' + op.ref + '，派生节点请先用原 id 建档')

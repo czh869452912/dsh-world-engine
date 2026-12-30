@@ -39,6 +39,20 @@ function settings(p: Project) {
       profile: orderedProfile(e.profile)
     })
   }
+  for (const b of p.stateBindings ?? [])
+    add(
+      '动态字段',
+      'state:' + JSON.stringify([b.ref, b.attribute]),
+      b.ref + ' · ' + b.field,
+      [
+        '事实 ' + b.key,
+        b.ordered && '有序',
+        b.aliases?.length && '别名 ' + b.aliases.join('、'),
+        b.archived && '收存旧资料 ' + facts(b.archived)
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    )
   for (const r of p.relations ?? [])
     rows.push({
       id: 'relation:' + r.id,

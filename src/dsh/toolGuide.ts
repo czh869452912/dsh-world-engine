@@ -5,9 +5,9 @@ import type { JsonSchemaNode, ToolDefinition } from '@deepseek-ai/dsh-tools'
 const common = {
   world_read: {
     fields:
-      'line base draft revision refs include related fields actor at query script beat scene passage selected limit offset resume tasks task check preflight capabilities',
+      'line base draft revision refs include related fields actor at query script beat scene passage selected limit offset resume tasks task check preflight consequences capabilities',
     description:
-      '空参查当前版本、委托和草稿。压缩后 resume:true，多稿待选时等作者。照抄 nextRead。draft 查稿件，配 preflight:true 复核。' +
+      '空参查当前版本、委托和草稿。压缩后 resume:true，多稿待选时等作者。照抄 nextRead。draft 查稿件，配 preflight:true 复核。consequences:true 核对稿内对象后果。refs 加 at 查当时状态和来源。' +
       'refs 读对象，可加 include:["related","event"] 查生效关系和关联事件，加 "edit" 查修改字段。actor 查人物所知。script:true 查剧本，scene:{unit} 查取材。' +
       'capabilities:[] 列操作和检查。按名称查示例或完整参数，如 ["entity.put","world_read"]。更多读法含版本、选段、故事线、删除影响。'
   },
@@ -29,7 +29,7 @@ const common = {
       'line base draft title objective key checkpoint milestones reached hold resume writeView checks changes',
     description:
       '原子保存。新故事可给 title，首稿可给 objective、checks，省略 draft。修订传最新 draft 和 changes。仅记进度可用 changes:[]。' +
-      '新档 {op:"entity.put",kind:"character",name:"林岚"}，可补 profile（性别等）。局部用 entity.patch 加 ref。一般关系 relation.put，明确隶属才用 membership:true。目录写 profile，通则写 lore。推测用 claim.put。' +
+      '新档 {op:"entity.put",kind:"character",name:"林岚"}，可补 profile（性别等）。静态纠错用 entity.patch 加 ref，动态字段 state.bind 绑定，变化只写事件 sets。一般关系 relation.put，明确隶属才用 membership:true。目录写 profile，通则写 lore。推测用 claim.put。' +
       '剧情默认写世界剧本，beat.put 和 advance 两项，新场可用 steps 简写。只改局部用 beat.patch 或 beat.step。按需编排和 work.write，独立卷仅按回执 writeView。仅按作者要求用 gate.put 留长期规则。' +
       '操作示例见 world_read({capabilities:["beat.put"]})，自动推进、分稿和迁移用 capabilities:["world_edit"]。'
   }
@@ -61,7 +61,16 @@ export class ToolGuide {
     const properties = Object.fromEntries(
       Object.entries(full)
         .filter(([key]) => visible.has(key))
-        .map(([key, value]) => [key, concise(value)])
+        .map(([key, value]) => [
+          key,
+          key === 'checkpoint'
+            ? {
+                type: 'object',
+                additionalProperties: true,
+                description: '可选 stage、next、done[]、open[]、refs[]、reviewed:[{id,reason}]，仅作笔记。'
+              }
+            : concise(value)
+        ])
     )
     return {
       ...tool,

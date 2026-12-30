@@ -2,7 +2,7 @@ import { ReferenceButton } from './ReferenceButton.jsx'
 import { Stations } from './DestinationIndex.jsx'
 import { ProductionAgenda, RetainedQuotes } from './ProductionAgenda.jsx'
 import { usePageState } from './usePagePosition.js'
-import { Dossier, DossierGrid } from './Dossier.jsx'
+import { Dossier, DossierGrid, useDossierTime } from './Dossier.jsx'
 import { DossierEditor } from './DossierEditor.jsx'
 import { isEntityKind, kinds, templates } from '../project/dossier.ts'
 import { storyIndex } from './story.js'
@@ -179,8 +179,20 @@ export function Catalog({
     <DossierEditor source={editor} {...{ data, run, inspect }} close={() => edit(null)} />
   )
   const [offset, page] = usePageState(memory, 'offset', 0)
+  const time = useDossierTime(head, object)
+  const { at } = time
   const { query, type, start, dossiers, incomplete = false } = search
-  const searchKey = JSON.stringify([head.request, object, query, type, start, offset, dossiers, incomplete])
+  const searchKey = JSON.stringify([
+    head.request,
+    object,
+    query,
+    type,
+    start,
+    offset,
+    dossiers,
+    incomplete,
+    at
+  ])
   const result = response?.key === searchKey ? response.data : null
   useEffect(() => {
     let live = true
@@ -191,7 +203,7 @@ export function Catalog({
           op: 'catalog',
           base: head.base + 1,
           ...(object
-            ? { ref: object, offset }
+            ? { ref: object, offset, at }
             : { query, type: type || undefined, offset: start, dossiers, incomplete })
         })
         if (live) {
@@ -206,7 +218,7 @@ export function Catalog({
       live = false
       clearTimeout(timer)
     }
-  }, [head.request, object, query, type, start, offset, dossiers, incomplete])
+  }, [head.request, object, query, type, start, offset, dossiers, incomplete, at])
   const list = (items) =>
     items.map((n) => (
       <button key={n.ref} data-return-key={n.ref} className="dwItem" onClick={() => open(n.ref)}>
@@ -361,7 +373,7 @@ export function Catalog({
   const key = n.ref.slice(n.type.length + 1)
   const actor =
     n.type === 'character'
-      ? mind({ ...head, world: head.project.world, branch: head.project.branch }, key)
+      ? mind({ ...head, world: head.project.world, branch: head.project.branch }, key, at)
       : null
   const passages = head.project.passages
   const text = passages.findIndex((p) => p.id === key)
@@ -370,7 +382,7 @@ export function Catalog({
     <>
       {form}
       {isEntityKind(n.type) ? (
-        <Dossier node={n} {...{ head, action, ask, open, go, edit, inspect, memory }} />
+        <Dossier node={n} {...{ head, action, ask, open, go, edit, inspect, memory, time }} />
       ) : (
         <div className="dwScene">
           <small>
@@ -398,7 +410,7 @@ export function Catalog({
       )}
       {actor && (
         <>
-          <h3>人物所知</h3>
+          <h3>人物所知{at !== head.through && ' · T' + at}</h3>
           {Object.entries(actor.beliefs).map(([k, v]) => (
             <div className="dwFlex" key={k}>
               <span>{k}</span>
@@ -435,13 +447,13 @@ export function Catalog({
       )}
       {contributions.length > 0 && (
         <>
-          <h3>关联资料</h3>
+          <h3>关联资料{at !== head.through && ' · T' + at}</h3>
           {list(contributions)}
         </>
       )}
       {related.length > contributions.length && (
         <>
-          <h3>事件与依据</h3>
+          <h3>事件与依据{at !== head.through && ' · T' + at}</h3>
           {list(related.filter((r) => !contributions.includes(r)).reverse())}
         </>
       )}

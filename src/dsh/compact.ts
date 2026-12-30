@@ -28,6 +28,7 @@ import { z } from 'zod'
 import { applyBatch } from '../application/operations.js'
 import { claimDiagnostics, reviewDelta } from '../project/claims.js'
 import { compactChecks, projectResults, trialChecks } from '../project/gates.js'
+import { consequences, consequencePage } from '../application/consequences.js'
 import { reviewGuide } from '../application/preflight.js'
 import {
   type Draft,
@@ -153,6 +154,12 @@ function editError(
     hints.push(
       '用 world_read({script:true,beat,step,draft}) 核对原步骤和版本。编排重选用 work.plan，成稿检查 uses 的 pick、row 和 quote。'
     )
+  if (/已绑定|绑定对象|state\.bind|动态字段|值域/.test(reason)) {
+    help = 'state.bind'
+    hints.push(
+      '用 world_read({refs,at,draft}) 查 data.state 的 key 和 source。新变化写新事件，漏记才用 event.patch 顶层 sets 补当时行动。'
+    )
+  }
   if (/找不到档案/.test(reason))
     hints.push(
       '。请用 world_query({query:"名称",draft}) 查 ref。若对象只在已退回稿中，先用 world_read() 找原 draft，读取并修订该稿，不要从正史另建。'
@@ -631,7 +638,7 @@ export function registerCompact(
       name: 'world_read',
       description:
         '空参查当前版本、委托和草稿。压缩后用 resume:true，selection=required 时等待作者选稿。回执的 nextRead 可原样调用。tasks:true 分页查任务，task 取最新步。' +
-        'draft 查稿件和作者反馈，配 preflight:true 复核。引用带 line、base 核对版本。script:true 查剧本，配 beat、event、thread、query 或 coverage。scene:{unit,work?} 预览写稿，配 manuscript:true 查原稿。' +
+        'draft 查稿件和作者反馈，配 preflight:true 复核，consequences:true 查各对象的剧情后果。引用带 line、base 核对版本。script:true 查剧本，配 beat、event、thread、query 或 coverage。scene:{unit,work?} 预览写稿，配 manuscript:true 查原稿。' +
         'actor 查人物所知，按 at 和版本限制。refs 读对象，related 查生效关系，unlinked:true 查孤立档案，removal 或 removals 查删除影响。threads:true 查故事线。passage、selected:true、focus、sketch 分别读原段、选段、星图或草图。' +
         'lines:true 查世界线，since 查版本变化，request 配 compareTo 比版本，配 at、cut、mode 回看。按 nextOffset 续读，limit 1–20。capabilities:[] 列操作和检查，未激活也可用。传领域或操作名查格式和示例。',
       parameters: {
@@ -641,6 +648,11 @@ export function registerCompact(
         lines: { type: 'boolean' },
         threads: { type: 'boolean' },
         script: { type: 'boolean' },
+        consequences: {
+          type: 'boolean',
+          description:
+            '配 draft 核对各场实际后果、受影响对象、原句和未决项。可按 beat、event、refs 筛选，用 offset、limit 翻页。仅作者。'
+        },
         preflight: {
           type: 'boolean',
           description:
@@ -780,6 +792,39 @@ export function registerCompact(
           const { task, step } = decode(draft)
           const page = taskCheck(db, resolve(exec), task, step, args.check!, readWindow(offset, limit))
           return JSON.stringify({ draft, ...page })
+        }
+        if (intent === 'consequences' && draft) {
+          const { task, step } = decode(draft)
+          const book = resolve(exec)
+          const head = current(book, base)
+          const { view } = source(book, draft, base)
+          const data = JSON.parse(db.task(book, task, step)!.payload) as Draft
+          const session = exec.agent?.session.id
+          if (session) db.access.requireOwner(book, task, session)
+          const latest = db.taskState(book, task)
+          const readOnly =
+            !!(session && !db.access.canRevise(book, session, task)) ||
+            latest?.step !== step ||
+            !!(latest.proposal && db.read(latest.proposal).status !== 'rejected')
+          const filter = {
+            refs: z.array(z.string().min(1).max(210)).min(1).max(8).optional().parse(refs),
+            beat: args.beat,
+            event: args.event
+          }
+          const window = readWindow(offset, limit ?? 8)
+          const page = consequencePage(
+            consequences(head, view, JSON.stringify([book, task, head.base + 1]), data.checkpoint?.reviewed),
+            filter,
+            window.offset,
+            window.limit,
+            readOnly
+          )
+          return JSON.stringify({
+            draft,
+            base: head.base + 1,
+            ...page,
+            ...(page.nextOffset !== null && { nextRead: { ...args, offset: page.nextOffset } })
+          })
         }
         if (intent === 'preflight' && draft) {
           const { task, step } = decode(draft)
@@ -1062,6 +1107,7 @@ export function registerCompact(
             base: s.base,
             revision: args.revision,
             ...(editing && { line: book, draft }),
+            ...(s.view.project.stateBindings?.length && { at: at ?? s.view.through, draft }),
             ...(pinned && { request: pinned.request, status: pinned.status, readOnly: true }),
             ...(at === undefined &&
               !fields &&
@@ -1368,7 +1414,7 @@ export function registerCompact(
         '原子保存。首次省略 draft，修订用最新 draft 和 changes。自动推进另给 milestones 或 reached。只更新进度、暂停或补写起步可用 changes:[]。' +
         scriptGuide +
         '新行动给 attempt，已有事件用 sources:["event:pass"]，步骤 links:[{ref,role}] 标明对象和道具。普通卷可用 work.write，独立卷仅用 writeView:true。passage.write 只改原段。' +
-        '新档 {op:"entity.put",kind:"character",id:"lin",name:"林岚",profile:{性别:"女",身份:"水手"}}，首次可省 profile 和 id（默认名称）。局部 {op:"entity.patch",ref:"character:lin",profile:{身份:"船长"}}。关系 {op:"relation.put",from,to,label}。' +
+        '新档 {op:"entity.put",kind:"character",id:"lin",name:"林岚",profile:{性别:"女",身份:"水手"}}，首次可省 profile 和 id（默认名称）。静态纠错用 entity.patch。动态属性用 state.bind 绑定，变化只写事件 sets。关系 {op:"relation.put",from,to,label}。' +
         relationGuide +
         (hasStock ? stockGuide : '') +
         '引文、推测、反证用 claim.put，详见 world_read({capabilities:["evidence"]})。单次验收用 checks，仅按作者指定用 gate.put 保留长期规则。其他格式见 world_read({capabilities:[]})。',
@@ -1407,9 +1453,20 @@ export function registerCompact(
         },
         checkpoint: {
           type: 'object',
-          properties: { stage: str, next: str, done: strings, open: strings, refs: strings },
+          properties: {
+            stage: str,
+            next: str,
+            done: strings,
+            open: strings,
+            refs: strings,
+            reviewed: {
+              type: 'array',
+              items: { type: 'object', properties: { id: str, reason: str }, additionalProperties: false }
+            }
+          },
           additionalProperties: false,
-          description: '长期任务按需记录阶段、下一步、完成项、待决项、引用。只替换给定字段。笔记不计入验收。'
+          description:
+            '长期任务按需记录阶段、下一步、完成项、待决项、引用。reviewed:[{id,reason}] 按剧情核对项编号追加判断，[] 清空。其余只替换给定字段。笔记不计入验收。'
         },
         milestones: {
           ...strings,
@@ -1622,7 +1679,7 @@ export function registerCompact(
                 throw Error(path + '记录关系用 {op:"relation.put",item:{id,from,to,label}}。')
               throw Error(
                 path +
-                  '新建用 {op:"entity.put",kind,name}，局部修改用 {op:"entity.patch",ref:"character:lin",profile:{身份:"船长"}}。缺 ref 时先用 world_query({query:"名称"}) 查找，改草稿加 draft。'
+                  '新建用 {op:"entity.put",kind,name}，局部修改用 {op:"entity.patch",ref:"character:lin",profile:{籍贯:"海州"}}。动态属性用 state.bind 和事件。缺 ref 时先用 world_query({query:"名称"}) 查找，改草稿加 draft。'
               )
             }
             return change.op === 'passage.write'

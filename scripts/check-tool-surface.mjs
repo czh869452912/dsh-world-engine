@@ -12,7 +12,8 @@ let step = 0,
   metrics,
   original,
   derived,
-  relation
+  relation,
+  continuity
 function decide(tools, messages) {
   const previous = () => JSON.parse(messages.findLast((m) => m.role === 'tool').content)
   switch (++step) {
@@ -127,6 +128,81 @@ function decide(tools, messages) {
       assert.equal(prior.title, '借阅')
       assert.equal(prior.edit.mode, 'readOnly')
       assert.equal(prior.edit.target, undefined)
+      return ['world_read', { capabilities: ['state.bind'] }]
+    }
+    case 11: {
+      const [guide] = previous()
+      const bind = guide.inputs[0].example
+      continuity = guide.continuity
+      const scene = {
+        op: 'beat.put',
+        id: '授勋',
+        title: '接剑',
+        threads: ['正文'],
+        intent: '参加授勋',
+        choice: '接下佩剑',
+        stakes: '誓言生效',
+        attempt: { id: '授勋', at: 2, actor: '林岚' },
+        history: {
+          format: 1,
+          kind: 'scene',
+          act: '序',
+          order: 1,
+          heading: '日 · 大厅',
+          present: ['林岚'],
+          silent: true,
+          start: '林岚上前一步。',
+          steps: [
+            {
+              id: '接剑',
+              kind: 'action',
+              actor: '林岚',
+              text: '林岚接剑，晋为一阶骑士。',
+              links: [{ ref: bind.ref, role: '受勋者', keys: [bind.key] }]
+            }
+          ],
+          end: '林岚佩剑退下。'
+        }
+      }
+      return [
+        'world_edit',
+        {
+          draft: original,
+          changes: [
+            bind,
+            { op: 'event.put', id: '起点', at: 1, sets: { [bind.key]: bind.values[0] } },
+            scene,
+            { op: 'advance', to: 2 }
+          ]
+        }
+      ]
+    }
+    case 12: {
+      const report = previous()
+      assert.equal(report.consequences.pending, 1)
+      return ['world_read', report.consequences.read]
+    }
+    case 13: {
+      const { draft, items } = previous()
+      assert.equal(items[0].step, '接剑')
+      assert.equal(items[0].before[0].value, '无位阶')
+      return ['world_edit', { draft, changes: [continuity.change] }]
+    }
+    case 14: {
+      const fixed = previous()
+      assert.equal(fixed.status, 'validated', JSON.stringify(fixed.validation)?.slice(0, 1200))
+      assert.equal(fixed.consequences.pending, 0)
+      return ['world_read', { ...continuity.read, draft: fixed.draft }]
+    }
+    case 15: {
+      const { results, draft } = previous()
+      assert.equal(results[0].data.profile.骑士位阶, '无位阶')
+      return ['world_read', { ...continuity.read, draft, at: 2 }]
+    }
+    case 16: {
+      const { results } = previous()
+      assert.equal(results[0].data.profile.骑士位阶, '一阶')
+      assert.equal(results[0].data.state[0].source, '授勋')
       return null
     }
     default:
@@ -157,14 +233,22 @@ try {
   await page.getByText('World Fixture', { exact: true }).last().click()
   const input = page.locator('[data-composer-input]:visible').first()
   await input.fill(
-    '在测试库建人物，再另起一稿补上借阅关系。查出关系后将标题改为代管，核对新旧步骤，无需送审。'
+    '在测试库建人物，再另起一稿补上借阅关系。查出关系后将标题改为代管，核对新旧步骤。再回原稿记授勋，核对晋升前后的位阶，无需送审。'
   )
   await input.press('Enter')
   await page.getByText(done, { exact: true }).first().waitFor({ timeout: 30000 })
   if (problem) throw problem
-  assert.equal(step, 10)
+  assert.equal(step, 16)
   assert.deepEqual(errors, [])
-  console.log(JSON.stringify({ ...metrics, calls: step - 1, forkAndRead: true, relationTitle: true }))
+  console.log(
+    JSON.stringify({
+      ...metrics,
+      calls: step - 1,
+      forkAndRead: true,
+      relationTitle: true,
+      stateContinuity: true
+    })
+  )
 } finally {
   await fixture.close()
   model.close()

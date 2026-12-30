@@ -76,6 +76,9 @@ export function entityBlockers(p: Project, targets: Set<string>, registry: Regis
     const ref = kind + ':' + (kind === 'thread' ? (resolve(id) ?? id) : id)
     if (targets.has(ref)) blockers.push({ ref, source, field })
   }
+  for (const b of p.stateBindings ?? [])
+    if (targets.has(b.ref))
+      blockers.push({ ref: b.ref, source: 'fact:' + b.key, field: 'state.bind · ' + b.field })
   for (const a of p.actions) actionLinks(a, 'action:' + a.id, link)
   for (const r of p.rules) {
     actionLinks(r, 'rule:' + r.id, link)

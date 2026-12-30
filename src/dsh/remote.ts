@@ -187,6 +187,7 @@ const request = z.object({
     z.object({ op: z.literal('lineSwitch'), book: id, target: id }),
     z.object({
       op: z.literal('catalog'),
+      at: z.number().int().nonnegative().optional(),
       dossiers: z.boolean().optional(),
       incomplete: z.boolean().optional(),
       book: id,
@@ -721,12 +722,12 @@ export function dispatch(db: Library, input: unknown, returnWorkspace = true, co
       if (!a.ref)
         return query(
           v,
-          { query: a.query, type: a.type, offset: a.offset, limit: 20 },
+          { query: a.query, type: a.type, offset: a.offset, limit: 20, at: a.at },
           db.registry,
           true,
           a.dossiers ? (a.incomplete ? 'incomplete' : 'all') : undefined
         )
-      const g = graph(v, v.through, db.registry),
+      const g = graph(v, a.at ?? v.through, db.registry),
         node = g.nodes.get(a.ref)
       if (!node) throw Error('未找到对象')
       const links = new Map<string, unknown>()

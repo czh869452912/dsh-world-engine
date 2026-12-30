@@ -1,3 +1,4 @@
+import { frame as atTimeFrame } from '../../knowledge/frame.js'
 import { network } from '../../knowledge/network.js'
 import { isEntityKind, templates } from '../../project/dossier.js'
 import { storyTracks } from '../../project/threads.js'
@@ -30,8 +31,10 @@ const category = (ref: string) => {
 export function people(s: Screen, page: Extract<Page, { kind: 'people' }>) {
   const head = s.db.head(s.book)
   if (!head) return frame(s, '档案与关系', note('采纳首稿后即可查看档案。'))
-  const { nodes, records } = network(head, false)
-  const current = nodes.find((n) => n.ref === page.ref)
+  const map = network(head, false)
+  const at = Math.min(page.at ?? head.through, head.through)
+  const { nodes, records } = map
+  const current = page.ref ? atTimeFrame(map, at, false).nodes.get(page.ref) : undefined
   if (!current) {
     const key = page.search?.toLowerCase()
     const filtered = key
@@ -107,11 +110,28 @@ export function people(s: Screen, page: Extract<Page, { kind: 'people' }>) {
     )
   }
   const names = new Map(nodes.map((n) => [n.ref, n.name]))
-  const edges = records.filter((e) => e.from === current.ref || e.to === current.ref).reverse()
+  const edges = records
+    .filter((e) => e.at <= at && (e.from === current.ref || e.to === current.ref))
+    .reverse()
+  const moments =
+    map.timelines?.find(([ref]) => ref === current.ref)?.[1].flatMap((s) => s.points.map((p) => p.at)) ?? []
+  const times = [...new Set([0, ...moments, head.through])].sort((a, b) => a - b)
+  const showTime = !!current.state?.length || at !== head.through
+  const prior = times.filter((t) => t < at).at(-1)
+  const next = times.find((t) => t > at)
+  const jump = (t: number) => s.goto({ kind: 'people', ref: current.ref, at: t })
   const profile = [
     current.aliases?.length && '又名　' + current.aliases.join('、'),
     current.summary,
-    ...Object.entries(current.profile ?? {}).map(([key, value]) => key + '　' + value)
+    ...Object.entries(current.profile ?? {}).map(([key, value]) => {
+      const item = current.state?.find((s) => s.field === key)
+      return (
+        key +
+        '　' +
+        value +
+        (item ? ('source' in item ? ' · T' + item.from + ' · ' + item.source : ' · 尚无事实') : '')
+      )
+    })
   ]
     .filter(Boolean)
     .join('\n')
@@ -136,10 +156,18 @@ export function people(s: Screen, page: Extract<Page, { kind: 'people' }>) {
     s,
     current.name,
     caption(category(current.ref) + (current.registered ? ' · 已建档' : ' · 剧情中出现') + '　v' + s.base),
+    showTime && caption('状态 · T' + at + '　动态字段随事件变化'),
+    showTime &&
+      times.length > 1 &&
+      shortcuts(
+        s,
+        prior !== undefined && button('← T' + prior, jump(prior)),
+        next !== undefined && button('T' + next + ' →', jump(next))
+      ),
     ...(profile ? prose(s, page, profile) : []),
-    !compact && atTime && shortcuts(s, atTime),
+    at === head.through && !compact && atTime && shortcuts(s, atTime),
     !current.registered && implicit(s, current.ref, current.name),
-    tools && (compact ? tools : disclosure(s, '编辑档案、关系与素材', tools)),
+    at === head.through && tools && (compact ? tools : disclosure(s, '编辑档案、关系与素材', tools)),
     heading('关系记录 · ' + edges.length),
     caption('含历史关系，点按查看对方档案。'),
     ...pages(
@@ -161,7 +189,7 @@ export function people(s: Screen, page: Extract<Page, { kind: 'people' }>) {
           ]
             .filter(Boolean)
             .join(' · '),
-          s.goto({ kind: 'people', ref: other }),
+          s.goto({ kind: 'people', ref: other, at }),
           undefined,
           'T' + e.at
         )
@@ -173,7 +201,7 @@ export function people(s: Screen, page: Extract<Page, { kind: 'people' }>) {
       s,
       button(
         '引用到对话',
-        reference(s, { refs: [current.ref] }, '请用 world_read 核对以下档案和有效关系。'),
+        reference(s, { refs: [current.ref], at }, '请用 world_read 按指定时刻核对以下档案和有效关系。'),
         'quote'
       )
     )

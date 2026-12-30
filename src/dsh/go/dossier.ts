@@ -105,11 +105,13 @@ export function dossierView(s: Screen, p: Extract<Page, { kind: 'dossier' }>) {
   if (!e) return frame(s, '档案', note('已经找不到这份档案，请重新选择。'))
   const { ref } = p
   const profile = profileFor(e.kind, e.profile)
+  const bound = head.project.stateBindings?.filter((b) => b.ref === ref).map((b) => b.field) ?? []
   const pick = (key?: string, type?: Value) => s.goto({ kind: 'dossier', step: 'field', ref, key, type })
   if (p.step === 'profile')
     return frame(
       s,
       '档案字段 · ' + e.name,
+      !!bound.length && caption('动态字段由事件更新，可在对话中修订 · ' + bound.join('、')),
       caption(
         '核心字段　' +
           templates[e.kind].core.join('、') +
@@ -128,7 +130,7 @@ export function dossierView(s: Screen, p: Extract<Page, { kind: 'dossier' }>) {
       ...pages(
         s,
         p,
-        Object.entries(profile),
+        Object.entries(profile).filter(([k]) => !bound.includes(k)),
         ([key, value]) =>
           row(
             key,

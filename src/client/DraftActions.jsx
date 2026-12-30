@@ -362,6 +362,22 @@ export function DraftActions({ report, ask, action, inspect, fail }) {
           ) && <p>写稿前请核对本场能感知的问答、动作回应和转场线索。</p>}
         </details>
       )}
+      {!!report.consequences?.samples?.length && (
+        <details>
+          <summary>
+            剧情后果 · {report.consequences.pending} 项待判断 · {report.consequences.dependencies}{' '}
+            项前置状态变化
+          </summary>
+          {report.consequences.samples.map((row, i) => (
+            <p key={row.id ?? i}>
+              <b>{row.name ?? row.ref}</b>　
+              {[row.beat, row.step, row.key, row.reason].filter(Boolean).join(' · ')}
+              {row.text && '　“' + row.text + '”'}
+            </p>
+          ))}
+          <small>仅列优先项。可在对话中按场次或对象继续核对。提示不影响验收。</small>
+        </details>
+      )}
       {writable && report.preflight && status === 'validated' && (
         <Preflight check={check ?? report.preflight} {...{ ticket, notes, setNotes, busy }} />
       )}

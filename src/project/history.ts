@@ -75,6 +75,7 @@ function unique(ids: string[], label: string) {
 export function checkHistory(p: Project, requireRef: (ref: string) => void) {
   const beats = new Map(p.beats?.map((b) => [b.id, b]))
   const order = new Set<string>()
+  const bindingOwners = new Map(p.stateBindings?.map((b) => [b.key, b.ref]))
   for (const b of beats.values()) {
     const h = b.history
     if (!h) continue
@@ -105,7 +106,15 @@ export function checkHistory(p: Project, requireRef: (ref: string) => void) {
           s.links.map((l) => l.ref),
           label + ' 关联实体'
         )
-        for (const link of s.links) requireRef(link.ref)
+        for (const link of s.links) {
+          requireRef(link.ref)
+          for (const key of link.keys ?? []) {
+            if (!Object.hasOwn(p.domains, key)) throw Error(label + ' · 请先定义事实 ' + key)
+            const owner = bindingOwners.get(key)
+            if (owner && owner !== link.ref)
+              throw Error(label + ' · ' + key + ' 绑定的是 ' + owner + '，请核对 links.ref')
+          }
+        }
       }
       if (s.source && !b.sources.includes(s.source)) throw Error(label + ' · 步骤来源须属于本节点 sources')
       unique(
@@ -179,19 +188,43 @@ export function historyGaps(b: Beat, index: ScriptIndex) {
     if (step.outcome && event.status !== step.outcome)
       problem('要求 ' + step.outcome + '，实际结果 ' + event.status)
     for (const change of step.changes ?? []) {
-      const found = index.evidence
+      const actual = index.evidence
         .get(event.id)
-        ?.changes.some(
-          (d) =>
-            d.kind === 'fact' &&
-            d.key === change.key &&
-            d.after === change.to &&
-            (change.from === undefined || d.before === change.from)
+        ?.changes.find((d) => d.kind === 'fact' && d.key === change.key)
+      if (
+        !actual ||
+        actual.after !== change.to ||
+        (change.from !== undefined && actual.before !== change.from)
+      ) {
+        problem(
+          '未发生指定变化 ' +
+            change.key +
+            ' → ' +
+            change.to +
+            (change.from === undefined ? '' : '（原值应为' + change.from + '）') +
+            ' · ' +
+            ref +
+            ' T' +
+            event.at +
+            (actual ? ' 实际 ' + (actual.before ?? '未知') + ' → ' + actual.after : ' 本事件没有该变化') +
+            '，核对来源效果或修订步骤声明'
         )
-      if (!found) problem('未发生指定变化 ' + change.key + ' → ' + change.to)
+      }
     }
     for (const fact of step.facts ?? []) {
-      if (index.factAt(fact.key, event.at) !== fact.equals) problem('该时刻的结果不符 ' + fact.key)
+      const actual = index.factAt(fact.key, event.at)
+      if (actual !== fact.equals)
+        problem(
+          '该时刻的结果不符 ' +
+            fact.key +
+            ' · T' +
+            event.at +
+            ' 预期 ' +
+            fact.equals +
+            ' 实际 ' +
+            (actual ?? '未知') +
+            '，核对生效时刻和事实来源'
+        )
     }
   }
   return gaps

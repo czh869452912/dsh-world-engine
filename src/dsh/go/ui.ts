@@ -75,7 +75,7 @@ export type Page = (
   | { kind: 'review'; request: string; detail?: number; path?: number[]; raw?: boolean }
   | { kind: 'confirm'; request: string; verdict: Verdict }
   | { kind: 'reader'; source?: Source; section?: string; item?: number; archive?: boolean }
-  | { kind: 'people'; search?: string; ref?: string; edit?: boolean }
+  | { kind: 'people'; search?: string; ref?: string; edit?: boolean; at?: number }
   | { kind: 'events'; lane?: string; event?: string }
 ) & { offset?: number; part?: number }
 

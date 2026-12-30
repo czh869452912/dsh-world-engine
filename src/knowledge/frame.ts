@@ -1,4 +1,35 @@
+import type { StateSeries } from '../project/state.js'
+import type { Profile } from '../project/dossier.js'
 import type { network } from './network.js'
+
+export function stateAt(series: StateSeries[], at: number) {
+  return series.map(({ points, ref: _, ...b }) => {
+    let lo = 0,
+      hi = points.length
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1
+      if (points[mid].at <= at) lo = mid + 1
+      else hi = mid
+    }
+    const point = points[lo - 1]
+    return {
+      ...b,
+      ...(point ? { value: point.value, from: point.at, source: point.source } : { unknown: true })
+    }
+  })
+}
+
+export function projectState<T extends { profile?: Profile }>(
+  e: T,
+  rows: StateSeries[] | undefined,
+  at: number
+): T & { state?: ReturnType<typeof stateAt> } {
+  if (!rows) return e
+  const state = stateAt(rows, at)
+  const profile = { ...e.profile }
+  for (const item of state) profile[item.field] = 'value' in item ? item.value : '待定'
+  return { ...e, profile, state }
+}
 
 type Network = ReturnType<typeof network>
 type Assignment = Network['assignments'][number]
@@ -42,6 +73,11 @@ function mismatch(row: ActiveRow, state: Map<string, Assignment>) {
 // Collapse a pair to a single visual edge. Each direction and attitude keeps its own state.
 export function frame(map: Network, at: number, mentions = true) {
   const nodes = new Map(map.nodes.filter((n) => n.at <= at).map((n) => [n.ref, n]))
+  if (at !== map.through)
+    for (const [ref, series] of map.timelines ?? []) {
+      const n = nodes.get(ref)
+      if (n) nodes.set(ref, projectState(n, series, at))
+    }
   const state = new Map<string, Assignment>()
   for (const entry of map.assignments ?? []) if (entry.at <= at) state.set(entry.fact, entry)
   const pairs = new Map<string, FramePair>()
@@ -137,6 +173,7 @@ export function networkDiff(now: ReturnType<typeof frame>, before?: ReturnType<t
         prior.name !== node.name ||
         prior.summary !== node.summary ||
         JSON.stringify(prior.profile) !== JSON.stringify(node.profile) ||
+        JSON.stringify(prior.state) !== JSON.stringify(node.state) ||
         JSON.stringify(prior.aliases) !== JSON.stringify(node.aliases)
       ) {
         edited.add(key)

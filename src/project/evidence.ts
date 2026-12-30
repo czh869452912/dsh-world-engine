@@ -37,13 +37,12 @@ type Report = Difference & { source: string }
 
 /** Author projection. Compare effective values, never the requested effects of an action.
  * Deliveries are grouped by recipient, dimension and tick before comparing state. */
-export function eventEvidence(v: View, at = v.through) {
+export function eventChanges(v: View, at = v.through, endpoints?: Map<Difference, string[]>) {
   const index = new Map<string, Evidence>()
   const facts = new Map<string, Value>()
   const relations = new Map<string, string>()
   const reports = new Map<string, Report[]>()
   const attached = new Map<string, NonNullable<Project['relations']>>()
-  const actions = new Map(v.project.actions.map((a) => [a.id, a]))
   for (const r of v.project.relations ?? []) {
     if (!r.event) {
       const key = JSON.stringify([r.from, r.to])
@@ -69,7 +68,9 @@ export function eventEvidence(v: View, at = v.through) {
         const key = JSON.stringify([from, to])
         const before = relations.get(key)
         if (before === after) return
-        changes.push({ at: e.at, kind: 'relation', key: from + ' → ' + to, before, after })
+        const change: Difference = { at: e.at, kind: 'relation', key: from + ' → ' + to, before, after }
+        changes.push(change)
+        endpoints?.set(change, [from, to])
         if (after === undefined) relations.delete(key)
         else relations.set(key, after)
       }
@@ -100,7 +101,7 @@ export function eventEvidence(v: View, at = v.through) {
   for (const list of reports.values()) {
     list.sort((a, b) => a.at - b.at)
     let before: Value | undefined = list[0].kind === 'trust' ? 0 : undefined
-    for (let i = 0; i < list.length;) {
+    for (let i = 0; i < list.length; ) {
       const { source: _, ...change } = list[i]
       let end = i + 1
       while (end < list.length && list[end].at === change.at) end++
@@ -123,6 +124,12 @@ export function eventEvidence(v: View, at = v.through) {
     }
   }
   for (const item of index.values()) item.changes.sort((a, b) => a.at - b.at)
+  return index
+}
+
+export function eventEvidence(v: View, at = v.through) {
+  const index = eventChanges(v, at)
+  const actions = new Map(v.project.actions.map((a) => [a.id, a]))
   // Ordering, explicit scene alignment and mere participation are not evidence of use.
   // Track the exact writer of each pre-tick fact. An explicit after edge may
   // mention an earlier writer even though another action superseded that value.

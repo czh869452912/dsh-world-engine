@@ -36,7 +36,16 @@ export function checkReadRequest(args: Record<string, unknown>, line?: string) {
   if (args.draft !== undefined && !args.draft) throw Error('读取草稿须提供有效的 draft')
   if (args.base !== undefined && (!Number.isSafeInteger(args.base) || Number(args.base) < 0))
     throw Error('base 须为非负整数')
-  for (const key of ['selected', 'lines', 'threads', 'script', 'preflight', 'resume', 'tasks']) {
+  for (const key of [
+    'selected',
+    'lines',
+    'threads',
+    'script',
+    'preflight',
+    'consequences',
+    'resume',
+    'tasks'
+  ]) {
     if (any(key) && args[key] !== true) throw Error(key + ' 须为 true，或省略此参数')
   }
   if (any('offset', 'limit')) readWindow(args.offset as number | undefined, args.limit as number | undefined)
@@ -53,6 +62,14 @@ export function checkReadRequest(args: Record<string, unknown>, line?: string) {
     if (args.request)
       return only('check', ['request', 'base', 'check', 'limit', 'offset'], '提案验收清单请单独读取')
     return only('check', ['draft', 'base', 'check', 'limit', 'offset'], '验收清单请单独读取')
+  }
+  if (any('consequences')) {
+    if (!args.draft) throw Error('核对剧情后果需要 draft。查看某时刻档案用 refs 和 at。')
+    return only(
+      'consequences',
+      ['draft', 'base', 'consequences', 'beat', 'event', 'refs', 'offset', 'limit'],
+      '剧情后果仅供作者核对，可按场次、事件或实体筛选'
+    )
   }
   if (any('preflight')) {
     if (!args.draft) throw Error('复核需要最新 draft')

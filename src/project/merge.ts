@@ -27,6 +27,7 @@ const groups: Record<string, (r: Row) => string | undefined> = {
   promises: identity,
   storyAnchors: identity,
   scriptDecisions: (r) => String(r.event),
+  stateBindings: (r) => JSON.stringify([r.ref, r.attribute]),
   entities: (r) => r.kind + ':' + r.id,
   assets: (r) => (r.mediaId ? JSON.stringify([r.mediaId, r.revision ?? 1]) : undefined)
 }

@@ -98,7 +98,17 @@ const shortScene = {
 }
 const examples: Record<string, Change> = {
   'entity.put': { op: 'entity.put', kind: 'character', name: '林岚' },
-  'entity.patch': { op: 'entity.patch', ref: 'character:林岚', profile: { 身份: '领航员' } },
+  'entity.patch': { op: 'entity.patch', ref: 'character:林岚', profile: { 籍贯: '海州' } },
+  'state.bind': {
+    op: 'state.bind',
+    ref: 'character:林岚',
+    field: '骑士位阶',
+    aliases: ['阶位'],
+    key: '骑士/林岚',
+    values: ['无位阶', '一阶', '二阶'],
+    ordered: true
+  },
+  'state.unbind': { op: 'state.unbind', ref: 'character:林岚', key: '骑士/林岚' },
   'entity.merge': { op: 'entity.merge', from: 'character:lan', into: 'character:林岚' },
   'relation.put': { op: 'relation.put', from: 'character:林岚', to: 'faction:船会', label: '合作' },
   'relation.patch': { op: 'relation.patch', id: 'r1', changes: { label: '委托' } },
@@ -119,7 +129,7 @@ const examples: Record<string, Change> = {
   },
   'domain.set': { op: 'domain.set', key: '灯亮', values: [true, false] },
   'event.put': { op: 'event.put', id: 'ring', at: 2 },
-  'event.patch': { op: 'event.patch', event: 'ring', at: 3 },
+  'event.patch': { op: 'event.patch', event: 'ring', sets: { '骑士/林岚': '一阶' } },
   'history.shift': { op: 'history.shift', events: ['ring'], by: 1 },
   advance: { op: 'advance', to: 4 },
   'message.add': {
@@ -388,6 +398,17 @@ export function capabilityDetails(
       nodes: d.nodes,
       resources,
       ...inputGuide(d, capabilities, resources),
+      ...(id === 'characters' &&
+        wanted('state.bind') && {
+          continuity: {
+            read: { refs: ['character:林岚'], at: 1 },
+            change: { op: 'event.patch', event: '授勋', sets: { '骑士/林岚': '一阶' } },
+            check:
+              '用最新 draft 加 consequences:true。links 可选 keys 指明要核对的属性，changes 要求本事件造成变化，facts 只要求该时刻成立。',
+            guidance:
+              '先核对档案和 domain，再绑定。示例从 T0 续写，T1 记有依据的初值，T2 授勋。不要回填受保护的历史。新变化写 beat.put 的 attempt.sets，只有漏记才用 change 示例补当时行动。持有和位置沿用原事实，传闻用消息。'
+          }
+        }),
       ...(id === 'evidence' &&
         (wanted('claim.put') || wanted('claim.patch')) &&
         domains.some((domain) => domain.checks?.['source.quotes']) && {

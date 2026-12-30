@@ -43,7 +43,11 @@ const profileKeys: Record<EntityKind, string[]> = {
 }
 function card(n: Party, fields?: string[]) {
   const kind = kindOf(n.ref)
-  const keys = fields ?? [...templates[kind].core, ...profileKeys[kind]]
+  const keys = fields ?? [
+    ...templates[kind].core,
+    ...profileKeys[kind],
+    ...(n.state ?? []).slice(0, 4).map((s) => s.field)
+  ]
   const shortened: string[] = []
   const text = (key: string, s: string) => {
     const result = clip(s, 88)
@@ -52,7 +56,8 @@ function card(n: Party, fields?: string[]) {
   }
   const profile = Object.fromEntries(
     keys.flatMap((key) => {
-      const value = n.profile && Object.hasOwn(n.profile, key) ? n.profile[key] : undefined
+      const field = n.state?.find((s) => s.aliases?.includes(key))?.field ?? key
+      const value = n.profile && Object.hasOwn(n.profile, field) ? n.profile[field] : undefined
       return value === undefined ? [] : [[key, typeof value === 'string' ? text(key, value) : value]]
     })
   )
@@ -62,6 +67,28 @@ function card(n: Party, fields?: string[]) {
     ...(!fields && n.summary && { summary: text('summary', n.summary) }),
     ...(Object.keys(profile).length > 0 && { profile }),
     ...(shortened.length && { shortened })
+  }
+}
+
+function stateSummary(n: Party, fields?: string[]) {
+  const rows = n.state?.filter(
+    (s) => !fields || fields.includes(s.field) || s.aliases?.some((a) => fields.includes(a))
+  )
+  if (!rows?.length) return {}
+  return {
+    state: rows
+      .slice(0, 3)
+      .map((s) => ({
+        field: s.field,
+        ...('value' in s
+          ? {
+              value: typeof s.value === 'string' ? clip(s.value, 64) : s.value,
+              from: s.from,
+              source: clip(s.source, 64)
+            }
+          : { unknown: true })
+      })),
+    ...(rows.length > 3 && { stateCount: rows.length, more: '用 refs 查看完整状态和来源' })
   }
 }
 
@@ -174,6 +201,7 @@ export function readRelated(view: View, args: unknown, stamp: { base: number; dr
     focus: [...focus].map((ref) => ({
       ref,
       name: nodes.get(ref)!.name,
+      ...stateSummary(nodes.get(ref)!, f.fields),
       ...(ref.startsWith('character:') && { position: current.state.get('位置/' + ref.slice(10))?.value }),
       ...(ref.startsWith('object:') && { holder: current.state.get('持有/' + ref.slice(7))?.value })
     })),

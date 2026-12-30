@@ -46,7 +46,12 @@ function field(data: unknown, name: string): unknown {
     return (data as Record<string, unknown>)[name]
   if (name.startsWith('profile.')) {
     const profile = field(data, 'profile')
-    const key = name.slice('profile.'.length)
+    const requested = name.slice('profile.'.length)
+    const series = field(data, 'state')
+    const key =
+      (Array.isArray(series) &&
+        series.find((s) => Array.isArray(s?.aliases) && s.aliases.includes(requested))?.field) ||
+      requested
     if (profile && typeof profile === 'object' && Object.hasOwn(profile, key))
       return (profile as Record<string, unknown>)[key]
   }
@@ -56,13 +61,15 @@ function field(data: unknown, name: string): unknown {
   }
   return data
 }
+// Author dossier filters and projections accept the same short names.
+function selectedField(data: unknown, key: string, dossier: boolean) {
+  const value = field(data, key)
+  return dossier && value === undefined && !key.startsWith('profile.') ? field(data, 'profile.' + key) : value
+}
 function pick(data: unknown, names: string[], dossier = false) {
-  const profile = dossier && field(data, 'profile')
   return Object.fromEntries(
     names.flatMap((key) => {
-      let value = field(data, key)
-      if (value === undefined && profile && typeof profile === 'object' && Object.hasOwn(profile, key))
-        value = (profile as Record<string, unknown>)[key]
+      const value = selectedField(data, key, dossier)
       return value === undefined ? [] : [[key, value]]
     })
   )
@@ -159,7 +166,7 @@ function select(
       (f.start !== undefined && (n.at === undefined || n.at < f.start)) ||
       (f.end !== undefined && (n.at === undefined || n.at > f.end)) ||
       conditions.some(([key, value]) => {
-        const actual = field(n.data, key)
+        const actual = selectedField(n.data, key, f.actor === undefined && isEntityKind(n.type))
         return Array.isArray(actual) ? !actual.includes(value) : actual !== value
       }) ||
       (f.state && n.state !== f.state)
@@ -221,7 +228,7 @@ function select(
   })
   const results = rows.slice(f.offset, f.offset + f.limit).map(({ n, rank, matchedAlias, path }) => {
     const i = rank === 2 ? Math.max(0, n.summary.toLowerCase().indexOf(q) - 40) : 0
-    const data = f.fields && pick(n.data, f.fields)
+    const data = f.fields && pick(n.data, f.fields, f.actor === undefined && isEntityKind(n.type))
     const json = data && JSON.stringify(data)
     return {
       ...brief(n),

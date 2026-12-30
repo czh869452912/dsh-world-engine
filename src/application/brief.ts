@@ -12,6 +12,7 @@ import type { View } from '../knowledge/graph.js'
 import { relationPreviews } from '../knowledge/related.js'
 import { lastChapter } from '../project/chapters.js'
 import { storyTracks, threads } from '../project/threads.js'
+import { stateReader } from '../project/state.js'
 import { bookFields, kinds, unknownField, templates } from '../project/dossier.js'
 import { assessAnchors } from '../project/anchors.js'
 import { highlights } from '../plugins/responses.js'
@@ -436,13 +437,16 @@ export function authorBrief(db: Library, head: NonNullable<ReturnType<Library['h
       .map((t) => t.text.slice(-1400))
       .join('\n')
     const entries = (p.entities ?? [])
+      .map(stateReader(head))
       .map((e) => ({
         rank: (e.kind === 'character' && mentioned.has(e.id) ? 2 : 0) + (tail.includes(e.name) ? 1 : 0),
         id: e.id,
         kind: e.kind,
         name: e.name,
         profile: Object.fromEntries(
-          templates[e.kind].core.map((key) => [key, clip(String(e.profile?.[key] ?? unknownField), 44)])
+          [...new Set([...templates[e.kind].core, ...(e.state?.slice(0, 4).map((s) => s.field) ?? [])])].map(
+            (key) => [key, clip(String(e.profile?.[key] ?? unknownField), 44)]
+          )
         ),
         summary: e.summary ? clip(e.summary, 100) : undefined
       }))

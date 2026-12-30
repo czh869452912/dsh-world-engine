@@ -312,6 +312,7 @@ export function recoverTask(
     nextRead: { draft: row.task + '@' + row.step },
     ...(r.derivedFrom && { derivedFrom: r.derivedFrom }),
     checkpoint: data.checkpoint,
+    consequences: r.consequences,
     feedback: r.feedback,
     paused,
     request: r.request,

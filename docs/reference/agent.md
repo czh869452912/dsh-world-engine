@@ -126,13 +126,33 @@ world_read({refs:["relation:r1","character:lin"], include:["edit"]})
 
 ```json
 [
-  { "op": "entity.patch", "ref": "character:lin", "profile": { "身份": "船长", "返场": null } }
+  { "op": "entity.patch", "ref": "character:lin", "profile": { "籍贯": "海州", "返场": null } }
 ]
 ```
 
 每份 `profile` 最多 32 项，含基础字段。扩展键为 1 至 40 字，不能重复使用名称、编号等保留键。值可用非空文字（最多 800 字）、有限数字或布尔值。作者摘要 `world_read()` 的 `profileFields` 在篇幅允许时列出本书各类常用的扩展键和类型。`mixed` 表示出现过多种类型，先核对原档。编辑回执 `changes.incomplete` 提示本步编辑后仍待定的字段，最多展示 8 份，`totalIncomplete` 为总数。
 
 真实任职、关系、事件和消息须另用对应操作记录。素材用 `asset.put` 登记作者提供的引用，例如 `"links":[{"kind":"character","id":"lin"}]`，六类实体都可关联。旧链接 `person` 指向人物。精确解除一个版本的链接可用 `{"op":"asset.unlink","id":"portrait@2","ref":"character:lin"}`。本地文件由作者在[档案界面](../overview/dossiers.md)导入，不在工具参数中传文件内容或编造本地素材地址。
+
+### 按时刻读档与核对后果
+
+先用 `world_read({refs:["character:lin"],at:0})` 看已登记字段。读草稿时始终携带最新 `draft`。静态资料用 `entity.patch` 纠错，随剧情演进的单值字段只绑定一次。以下例子假设林岚已经建档，从 T0 续写，原作明确给出 T1 的位阶。
+
+```json
+[
+  {"op":"state.bind","ref":"character:lin","field":"骑士位阶","key":"骑士/lin","values":["无位阶","一阶","二阶"],"ordered":true,"aliases":["阶位"]},
+  {"op":"event.put","id":"登记起点","at":1,"sets":{"骑士/lin":"无位阶"}},
+  {"op":"advance","to":1}
+]
+```
+
+- 已有事实键时沿用原键并省略 `values`，勿重复写初值。没有依据时省略初始事件。无位阶是已知值，未知在 `data.state` 中标为 `unknown:true`。读取时 `data.profile` 只显示该时刻的值，`data.state` 给出 `field`、`key`、`from` 和 `source`。同刻按整批结果读取，要核对行动前的情况可查上一时刻。本人所知单独用 `actor`。
+- `attribute` 是本书同类档案的属性编号，默认取 `field`。相同编号复用显式别名和有序值域。顺序不限制降阶，骑士和法师体系分别命名。持有沿用 `持有/物品ID`，位置沿用 `位置/人物ID`，兼任关系仍用关系操作。不要把多处伤势压成一个互斥值。
+- `changes.fieldReview` 最多列出三组新写入的相近字段，优先核对是否为独立体系或时间不同。名称相近不会自动合并。旧档只处理指定对象。绑定时将同名字段及明确别名下的旧资料收存，检查回执 `changes.bindings` 和审阅差异。静态文字不会被推断成历史事实。纠正错绑用 `{"op":"state.unbind","ref":"character:lin","key":"骑士/lin"}`，恢复旧资料并保留事件。更换绑定、删除或合并对象前先核对影响。
+- **新变化**写新场的 `attempt.sets`。**补漏记**才改原行动，例如 `{"op":"event.patch","event":"授勋","sets":{"骑士/lin":"一阶"}}`。顶层 `sets` 按键合并，失败效果用 `failureSets`。`changes.sets` 会替换整组。不要把晋升补到初始事件。受保护的续写不允许修改已有时段。有意重写历史时另建普通修订稿。失败行动可能产生有效后果，计划和尝试不能证明已发生。
+- 步骤中用 `links:[{ref:"character:zhou",role:"伤者",keys:["右臂/zhou"]}]` 指明被作用者。可选的 `keys` 用于分开核对同一对象的多项后果，仅产生提示。要验证实际变化用 `changes:[{key:"右臂/zhou",from:"无伤",to:"轻伤"}]`。只需验证同刻状态用 `facts:[{key:"右臂/zhou",equals:"轻伤"}]`。另一事件造成的伤势只能满足后者。
+- `world_edit` 回执的 `consequences.pending` 是语义提示数，`dependencies` 按对象与前置状态变化分组，受影响的各场步骤可在详情逐一查看。单独给既有事实加显示绑定不会重开每一场。`samples[].recorded` 最多列出三个已改变的事实键。详情中 `before` 是事前状态，`staticNotes` 是旧档静态摘录，不能当作历史证据。按 `consequences.read` 查全稿详情，或 `world_read({draft,consequences:true,refs:["character:zhou"]})`，可配 `beat`、`event`，照抄 `nextRead` 翻页。仅改步骤或原事件也可以查。只限作者，不与 `actor`、`preflight` 混用。单纯在场无需填写说明。即使无提示，仍要阅读原句核对未关联的后果。
+- 确认是表演、旧伤等情况，可选用 `world_edit({draft,changes:[],checkpoint:{reviewed:[{id,reason:"血袋表演，没有实际受伤"}]}})`，`id` 取自提示，同稿按证据沿用判断，空数组清除。证据变化、换稿或跨库后重新核对。说明不能使冲突的断言通过。上下文压缩后用 `world_read({resume:true})` 找回稿号和待核对项。送审仍遵循原有验收流程，作者采纳前正史保持不变。
 
 ### 按场景查当前联系
 

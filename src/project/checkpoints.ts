@@ -9,6 +9,17 @@ export const checkpoint = z
     open: z.array(z.string().trim().min(1).max(400)).max(24).optional(),
     done: z.array(z.string().trim().min(1).max(400)).max(24).optional(),
     refs: z.array(z.string().trim().min(1).max(1208)).max(32).optional(),
+    reviewed: z
+      .array(
+        z
+          .object({
+            id: z.string().regex(/^[a-f0-9]{24}$/),
+            reason: z.string().trim().min(1).max(240)
+          })
+          .strict()
+      )
+      .max(100)
+      .optional(),
     stage: id.optional()
   })
   .strict()

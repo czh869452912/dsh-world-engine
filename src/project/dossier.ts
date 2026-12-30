@@ -94,5 +94,5 @@ export const stockGuide =
 export const profileGuide =
   '新建只需 {op:"entity.put",kind:"character",name:"林岚"}。id 默认用名称，重名另给。可选 aliases、summary 和 profile，资料不足后补。profile 基础字段中，' +
   kinds.map((k) => k + ' 用' + templates[k].core.join('、')).join('，') +
-  '。未知可省略，非适用填“不适用”，勿按姓名猜性别。扩展字段直接加在 profile 内，优先沿用同书同类字段名和类型，见 world_read() 的 profileFields。' +
+  '。未知可省略，非适用填“不适用”，勿按姓名猜性别。静态扩展字段加在 profile 内，剧情会改变的单值字段用 state.bind 与事件 sets，优先沿用同书同类字段名和类型，见 world_read() 的 profileFields。' +
   '例 {op:"entity.put",kind:"character",id:"lin",name:"林岚",profile:{性别:"女",身份:"领航员",呼号:"南风"}}。'

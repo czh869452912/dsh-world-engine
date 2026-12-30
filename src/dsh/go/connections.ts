@@ -303,7 +303,9 @@ export function connectionsView(s: Screen, p: Extract<Page, ConnectionsPage>) {
           'node',
           '查看对象',
           button('在图谱查看', s.goto({ kind: 'atlas', ref, origin: p.origin, at })),
-          !p.origin && at === view.through && button('打开档案', s.goto({ kind: 'people', ref }))
+          !p.origin &&
+            (at === view.through || !!view.project.stateBindings?.some((b) => b.ref === ref)) &&
+            button('打开档案', s.goto({ kind: 'people', ref, at }))
         ),
       heading(matrix ? '关联势力' : '当前联系'),
       ...pages(

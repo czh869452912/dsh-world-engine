@@ -1,3 +1,4 @@
+import { stateReader } from '../project/state.js'
 import type { View } from '../knowledge/graph.js'
 import { eventEvidence, describeChange } from '../project/evidence.js'
 import { stepSource, stepsOf } from '../project/history.js'
@@ -91,6 +92,7 @@ export function sceneReview(before: View, after: View, responses = true) {
   const candidates = new Set([...goals, ...signals].map((s) => s.actor))
   const actors = (after.project.entities ?? [])
     .filter((e) => e.kind === 'character' && lastSeen.get(e.id) !== after.through)
+    .map(stateReader(after))
     .map((e) => ({
       id: e.id,
       name: e.name,
@@ -204,4 +206,4 @@ export function reviewNotes(check: Check, ticket: string, input?: ReviewInput) {
 }
 
 export const reviewGuide =
-  '检查 details。outside 是末刻未在明线出场的人，lastSeen 是最后一次登场，不能据此认定有空或知情。核对目标、未回应消息、未动故事线和可回收伏笔。用 world_read({draft,actor}) 核对所知与机会。关系改变用 relation.put 的新 id 绑定成功事件 event，静态关系只用于初始设定。逐场核对没有变化依据的 moments，检查事实后果和消息送达，必要时用 event.put 修订行动并保留其他字段。遗漏先 world_edit 修订再复核。无依据不要凑数，world_submit 回传 preflight 及 required 中每项维持原状的具体理由，offstage 场外和未动线、relations 关系、effects 事实与消息。'
+  '检查 details。outside 是末刻未在明线出场的人，lastSeen 是最后一次登场，不能据此认定有空或知情。核对目标、未回应消息、未动故事线和可回收伏笔。用 world_read({draft,actor}) 核对所知与机会。关系改变用 relation.put 的新 id 绑定成功事件 event，静态关系只用于初始设定。逐场检查 moments、消息送达和 consequences 提示。确认漏记后用 event.patch 顶层 sets 按键补原行动，失败用 failureSets。修订后重读复核。无依据不要凑数，world_submit 回传 preflight 及 required 中每项维持原状的具体理由，offstage 场外和未动线、relations 关系、effects 事实与消息。'

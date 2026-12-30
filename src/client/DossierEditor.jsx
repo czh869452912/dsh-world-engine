@@ -41,7 +41,9 @@ export function DossierEditor({ source, data, run, inspect, close }) {
   const add = (key, type = 'string') =>
     change([...extras, { key, type: type === 'mixed' ? 'string' : type, value: '' }])
   const used = useMemo(() => bookFields(kind, head.project.entities), [kind, head])
-  const available = (key) => !extras.some((e) => e.key.trim() === key)
+  const bindings = head.project.stateBindings?.filter((b) => b.ref === kind + ':' + id) ?? []
+  const bound = new Set(bindings.flatMap((b) => [b.field, ...(b.aliases ?? [])]))
+  const available = (key) => !bound.has(key) && !extras.some((e) => e.key.trim() === key)
   const shared = used.filter((f) => available(f.key)).slice(0, 6)
   const full = extras.length + template.core.length >= fieldLimit
   const submit = async (event) => {
@@ -62,6 +64,7 @@ export function DossierEditor({ source, data, run, inspect, close }) {
     for (const field of extras) {
       const label = field.key.trim(),
         value = field.value.trim()
+      if (bound.has(label)) return warn('「' + label + '」随事件变化，请在对话中修订事实来源。')
       if (!validField(label) || Object.hasOwn(profile, label))
         return warn('扩展字段名须唯一，不能与基础字段、名称、简介或别名重复。')
       if (!value || (field.type === 'number' && !Number.isFinite(Number(value))))
@@ -183,23 +186,31 @@ export function DossierEditor({ source, data, run, inspect, close }) {
             </label>
           </div>
         </details>
+        {!!bindings.length && (
+          <p>
+            动态字段由事件更新，可在对话中修订。
+            {bindings.map((b) => b.field + '（' + b.key + '）').join('、')}
+          </p>
+        )}
         <h3>基础字段</h3>
         <small>仅填写有依据的设定。未知保留“{unknownField}”，不适用可直接写“不适用”。</small>
         <div className="dwProfileInputs">
-          {template.core.map((key) => (
-            <label key={key}>
-              {key}
-              <input
-                required
-                value={fields[key]}
-                maxLength={800}
-                onFocus={(e) => {
-                  if (e.currentTarget.value === unknownField) e.currentTarget.select()
-                }}
-                onChange={(e) => set({ ...fields, [key]: e.target.value })}
-              />
-            </label>
-          ))}
+          {template.core
+            .filter((key) => !bound.has(key))
+            .map((key) => (
+              <label key={key}>
+                {key}
+                <input
+                  required
+                  value={fields[key]}
+                  maxLength={800}
+                  onFocus={(e) => {
+                    if (e.currentTarget.value === unknownField) e.currentTarget.select()
+                  }}
+                  onChange={(e) => set({ ...fields, [key]: e.target.value })}
+                />
+              </label>
+            ))}
         </div>
         <label>
           简介
