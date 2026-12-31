@@ -290,6 +290,39 @@ function ConsequenceList({ report, action }) {
   )
 }
 
+const choices = {
+  selected: '选择行动', wait: '先等一等', review: '请作者判断', unavailable: '未收到有效选择',
+  conflict: '未能并入本稿', invalidated: '依据已变，需重新核对'
+}
+const outcome = { success: '成功', failed: '受阻', expired: '过期' }
+function Offstage({ scan }) {
+  if (!scan?.details || (!scan.actions && !scan.affected && !scan.decisions && !scan.deliveries)) return null
+  return (
+    <details className="dwJourneyReview dwOffstageReview">
+      <summary>
+        场外行动 {scan.actions} 项 · 影响主戏 {scan.affected} 项{scan.attention ? ' · 待核对' : ''}
+      </summary>
+      <small>
+        T{scan.from} → T{scan.to}　自主尝试 {scan.autonomous} · 日程 {scan.routines} · 尚无明确回应 {scan.open}
+      </small>
+      {scan.details.choices.map((c, i) => (
+        <div key={i}>
+          <b>T{c.at} · {c.person}</b>
+          <p>{c.label || choices[c.state]}{c.result && ' · ' + outcome[c.result]}</p>
+        </div>
+      ))}
+      {scan.decisions?.more && <p>有候选超出本次委派限额，请核对尚未回应的消息。</p>}
+      {scan.details.recent.map((e, i) => (
+        <div key={i}>
+          <b>主戏 · T{e.at} · {e.title}</b>
+          <p>{outcome[e.status]}</p>
+        </div>
+      ))}
+      {!!scan.moreMain && <small>另有 {scan.moreMain} 项影响，可请主会话核对完整场外记录。</small>}
+    </details>
+  )
+}
+
 export function DraftActions({ report, ask, action, inspect, fail }) {
   const [busy, setBusy] = useState(false)
   const [selected, choose] = useState([])
@@ -353,6 +386,7 @@ export function DraftActions({ report, ask, action, inspect, fail }) {
       )}
       {report.feedback && <p>作者意见 · {report.feedback}</p>}
       {report.followPause && <p>跟随暂停 · {report.followPause}</p>}
+      <Offstage scan={report.offstage} />
       {report.validation.journey && (
         <details className="dwJourneyReview">
           <summary>

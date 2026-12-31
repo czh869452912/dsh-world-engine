@@ -78,7 +78,7 @@ export function replyGoal(
 // Revising a letter or a selected rule cannot silently repurpose a recorded choice.
 // The author can remove the one-tick goal and decide again in the revised story.
 export function replyProblems(v: View) {
-  const issues: { reason: string }[] = []
+  const issues: { reason: string; goal: string }[] = []
   for (const g of v.project.goals) {
     const exact = g.trigger?.exact
     if (!exact || g.paused || g.at > v.through) continue
@@ -100,6 +100,7 @@ export function replyProblems(v: View) {
     )
       continue
     issues.push({
+      goal: g.id,
       reason: '场外回应依据、选项或行动已变。核对后移除该次 goal 或暂停，再决定如何回应 · ' + g.id
     })
   }

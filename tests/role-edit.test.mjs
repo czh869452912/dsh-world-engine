@@ -213,3 +213,24 @@ test('automatic progression also delegates an eligible decision in the same save
   assert.equal(r.status, 'blocked')
   assert.equal(a.calls.length, 1)
 })
+
+test('waiting or failing is distinct from an overlooked letter, and revised rules invalidate old choices', async (t) => {
+  const waiting = setup(t, () => ({ choice: 0 }))
+  waiting.grant()
+  const w = await waiting.edit([advanceTo(3)])
+  assert.equal(w.offstage.open, 0)
+  const p = fixture('pei')
+  p.actions[0].sets.票 = '无'
+  const a = setup(t, () => ({ choice: 1 }), p)
+  a.grant()
+  const r = await a.edit([advanceTo(3)])
+  assert.equal(r.offstage.open, 0)
+  const inspect = await a.read(r.offstage.read)
+  assert.ok(inspect.rows.some((row) => row.kind === 'mail' && row.state === 'attempted'))
+  p.rules[0].offer.label = '改主意'
+  const revised = await a.edit([{ op: 'rule.put', item: p.rules[0] }], { draft: r.draft })
+  assert.equal(revised.offstage.decisions.selected, 0)
+  assert.equal(revised.offstage.decisions.invalidated, 1)
+  assert.equal(revised.status, 'blocked')
+  assert.equal(a.calls.length, 1)
+})

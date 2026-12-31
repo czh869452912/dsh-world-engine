@@ -5,7 +5,7 @@ import { eventEvidence } from '../project/evidence.js'
 import { scenario } from '../project/schema.js'
 import { stepSource, stepsOf } from '../project/history.js'
 import { storyTracks } from '../project/threads.js'
-import { replyContext, type Delivery } from '../project/reply.js'
+import { replyContext, replyProblems, type Delivery } from '../project/reply.js'
 import { digest } from '../project/digest.js'
 import type { RoleLog } from '../project/roleLog.js'
 
@@ -61,9 +61,10 @@ export function replies(v: View) {
   const key = (actor: string, source: string, index?: number) => JSON.stringify([actor, source, index])
   const origin = new Map(v.events.map((e) => [e.id, e]))
   for (const e of v.events) {
-    if (!e.actor || e.at > v.through || e.status !== 'success') continue
+    if (!e.actor || e.at > v.through) continue
     const activation = e.decision?.activation
     if (activation?.index !== undefined) addressed.set(key(e.actor, activation.source, activation.index), e)
+    if (e.status !== 'success') continue
     if (e.response) {
       const { source, index, delivered, via } = e.response
       const sender = origin.get(source)
@@ -147,8 +148,9 @@ export function offstageScan(before: View, after: View, registry: Registry, log?
     if (resolved) drivers.add(resolved)
   }
   for (const g of world.goals) {
+    if (g.until <= before.through) continue
     actors.add(g.actor)
-    if (g.paused || g.until <= before.through) continue
+    if (g.paused) continue
     active.add(g.actor)
     trigger(g.motive?.thread)
   }
@@ -197,6 +199,16 @@ export function offstageScan(before: View, after: View, registry: Registry, log?
       ...(affected.length && { usedBy: affected.slice(0, 5).map((u) => u.id) }),
       ...(affected.length > 5 && { moreUses: affected.length - 5 })
     })
+    for (let i = 5; i < affected.length; i += 5) {
+      entries.push({
+        kind: 'impact',
+        event: e.id,
+        at: e.at,
+        state: e.status,
+        usedBy: affected.slice(i, i + 5).map((u) => u.id),
+        ...(i + 5 < affected.length && { moreUses: affected.length - i - 5 })
+      })
+    }
   }
   const decisions = {
     asked: log?.rows.length ?? 0,
@@ -208,11 +220,18 @@ export function offstageScan(before: View, after: View, registry: Registry, log?
     invalidated: 0,
     more: !!log?.more
   }
+  const invalid = new Set(log ? replyProblems(after).map((issue) => issue.goal) : [])
+  const waiting = new Set<string>()
+  const mail = (r: Pick<Delivery, 'source' | 'index'>) => JSON.stringify([r.source, r.index])
   for (const { basis, ...row } of log?.rows ?? []) {
     const context = replyContext(after, row)
     const action = row.goal && byGoal.get(row.goal)
-    const stale = !context || digest(context) !== basis || (row.state === 'selected' && !action)
+    const stale =
+      !context ||
+      digest(context) !== basis ||
+      (row.state === 'selected' && (!action || invalid.has(row.goal!)))
     const state = stale ? 'invalidated' : row.state
+    if (state === 'wait') waiting.add(mail(row))
     decisions[state === 'wait' ? 'waiting' : state]++
     entries.push({ kind: 'choice', ...row, state, ...(action && { event: action.id }) })
   }
@@ -222,7 +241,17 @@ export function offstageScan(before: View, after: View, registry: Registry, log?
     const origin = outcomes.get(d.source)
     const feedback =
       origin?.actor === d.actor && origin.decision && ['行动结果', '领用', '入库'].includes(d.via)
-    const state = response ? 'answered' : d.at > after.through ? 'nextRound' : feedback ? 'feedback' : 'open'
+    const state = response
+      ? response.status === 'success'
+        ? 'answered'
+        : 'attempted'
+      : d.at > after.through
+        ? 'nextRound'
+        : feedback
+          ? 'feedback'
+          : waiting.has(mail(d))
+            ? 'wait'
+            : 'open'
     if (d.at <= after.through) due++
     if (state === 'open') pending++
     entries.push({ kind: 'mail', ...d, state, event: response?.id, rules: rules.get(d.actor) ?? 0 })
@@ -281,7 +310,7 @@ export function offstageScan(before: View, after: View, registry: Registry, log?
   for (const e of after.project.entities ?? []) {
     if (e.kind !== 'character' || actors.has(e.id)) continue
     const motive = e.profile?.['动机'] ?? e.profile?.['目标']
-    if (!rules.has(e.id) && !motive) continue
+    if (!rules.has(e.id) && (!motive || motive === '待定')) continue
     entries.push({
       kind: 'character',
       actor: e.id,
@@ -303,16 +332,57 @@ export function offstageScan(before: View, after: View, registry: Registry, log?
       ['missingGoal', 'description', 'missingRule', 'outline'].includes(r.state)
     ).length
   }
-  return { counts, entries, impacts: [...impacts.values()] }
+  return {
+    counts,
+    entries,
+    impacts: [...impacts.values()].sort((a, b) => b.at - a.at || compare(a.event, b.event))
+  }
 }
 
-export function offstageSummary(before: View, after: View, registry: Registry, draft: string, log?: RoleLog) {
+export function offstageSummary(
+  before: View,
+  after: View,
+  registry: Registry,
+  draft: string,
+  log?: RoleLog,
+  authorDetails = false
+) {
   if (before.through >= after.through) return
   const { counts, entries, impacts } = offstageScan(before, after, registry, log)
   if (!entries.length && !log) return
+  // Human-readable labels are confined to the task inspector. A role never
+  // receives the list of other choices, and the author tool gets only counts.
+  const details = authorDetails && {
+    choices: entries
+      .filter((e) => e.kind === 'choice')
+      .map((e) => {
+        const rule = after.project.rules.find((r) => r.id === e.rule)
+        return {
+          at: e.at,
+          person:
+            after.project.entities?.find((c) => c.kind === 'character' && c.id === e.actor)?.name ?? e.actor,
+          state: e.state,
+          ...(e.state === 'selected' && {
+            label: rule?.offer?.label,
+            result: after.events.find((event) => event.id === e.event)?.status
+          })
+        }
+      }),
+    recent: impacts.slice(0, 3).map((e) => ({
+      at: e.at,
+      status: e.status,
+      title:
+        after.project.beats?.find((b) => b.threads.includes('正文') && b.sources.includes('event:' + e.event))
+          ?.title ??
+        after.project.actions.find((a) => a.id === e.event)?.fragment?.title ??
+        '主戏行动'
+    }))
+  }
   return {
     ...counts,
+    ...(details && { details }),
     ...(impacts.length && { main: impacts.slice(0, 3) }),
+    ...(impacts.length > 3 && { moreMain: impacts.length - 3 }),
     read: { draft, offstage: true },
     ...(counts.decisions &&
       (counts.decisions.more ||

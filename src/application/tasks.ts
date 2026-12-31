@@ -1055,8 +1055,8 @@ function reviewStep(
     ...(production && { production }),
     ...(activity && { evolution: { ...activity, pause: data.pause } }),
     writing: writingSummary(original, current, diff.passages),
-    ...(data.settings && !row.proposal && !outdated && row.step === latestStep && !data.catchUp && {
-      offstage: offstageSummary(original, current, db.registry, task + '@' + row.step, data.roles)
+    ...(data.settings && !data.catchUp && (authorDetails || (!row.proposal && !outdated && row.step === latestStep)) && {
+      offstage: offstageSummary(original, current, db.registry, task + '@' + row.step, data.roles, authorDetails)
     }),
     ...(!row.proposal && !outdated && row.step === latestStep && current.through > original.through &&
       current.project.beats?.length && { scriptEnding: scriptEnding(scriptIndex(current)) }),

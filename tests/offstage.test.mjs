@@ -14,9 +14,19 @@ function station(extra = {}) {
   }
 }
 
-const goal = { id: 'hold', actor: 'pei', at: 1, until: 3, trigger: { via: '柜台传话' }, target: { 窗口: '留件' } }
+const goal = {
+  id: 'hold',
+  actor: 'pei',
+  at: 1,
+  until: 3,
+  trigger: { via: '柜台传话' },
+  target: { 窗口: '留件' }
+}
 const rule = {
-  id: 'hold-letter', actor: 'pei', needs: {}, sets: { 窗口: '留件' },
+  id: 'hold-letter',
+  actor: 'pei',
+  needs: {},
+  sets: { 窗口: '留件' },
   fragment: { track: 'hidden', title: '柜台私事', detail: '担心他人冒领' }
 }
 function plot(delay = 1) {
@@ -56,8 +66,13 @@ test('first belief, old delayed mail and boundary mail survive paging and summar
   const p = station()
   p.horizon = 1
   p.actions.push({
-    id: 'post', at: 1, messages: Array.from({ length: 12 }, (_, i) => ({
-      to: '客' + i, via: '转告', delay: i % 2, believes: { 票: '有' }
+    id: 'post',
+    at: 1,
+    messages: Array.from({ length: 12 }, (_, i) => ({
+      to: '客' + i,
+      via: '转告',
+      delay: i % 2,
+      believes: { 票: '有' }
     }))
   })
   const a = authorTools(t, p)
@@ -100,14 +115,18 @@ test('no new creative action on settings alone, and missing conditions are expli
 test('a full interval reports both closures even when the endpoint is open again', async (t) => {
   const a = authorTools(t, station())
   const routines = ['留件', '开放'].map((state, i) => ({
-    op: 'routine.put', item: { id: state, at: 2 + 2 * i, every: 6, end: 10, sets: { 窗口: state } }
+    op: 'routine.put',
+    item: { id: state, at: 2 + 2 * i, every: 6, end: 10, sets: { 窗口: state } }
   }))
   const end = plot()[1]
   const r = await a.edit([...routines, end, advanceTo(10)])
   assert.equal(r.offstage.routines, 4)
   assert.equal(r.offstage.affected, 1)
   const page = await a.read(r.offstage.read)
-  assert.deepEqual(page.rows.filter((e) => e.kind === 'routine').map((e) => e.at), [2, 4, 8, 10])
+  assert.deepEqual(
+    page.rows.filter((e) => e.kind === 'routine').map((e) => e.at),
+    [2, 4, 8, 10]
+  )
   assert.equal(r.offstage.main[0].status, 'failed')
 })
 
@@ -131,7 +150,10 @@ test('old decisions count only their new use, and zero-delay mail waits for anot
   assert.equal(r.offstage.affected, 1)
   const page = await b.read(r.offstage.read)
   const priorUse = page.rows.find((x) => x.kind === 'impact')
-  assert.deepEqual(page.rows.filter((x) => x.kind === 'mail').map((x) => x.state), ['feedback'])
+  assert.deepEqual(
+    page.rows.filter((x) => x.kind === 'mail').map((x) => x.state),
+    ['feedback']
+  )
   assert.equal(priorUse.at, 2)
   assert.deepEqual(priorUse.usedBy, ['ev-3'])
 })
@@ -145,4 +167,37 @@ test('a paused goal, a future scene or a named outline alone does not make a rul
   p.actions.push({ id: 'later', at: 4, actor: 'pei' })
   const b = authorTools(t, p)
   assert.ok((await b.read({ offstage: true })).rows.some((r) => r.state === 'missingGoal'))
+})
+
+test('the latest consequences stay visible and every use of a single earlier action can be paged', async (t) => {
+  const p = station({ goals: [goal], rules: [rule] })
+  for (let at = 3; at <= 14; at++) {
+    p.actions.push({
+      id: 'try-' + at,
+      actor: 'lan',
+      at,
+      needs: { 窗口: '开放' },
+      fragment: { title: '取件', detail: '出示票据', track: '正文' }
+    })
+  }
+  const a = authorTools(t, p)
+  const r = await a.edit([plot()[0], advanceTo(14)])
+  assert.equal(r.offstage.actions, 1)
+  assert.equal(r.offstage.affected, 12)
+  assert.equal(r.offstage.moreMain, 9)
+  assert.deepEqual(
+    r.offstage.main.map((e) => e.at),
+    [14, 13, 12]
+  )
+  let read = { ...r.offstage.read, limit: 2 }
+  const all = []
+  while (read) {
+    const page = await a.read(read)
+    all.push(...page.rows.flatMap((row) => row.usedBy ?? []))
+    read = page.nextRead
+  }
+  assert.deepEqual(
+    all,
+    Array.from({ length: 12 }, (_, i) => 'try-' + (i + 3))
+  )
 })
