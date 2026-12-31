@@ -147,7 +147,28 @@ function selection(beat: Beat, target: Target) {
       }
     }
   }
-  return positions.map((i) => picks[i])
+  // Keep existing plans stable when no writer cues are present. A hidden
+  // perception never gets a vote in the sampling of a different viewpoint.
+  const steps = new Map(stepsOf(beat).map((s) => [s.id, s]))
+  const marked = picks.flatMap((p, i) => {
+    const facet = steps.get(p.step)!.facets!.find((f) => f.id === p.facet)!
+    return facet.pace || facet.transition ? [i] : []
+  })
+  if (!marked.length) return positions.map((i) => picks[i])
+  const selected = new Set([0, picks.length - 1])
+  const reply = positions.find((i) => {
+    const s = steps.get(picks[i].step)!
+    return target.pov && s.actor !== target.pov && s.kind === 'dialogue'
+  })
+  if (reply !== undefined) selected.add(reply)
+  for (const i of marked) {
+    if (selected.size === 64) break
+    selected.add(i)
+  }
+  const rest = picks.map((_, i) => i).filter((i) => !selected.has(i))
+  const slots = 64 - selected.size
+  for (let i = 0; i < slots; i++) selected.add(rest[Math.floor(((i + 0.5) * rest.length) / slots)])
+  return [...selected].sort((a, b) => a - b).map((i) => picks[i])
 }
 function nextPlan(s: Scene, target: Target, work: Work | undefined, before?: Unit): Plan | undefined {
   const { beat } = s

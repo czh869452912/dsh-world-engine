@@ -328,7 +328,10 @@ const perception = z
     viewer: id.optional(),
     via: z.enum(['sight', 'hearing', 'touch', 'smell', 'taste']).optional(),
     scope: z.enum(['narrator', 'external', 'global']).optional(),
-    verbatim: z.literal(true).optional()
+    verbatim: z.literal(true).optional(),
+    // Editorial choices apply only to this perception, never to the actor's knowledge.
+    pace: z.enum(['linger', 'brief']).optional(),
+    transition: z.enum(['continue', 'cut', 'return']).optional()
   })
   .strict()
   .refine(

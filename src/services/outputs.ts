@@ -12,7 +12,14 @@ export interface VisibleScene {
   entry?: string
   visible: string[]
   // Zero-based position in visible, never a source, viewer or global step ID.
-  perceptions?: { index: number; at: number; via?: string; verbatim?: true }[]
+  perceptions?: {
+    index: number
+    at: number
+    via?: string
+    verbatim?: true
+    pace?: 'linger' | 'brief'
+    transition?: 'continue' | 'cut' | 'return'
+  }[]
   // Positions in visible supplied as author guidance, never evidence.
   prompts?: number[]
   reports: ReturnType<typeof unitSources>['reports']

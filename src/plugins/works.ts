@@ -34,9 +34,12 @@ export const novel: WorkModule = {
   prose: true,
   help: 'paragraphs 为字符串数组，每个元素一段。',
   prepare: (scene) =>
-    scene.style
-      ? '按文风、视角声线和本场调节写正文，写到停笔处。'
-      : '贴近当下感官，用行动和对白写出选择，保持叙述距离，写到停笔处。',
+    (scene.style ? '按文风、视角声线和本场调节写正文。' : '贴近当下感官，保持叙述距离。') +
+    '让人物先注意对自己有分量的事。听清对方答了什么、避开了什么，给反应留出长短不同的时间。' +
+    '写到停笔处，留给读者体会。先成段，再从原句标引文。' +
+    (scene.perceptions?.some((f) => f.pace || f.transition)
+      ? '按对应片段的 pace 展开 linger 或略写 brief，transition 可接续 continue、跳切 cut 或回到此线 return。'
+      : ''),
   output: paragraphs.transform((rows) => rows.map((text) => ({ text }))),
   review(scene, rows) {
     const avoid = scene.style?.avoid ?? []
