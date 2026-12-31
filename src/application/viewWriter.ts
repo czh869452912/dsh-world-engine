@@ -1,13 +1,13 @@
 import { z } from 'zod'
 import { digest } from '../project/digest.js'
+import { previousScenes } from '../project/excerpts.js'
 import { id, uses } from '../project/model.js'
 import type { View } from '../knowledge/graph.js'
 import { activeViews, type AuthorSettings, type FollowView } from '../project/preferences.js'
-import { matchesPages, readableBlocks, scriptIndex, scriptTimeline, unitById } from '../project/script.js'
+import { readableBlocks, scriptIndex, unitById } from '../project/script.js'
 import { currentBasis, material, visibleScene } from '../project/works.js'
-import { earlierScene } from '../knowledge/viewContext.js'
 import { viewLookup } from '../knowledge/viewLookup.js'
-import { usageEvidence } from '../project/historyReview.js'
+import { priorWriting } from './continuity.js'
 import type { Library } from '../project/store.js'
 import { applyBatch, type Command } from './operations.js'
 import { candidate, editTask, review, type ViewWrite, viewProof } from './tasks.js'
@@ -162,8 +162,12 @@ export function checkRestoredViews(
     for (const unit of work?.units ?? []) {
       if (!unit.result || prior.get(unit.id)?.result) continue
       const saved = proofs.find((r) => r.unit === unit.id && r.work === card.work)
+      const plan = { unit: unit.id, beats: unit.beats }
+      // A pre-upgrade receipt used fixed tails. Rebuild its exact scoped
+      // projection as well. Neither path relaxes the full lookup fingerprint.
       if (!saved?.scope || viewProof(unit, revisions) !== saved.proof ||
-        projectView(current, card, { unit: unit.id, beats: unit.beats }, head.project.works).scope !== saved.scope)
+        (projectView(current, card, plan, head.project.works).scope !== saved.scope &&
+          projectView(current, card, plan, head.project.works, true).scope !== saved.scope))
         throw Error('独立视角的取材或写入证明已变化，请在当前基线按原视角重新写稿。')
       remaining.delete(saved)
     }
@@ -175,7 +179,8 @@ function projectView(
   v: View,
   settings: FollowView,
   plan: { unit: string; beats: string[] },
-  approved: View['project']['works']
+  approved: View['project']['works'],
+  fixedTails = false
 ) {
   const workId = settings.work
   const index = scriptIndex(v)
@@ -192,54 +197,20 @@ function projectView(
   const voice = settings.voice ?? style?.voices?.find((v) => v.actor === unit.pov)?.voice
   const beat = source.basis.beats[0]
   const start = Math.min(...source.basis.events.map((e) => e.at))
-  const earlier: string[] = []
+  const excerpts: string[] = []
   const manuscript: { at: number; text: string; paragraph: number; part: number }[] = []
-  const position = work.units.indexOf(unit)
-  const timeline = scriptTimeline(index)
-  const positions = new Map(timeline.map(({ beat }, i) => [beat.id, i]))
-  const current = positions.get(plan.beats[0])!
-  // Index once for long primary manuscripts. The accepted reading order
-  // can differ from the order in which paragraph ids were allocated.
-  const pageOrder = work.id === 'main' ? new Map(v.project.passages.map((p, i) => [p.id, i])) : undefined
-  for (let i = position - 1; i >= 0; i--) {
-    const prev = work.units[i]
-    if (
-      prev.pov !== unit.pov ||
-      prev.view !== unit.view ||
-      !prev.result ||
-      prev.result.draft ||
-      prev.beats.some(
-        (b) =>
-          (positions.get(b) ?? Infinity) >= current || !earlierScene(index, index.beats.get(b)!, beat, start)
-      ) ||
-      (prev.tellingAt ?? prev.at ?? 0) > start ||
-      !matchesPages(prev, index.pageVersions) ||
-      !currentBasis(work, prev, index) ||
-      !usageEvidence(v.project, work, prev, index.pages).some((link) => link.active)
-    )
-      continue
-    const blocks =
-      pageOrder && prev.result.pages
-        ? prev.result.pages
-            .map((id) => pageOrder.get(id)!)
-            .sort((a, b) => a - b)
-            .map((i) => v.project.passages[i])
-        : readableBlocks(v.project, work, prev)
-    const when =
-      prev.tellingAt ??
-      prev.at ??
-      Math.max(
-        ...prev.beats.map((id) => (positions.get(id) === undefined ? 0 : timeline[positions.get(id)!].at))
-      )
+  for (const { blocks, when } of priorWriting(v, index, work, unit, beat, start)) {
     for (const [row, block] of blocks.entries()) {
       // Bound each retrieved paragraph, preserving Unicode characters.
       const parts = block.text.match(/[\s\S]{1,1300}/gu) ?? []
       for (const [part, text] of parts.entries())
         manuscript.push({ at: when, paragraph: row + 1, part: part + 1, text })
     }
-    const prose = blocks.map((row) => row.text).join('\n')
-    if (earlier.length < 2) earlier.unshift(prose.slice(-450).replace(/^[\uDC00-\uDFFF]/, ''))
+    if (excerpts.length < 2) excerpts.unshift(blocks.map((row) => row.text).join('\n'))
   }
+  const earlier = fixedTails
+    ? excerpts.map((s) => s.slice(-450).replace(/^[\uDC00-\uDFFF]/, ''))
+    : previousScenes(excerpts)
   const labels = new Map(v.project.entities?.map((e) => [e.kind + ':' + e.id, e.name]))
   const global =
     view === 'global'

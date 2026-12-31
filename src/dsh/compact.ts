@@ -3,6 +3,7 @@ import { linkedReceipt, toolCard } from './go/cards.js'
 import { viewpointWriter, ViewpointStop } from './viewpoint.js'
 import { trackJourney } from './persistence.js'
 import { authorBrief, deliverySummary } from '../application/brief.js'
+import { manuscriptContinuity } from '../application/continuity.js'
 import { recoverTask, taskCheck, taskDirectory, proposalCheck } from '../application/recovery.js'
 import { goalRounds, hostGoal, type GoalPolicy } from './goal.js'
 import { rebaseDraft, revertRevision } from '../application/revisions.js'
@@ -672,8 +673,8 @@ export function registerCompact(
         scene: {
           type: 'object',
           description:
-            '仅 work 时列本卷场次。读原稿再传 unit，外层 manuscript:true。草稿用 draft，读者回看才用 mode、request、at、cut。',
-          properties: { work: str, unit: str },
+              '仅 work 时列本卷场次。读原稿再传 unit，外层 manuscript:true。作者连读相邻原文在 scene 内加 continuity:true。草稿用 draft，读者回看才用 mode、request、at、cut。',
+            properties: { work: str, unit: str, continuity: { type: 'boolean' } },
           additionalProperties: false
         },
         manuscript: { type: 'boolean' },
@@ -902,8 +903,12 @@ export function registerCompact(
           return JSON.stringify(observationPage(db, resolve(exec), { ...scope, ...target }, offset, limit))
         }
         if (intent === 'scene') {
-          const { work, unit } = z
-            .object({ work: z.string().min(1).default('main'), unit: z.string().min(1).optional() })
+          const { work, unit, continuity } = z
+            .object({
+              work: z.string().min(1).default('main'),
+              unit: z.string().min(1).optional(),
+              continuity: z.literal(true).optional()
+            })
             .strict()
             .parse(args.scene)
           const book = resolve(exec)
@@ -911,6 +916,11 @@ export function registerCompact(
           if (draft) {
             const { task, step } = decode(draft)
             if (db.task(book, task)?.step !== step) throw Error('请用最新草稿步骤读取本场')
+          }
+          if (continuity) {
+            if (!unit || !args.manuscript || args.shot || args.removal || offset !== undefined)
+              throw Error('作者连读请给 scene:{work,unit,continuity:true} 和 manuscript:true，不混用其他读取项。')
+            return JSON.stringify({ base: s.base, draft, ...manuscriptContinuity(s.view, work, unit) })
           }
           if (!unit) {
             if (!args.scene?.work || args.shot || args.removal || args.manuscript)

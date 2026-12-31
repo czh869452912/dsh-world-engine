@@ -10,6 +10,8 @@ import { randomUUID } from 'node:crypto'
 import type { Library } from '../project/store.js'
 import { id, evaluate, type Project } from '../project/schema.js'
 import { writingSummary } from './manuscript.js'
+import { scriptEnding } from './continuity.js'
+import { scriptIndex } from '../project/script.js'
 import { productionSummary, productionDelta } from './production.js'
 import { compare, impactSummary } from '../project/changes.js'
 import { assetId, type Unit } from '../project/model.js'
@@ -1024,6 +1026,8 @@ function reviewStep(
     ...(production && { production }),
     ...(activity && { evolution: { ...activity, pause: data.pause } }),
     writing: writingSummary(original, current, diff.passages),
+    ...(!row.proposal && !outdated && row.step === latestStep && current.through > original.through &&
+      current.project.beats?.length && { scriptEnding: scriptEnding(scriptIndex(current)) }),
     // Keep the author's full passages and graph out of model tool receipts.
     ...(authorDetails && {
       ...(data.checkpoint && { checkpoint: checkpointSummary(data.checkpoint) }),

@@ -7,8 +7,8 @@ const common = {
     fields:
       'line base draft revision refs include related fields actor at query script beat event scene passage selected limit offset resume tasks task check preflight consequences capabilities',
     description:
-      '空参查版本、委托和草稿。压缩后 resume:true，多稿待选时等作者。照抄 nextRead。draft 可配 preflight:true 复核，或 consequences:true 核对后果，可加 refs:["character:p"],event:"e",beat:"b"。' +
-      'refs 加 at 查当时状态和来源，include:["related","event"] 查关系和事件，"edit" 查可改字段。actor 查人物所知。script:true 查剧本，scene:{unit} 查取材。' +
+      '空参查版本、委托、草稿。压缩后 resume:true，多稿待作者选。照抄 nextRead。draft 加 preflight:true 复核，或 consequences:true 查后果，可按 refs、event、beat 筛选。' +
+      'refs 加 at 查当时状态和来源，include:["related","event"] 查关系与事件，"edit" 查可改字段。actor 查人物所知。script:true 查剧本，scene:{unit} 查取材。' +
       'capabilities:[] 列操作和检查，["entity.put","world_read"] 查示例与参数。'
   },
   world_query: {

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { blank } from '../dist/project/model.js'
+import { tail, opening, previousScenes } from '../dist/project/excerpts.js'
 import { applyBatch } from '../dist/application/operations.js'
 import { prepareView, saveView } from '../dist/application/viewWriter.js'
 import { dispatch } from '../dist/dsh/remote.js'
@@ -100,4 +101,107 @@ test('long follow keeps the marked turn and the other speaker through sampling a
   assert.equal(late.pick, 62)
   assert.equal(job.lookup({ kind: 'scene', query: '第150道' }).results[0].pick, 63)
   assert.deepEqual(job.lookup({ kind: 'scene', query: '未公开' }), { results: [] })
+})
+
+test('complete tails preserve a final exchange across paragraphs and lend spare room to the latest scene', () => {
+  const reply = '“我坐那班船走。”'
+  const latest = '旧段'.repeat(460) + '。' + '她等了很久。'.repeat(105) + '\n' + reply
+  const earlier = previousScenes(['上回的短句。', latest])
+  assert.equal(earlier[0], '上回的短句。')
+  assert.ok(earlier[1].length > 450)
+  assert.ok(earlier[1].startsWith('她等了'))
+  assert.ok(earlier[1].endsWith(reply))
+  assert.ok(earlier.join('').length <= 900)
+  assert.equal(tail('他转身要走。“周叔。”\n“哎。”', 12), '“周叔。”\n“哎。”')
+  assert.equal(opening('“哎。”再没有别的动静。', 7), '“哎。”')
+  assert.ok(tail('𠮷'.repeat(400), 251).isWellFormed())
+  assert.ok(opening('𠮷'.repeat(400), 251).isWellFormed())
+  assert.equal(tail('一段没有标点的文字', 5), '标点的文字')
+})
+
+function previous(at, actor, ending) {
+  const [plan, write] = adapt(at)
+  if (actor === 'zhou') {
+    plan.pov = actor
+    plan.picks = [{ beat: 'main-' + at, step: 'reply', facet: 'other' }]
+    const text = sceneAt(at).history.steps[1].facets[0].text
+    write.paragraphs[0] = text
+    write.uses[0].quote = text
+  }
+  write.paragraphs[1] = ending
+  return [plan, write]
+}
+
+test('an author can read both neighbors across A-B-A, an isolated A sees neither B nor the future', async (t) => {
+  const first = '“我坐那班船走。”'
+  const other = '另一视角独有，他记下了包裹的号码。'
+  const later = '后来才得知，密信已经送出。'
+  const a = writing(t, [
+    sceneAt(1), sceneAt(2), sceneAt(3), sceneAt(4), advanceTo(4),
+    ...previous(1, 'lan', first), ...previous(2, 'zhou', other), ...previous(4, 'lan', later)
+  ])
+  const draft = await a.edit([], { catchUp: true })
+  const job = a.job(draft)
+  const packet = JSON.parse(job.input)
+  assert.ok(packet.earlier.at(-1).endsWith(first))
+  assert.doesNotMatch(job.input, /包裹的号码|他记下|后来才得知|信封的破口/)
+  assert.deepEqual(job.lookup({ kind: 'manuscript', query: '号码' }), { results: [] })
+  const quote = packet.visible[0]
+  const saved = a.save(draft, job, { paragraphs: [quote, '她还等着回答。'], uses: [{ pick: 0, row: 1, quote }] })
+  const read = {
+    draft: draft.draft.split('@')[0] + '@' + saved.step,
+    scene: { unit: job.unit, continuity: true },
+    manuscript: true
+  }
+  const page = await a.read(read)
+  assert.equal(page.before.text, other)
+  assert.equal(page.opening.text, quote)
+  assert.equal(page.ending.text, '她还等着回答。')
+  assert.equal(page.after.text, sceneAt(4).history.steps[0].facets[0].text)
+  assert.equal(page.sameView.unit, 'old-1')
+  assert.ok(page.sameView.text.endsWith(first))
+  assert.equal(page.ending.row + 1, page.after.row)
+  assert.equal(page.before.state, 'current')
+  await assert.rejects(a.read({ ...read, draft: draft.draft }), /最新/)
+  await assert.rejects(a.read({ draft: read.draft, scene: read.scene }), /连读/)
+  await assert.rejects(a.read({ ...read, actor: 'lan' }))
+  await assert.rejects(a.read({ ...read, shot: '1' }))
+  assert.doesNotMatch(JSON.stringify(await a.read({ draft: read.draft })), /她还等着回答|包裹的号码|后来才得知/)
+})
+
+test('author handoff uses the last main scene, never a later side scene or a future plan', async (t) => {
+  const first = sceneAt(1)
+  first.history.end = '两个人还捏着纸的一端。'
+  const side = sceneAt(2)
+  side.threads = ['hidden']
+  side.history.end = '幕后行动，不应成为主戏的停点。'
+  const future = sceneAt(3)
+  const a = writing(t, [first, side, advanceTo(2)], null)
+  const baseline = await a.read()
+  assert.equal(baseline.scriptEnding.beat, first.id)
+  assert.equal(baseline.scriptEnding.end, first.history.end)
+  assert.equal(baseline.scriptEnding.last[1].step, 'reply')
+  const newer = await a.edit([future, advanceTo(3), sceneAt(4)])
+  assert.equal(newer.scriptEnding.beat, future.id)
+  assert.equal((await a.read({ draft: newer.draft })).scriptEnding.beat, future.id)
+  assert.equal((await a.read()).scriptEnding.beat, first.id)
+})
+
+test('author comparison reads the new paragraph, but suspends it as a verified handoff until its unit is revised', async (t) => {
+  const a = writing(t, [
+    sceneAt(1), sceneAt(2), advanceTo(2),
+    ...previous(1, 'lan', '旧的收笔。'), ...previous(2, 'lan', '她没有回头。')
+  ], null)
+  const compare = { scene: { unit: 'old-2', continuity: true }, manuscript: true }
+  const was = await a.read(compare)
+  assert.equal(was.before.text, '旧的收笔。')
+  assert.equal(was.sameView.unit, 'old-1')
+  const id = was.before.page
+  const change = await a.edit([{ op: 'passage.write', id, text: '另一个回答。' }])
+  const now = await a.read({ ...compare, draft: change.draft })
+  assert.equal(now.before.text, '另一个回答。')
+  assert.notEqual(now.before.version, was.before.version)
+  assert.equal(now.before.state, 'review')
+  assert.equal(now.sameView, undefined)
+  assert.deepEqual(await a.read(compare), was)
 })
