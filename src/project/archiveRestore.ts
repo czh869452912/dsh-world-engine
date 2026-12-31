@@ -44,7 +44,8 @@ function restoreSettings(sql: DatabaseSync, session: string, book: string, setti
   if (!settings) return
   // Keep the author's configuration for inspection, never reactivate a grant.
   const views = viewCards(settings).map((v) => ({ ...v, paused: true }))
-  const paused = { ...settings, follow: false, ...(views.length && { views }) }
+  const { offstage, ...saved } = settings
+  const paused = { ...saved, follow: false, ...(views.length && { views }) }
   sql.prepare('INSERT INTO author_settings VALUES(?,?,?)').run(session, book, JSON.stringify(paused))
 }
 
@@ -251,6 +252,7 @@ export function restoreArchive(
         )
           throw Error('工程中的草稿基线或步骤不连续')
         const draft = readDraft(item.data, item.own ? session : undefined)
+        if (draft.settings) delete draft.settings.offstage
         if (draft.derivedFrom) {
           const origin = draft.derivedFrom
           const original = taskId(book, origin.task)

@@ -25,13 +25,18 @@ export interface Goal {
   paused?: boolean
   trust?: TrustGate
   withdraw?: { via: string; believes?: Facts }
-  trigger?: { via: string; believes?: Facts }
+  trigger?: {
+    via: string
+    believes?: Facts
+    /** A one-tick attempt bound to one addressed report and one rule. */
+    exact?: { source: string; index: number; delivered: number; rule: string }
+  }
 }
 export interface Plan {
   previous?: string
   completed?: string
   goal: string
-  activation?: { source: string; delivered: number }
+  activation?: { source: string; delivered: number; index?: number }
   trust?: TrustCheck[]
   withdrawal?: { source: string; delivered: number }
   state:
@@ -97,11 +102,15 @@ export function plan(world: Scenario, events: Outcome[], goal: Goal, at: number)
   const reports = received(previous, goal.actor, cutoff)
   const trigger = goal.trigger
   if (trigger) {
+    const exact = trigger.exact
+    const addressed = exact && previous.find((e) => e.id === exact.source)?.messages[exact.index]
     const receipt = reports.find(
-      ({ message }) => message.via === trigger.via && matches(message.believes ?? {}, trigger.believes ?? {})
+      ({ message, source, delivered }) =>
+        (!exact || (source === exact.source && delivered === exact.delivered && message === addressed)) &&
+        message.via === trigger.via && matches(message.believes ?? {}, trigger.believes ?? {})
     )
     if (!receipt) return result(at > goal.until ? 'expired' : 'dormant')
-    activation = { source: receipt.source, delivered: receipt.delivered }
+    activation = { source: receipt.source, delivered: receipt.delivered, ...(exact && { index: exact.index }) }
   }
   const cancel = goal.withdraw
   if (cancel) {
@@ -131,7 +140,7 @@ export function plan(world: Scenario, events: Outcome[], goal: Goal, at: number)
   if (!allowed(goal.trust)) return result('suspended')
   if (goal.motive && matches(initial, goal.target)) return result('ready')
   const rules = (world.rules ?? [])
-    .filter((r) => r.actor === goal.actor)
+    .filter((r) => r.actor === goal.actor && (!trigger?.exact || trigger.exact.rule === r.id))
     .sort((a, b) => (a.id < b.id ? -1 : 1))
   const failed = new Set(
     events

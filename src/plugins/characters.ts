@@ -279,7 +279,7 @@ export const characters: Domain = {
     ),
     'rule.put': operation(
       z.object({ op: z.literal('rule.put'), item: fields.rules.element }).strict(),
-      'rule.put(item:{id,actor,needs,sets,duration?,produce?,interruptWhen?,consume?,uses?,cost?,...}) 仅定义人物为达成目标可选的行动。needs/sets 为已定义的属性值，如 {灯亮:true}。duration 为耗时，interruptWhen 需搭配 duration 且格式同 needs。说明文字用 fragment:{title,track,detail}。cost 仅影响选路',
+      'rule.put(item:{id,actor,needs,sets,duration?,produce?,interruptWhen?,consume?,uses?,cost?,...}) 仅定义人物为达成目标可选的行动。needs/sets 为已定义的属性值，如 {灯亮:true}。duration 为耗时，interruptWhen 需搭配 duration 且格式同 needs。说明文字用 fragment:{title,track,detail}。cost 仅影响选路。可选 offer:{via,label,aim?} 给场外人物在收到该渠道消息时选择即时行动。label 与 aim 只能含本人可知内容，须作者采纳规则并另行开启委派',
       (p, op) => {
         put(p.rules, op.item, byId)
       }

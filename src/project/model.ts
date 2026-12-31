@@ -194,10 +194,30 @@ export const compiledActions = z
     })
   )
   .max(5000)
-const signal = z.object({ via: id, believes: facts.optional() }).strict().optional()
+const signal = z.object({ via: id, believes: facts.optional() }).strict()
+const exact = z.object({
+  source: z.string().min(1).max(1200),
+  delivered: time,
+  index: time,
+  rule: id,
+  proof: z.string().regex(/^[a-f0-9]{64}$/)
+}).strict()
+const offer = z.object({
+  via: id,
+  label: id,
+  aim: id.optional()
+}).strict()
 const rule = z
-  .object({ ...shared, actor: id, needs: facts, sets: facts, trust, cost: time.positive().optional() })
+  .object({
+    ...shared, actor: id, needs: facts, sets: facts, trust,
+    cost: time.positive().optional(), offer: offer.optional()
+  })
   .strict()
+  .refine(
+    (r) => !r.offer || (!r.duration && Object.keys(r.sets).length > 0 && r.fragment?.track !== '正文' &&
+      !['行动结果', '领用', '入库'].includes(r.offer.via)),
+    'offer 仅用于有 sets 的即时场外行动，不能用系统回报渠道'
+  )
 const goal = z
   .object({
     ...timing,
@@ -210,8 +230,8 @@ const goal = z
       .strict()
       .optional(),
     paused: z.boolean().optional(),
-    trigger: signal,
-    withdraw: signal,
+    trigger: signal.extend({ exact: exact.optional() }).optional(),
+    withdraw: signal.optional(),
     trust
   })
   .strict()

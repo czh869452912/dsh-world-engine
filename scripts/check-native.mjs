@@ -60,6 +60,11 @@ try {
     const { seedBackfill } = await import('./check-backfill.mjs')
     seedBackfill(env.DSH_WORLD_DB)
   }
+  if (process.argv.includes('--offstage')) {
+    assert.ok(!live && !workspace)
+    const { seedOffstage } = await import('./check-offstage.mjs')
+    seedOffstage(env.DSH_WORLD_DB)
+  }
   if (process.argv.includes('--progression')) {
     assert.ok(!live && !workspace)
     const { seedProgression } = await import('./check-progression.mjs')
@@ -118,6 +123,11 @@ try {
     await checkBackfill(page, env.DSH_WORLD_DB)
     assert.deepEqual(errors, [])
     console.log('Official DSH Web passed: backfill review, preserved text, scene clocks, paragraph links and navigation')
+  } else if (process.argv.includes('--offstage')) {
+    const { checkOffstage } = await import('./check-offstage.mjs')
+    await checkOffstage(page, env.DSH_WORLD_DB)
+    assert.deepEqual(errors, [])
+    console.log('Official DSH Web passed: scoped offstage choice, author review, adoption and revocation')
   } else if (process.argv.includes('--progression')) {
     const { checkProgression } = await import('./check-progression.mjs')
     await checkProgression(page, env.DSH_WORLD_DB)

@@ -64,6 +64,7 @@ type Route = Extract<Page, { kind: 'settings' }>
 export type SettingsCommand = { op: 'settings' } & SettingsChange
 type SettingsChange =
   | { step: 'complete' }
+  | { step: 'offstage' }
   | { step: 'reset' }
   | { step: 'scene'; enabled: boolean }
   | { step: 'add'; work?: string }
@@ -115,6 +116,7 @@ export class SettingsEditor {
   private views: FollowView[]
   private primary?: string
   private complete: boolean
+  private offstage: boolean
 
   constructor(s: Desk) {
     const settings = s.db.authorSettings(s.session, s.book)
@@ -122,10 +124,12 @@ export class SettingsEditor {
     this.views = viewCards(settings)
     this.primary = settings.primary ?? this.views[0]?.work
     this.complete = !!settings.complete
+    this.offstage = !!settings.offstage
   }
   private settings(entities: Entity[]): AuthorSettings {
     return {
       complete: this.complete,
+      offstage: this.offstage,
       primary: this.primary,
       follow: this.views.some((v) => !v.paused),
       perspective: 'external',
@@ -181,6 +185,7 @@ export class SettingsEditor {
         caption(s.branch + ' · v' + s.base + '　只影响本会话的新任务'),
         note(
           (this.complete ? '新剧本要求完整现场。' : '按任务决定现场要求。') +
+            (this.offstage ? ' 场外选择可额外调用模型，每步最多委派 2 次，每稿最多 6 次。' : '') +
             ' 系统将按时间核对各份手稿，当前待补 ' +
             forecast.remaining +
             ' 场。'
@@ -251,6 +256,13 @@ export class SettingsEditor {
             this.complete ? '新任务要求完整现场' : '新任务按需写现场',
             undefined,
             cmd({ step: 'complete' }),
+            'edit',
+            '切换'
+          ),
+          row(
+            this.offstage ? '已允许场外人物独立选择回应' : '场外人物独立选择回应已关',
+            '故事推进或自动推进时按已采纳选项额外调用模型，可能产生费用。每步最多委派 2 次，每稿最多 6 次。',
+            cmd({ step: 'offstage' }),
             'edit',
             '切换'
           )
@@ -412,6 +424,10 @@ export class SettingsEditor {
           JSON.stringify({ line: f.book, base: f.base, catchUp: true }) +
           '\n没有同一补写稿时，用 world_edit({line,base,objective:"按时间补齐各卷缺场",catchUp:true,changes:[]})。按 validation.follow 从早到晚补写，保留 before、原段落和事件。仅在 dispatch 为 writeView 时调度独立写稿。沿用最新 draft，核对感知、对白与接回位置，合稿送审。'
       }
+    }
+    if (c.step === 'offstage') {
+      this.offstage = !this.offstage
+      return f.go(overview)
     }
     if (c.step === 'complete') {
       this.complete = !this.complete

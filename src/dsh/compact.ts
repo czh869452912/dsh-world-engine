@@ -1,6 +1,8 @@
 import { relationGuide, stockGuide } from '../project/dossier.js'
 import { linkedReceipt, toolCard } from './go/cards.js'
 import { viewpointWriter, ViewpointStop } from './viewpoint.js'
+import { offstageRole } from './offstage.js'
+import { editWithRoles } from '../application/roleEdit.js'
 import { trackJourney } from './persistence.js'
 import { authorBrief, deliverySummary } from '../application/brief.js'
 import { manuscriptContinuity } from '../application/continuity.js'
@@ -483,6 +485,7 @@ export function registerCompact(
   sessions = false
 ) {
   const write = sessions ? viewpointWriter(ctx, db) : undefined
+  const choose = sessions ? offstageRole(ctx, db) : undefined
   const rounds = sessions ? goalRounds(ctx, db) : undefined
   const track = rounds && typeof ctx.on === 'function' ? trackJourney(ctx, db, rounds) : undefined
   // Keep a terminal child failure local to the live caller and exact step.
@@ -520,7 +523,7 @@ export function registerCompact(
     if (!row || row.base !== h.base + 1)
       throw Error('本线没有这份可修订的草稿，请用 world_read() 查看 drafts。新建草稿时省略 draft。')
     const data = JSON.parse(row.payload) as Draft
-    return { view: evaluate(data.project, db.registry), base: row.base, checks: data.checks }
+    return { view: evaluate(data.project, db.registry), base: row.base, checks: data.checks, roles: data.roles }
   }
   // Author-only, opt-in hints. Never turn historical snapshots, locked
   // drafts or a read mandate into an actionable change for the current head.
@@ -764,7 +767,7 @@ export function registerCompact(
           }
           const s = draft ? source(book, draft, base) : { base: h.base + 1, view: h }
           const window = readWindow(offset, limit)
-          const scan = offstageScan(h, s.view, db.registry)
+          const scan = offstageScan(h, s.view, db.registry, 'roles' in s ? s.roles : undefined)
           const page = offstagePage(scan, window.offset, window.limit, draft)
           return JSON.stringify({
             base: s.base,
@@ -1744,40 +1747,32 @@ export function registerCompact(
               )
             return { ...check, id: writes[0] }
           })
-          let report
-          try {
-            report = editTask(
-              db,
-              book,
-              {
-                base: head.base + 1,
-                task,
-                step,
-                fromDraft: fromDraft ? decode(fromDraft) : undefined,
-                // Session models often repeat the latest subgoal. The saved objective and checks stay immutable.
-                objective: draft && sessions
-                  ? undefined
-                  : seed
-                    ? objective
-                    : (objective ??
-                      (catchUp
-                        ? '补齐所选视角手稿'
-                        : (milestones?.at(-1) ?? draftObjective(operations, writes.length > 0)))),
-                checks: criteria,
-                checkpoint,
-                milestones,
-                reached,
-                hold,
-                resume: resume || undefined,
-                catchUp,
-                operations
-              },
-              true,
-              goal?.current.phase === 'active' && goal.current.activation === 'armed' && exec.agent
-                ? { id: exec.agent.session.id, context: goal.stamp }
-                : exec.agent?.session.id
-            )
-          } catch (error) {
+          const input = {
+            base: head.base + 1,
+            task,
+            step,
+            fromDraft: fromDraft ? decode(fromDraft) : undefined,
+            // Session models often repeat the latest subgoal. The saved objective and checks stay immutable.
+            objective: draft && sessions
+              ? undefined
+              : seed
+                ? objective
+                : (objective ??
+                  (catchUp
+                    ? '补齐所选视角手稿'
+                    : (milestones?.at(-1) ?? draftObjective(operations, writes.length > 0)))),
+            checks: criteria,
+            checkpoint,
+            milestones,
+            reached,
+            hold,
+            resume: resume || undefined,
+            catchUp,
+            operations
+          }
+          const session = exec.agent?.session.id
+          const context = goal?.current.phase === 'active' && goal.current.activation === 'armed' ? goal.stamp : undefined
+          const fail = (error: unknown): never => {
             // A failing follow-up read can happen after a successful save.
             // Do not encourage a duplicate write when the step already exists.
             const latest = db.taskState(book, task)
@@ -1793,16 +1788,34 @@ export function registerCompact(
               )
             throw editError(error, draft, operations, changes, criteria, db.registry)
           }
-          if (exec.agent)
-            db.record(book, exec.agent.session.id, exec.name, exec.callId, undefined, report.base)
-          track?.(exec.agent, book, report)
-          return receipt(
-            {
-              ...report,
-              relationReview: relationReview(operations, hasStock && !head.through ? project : undefined)
-            },
-            'edit'
-          )
+          const complete = (report: ReturnType<typeof review>) => {
+            if (exec.agent)
+              db.record(book, exec.agent.session.id, exec.name, exec.callId, undefined, report.base)
+            track?.(exec.agent, book, report)
+            return receipt(
+              {
+                ...report,
+                relationReview: relationReview(operations, hasStock && !head.through ? project : undefined)
+              },
+              'edit'
+            )
+          }
+          if (choose && session && bound === book && !fromDraft && !resume && !hold && !catchUp &&
+              operations.some((op) => op.op === 'advance') && db.authorSettings(session, book).offstage) {
+            return editWithRoles(
+              db, book, input, { id: session, context },
+              () => {
+                exec.signal.throwIfAborted()
+                rounds?.requireWrite(exec.agent, book, target)
+              },
+              (question, check) => choose(exec, question, check)
+            ).then(complete, fail)
+          }
+          try {
+            return complete(editTask(db, book, input, true, session && context ? { id: session, context } : session))
+          } catch (error) {
+            return fail(error)
+          }
         }
         const session = unbound(exec.agent?.session.id)
         if (session && !draft && !fromDraft && line === undefined && (base === undefined || base === 0))

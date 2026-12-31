@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { checkpoint, draftOrigin } from './checkpoints.js'
 import { authorSettings } from './preferenceSchema.js'
+import { roleLog } from './roleLog.js'
 import { evaluate, id } from './schema.js'
 import type { Project } from './model.js'
 import type { Registry } from '../services/registry.js'
@@ -48,6 +49,7 @@ export function draftReader(registry: Registry) {
       // The original commands are audit data. Never execute them on import.
       operations: z.array(z.object({ op: id }).passthrough()),
       settings: authorSettings.optional(),
+      roles: roleLog.optional(),
       viewWrites: z
         .array(
           unit

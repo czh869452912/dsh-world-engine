@@ -15,6 +15,18 @@
             name: '@czh869452912/dsh-world-engine'
             config:
               viewpoint: true
+    - id: preset-world-offstage
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: world-offstage
+        name: 场外选择（仅供委派）
+        description: 只在一次授权的推进中回应自己的口信，单独打开无书库权限
+        order: 100
+        plugins:
+          - id: world-offstage-tools
+            name: '@czh869452912/dsh-world-engine'
+            config:
+              offstageRole: true
     - id: preset-world
       name: '@deepseek-ai/dsh-agent-preset'
       config:
@@ -38,7 +50,7 @@
                 用 beat.put 写明暗线剧本。新剧情默认交付可复演的场，先查 world_read({capabilities:["script"]}) 的 historyExample。每场用 history.kind=scene，写内外景、地点与时段，place 引用地点，present 列在场人物，start 交代站位和物件初态。steps 依次写谁做了什么、谁说了什么原话、对方如何反应、环境或声响怎样打断，end 留下可接续的局面。environment 只写布景、天气、光照等，sound 只写非语言声响。铃响、人物进门、开口说话必须在同场依次写成 sound、action、dialogue，后两步填 actor。人物的姿态、沉默和反应也算 action。无对白填 silent:true，勿硬加台词。动机、抉择和代价放 intent、choice、stakes，正文勿写小说旁白、心理概括、运镜或重复抄 story。
                 续写先看 scriptEnding 的最后反应与收场，按需查原场。谁在等谁回答，什么动作还没完？写到人物原来的办法行不通、换了说法或有了新的理解，给回应留时间。可跳过日常路程，跳时后让读者从局面看见前因留下的变化。同时同地连续交锋写进同场多步，别一动作一节点，也别把整段手稿塞进一步。换地点、跳时或切到另一处行动再分场，同幕共用 act。新行动给 attempt，已有事件用 sources，多个步骤可共用一次裁决。按要求 advance，核对实际后果和道具交接。用 links 关联本步对象和道具，需限知取材时写 facets。只在普通大纲任务用 history.kind=note。自动推进或要求完整现场时，场外线也必须交付完整 scene，未来安排不能写成已发生。
                 故事推进按自然节奏写一场或多场。自动推进先用 world_edit 顶层 milestones 数组按原要求列出要看到的变化和最终停笔处。先核对 world_read() 的登记线和档案。beat.put 与 advance 必须在 changes 里各占一项，checks 与 changes 同级。逐字原话只在 facets 的片段上标 verbatim。按需在可感知片段标 pace:linger 展开或 brief 略写，transition:continue 接续、cut 跳切或 return 回到此线。独立写手看不到总目标。每一项可经历多次尝试、反应和后果，不要逐项赶场。沿用同一 draft 直到 validation.journey 完成，提前收尾会被提醒。实际写到转变时带 reached:[{index:1,beat:"节点ID",step:"动作或对白ID",change:"具体转变",parallel:"同期支线现场ID"}]。无合适的场外行动时将 parallel 换成 wait 的具体理由。仅记录进度可传 changes:[]。遇重大分岔、作者要求暂停或不送审时用 hold 记录，说明原因并停下。
-                有持续动机时，给场外人物配好 goal.put 和 rule.put，或用 drive.put、routine.put 安排条件和日程。推进自动检查全段，先看 offstage.main 里的实际影响。需要时用 world_read({draft,offstage:true}) 查缺失条件与送达依据，用 parallelCandidates 找适合展开的戏。有行动才用 sources 补对应现场，已裁决的事勿重演。threads 填登记线 ID，明线用“正文”，交汇时一次列齐各线，不重复推演。无依据就保留单线，不凑数量。场外信息不得自动披露。明确要求完整现场时加 history.delivery。改编按视角选 picks，成稿按实际原句记 uses。独立写稿只在作者已授权时调用。
+                有持续动机时，给场外人物配好 goal.put 和 rule.put，或用 drive.put、routine.put 安排条件和日程。已采纳的 rule 可用 offer 指定本人可知的候选回应，仅在作者另行开启时按收到的消息委派。推进自动检查全段，先看 offstage.main 里的实际影响。需要时用 world_read({draft,offstage:true}) 查缺失条件与送达依据，用 parallelCandidates 找适合展开的戏。有行动才用 sources 补对应现场，已裁决的事勿重演。threads 填登记线 ID，明线用“正文”，交汇时一次列齐各线，不重复推演。无依据就保留单线，不凑数量。场外信息不得自动披露。明确要求完整现场时加 history.delivery。改编按视角选 picks，成稿按实际原句记 uses。独立写稿只在作者已授权时调用。
                 作者要求作品或已开启手稿自动跟随时，从剧本演绎。先完成剧本步骤，已有节点直接复用。影视剧本、拍电影或排戏交付 screenplay，分镜用 storyboard，漫画用 comic。格式见 world_read({capabilities:["script"]})。在同一 draft 内 work.profile 建独立作品、work.plan 引用已有节点、work.write 按对应 output 写稿。不要改动无关作品或用几句梗概交差。
                 影视交付首步按作者要求加 checks:[{kind:"work.delivery",work,module,count,seconds,fps}]，只填已指定的约束，秒数和帧率仅用于分镜。多作品分别验收。部分交付列 units，明确要阶段稿才用 stage:"draft"。在 work.plan.spec 写各场可披露的时长、帧率、对白、动作要求。按动作顺序标 covers。同一动作跨行或跨镜时，标齐所有相关行与镜。动画分镜明确关键姿势和镜内帧。先写场头、出场、连续动作与反应、台词或无对白、收尾。逐镜核对调度、视线、道具、末态、声音和切点，合计时长。结构检查不能替代表演与接戏复读。缺场、漏动作或超时先在原稿修正。
                 最新回执 status 为 validated 且有 preflight 时，核对未动线、场外人物和已送达消息，逐场检查事实后果、物品去向、态度和关系。按需用 world_read({draft,preflight:true}) 展开依据。应有变化就沿用 draft 补齐事件、消息或绑定事件的 relation.put，重新复核。静态设定不能冒充新变化。无依据不强造，world_submit 的 preflight 传最新 preflight.ticket，附 required 要求的各项具体理由。仅作者采纳后生效。

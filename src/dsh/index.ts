@@ -1,4 +1,5 @@
 import { registerViewpoint } from './viewpoint.js'
+import { registerOffstage } from './offstage.js'
 import { readScene } from './scene.js'
 import { sessionContext } from './authoring.js'
 import { registerCompact } from './compact.js'
@@ -30,9 +31,14 @@ export async function apply(
     book?: string
     viewer?: string
     viewpoint?: boolean
+    offstageRole?: boolean
     writer?: WriterBinding
   } = {}
 ) {
+  if (config.offstageRole) {
+    ctx.inject(['worldProject'], (ctx) => registerOffstage(ctx, ctx.worldProject.db))
+    return
+  }
   if (config.viewpoint) {
     ctx.inject(['worldProject'], (ctx) => registerViewpoint(ctx, ctx.worldProject.db))
     return

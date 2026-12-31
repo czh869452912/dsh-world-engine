@@ -93,7 +93,7 @@ export interface Option extends Workload {
     milestone?: boolean
     previous?: string
     trust?: TrustCheck[]
-    activation?: { source: string; delivered: number }
+    activation?: { source: string; delivered: number; index?: number }
     rule: string
     steps: string[]
     beliefs: string

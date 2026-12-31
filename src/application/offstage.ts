@@ -5,15 +5,9 @@ import { eventEvidence } from '../project/evidence.js'
 import { scenario } from '../project/schema.js'
 import { stepSource, stepsOf } from '../project/history.js'
 import { storyTracks } from '../project/threads.js'
-
-export type Delivery = {
-  actor: string
-  source: string
-  via: string
-  index: number
-  delivered: number
-  at: number
-}
+import { replyContext, type Delivery } from '../project/reply.js'
+import { digest } from '../project/digest.js'
+import type { RoleLog } from '../project/roleLog.js'
 
 // A message sent now may be visible, but cannot trigger another decision in
 // that same round. A delayed one can be used in the round in which it arrives.
@@ -28,17 +22,22 @@ export function arrivals(before: View, after: View) {
       rows.push({ actor: m.to, source: e.id, via: m.via, index, delivered, at })
     }
   }
-  return rows.sort((a, b) => a.at - b.at || a.delivered - b.delivered || compare(a.source, b.source) || a.index - b.index)
+  return rows.sort(
+    (a, b) => a.at - b.at || a.delivered - b.delivered || compare(a.source, b.source) || a.index - b.index
+  )
 }
 
-const compare = (a: string, b: string) => a < b ? -1 : a === b ? 0 : 1
+const compare = (a: string, b: string) => (a < b ? -1 : a === b ? 0 : 1)
 
 export function foreground(v: View, tracks = storyTracks(v)) {
   const slots = new Map<number, Set<string>>()
   const events = new Set<string>()
+  // Failed attempts can lose their successful-outcome fragment.
+  const primary = new Set(v.project.actions.filter((a) => a.fragment?.track === '正文').map((a) => a.id))
   for (const e of v.events) {
     const main = tracks.beats.get(e.id)?.filter((b) => b.threads.includes('正文')) ?? []
-    if (!main.length && !tracks.prose.has(e.id) && e.fragment?.track !== '正文') continue
+    if (!main.length && !tracks.prose.has(e.id) && e.fragment?.track !== '正文' && !primary.has(e.id))
+      continue
     events.add(e.id)
     const present = slots.get(e.at) ?? new Set<string>()
     if (e.actor) present.add(e.actor)
@@ -63,16 +62,21 @@ export function replies(v: View) {
   const origin = new Map(v.events.map((e) => [e.id, e]))
   for (const e of v.events) {
     if (!e.actor || e.at > v.through || e.status !== 'success') continue
+    const activation = e.decision?.activation
+    if (activation?.index !== undefined) addressed.set(key(e.actor, activation.source, activation.index), e)
     if (e.response) {
       const { source, index, delivered, via } = e.response
       const sender = origin.get(source)
-      const position = index ?? sender?.messages.findIndex((m) =>
-        m.to === e.actor && m.via === via && sender.at + (m.delay ?? 0) === delivered
-      )
+      const position =
+        index ??
+        sender?.messages.findIndex(
+          (m) => m.to === e.actor && m.via === via && sender.at + (m.delay ?? 0) === delivered
+        )
       if (position !== undefined) addressed.set(key(e.actor, source, position), e)
     }
     for (const source of e.informedBy) {
-      if (source === e.response?.source) continue
+      if (source === e.response?.source || (activation?.index !== undefined && source === activation.source))
+        continue
       const k = key(e.actor, source)
       const list = heard.get(k) ?? []
       list.push(e)
@@ -85,14 +89,16 @@ export function replies(v: View) {
     const sender = origin.get(d.source)
     const candidates = heard.get(key(d.actor, d.source))
     if (!sender || !candidates) return
-    return candidates.find((e) => e.at >= d.at && sender.messages.filter((m) =>
-      m.to === d.actor && sender.at + (m.delay ?? 0) <= e.at
-    ).length === 1)
+    return candidates.find(
+      (e) =>
+        e.at >= d.at &&
+        sender.messages.filter((m) => m.to === d.actor && sender.at + (m.delay ?? 0) <= e.at).length === 1
+    )
   }
 }
 
 type Entry = {
-  kind: 'mail' | 'goal' | 'action' | 'routine' | 'impact' | 'thread' | 'character' | 'drive'
+  kind: 'mail' | 'goal' | 'action' | 'routine' | 'impact' | 'thread' | 'character' | 'drive' | 'choice'
   state: string
   actor?: string
   thread?: string
@@ -104,6 +110,7 @@ type Entry = {
   delivered?: number
   until?: number
   goal?: string
+  rule?: string
   rules?: number
   changes?: number
   usedBy?: string[]
@@ -113,7 +120,7 @@ type Entry = {
 
 // Derived from a whole, immutable author candidate, never from a trimmed
 // summary. Replaying, inspecting a prior step and changing line do not write.
-export function offstageScan(before: View, after: View, registry: Registry) {
+export function offstageScan(before: View, after: View, registry: Registry, log?: RoleLog) {
   const world = scenario(after.project, registry)
   const options: Option[] = world.actions
   const tracks = storyTracks(after)
@@ -125,6 +132,7 @@ export function offstageScan(before: View, after: View, registry: Registry) {
   const drivers = new Set<string>()
   const actors = new Set<string>()
   const active = new Set<string>()
+  const offers = new Set<string>()
   const rules = new Map<string, number>()
   const byGoal = new Map<string, Outcome>()
   const impacts = new Map<string, { event: string; at: number; status: string }>()
@@ -158,6 +166,7 @@ export function offstageScan(before: View, after: View, registry: Registry) {
   }
   for (const r of world.rules) {
     rules.set(r.actor, (rules.get(r.actor) ?? 0) + 1)
+    if (r.offer) offers.add(r.actor)
     if (active.has(r.actor)) trigger(r.fragment?.track)
   }
   for (const e of after.events) {
@@ -178,17 +187,41 @@ export function offstageScan(before: View, after: View, registry: Registry) {
       actions.add(e.id)
     }
     entries.push({
-      kind: prior ? 'impact' : e.routine ? 'routine' : 'action', event: e.id, at: e.at, actor: e.actor,
-      thread: tracks.linked(e)[0], state: e.status, changes: proof?.changes.length ?? 0,
+      kind: prior ? 'impact' : e.routine ? 'routine' : 'action',
+      event: e.id,
+      at: e.at,
+      actor: e.actor,
+      thread: tracks.linked(e)[0],
+      state: e.status,
+      changes: proof?.changes.length ?? 0,
       ...(affected.length && { usedBy: affected.slice(0, 5).map((u) => u.id) }),
       ...(affected.length > 5 && { moreUses: affected.length - 5 })
     })
+  }
+  const decisions = {
+    asked: log?.rows.length ?? 0,
+    selected: 0,
+    waiting: 0,
+    review: 0,
+    unavailable: 0,
+    conflict: 0,
+    invalidated: 0,
+    more: !!log?.more
+  }
+  for (const { basis, ...row } of log?.rows ?? []) {
+    const context = replyContext(after, row)
+    const action = row.goal && byGoal.get(row.goal)
+    const stale = !context || digest(context) !== basis || (row.state === 'selected' && !action)
+    const state = stale ? 'invalidated' : row.state
+    decisions[state === 'wait' ? 'waiting' : state]++
+    entries.push({ kind: 'choice', ...row, state, ...(action && { event: action.id }) })
   }
   for (const d of arrivals(before, after)) {
     if (main.slots.get(d.at)?.has(d.actor)) continue
     const response = answered(d)
     const origin = outcomes.get(d.source)
-    const feedback = origin?.actor === d.actor && origin.decision && ['行动结果', '领用', '入库'].includes(d.via)
+    const feedback =
+      origin?.actor === d.actor && origin.decision && ['行动结果', '领用', '入库'].includes(d.via)
     const state = response ? 'answered' : d.at > after.through ? 'nextRound' : feedback ? 'feedback' : 'open'
     if (d.at <= after.through) due++
     if (state === 'open') pending++
@@ -197,25 +230,47 @@ export function offstageScan(before: View, after: View, registry: Registry) {
   for (const g of world.goals) {
     if (g.until <= before.through) continue
     const action = byGoal.get(g.id)
-    const result = action || g.at > after.through ? undefined : plan(world, after.events, g, Math.min(after.through, g.until))
-    const state = action ? action.status
-      : g.paused ? 'paused'
-        : !rules.has(g.actor) && (!result || ['waiting', 'dormant'].includes(result.state)) ? 'missingRule'
-          : result?.state ?? 'scheduled'
+    const result =
+      action || g.at > after.through
+        ? undefined
+        : plan(world, after.events, g, Math.min(after.through, g.until))
+    const state = action
+      ? action.status
+      : g.paused
+        ? 'paused'
+        : !rules.has(g.actor) && (!result || ['waiting', 'dormant'].includes(result.state))
+          ? 'missingRule'
+          : (result?.state ?? 'scheduled')
     entries.push({
-      kind: 'goal', actor: g.actor, goal: g.id, at: g.at, until: g.until, event: action?.id,
-      state, rules: rules.get(g.actor) ?? 0, thread: g.motive?.thread,
-      ...(g.until <= after.through && !action && !g.paused && { reason: '已到行动期限，核对结果与当时所知。' })
+      kind: 'goal',
+      actor: g.actor,
+      goal: g.id,
+      at: g.at,
+      until: g.until,
+      event: action?.id,
+      state,
+      rules: rules.get(g.actor) ?? 0,
+      thread: g.motive?.thread,
+      ...(g.until <= after.through &&
+        !action &&
+        !g.paused && { reason: '已到行动期限，核对结果与当时所知。' })
     })
   }
   for (const a of options) {
     if (!a.actor || !a.policy?.target || (a.until ?? a.at) <= before.through) continue
     const action = byGoal.get(a.id)
     entries.push({
-      kind: 'drive', actor: a.actor, at: a.at, until: a.until, goal: a.id,
-      thread: a.policy.commitment?.thread, rules: rules.get(a.actor) ?? 0,
-      event: action?.id, state: action?.status ?? (!rules.has(a.actor) ? 'missingRule' :
-        a.at > after.through ? 'scheduled' : 'conditional')
+      kind: 'drive',
+      actor: a.actor,
+      at: a.at,
+      until: a.until,
+      goal: a.id,
+      thread: a.policy.commitment?.thread,
+      rules: rules.get(a.actor) ?? 0,
+      event: action?.id,
+      state:
+        action?.status ??
+        (!rules.has(a.actor) ? 'missingRule' : a.at > after.through ? 'scheduled' : 'conditional')
     })
   }
   entries.sort((a, b) => (a.at ?? 0) - (b.at ?? 0))
@@ -228,27 +283,45 @@ export function offstageScan(before: View, after: View, registry: Registry) {
     const motive = e.profile?.['动机'] ?? e.profile?.['目标']
     if (!rules.has(e.id) && !motive) continue
     entries.push({
-      kind: 'character', actor: e.id, rules: rules.get(e.id) ?? 0,
-      state: rules.has(e.id) ? 'missingGoal' : 'description'
+      kind: 'character',
+      actor: e.id,
+      rules: rules.get(e.id) ?? 0,
+      state: offers.has(e.id) ? 'offer' : rules.has(e.id) ? 'missingGoal' : 'description'
     })
   }
   const counts = {
-    from: before.through, to: after.through,
-    deliveries: due, open: pending, actions: actions.size, autonomous: acted, routines: scheduled,
+    from: before.through,
+    to: after.through,
+    deliveries: due,
+    open: pending,
+    actions: actions.size,
+    autonomous: acted,
+    routines: scheduled,
     affected: impacts.size,
-    unconfigured: entries.filter((r) => ['missingGoal', 'description', 'missingRule', 'outline'].includes(r.state)).length
+    ...(log && { decisions }),
+    unconfigured: entries.filter((r) =>
+      ['missingGoal', 'description', 'missingRule', 'outline'].includes(r.state)
+    ).length
   }
   return { counts, entries, impacts: [...impacts.values()] }
 }
 
-export function offstageSummary(before: View, after: View, registry: Registry, draft: string) {
+export function offstageSummary(before: View, after: View, registry: Registry, draft: string, log?: RoleLog) {
   if (before.through >= after.through) return
-  const { counts, entries, impacts } = offstageScan(before, after, registry)
-  if (!entries.length) return
+  const { counts, entries, impacts } = offstageScan(before, after, registry, log)
+  if (!entries.length && !log) return
   return {
     ...counts,
     ...(impacts.length && { main: impacts.slice(0, 3) }),
     read: { draft, offstage: true },
+    ...(counts.decisions &&
+      (counts.decisions.more ||
+        counts.decisions.unavailable ||
+        counts.decisions.review ||
+        counts.decisions.invalidated ||
+        counts.decisions.conflict) && {
+        attention: '有待核对、过期或未派发的选择，按 read 查记录。勿把它们写成已发生的事。'
+      }),
     next: impacts.length
       ? '主戏受场外行动影响。先核对 main 的实际成败与现场 outcome，再写人物能感知的后果。'
       : '按需展开场外记录。收到消息不等于必须行动，已裁决的事不再安排第二次。'
@@ -272,8 +345,10 @@ export function offstagePage(
   const next = offset + page.length
   return {
     ...scan.counts,
-    total: scan.entries.length, rows: page,
+    total: scan.entries.length,
+    rows: page,
     ...(next < scan.entries.length && { nextRead: { draft, offstage: true, limit, offset: next } }),
-    guide: '按本稿与基线的推演区间核对。mail.at 是最早可行动时刻。open 仅表示未查到明确回应。outline 仅登记线，description 仅文字动机，missingGoal 缺触发目标，missingRule 缺可行规则。配置用 goal.put、rule.put、drive.put 或 routine.put。已发生的行动用 sources 引用，不重复创建。'
+    guide:
+      '按本稿与基线的推演区间核对。mail.at 是最早可行动时刻。open 仅表示未查到明确回应。outline 仅登记线，description 仅文字动机，missingGoal 缺触发目标，missingRule 缺可行规则。配置用 goal.put、rule.put、drive.put 或 routine.put。已发生的行动用 sources 引用，不重复创建。'
   }
 }

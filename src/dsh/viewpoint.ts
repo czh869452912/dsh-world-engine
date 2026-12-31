@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SubagentActivation, SubagentActivationSpec } from '@deepseek-ai/dsh-subagent'
 import type { ToolExecution, ObjectJsonSchema } from '@deepseek-ai/dsh-tools'
-import { NativeToolRegistry } from '@deepseek-ai/dsh-tools/pipeline'
+import { restrictChild } from './restricted.js'
 import { authorized, checkViewOutput, prepareView, saveView } from '../application/viewWriter.js'
 import type { Library } from '../project/store.js'
 
@@ -62,24 +62,7 @@ function jobs(db: Library) {
 }
 
 export function registerViewpoint(ctx: Context, db: Library) {
-  // tools.restrict only filters inherited tools. Hosts can also register tools
-  // directly in the child scope (e.g. CUA in rc.3), so filter the live root.
-  const root = new NativeToolRegistry()
-  const allowed = new Set(['world_lookup', 'structured_output'])
-  ctx.tools.setRoot({
-    register: root.register.bind(root),
-    include: root.include.bind(root),
-    get: (name, scope) => (allowed.has(name) ? root.get(name, scope) : undefined),
-    getAll: (scope) => root.getAll(scope).filter((tool) => allowed.has(tool.name))
-  })
-  ctx.systemPrompt.suppressRuntimeContext()
-  ctx.systemPrompt.section({
-    name: 'world-viewpoint',
-    order: 0,
-    complete: true,
-    interpolate: false,
-    text: directions
-  })
+  restrictChild(ctx, 'world-viewpoint', directions, ['world_lookup', 'structured_output'])
   const queue = jobs(db)
   // A user can reopen or steer a native child in DSH. Such messages must
   // never become a second, unchecked input to an in-flight manuscript.

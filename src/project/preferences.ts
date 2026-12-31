@@ -63,6 +63,7 @@ export type FollowView = Perspective & {
   includeSide?: boolean
 }
 export type AuthorSettings = Perspective & {
+  offstage?: boolean
   complete?: boolean
   follow: boolean
   primary?: string

@@ -43,6 +43,7 @@ import {
   type DraftOrigin
 } from '../project/checkpoints.js'
 import type { TaskContext } from '../project/taskRows.js'
+import type { RoleLog } from '../project/roleLog.js'
 import { changedGates } from '../project/anchors.js'
 import { entityBlockers } from '../project/removal.js'
 import { unitById } from '../project/script.js'
@@ -107,6 +108,7 @@ export type Draft = {
   rebasedFrom?: { task: string; step: number; base: number }
   checkpoint?: Checkpoint
   settings?: AuthorSettings
+  roles?: RoleLog
   viewWrites?: ViewWrite[]
   followVersion?: 2
   auto?: boolean
@@ -278,18 +280,34 @@ function taskSettings(data: Draft, through: number): AuthorSettings | undefined 
       }
     : data.settings
 }
+type Caller = string | { id: string; context?: TaskContext; trialProof?: string }
 export function editTask(
   db: Library,
   book: string,
   input: unknown,
   automatic = false,
-  caller?: string | { id: string; context?: TaskContext; trialProof?: string },
+  caller?: Caller,
   writer?: WriterSuggestions,
   written?: Omit<ViewWrite, 'proof'>
 ) {
+  return stageTask(db, book, input, automatic, caller, writer, written).commit()
+}
+
+// Validate a candidate without opening a transaction. A role can only choose
+// from the staged view. Commit after re-checking the caller and replaying once.
+export function stageTask(
+  db: Library,
+  book: string,
+  input: unknown,
+  automatic = false,
+  caller?: Caller,
+  writer?: WriterSuggestions,
+  written?: Omit<ViewWrite, 'proof'>,
+  additions?: { operations: Command[]; log: RoleLog; version: string }
+) {
   const session = typeof caller === 'string' ? caller : caller?.id
   const args = edit(db).parse(input)
-  const { task, step, base, operations } = args
+  const { task, step, base } = args
   const head = db.workingHead(book)
   if (!head || head.base + 1 !== base) throw Error('基线过期，请读取 world_changes 后在最新版本新建任务')
   const prior = db.task(book, task)
@@ -302,7 +320,8 @@ export function editTask(
   const encoded = digest(retry)
   if (prior?.step === step + 1) {
     const previous = JSON.parse(prior.payload).input
-    if (previous === encoded || previous === JSON.stringify(retry)) return review(db, book, task)
+    if (previous === encoded || previous === JSON.stringify(retry))
+      return { commit: () => review(db, book, task) }
   }
   if ((prior?.step ?? 0) !== step)
     throw Error(
@@ -323,6 +342,12 @@ export function editTask(
       throw Error('跟随或独立视角授权已变化，不能沿用原稿授权。请核对本会话设置。')
   }
   const old = prior ? (JSON.parse(prior.payload) as Draft) : original?.data
+  // Record the actual applied operations while keeping the host's original
+  // retry key independent of any internal choices.
+  const operations = additions?.operations.length
+    ? [...args.operations, ...additions.operations.map((item) => db.registry.parser('op').parse(item))]
+    : args.operations
+  if (operations.length > 50) throw Error('单步最多 50 项操作')
   if (old?.session && old.session !== session && (session || args.checkpoint))
     throw Error('此任务检查点属于其他会话，请回到原会话修订')
   if (prior && prior.base !== base) throw Error('任务基线过期，请新建任务')
@@ -361,7 +386,8 @@ export function editTask(
     )
     return draft ? { ...op, draft: true } : op
   })
-  const view = applyBatch(old?.project ?? head.project, prepared, randomUUID(), db.registry)
+  const version = additions?.version ?? randomUUID()
+  const view = applyBatch(old?.project ?? head.project, prepared, version, db.registry)
   if (typeof caller === 'object' && caller.trialProof && caller.trialProof !== digest(view))
     throw Error('候选稿重放与选中试演不一致。未保存，请重新比较。')
   if (prepared.some((op) => op.op === 'work.write'))
@@ -472,6 +498,7 @@ export function editTask(
     reverted: old?.reverted,
     checkpoint: checkpointData,
     viewWrites,
+    roles: additions?.log ?? old?.roles,
     auto,
     journey,
     catchUp,
@@ -494,17 +521,18 @@ export function editTask(
     input: encoded
   }
   const context = typeof caller === 'object' && (args.checkpoint || !prior) ? caller.context : undefined
-  db.saveStep(book, task, base, step + 1, data, context)
-  // The saved step already has a parsed project and a complete validation.
-  // Only this synchronous response may reuse it. Later reads and submission
-  // validate the stored step again against its original accepted revision.
-  return reviewStep(db, book, task, undefined, false, {
-    step: step + 1,
-    data,
-    head,
-    current: view,
-    validation: test
-  })
+  function commit() {
+    db.saveStep(book, task, base, step + 1, data, context)
+    // Later reads and submission validate the stored step again.
+    return reviewStep(db, book, task, undefined, false, {
+      step: step + 1,
+      data,
+      head: head!,
+      current: view,
+      validation: test
+    })
+  }
+  return { commit, data, view, head, previous: old?.project, version }
 }
 // Restore content, never the previous review decision or preflight ticket.
 export function restoreWorkingDraft(
@@ -1028,7 +1056,7 @@ function reviewStep(
     ...(activity && { evolution: { ...activity, pause: data.pause } }),
     writing: writingSummary(original, current, diff.passages),
     ...(data.settings && !row.proposal && !outdated && row.step === latestStep && !data.catchUp && {
-      offstage: offstageSummary(original, current, db.registry, task + '@' + row.step)
+      offstage: offstageSummary(original, current, db.registry, task + '@' + row.step, data.roles)
     }),
     ...(!row.proposal && !outdated && row.step === latestStep && current.through > original.through &&
       current.project.beats?.length && { scriptEnding: scriptEnding(scriptIndex(current)) }),

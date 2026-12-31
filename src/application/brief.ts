@@ -236,6 +236,7 @@ export function authorBrief(db: Library, head: NonNullable<ReturnType<Library['h
         unboundScenes: coverage.unbound,
         coverage,
         ...(settings.complete && { requireCompleteScene: true }),
+        ...(settings.offstage && { offstageChoices: '本会话已允许新稿在故事或自动推进中按已采纳的 rule.offer 委派回应。' }),
         ...(settings.follow && {
           manuscriptFollow: pointOfView(settings),
           missingScenes: manuscriptFollow(head, head, settings, true)?.remaining ?? 0,

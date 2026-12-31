@@ -183,14 +183,17 @@ export class Library {
       if (p.perspective === 'character' && (!p.actor || !people.has(p.actor)))
         throw Error('请先指定本线已登记的视角人物')
     }
-    const complete = settings.complete ? { complete: true } : {}
+    const preferences = {
+      ...(settings.complete && { complete: true }),
+      ...(settings.offstage === true && { offstage: true })
+    }
     if (!settings.views) {
       validate(settings)
       const { follow, perspective } = settings
       return {
         follow,
         perspective,
-        ...complete,
+        ...preferences,
         ...(perspective === 'character' && { actor: settings.actor })
       }
     }
@@ -230,7 +233,7 @@ export class Library {
     const selected = views.find((v) => v.work === primary)
     if (primary && !selected) throw Error('请选择已有视角作为主稿')
     return {
-      ...complete,
+      ...preferences,
       views,
       follow: views.some((v) => !v.paused),
       primary,
