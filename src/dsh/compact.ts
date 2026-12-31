@@ -4,6 +4,7 @@ import { viewpointWriter, ViewpointStop } from './viewpoint.js'
 import { trackJourney } from './persistence.js'
 import { authorBrief, deliverySummary } from '../application/brief.js'
 import { manuscriptContinuity } from '../application/continuity.js'
+import { offstagePage, offstageScan } from '../application/offstage.js'
 import { recoverTask, taskCheck, taskDirectory, proposalCheck } from '../application/recovery.js'
 import { goalRounds, hostGoal, type GoalPolicy } from './goal.js'
 import { rebaseDraft, revertRevision } from '../application/revisions.js'
@@ -649,6 +650,10 @@ export function registerCompact(
         line: str,
         lines: { type: 'boolean' },
         threads: { type: 'boolean' },
+        offstage: {
+          type: 'boolean',
+          description: '作者核对场外配置。加 draft 查整个推进区间的送达、决策、日程与实际影响，按 offset、limit 翻页。'
+        },
         script: { type: 'boolean' },
         consequences: {
           type: 'boolean',
@@ -750,6 +755,24 @@ export function registerCompact(
           throw Error('此会话没有对应资料。' + newStory)
         if (fresh && base !== undefined && base !== 0) throw Error('此会话尚未绑定世界。')
         const limit = args.limit
+        if (intent === 'offstage') {
+          const book = resolve(exec)
+          const h = current(book, base)
+          if (draft) {
+            const { task, step } = decode(draft)
+            if (db.taskState(book, task)?.step !== step) throw Error('请用最新草稿步骤核对场外推演')
+          }
+          const s = draft ? source(book, draft, base) : { base: h.base + 1, view: h }
+          const window = readWindow(offset, limit)
+          const scan = offstageScan(h, s.view, db.registry)
+          const page = offstagePage(scan, window.offset, window.limit, draft)
+          return JSON.stringify({
+            base: s.base,
+            draft,
+            ...page,
+            ...(page.nextRead && { nextRead: { ...page.nextRead, base: s.base } })
+          })
+        }
         if (intent === 'resume' || intent === 'tasks') {
           const session = exec.agent?.session.id
           if (!session) throw Error('任务恢复需要当前会话')

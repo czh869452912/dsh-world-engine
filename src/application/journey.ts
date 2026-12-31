@@ -175,7 +175,7 @@ export function journeyProgress(before: View, after: View, journey?: Journey) {
     : !milestones.length
       ? '沿用最新 draft，world_edit({draft,milestones:["要发生的改变", "最终停笔处"],changes:[]})。完整拆出作者的方向，目标与场数无关。'
       : current
-        ? '先把当前变化的诱因、尝试、阻力和后果写透，可跨多场。核对 parallelCandidates，必要时同刻另写场外线。实际达成才用 world_edit({draft,reached:[{index:' +
+        ? '先把当前变化的诱因、尝试、阻力和后果写透，可跨多场。先看 offstage 的实际影响，按需核对 parallelCandidates。已有行动用 sources 补现场。实际达成才用 world_edit({draft,reached:[{index:' +
           (done + 1) +
           ',beat,step,change,parallel 或 wait}],changes:[]})。'
         : '所有目标已落到现场，请核对原指令、手稿和送审前复核。'

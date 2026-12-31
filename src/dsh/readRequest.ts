@@ -40,6 +40,7 @@ export function checkReadRequest(args: Record<string, unknown>, line?: string) {
     'selected',
     'lines',
     'threads',
+    'offstage',
     'script',
     'preflight',
     'consequences',
@@ -65,6 +66,8 @@ export function checkReadRequest(args: Record<string, unknown>, line?: string) {
     return only('check', ['draft', 'base', 'check', 'limit', 'offset'], '验收清单请单独读取')
   }
   if (any('reviewed') && !any('consequences')) throw Error('查看已核对项请传 draft 和 consequences:true')
+  if (any('offstage'))
+    return only('offstage', ['offstage', 'draft', 'base', 'offset', 'limit'], '场外推演仅供作者单独核对')
   if (any('consequences')) {
     if (!args.draft) throw Error('核对剧情后果需要 draft。查看某时刻档案用 refs 和 at。')
     if (Array.isArray(args.refs)) {

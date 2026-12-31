@@ -11,6 +11,7 @@ import type { Library } from '../project/store.js'
 import { id, evaluate, type Project } from '../project/schema.js'
 import { writingSummary } from './manuscript.js'
 import { scriptEnding } from './continuity.js'
+import { offstageSummary } from './offstage.js'
 import { scriptIndex } from '../project/script.js'
 import { productionSummary, productionDelta } from './production.js'
 import { compare, impactSummary } from '../project/changes.js'
@@ -1026,6 +1027,9 @@ function reviewStep(
     ...(production && { production }),
     ...(activity && { evolution: { ...activity, pause: data.pause } }),
     writing: writingSummary(original, current, diff.passages),
+    ...(data.settings && !row.proposal && !outdated && row.step === latestStep && !data.catchUp && {
+      offstage: offstageSummary(original, current, db.registry, task + '@' + row.step)
+    }),
     ...(!row.proposal && !outdated && row.step === latestStep && current.through > original.through &&
       current.project.beats?.length && { scriptEnding: scriptEnding(scriptIndex(current)) }),
     // Keep the author's full passages and graph out of model tool receipts.

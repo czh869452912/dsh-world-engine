@@ -220,6 +220,9 @@ function crossing(mode) {
       mode,
       planned: v.events.filter((e) => e.decision).map((e) => [e.at, e.actor, e.decision.rule]),
       sideScenes: r.validation.journey.sideScenes,
+      ...(r.offstage && {
+        offstage: Object.fromEntries(Object.entries(r.offstage).filter(([, value]) => typeof value === 'number'))
+      }),
       reply: signals(v.events, 3).find((s) => s.actor === 'pei')?.state,
       pickup: v.events.find((e) => e.id === 'ev-3').status,
       used: r.validation.results.find((c) => c.check.kind === 'thread.change').ok,
