@@ -2,7 +2,7 @@
 
 ## 源码验收 · 续写与场外行动
 
-[议题 #8](https://github.com/czh869452912/dsh-world-engine/issues/8) 跟踪[调研与基线](storytelling-research.md)、[试写与盲评方法](storytelling-trials.md)、[前文与节奏](../overview/native.md#给本场留出节奏)和[场外选择的授权](../reference/offstage.md#需要人物自己拿主意时)。本轮按同一虚构场景对照，尚缺真实模型的多章匿名连读。
+[交接文档](storytelling-handoff.md)列出实现入口、验证范围、已知上限和下一步。[议题 #8](https://github.com/czh869452912/dsh-world-engine/issues/8) 跟踪[调研与基线](storytelling-research.md)、[试写与盲评方法](storytelling-trials.md)、[前文与节奏](../overview/native.md#给本场留出节奏)和[场外选择的授权](../reference/offstage.md#需要人物自己拿主意时)。本轮按同一虚构场景对照，尚缺真实模型的多章匿名连读。
 
 `node scripts/measure-storytelling.mjs` 可在构建后离线复现。改动单个可见片段的节奏或转场时，只有独立写手的 `perceptions` 改变。只改作者的总目标、场记起止、幕后利害或未采纳文风，不会改变限知输入。前文保留了最近两场的两处真实结尾。
 
