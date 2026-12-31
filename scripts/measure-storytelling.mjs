@@ -11,6 +11,7 @@ import { prepareView, saveView } from '../dist/application/viewWriter.js'
 import { dispatch } from '../dist/dsh/remote.js'
 import { highlights, signals } from '../dist/plugins/responses.js'
 import { authorTools } from '../tests/world-tools-fixture.mjs'
+import { sixTurns } from './measure-continuation.mjs'
 import { adapt, advanceTo, cast, checkpoint, parallelAt, sceneAt } from './fixture-progression.mjs'
 
 function station() {
@@ -63,6 +64,8 @@ function packet(variant) {
       b.intent = '要他主动提起母亲。'
       b.stakes = '不能暴露家里的难处。'
     }
+    if (variant === 'pace') b.history.steps[0].facets[0].pace = 'linger'
+    if (variant === 'transition') b.history.steps[0].facets[0].transition = 'continue'
     if (variant === 'facet') b.history.steps[0].facets[0].text = '纸翻过去，背面的红字直抵她指根。'
     const objective = variant === 'objective' ? '写出急切的试探。' : '写得散淡，留一口气。'
     const changes = [b, advanceTo(4)]
@@ -96,7 +99,7 @@ async function writing() {
   const { data, firstSceneHits } = await packet('baseline')
   const changed = {}
   let acceptedExamples
-  for (const key of ['objective', 'startEnd', 'intentStakes', 'voice', 'facet', 'acceptedStyle', 'draftStyle']) {
+  for (const key of ['objective', 'startEnd', 'intentStakes', 'voice', 'facet', 'pace', 'transition', 'acceptedStyle', 'draftStyle']) {
     const { data: other } = await packet(key)
     const fields = new Set([...Object.keys(data), ...Object.keys(other)])
     changed[key] = [...fields].filter((k) => !isDeepStrictEqual(data[k], other[k]))
@@ -375,6 +378,7 @@ function harbor(remove) {
 
 const report = {
   writing: await writing(),
+  sixTurns: await sixTurns(),
   waits: await Promise.all(['quiet', 'notice', 'break', 'jump'].map(waits)),
   crossing: await Promise.all(['text', 'goal', 'rule', 'both', 'record', 'effect'].map(crossing)),
   demonstration: await demonstration(),

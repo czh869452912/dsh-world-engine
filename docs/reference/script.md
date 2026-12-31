@@ -25,6 +25,12 @@
 
 一次尝试可能成功、失败、过期、等待条件或尚未开始。板上的变化来自实际生效的值。重复赋同值、单独标记同刻、`origin`、仅写 `after` 以及纯文字提及都不足以证明后续选择改变。消息分开发出、送达、形成信念和被行动使用。收到消息可以保持怀疑。
 
+### 前文与写法
+
+续写前先取上一场实际收尾 `scriptEnding`，连读成稿时用 `world_read({draft,scene:{work:"main",unit:"本场ID",continuity:true},manuscript:true})`。读者刚看到的段落和人物上次出场时经历的内容可能相隔数章。作者可同时看，独立写手只收到本视角满足条件的前文。具体字段见[接续与连读](../overview/native.md#接着已写出的句子往下写)。
+
+在 `history.steps[].facets[]` 的可感知片段上可标记 `pace` 与 `transition`，例如 `{"id":"voice","viewer":"lan","via":"hearing","text":"哎。","verbatim":true,"pace":"linger","transition":"continue"}`。片段获选后，写手从 `perceptions` 取得提示。示例、声线与表达边界见[给本场留出节奏](../overview/native.md#给本场留出节奏)。
+
 ### 只设计剧情
 
 用 `world_read({script:true})` 按节点最后一个来源的时刻读剧本，用 `thread` 指定登记线 ID 或「正文」，还可加 `query`、`offset` 和 `draft`。`world_read({threads:true})` 返回行内的节点引用和筛选参数。要核对全文，使用 `world_read({refs:["beat:pass"]})`。

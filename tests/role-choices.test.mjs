@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { sixTurns } from '../scripts/measure-continuation.mjs'
 import { fixture, letter, offer, via } from './role-fixture.mjs'
 import { evaluate } from '../dist/project/schema.js'
 import { replyProblems } from '../dist/project/reply.js'
@@ -219,4 +220,23 @@ test('unsupported offer windows and internal result channels are rejected at con
     change(p.rules[0])
     assert.throws(() => evaluate(p), /offer/)
   }
+})
+
+test('six ordinary continuations retain the handoff and never depend on a separate request to check the thirteenth letter', async () => {
+  const rows = await sixTurns()
+  assert.deepEqual(
+    rows.map((r) => [r.mode, r.calls, r.handoffs, r.pickup, r.firstImpact]),
+    [
+      ['description', 0, 5, 'success', null],
+      ['disabled', 0, 5, 'success', null],
+      ['rules', 0, 5, 'failed', 3],
+      ['choose', 1, 5, 'failed', 3],
+      ['wait', 1, 5, 'success', null],
+      ['withdrawn', 0, 5, 'success', null]
+    ]
+  )
+  assert.deepEqual(
+    rows.map((r) => r.decisions),
+    [[], [], [[2, 'pei']], [[2, 'pei']], [], []]
+  )
 })
