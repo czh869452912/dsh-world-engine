@@ -5,11 +5,11 @@ import type { JsonSchemaNode, ToolDefinition } from '@deepseek-ai/dsh-tools'
 const common = {
   world_read: {
     fields:
-      'line base draft revision refs include related fields actor at query script beat scene passage selected limit offset resume tasks task check preflight consequences capabilities',
+      'line base draft revision refs include related fields actor at query script beat event scene passage selected limit offset resume tasks task check preflight consequences capabilities',
     description:
-      '空参查当前版本、委托和草稿。压缩后 resume:true，多稿待选时等作者。照抄 nextRead。draft 查稿件，配 preflight:true 复核。consequences:true 核对稿内对象后果。refs 加 at 查当时状态和来源。' +
-      'refs 读对象，可加 include:["related","event"] 查生效关系和关联事件，加 "edit" 查修改字段。actor 查人物所知。script:true 查剧本，scene:{unit} 查取材。' +
-      'capabilities:[] 列操作和检查。按名称查示例或完整参数，如 ["entity.put","world_read"]。更多读法含版本、选段、故事线、删除影响。'
+      '空参查版本、委托和草稿。压缩后 resume:true，多稿待选时等作者。照抄 nextRead。draft 可配 preflight:true 复核，或 consequences:true 核对后果，可加 refs:["character:p"],event:"e",beat:"b"。' +
+      'refs 加 at 查当时状态和来源，include:["related","event"] 查关系和事件，"edit" 查可改字段。actor 查人物所知。script:true 查剧本，scene:{unit} 查取材。' +
+      'capabilities:[] 列操作和检查，["entity.put","world_read"] 查示例与参数。'
   },
   world_query: {
     fields:
@@ -28,10 +28,10 @@ const common = {
     fields:
       'line base draft title objective key checkpoint milestones reached hold resume writeView checks changes',
     description:
-      '原子保存。新故事可给 title，首稿可给 objective、checks，省略 draft。修订传最新 draft 和 changes。仅记进度可用 changes:[]。' +
-      '新档 {op:"entity.put",kind:"character",name:"林岚"}，可补 profile（性别等）。静态纠错用 entity.patch 加 ref，动态字段 state.bind 绑定，变化只写事件 sets。一般关系 relation.put，明确隶属才用 membership:true。目录写 profile，通则写 lore。推测用 claim.put。' +
+      '原子保存。首稿可给 title、objective、checks，省略 draft。修订传最新 draft 和 changes。只记进度用 changes:[]。' +
+      '新档 {op:"entity.put",kind:"character",name:"林岚"}，可补 profile（性别等）。静态纠错用 entity.patch 加 ref。domain.set 定义事实，state.bind 绑动态字段，变化只写事件 sets。一般关系 relation.put，明确隶属才用 membership:true。目录写 profile，通则写 lore。推测用 claim.put。' +
       '剧情默认写世界剧本，beat.put 和 advance 两项，新场可用 steps 简写。只改局部用 beat.patch 或 beat.step。按需编排和 work.write，独立卷仅按回执 writeView。仅按作者要求用 gate.put 留长期规则。' +
-      '操作示例见 world_read({capabilities:["beat.put"]})，自动推进、分稿和迁移用 capabilities:["world_edit"]。'
+      '示例见 world_read({capabilities:["beat.put"]})，自动推进、分稿和迁移查 ["world_edit"]。'
   }
 }
 
@@ -81,10 +81,16 @@ export class ToolGuide {
           const unknown = Object.keys(args).filter((key) => !Object.hasOwn(full, key))
           if (unknown.length) {
             const read = { capabilities: [name] }
+            const progress =
+              name === 'world_edit' &&
+              unknown.some((key) => ['stage', 'next', 'done', 'open', 'reviewed'].includes(key))
+                ? '。进度字段放在 checkpoint 内，如 checkpoint:{stage:"复核",next:"核对伤势"}。只记进度用 changes:[]'
+                : ''
             throw Error(
               name +
                 ' 未识别参数 ' +
                 unknown.slice(0, 4).join('、').slice(0, 160) +
+                progress +
                 '。完整参数见 world_read(' +
                 JSON.stringify(read) +
                 ')。\n' +

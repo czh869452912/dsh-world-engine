@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import { applyBatch } from '../dist/application/operations.js'
 import { frame } from '../dist/knowledge/frame.js'
 import { network } from '../dist/knowledge/network.js'
-import { consequences, consequenceSummary, consequencePage } from '../dist/application/consequences.js'
+import { consequences, consequenceSummary, consequencePage, reviewCheckpoint } from '../dist/application/consequences.js'
 import { stateReader } from '../dist/project/state.js'
 import { reviewed } from './preflight-fixture.mjs'
 const rank = '位阶/h',
@@ -93,6 +93,34 @@ test('an old book needs no conversion to flag a missing outcome, and observers r
   assert.deepEqual(next.changes.bindings.items.find((b) => b.key === rank).legacyFields, ['位阶'])
 })
 
+test('incidental acting stays inspectable without competing with explicit consequences', async (t) => {
+  const p = initial()
+  p.entities.find((e) => e.id === 'q').profile = { 性别: '待定', 身份: '观礼者' }
+  const { edit, read } = authorTools(t, p)
+  const scene = structuredClone(beat)
+  scene.cast = [{ ref: 'character:q', role: '观礼者' }]
+  scene.history.steps.push({
+    id: 'watch', kind: 'action', actor: 'q', text: '宾客站在廊柱旁，望向案前。'
+  })
+  const a = await edit([...bindings, scene, advance])
+  assert.deepEqual(a.consequences.samples.map((r) => r.ref), ['character:p'])
+  assert.equal(a.consequences.pending, 1)
+  assert.equal(a.consequences.unlinkedActions, 1)
+  const details = await read({ ...a.consequences.read, refs: ['character:q'] })
+  assert.equal(details.pending, 0)
+  const optional = details.items.find((r) => r.step === 'watch' && r.optional)
+  assert.match(optional.text, /廊柱/)
+  const done = await edit([repair], { draft: a.draft })
+  assert.equal(done.consequences.pending, 0)
+  const next = structuredClone(scene)
+  delete next.attempt
+  next.sources = ['event:awardEvent']
+  next.history.steps.at(-1).links = [{ ref: 'character:q', role: '伤者' }]
+  const linked = await edit([next], { draft: done.draft })
+  assert.deepEqual(linked.consequences.samples.map((r) => r.ref), ['character:q'])
+  assert.equal(linked.consequences.pending, 1)
+})
+
 test('a new near-duplicate field suggests review without merging or guessing a value', async (t) => {
   const { edit, read } = authorTools(t, initial())
   const r = await edit([patch({ 阶位: '一阶', 获得身份: '骑士', 新装束: '披风' })])
@@ -126,6 +154,23 @@ test('one book reuses its scale and explicit alias in queries without copying th
     edit([{ op: 'domain.set', key, values: ['一阶', '无位阶'] }], { draft: r.draft }),
     /定义不一致/
   )
+})
+
+test('the read option leads to a usable guide and misplaced checkpoint fields have a repair', async (t) => {
+  const { call, edit } = setup(t)
+  const [help] = await call('world_read', { capabilities: ['state', 'consequences'] })
+  assert.equal(help.inputs[0].op, 'state.bind')
+  const r = await edit(start)
+  assert.match(r.consequences.next, /checkpoint.*reviewed/)
+  const page = await call('world_read', {
+    ...help.continuity.consequences,
+    draft: r.draft, refs: ['character:p'], event: 'awardEvent'
+  })
+  assert.equal(page.pending, 1)
+  await assert.rejects(call('world_edit', { draft: r.draft, stage: '复核', changes: [] }), /checkpoint.*stage/)
+  await assert.rejects(call('world_read', { draft: r.draft, related: ['fact:' + wound] }), /实体引用.*refs/)
+  const resumed = await call('world_read', { resume: true })
+  assert.equal(resumed.draft, r.draft)
 })
 
 test('author tools expose one temporal value, preserve old notes and point to the right repair', async (t) => {
@@ -231,6 +276,17 @@ test('checkpoint judgments are soft, scoped to the actual evidence and recoverab
   assert.equal(changed.consequences.pending, 1)
   assert.notEqual(changed.consequences.samples[0].id, id)
   await assert.rejects(call('world_edit', { draft: changed.draft, checkpoint, changes: [] }), /已变化/)
+  const next = structuredClone(x)
+  next.history.steps[1].text = '小周摇摇头，蜷起右手。'
+  await assert.rejects(
+    call('world_edit', {
+      draft: changed.draft,
+      checkpoint: { reviewed: [{ id: changed.consequences.samples[0].id, reason: '排练' }] },
+      changes: [next]
+    }),
+    /先去掉 checkpoint.reviewed.*最新 draft.*新编号/
+  )
+  assert.equal((await call('world_read', { resume: true })).draft, changed.draft)
   x.history.steps[1].changes = [{ key: wound, to: '右臂伤' }]
   const blocked = await edit([x], changed.draft)
   assert.equal(blocked.status, 'blocked')
@@ -1037,6 +1093,126 @@ test('a redundant historical assignment leaves later scene dependencies unchange
   }
   assert.deepEqual(dependencies('右臂伤'), [])
   assert.equal(dependencies('无伤').length, 1)
+})
+
+test('an unbound fact can be traced by its linked person without changing the dossier', async (t) => {
+  const { edit, read } = authorTools(t, ceremony())
+  const b = structuredClone(beat)
+  b.history.steps[0].links[0].keys = [wound]
+  const a = await edit([b, advance])
+  assert.equal(a.consequences.pending, 1)
+  const fixed = await edit([repair], { draft: a.draft })
+  assert.equal(fixed.consequences.pending, 0)
+  const actual = async (filter) => {
+    let req = { ...fixed.consequences.read, ...filter, limit: 1 }
+    const found = []
+    do {
+      const page = await read(req)
+      found.push(...page.items.filter((r) => r.result?.key === wound))
+      req = page.nextRead
+    } while (req)
+    return found
+  }
+  const event = 'awardEvent'
+  assert.deepEqual((await actual({ event })).map((r) => [r.ref, r.linked]), [['character:p', true]])
+  await assert.rejects(read({ ...fixed.consequences.read, refs: ['character:p', 'event:awardEvent'] }),
+    /event.*awardEvent/)
+  for (const filter of [{}, { beat: b.id }, { event }, { beat: b.id, event }]) {
+    const rows = await actual({ ...filter, refs: ['character:p'] })
+    assert.deepEqual(rows.map((r) => [r.ref, r.result.before, r.result.after]), [
+      ['character:p', '无伤', '右臂伤']
+    ])
+  }
+  assert.deepEqual(await actual({ refs: ['character:q'] }), [])
+  assert.equal((await read({ draft: fixed.draft, refs: ['character:p'] })).results[0].data.state, undefined)
+})
+
+test('link evidence follows its exact scene and event, including when an old result is revoked', () => {
+  const first = structuredClone(beat)
+  delete first.attempt
+  first.sources = ['event:cut', 'event:healed']
+  for (const step of first.history.steps) {
+    step.source = 'event:cut'
+    step.links = [{ ref: 'character:p', role: '伤者', keys: [wound] }]
+  }
+  const other = structuredClone(first)
+  other.id = 'other'
+  other.history.order = 2
+  for (const step of other.history.steps) delete step.links
+  const p = ceremony()
+  const before = applyBatch(p, [
+    { op: 'event.put', item: { id: 'cut', at: 1, sets: { [wound]: '右臂伤' } } },
+    { op: 'event.put', item: { id: 'healed', at: 2, sets: { [wound]: '无伤' } } },
+    first, other, { op: 'advance', to: 2 }
+  ], 'before')
+  const refs = ['character:p']
+  const effects = (rows, filter) => consequencePage(rows, filter, 0, 40).items
+    .filter((r) => r.result?.key === wound || r.previous?.key === wound)
+  const added = consequences(evaluate(p), before, 'scope')
+  assert.equal(effects(added, { event: 'cut' }).length, 1)
+  assert.equal(effects(added, { event: 'cut', beat: other.id }).length, 1)
+  assert.equal(effects(added, { refs, beat: first.id, event: 'cut' }).length, 1)
+  assert.deepEqual(effects(added, { refs, beat: other.id }), [])
+  assert.deepEqual(effects(added, { refs, event: 'healed' }), [])
+  const after = applyBatch(before.project, [
+    { op: 'event.patch', event: 'cut', changes: { sets: {} } },
+    { ...first, history: { ...other.history, order: 1 } }
+  ], 'after')
+  const removed = consequences(before, after, 'scope')
+  assert.equal(effects(removed, { refs, beat: first.id })[0]?.previous?.after, '右臂伤')
+  assert.deepEqual(effects(removed, { refs, beat: other.id }), [])
+})
+
+test('an unrelated binding or effect cannot invalidate another explicit key judgment', async (t) => {
+  const location = { op: 'state.bind', ref: 'character:p', field: '位置', key: position }
+  for (const fields of [[bindings[1]], [location], [bindings[1], location]]) {
+    const { edit, read } = authorTools(t, ceremony())
+    const b = structuredClone(beat)
+    b.attempt.at = 2
+    b.history.steps[0].links[0].keys = [wound]
+    b.history.steps[1].links = [{ ref: 'character:p', role: '位置', keys: [position] }]
+    const a = await edit([
+      ...fields, { op: 'event.put', id: 'earlier', at: 1, sets: { [wound]: '右臂伤' } },
+      b, { op: 'advance', to: 2 }
+    ])
+    const reviewed = a.consequences.samples.map(({ id, key }) => ({
+      id, reason: key === wound ? '旧伤' : '仍在原地'
+    }))
+    const saved = await edit([], { draft: a.draft, checkpoint: { reviewed } })
+    const changed = await edit([
+      { op: 'event.patch', event: 'earlier', sets: { [wound]: '无伤' } }
+    ], { draft: saved.draft })
+    assert.deepEqual(changed.consequences.samples.map((s) => s.key), [wound])
+    assert.equal(changed.consequences.reviewed, 1)
+    const fixed = await edit([repair], { draft: changed.draft })
+    assert.equal(fixed.consequences.pending, 0)
+    const resumed = await read({ resume: true })
+    assert.equal(resumed.consequences.reviewed, 1)
+    const page = await read(resumed.consequences.reviewedRead)
+    assert.deepEqual(page.items.map((r) => [r.key, r.reviewed]), [[position, '仍在原地']])
+  }
+})
+
+test('the first edit of an old checkpoint preserves only still-supported keyed reasons', () => {
+  const p = ceremony()
+  const head = evaluate(p)
+  const b = structuredClone(beat)
+  b.history.steps[0].links[0].keys = [wound, position]
+  const before = applyBatch(p, [...bindings, b, advance], 'legacy')
+  // Captured from the same fixture and scope in 38e5eb1.
+  const old = [
+    { id: '29e5c299246608af5d00981e', reason: '旧伤' },
+    { id: 'b5fcbd77d6108744b1f8e493', reason: '仍在原地' }
+  ]
+  const current = consequences(head, before, 'legacy', old)
+  assert.equal(consequenceSummary(current, 'draft').reviewed, 2)
+  const after = applyBatch(before.project, [repair], 'changed')
+  const carry = (scope, notes, restore) => reviewCheckpoint(head, after, scope, notes, undefined, restore)
+  const kept = carry('legacy', old, () => before)
+  assert.deepEqual(kept, [{ id: current.find((r) => r.key === position).id, reason: '仍在原地' }])
+  assert.deepEqual(carry('other', old, () => before), [])
+  assert.deepEqual(carry('legacy', kept, () => assert.fail('no extra replay')), kept)
+  assert.throws(() => reviewCheckpoint(head, after, 'legacy', kept, old), /已变化/)
 })
 
 test('unbound link keys invalidate only judgments whose prior evidence changed', async (t) => {

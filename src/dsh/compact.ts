@@ -660,9 +660,9 @@ export function registerCompact(
           description:
             '只在最新回执 status 为 validated 且要求复核时传 true。blocked 时先修复 next 指出的原因。'
         },
-        beat: { ...str, description: '与 script:true 搭配，按节点 ID 精读现场。按 nextOffset 续读。' },
+        beat: { ...str, description: '配 script:true 精读现场，或配 consequences:true 按场次 ID 核对。' },
         step: { ...str, description: '与 script:true,beat 搭配，按步骤 ID 核对原文与成稿引用。' },
-        event: { ...str, description: '与 script:true 搭配，按原事件 ID 查连续原段、关联线和已建节点。' },
+        event: { ...str, description: '配 script:true 查事件原段、关联线和节点，或配 consequences:true 筛选后果。用事件 ID，不带 event: 前缀。' },
         coverage: {
           ...str,
           description:

@@ -30,12 +30,22 @@ export function webFixture(key = 'test-only') {
   let host,
     browser,
     installed = false
-  async function start({ link, endpoint, modelId = 'world-fixture', cwd, receive, captureErrors = true }) {
+  async function start({
+    link,
+    endpoint,
+    modelId = 'world-fixture',
+    nativeProvider = false,
+    cwd,
+    receive,
+    captureErrors = true
+  }) {
+    assert.ok(nativeProvider ? !endpoint : endpoint, 'Choose a native provider or a fixture endpoint')
+    if (!nativeProvider) delete env.DEEPSEEK_API_KEY
     plugin('add', link || 'link:' + process.cwd())
     installed = true
-    writeFileSync(
-      join(home, 'profiles/web/cordis.patch.yml'),
-      `
+    const provider = nativeProvider
+      ? ''
+      : `
 - insert:
     - id: world-fixture-model
       name: '@deepseek-ai/dsh-llm-pi-ai/provider'
@@ -49,9 +59,12 @@ export function webFixture(key = 'test-only') {
           - id: ${JSON.stringify(modelId)}
             name: World Fixture
             contextWindow: 65536
-${cwd ? '- id: workspace-controller\n  config:\n    documentsDirectory: ' + JSON.stringify(home) : ''}
 `
-    )
+    const workspace = cwd
+      ? '- id: workspace-controller\n  config:\n    documentsDirectory: ' + JSON.stringify(home)
+      : ''
+    if (provider || workspace)
+      writeFileSync(join(home, 'profiles/web/cordis.patch.yml'), provider + workspace)
     host = spawn(node, [cli, 'web', '--no-open', '--port', '0'], {
       cwd,
       env,
@@ -150,7 +163,9 @@ ${cwd ? '- id: workspace-controller\n  config:\n    documentsDirectory: ' + JSON
   }
 }
 
-export function compactBundle() {
+export function compactBundle({ thresholdRatio = 0.3, maxTokens = 2048 } = {}) {
+  assert.ok(Number.isFinite(thresholdRatio) && thresholdRatio > 0 && thresholdRatio <= 1)
+  assert.ok(Number.isSafeInteger(maxTokens) && maxTokens > 0)
   // The official compactor's threshold is lowered only in a disposable bundle.
   mkdirSync(resolve('.world'), { recursive: true })
   const dir = mkdtempSync(resolve('.world/host-analysis-'))
@@ -182,7 +197,7 @@ export function compactBundle() {
     config.replace(
       marker,
       marker +
-        '\n                config:\n                  thresholdRatio: 0.3\n                  headroomTokens: 2048\n                  retainTokens: 320'
+        `\n                config:\n                  thresholdRatio: ${thresholdRatio}\n                  headroomTokens: ${maxTokens}\n                  retainTokens: 320`
     )
   )
   return {

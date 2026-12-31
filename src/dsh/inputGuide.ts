@@ -370,6 +370,14 @@ export function capabilityDetails(
 ) {
   const domains = registry.domains
   const scriptEnabled = domains.some((d) => d.id === 'script')
+  // People also look up the read option rather than the binding command.
+  // Only offer its guide when this registry has that command.
+  if (domains.some((d) => Object.hasOwn(d.commands ?? {}, 'state.bind')))
+    capabilities = capabilities.map((key) =>
+      (key === 'state' || key === 'consequences') && !domains.some((d) => d.id === key)
+        ? 'state.bind'
+        : key
+    )
   const ids = new Set(
     capabilities.map((key) => {
       if (key === 'remove' && domains.some((d) => d.removals)) return key
@@ -405,9 +413,12 @@ export function capabilityDetails(
         wanted('state.bind') && {
           continuity: {
             read: { refs: ['character:林岚'], at: 1 },
+            consequences: { consequences: true, refs: ['character:小周'], event: '授勋' },
             change: { op: 'event.patch', event: '授勋', sets: { '骑士/林岚': '一阶' } },
             check:
-              '用最新 draft 加 consequences:true，按 reviewedRead 查已判断理由。links 可用 keys 逐项核对，交接和伤势分开。changes 要求本事件造成变化，facts 只要求该时刻成立。',
+              '给 consequences 示例补最新 draft。refs 只填实体，按 nextRead 翻页，按 reviewedRead 查已判断理由。links.keys 逐项核对，交接和伤势分开。changes 要求本事件造成变化，facts 只要求该时刻成立。',
+            review:
+              '确认无变化时，world_edit 传最新 draft、changes:[] 和 checkpoint:{reviewed:[{id,reason}]}。用原样返回的 id 批量记录，每次最多 100 条。optional 动作无需逐条判断。',
             links: [
               { ref: 'character:小周', role: '伤者', keys: ['伤势/小周'] },
               { ref: 'character:林岚', role: '新持有人', keys: ['持有/佩剑'] }

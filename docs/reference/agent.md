@@ -156,7 +156,9 @@ world_read({refs:["relation:r1","character:lin"], include:["edit"]})
 
 动态字段的 `from` 与 `source` 指向当前值开始生效的时刻和事件。T1 交剑、T2 再次写入相同持有人，档案和关系图仍从 T1 算起。查询 `fact:持有/佩剑` 的 `source` 可以追到最后一次写入的 T2。值改变后又恢复时，以恢复事件为新的起点。
 
-未绑定的事实也可写入 `links.keys`。后果详情的 `before` 中，`linked:true` 表示按步骤引用查到的事前事实。前文改写后，受影响的判断需要重新核对。核对不会给档案自动增加字段。
+未绑定的事实也可写入 `links.keys`。旧书中某步把小周与 `伤势/zhou` 关联后，可用 `world_read({draft,consequences:true,refs:["character:zhou"],event:"授勋"})` 查这一场的结果。把事件 ID 单独放在 `event`，`refs` 只填实体。结果行的 `linked:true` 表示关联来自指明这个键的步骤，`before` 内的同名标记表示按键查到的事前事实。此关联只在引用它的场次和来源事件中生效，撤销时按原场次查。核对不会给档案自动增加字段。
+
+明确给出多个键时，每项判断分别跟踪本键的事前值、来源和实际变化。只改写前文的伤势，位置判断仍有效，即使两项都已绑定。改动相关场次的原文、事件身份或执行结果后，应按回执重新核对。未指定键的判断仍按整体证据复核。
 
 | 步骤的 `links` | 如何核对 |
 | --- | --- |
@@ -167,6 +169,7 @@ world_read({refs:["relation:r1","character:lin"], include:["edit"]})
 
 **查看与记录判断**
 
+- 只有动作、没有明确关联的配角可能只是在旁观。回执用 `unlinkedActions` 单列这类线索，详情标为 `optional:true`，不计入 `pending`。读原句后若发现遗漏，可补充步骤关联与原行动后果。单纯在场不产生线索。用 `world_read({capabilities:["consequences"]})` 可查看参数示例。
 - `world_edit` 回执的 `consequences.pending` 是待判断数，`dependencies` 按对象与前置状态变化分组。改写场地通行状态后，后续只用 `place` 指向该地的场次也会提示。单独给既有事实加显示绑定不会重开每一场。`samples[].recorded` 最多列出三个已改变的事实键。详情中 `before` 是事前状态，`staticNotes` 是旧档静态摘录，不能当作历史证据。
 - 按 `consequences.read` 查全稿，或 `world_read({draft,consequences:true,refs:["character:zhou"]})`。可配 `beat`、`event`，照抄 `nextRead` 翻页。场次按事件来源筛选，空景也可查。同一事件由多场共用时，结果行用 `beats` 列出场次，指定 `beat` 时只显示该场。仅限作者，不与 `actor`、`preflight` 混用。即使无提示，仍要阅读原句核对未关联的后果。
 - 确认是表演、旧伤等情况，可选用 `world_edit({draft,changes:[],checkpoint:{reviewed:[{id,reason:"血袋表演，没有实际受伤"}]}})`。`id` 取自提示，`reason` 最多 240 字。每次最多提交 100 项，分批用最新 `draft`，相同编号更新理由。第 101 项不会挤掉先前判断。`reviewed:[]` 清除本稿全部判断。

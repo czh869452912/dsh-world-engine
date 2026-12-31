@@ -67,6 +67,11 @@ export function checkReadRequest(args: Record<string, unknown>, line?: string) {
   if (any('reviewed') && !any('consequences')) throw Error('查看已核对项请传 draft 和 consequences:true')
   if (any('consequences')) {
     if (!args.draft) throw Error('核对剧情后果需要 draft。查看某时刻档案用 refs 和 at。')
+    if (Array.isArray(args.refs)) {
+      const event = args.refs.find((r) => typeof r === 'string' && r.startsWith('event:'))
+      if (event)
+        throw Error('核对剧情后果的 refs 只填实体。请将事件单独写为 event:' + JSON.stringify(event.slice(6, 126)))
+    }
     return only(
       'consequences',
       ['draft', 'base', 'consequences', 'reviewed', 'beat', 'event', 'refs', 'offset', 'limit'],

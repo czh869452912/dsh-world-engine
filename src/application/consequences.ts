@@ -80,8 +80,7 @@ function index(v: View, definitions: View = v) {
 }
 
 type Linked = { key: string; linked: true } & (
-  | { value: Value; from: number; source: string }
-  | { unknown: true }
+  { value: Value; from: number; source: string } | { unknown: true }
 )
 type Result = ReturnType<ReturnType<typeof index>['result']>
 type Hint = { step?: string; role: string; text?: string; keys?: string[]; direct?: boolean }
@@ -99,9 +98,12 @@ type Item = {
   id?: string
   reason?: string
   reviewed?: string
+  optional?: boolean
   source?: string
   result?: Result['changes'][number]
   previous?: Result['changes'][number]
+  linkedIn?: Map<string, Set<string>>
+  linked?: boolean
   before?: Field[]
   previousState?: Field[]
   via?: string
@@ -115,6 +117,53 @@ function sources(beats: Beat[]) {
   if (beats.length === 1) return { beat: beats[0].id }
   if (beats.length) return { beats: beats.map((b) => b.id) }
   return {}
+}
+
+// An unbound fact has one event result. Its explicit links are valid only
+// in the citing scenes, never in other scenes sharing the same event.
+// Keep these separate from actual ownership, movement and dossier bindings.
+function ledger(event: string, beats: Beat[], changes: Fact[], previous = false) {
+  const base = { event, ...sources(beats) }
+  const rows: Item[] = []
+  const unbound = new Map<string, Item>()
+  for (const d of changes) {
+    for (const ref of d.refs.length ? d.refs : [undefined]) {
+      const row: Item = {
+        ...base,
+        at: d.at,
+        ref,
+        ...(previous ? { role: '原结果已撤销或改变', previous: d } : { role: '实际变化', result: d })
+      }
+      rows.push(row)
+      if (!ref && d.kind === 'fact') unbound.set(d.key, row)
+    }
+  }
+  if (!unbound.size) return rows
+  for (const b of beats) {
+    for (const step of stepsOf(b)) {
+      if (stepSource(b, step) !== 'event:' + event) continue
+      for (const { ref, keys } of step.links ?? []) {
+        for (const key of keys ?? []) {
+          const row = unbound.get(key)
+          if (!row) continue
+          const links = (row.linkedIn ??= new Map<string, Set<string>>())
+          const scenes = links.get(ref) ?? new Set<string>()
+          scenes.add(b.id)
+          links.set(ref, scenes)
+        }
+      }
+    }
+  }
+  // Show the person on the unfiltered ledger too when every scene agrees.
+  for (const row of unbound.values()) {
+    if (row.linkedIn?.size !== 1) continue
+    const [[ref, scenes]] = row.linkedIn
+    if (scenes.size !== beats.length) continue
+    row.ref = ref
+    row.linked = true
+    delete row.linkedIn
+  }
+  return rows
 }
 
 // A role is scoped to a particular key, so receiving a different object in
@@ -234,11 +283,8 @@ export function consequences(before: View, after: View, scope: string, notes?: C
       const original = { ...base, ...sources([...priorBeats.values()]) }
       const retained = new Set(result?.changes.map((row) => JSON.stringify(row)))
       const delivered = new Set(result?.deliveries.map((row) => JSON.stringify(row)))
-      for (const d of previous.changes)
-        if (!retained.has(JSON.stringify(d))) {
-          for (const ref of d.refs.length ? d.refs : [undefined])
-            rows.push({ ...original, at: d.at, ref, role: '原结果已撤销或改变', previous: d })
-        }
+      const revoked = previous.changes.filter((d) => !retained.has(JSON.stringify(d)))
+      for (const row of ledger(id, [...priorBeats.values()], revoked, true)) rows.push(row)
       for (const m of previous.deliveries)
         if (!delivered.has(JSON.stringify(m))) rows.push({ ...original, ...m, role: '原送达已撤销或改变' })
     }
@@ -253,7 +299,7 @@ export function consequences(before: View, after: View, scope: string, notes?: C
         effects.push(fact)
         affectedRefs.set(ref, effects)
       }
-    let eventStamp: string | undefined
+    let eventStamp: string | undefined, keyedStamp: string | undefined
     const actor = e.actor && person(e.actor)
     const represented = new Set<Beat>()
     for (const b of beats) {
@@ -285,8 +331,8 @@ export function consequences(before: View, after: View, scope: string, notes?: C
         const common = { ...base, beat: b.id, ref, name: entity?.name }
         const direct = hints.filter((h) => h.direct)
         const action = hints.find((h) => !h.direct && h.role === '动作' && h.step)
-        // Only surface high-signal gaps. Unlinked ordinary gestures and
-        // spectators stay available in details without creating a checklist.
+        // An actor can merely watch or react. Preserve the evidence and an
+        // optional review ID without making each gesture a pending outcome.
         const review = !edited
           ? []
           : direct.length
@@ -305,31 +351,49 @@ export function consequences(before: View, after: View, scope: string, notes?: C
               sceneStamp = digest([b.id, b.sources, b.place, b.history])
               stamps.set(b, sceneStamp)
             }
-            eventStamp ??= digest([e, result])
-            const token = digest([
-              'consequence-v1',
-              scope,
-              sceneStamp,
-              eventStamp,
-              ref,
-              h.step,
-              // Preserve IDs for pre-existing keyless links on unchanged
-              // evidence, even if we can now display their bound field.
-              h.keys ? key : undefined,
-              context,
-              entity?.profile
-            ]).slice(0, 24)
+            // An explicit key has its own prior state and effect. Preserve
+            // the full context for reading and for ambiguous, keyless cues.
+            const identity = (stamp: string, fields: Field[]) =>
+              digest([
+                'consequence-v1',
+                scope,
+                sceneStamp,
+                stamp,
+                ref,
+                h.step,
+                // Preserve IDs for pre-existing keyless links on unchanged
+                // evidence, even if we can now display their bound field.
+                h.keys ? key : undefined,
+                fields,
+                entity?.profile
+              ]).slice(0, 24)
+            const original = () => identity((eventStamp ??= digest([e, result])), context)
+            let token: string, reviewed: string | undefined
+            if (h.keys && key) {
+              keyedStamp ??= digest({ ...e, sets: undefined })
+              token = identity(
+                digest([keyedStamp, e.sets[key], byKey.get(key)]),
+                context.filter((s) => s.key === key)
+              )
+              // A stored pre-upgrade judgment is reusable only when the
+              // original (broader) evidence also matches exactly.
+              reviewed = noted.get(token) ?? (noted.size ? noted.get(original()) : undefined)
+            } else {
+              token = original()
+              reviewed = noted.get(token)
+            }
             cues.add(h.step!)
             rows.push({
               ...common,
               id: token,
               role: h.role,
+              ...(!h.direct && { optional: true }),
               step: h.step,
               key,
               reason,
               text: clip(h.text ?? ''),
               before: context,
-              reviewed: noted.get(token),
+              reviewed,
               outcome: e.status,
               ...(!bound.length &&
                 entity?.profile && {
@@ -371,15 +435,43 @@ export function consequences(before: View, after: View, scope: string, notes?: C
       const missing = beats.filter((b) => !represented.has(b))
       rows.push({ ...base, ...sources(missing), ref: actor, role: '行动者' })
     }
-    for (const d of result.changes)
-      for (const ref of d.refs.length ? d.refs : [undefined])
-        rows.push({ ...event, at: d.at, ref, role: '实际变化', result: d })
+    for (const row of ledger(id, beats, result.changes)) rows.push(row)
     for (const m of result.deliveries) rows.push({ ...event, ...m, role: '消息送达' })
   }
   return rows
 }
 
-const open = (r: Item) => !!r.id && !r.reviewed
+// Persist only evidence that still exists in the new candidate. A legacy
+// keyed ID included other fields, so validate it against the saved draft
+// before checking its new, narrower ID against the edited draft.
+export function reviewCheckpoint(
+  head: View,
+  view: View,
+  scope: string,
+  inherited: Checkpoint['reviewed'],
+  updates: Checkpoint['reviewed'],
+  previous?: () => View
+) {
+  const ids = new Set(consequences(head, view, scope).flatMap((r) => r.id ?? []))
+  const kept = new Map(inherited?.filter((n) => ids.has(n.id)).map((n) => [n.id, n]))
+  if (previous && inherited && kept.size < Math.min(ids.size, inherited.length)) {
+    const unmatched = inherited.filter((n) => !kept.has(n.id))
+    for (const { id, reviewed: reason } of consequences(head, previous(), scope, unmatched)) {
+      if (id && reason && ids.has(id) && !kept.has(id)) kept.set(id, { id, reason })
+    }
+  }
+  for (const n of updates ?? []) {
+    if (!ids.has(n.id))
+      throw Error(
+        '剧情核对项已变化。若同时改稿，请先去掉 checkpoint.reviewed 保存改动，再用最新 draft 调用 world_read({draft,consequences:true})，按新编号用 changes:[] 记录理由。'
+      )
+    kept.set(n.id, n)
+  }
+  return [...kept.values()]
+}
+
+const open = (r: Item) => !!r.id && !r.reviewed && !r.optional
+const unlinkedAction = (r: Item) => r.optional && !r.reviewed
 const downstream = (r: Item) => !!r.previousState
 
 // Retain every scene for drill-down, but report a changed interval once.
@@ -444,12 +536,17 @@ export function reviewItems(rows: Item[], reviewed: boolean) {
 export function consequenceSummary(rows: Item[], draft: string, readOnly = false, protectedThrough = -1) {
   if (!rows.length) return
   const pending = rows.filter(open)
+  const actions = rows.filter(unlinkedAction).length
   const reviewed = rows.filter((r) => r.reviewed).length
   const changed = intervals(rows)
   const count = new Set(rows.flatMap((r) => (r.ref ? [r.ref] : []))).size
   return {
     entities: count,
     pending: pending.length,
+    ...(actions && {
+      unlinkedActions: actions,
+      actionHint: '未关联动作可在详情核对。仅旁观或短暂反应无需记录理由。'
+    }),
     ...(reviewed && { reviewed, reviewedRead: { draft, consequences: true, reviewed: true } }),
     dependencies: changed.length,
     ...(pending.length || changed.length
@@ -457,7 +554,9 @@ export function consequenceSummary(rows: Item[], draft: string, readOnly = false
           samples: [...pending, ...changed].slice(0, 3).map((r) => sample(r, readOnly, protectedThrough)),
           next: readOnly
             ? '只读。核对原句与实际结果，待作者决定。'
-            : '仅提示。核对原句与结果。确认漏记且可修订时才补原行动。表演、传闻或短暂动作不写成事实。'
+            : pending.length
+              ? '仅提示。确认漏记才补原行动。表演、传闻或延续原状不写成新变化。确认无变化可用最新 draft、changes:[] 和 checkpoint:{reviewed:[{id,reason}]} 批量记理由。'
+              : '请对照前置状态变化复查后续场次。'
         }
       : {}),
     read: { draft, consequences: true }
@@ -501,18 +600,37 @@ export function consequencePage(
   limit: number,
   readOnly = false
 ) {
-  const selected = rows.filter(
-    (r) =>
-      (!filter.reviewed || r.reviewed) &&
-      (!filter.refs || (r.ref && filter.refs.includes(r.ref))) &&
-      (!filter.beat || r.beat === filter.beat || r.beats?.includes(filter.beat)) &&
-      (!filter.event || r.event === filter.event)
-  )
+  const selected: Item[] = []
+  for (const r of rows) {
+    if (filter.reviewed && !r.reviewed) continue
+    if (filter.event && r.event !== filter.event) continue
+    if (filter.beat && r.beat !== filter.beat && !r.beats?.includes(filter.beat)) continue
+    if (!r.linkedIn) {
+      if (!filter.refs || (r.ref && filter.refs.includes(r.ref))) selected.push(r)
+      continue
+    }
+    const { linkedIn, ...row } = r
+    if (!filter.refs) selected.push(row)
+    else
+      for (const [ref, scenes] of linkedIn) {
+        if (!filter.refs.includes(ref) || (filter.beat && !scenes.has(filter.beat))) continue
+        const ids = [...scenes]
+        selected.push({
+          ...row,
+          ref,
+          linked: true,
+          beat: ids.length === 1 ? ids[0] : undefined,
+          beats: ids.length > 1 ? ids : undefined
+        })
+      }
+  }
   const pending = selected.filter(open)
+  const actions = selected.filter(unlinkedAction)
   const ordered = [
     ...pending,
     ...selected.filter(downstream),
-    ...selected.filter((r) => !open(r) && !downstream(r))
+    ...actions,
+    ...selected.filter((r) => !open(r) && !downstream(r) && !unlinkedAction(r))
   ]
   const items = []
   // Retain a cursor into the complete set. Long original values remain
@@ -529,10 +647,11 @@ export function consequencePage(
   return {
     total: selected.length,
     pending: pending.length,
+    ...(actions.length && { unlinkedActions: actions.length }),
     items,
     nextOffset,
     next: readOnly
       ? '只读。按 event 对照实际变化。before 是事件前状态。'
-      : '按 event 对照实际变化。before 是事件前状态，staticNotes 仅为静态摘录。确认漏记且可修订时才用 event.patch 的 sets 按键补效果，失败用 failureSets。否则可用 checkpoint.reviewed 记判断，不能替代验收。'
+      : '按 event 对照实际变化。before 是事件前状态，staticNotes 仅为静态摘录。确认漏记且可修订时才用 event.patch 的 sets 按键补效果，失败用 failureSets。延续原状可用 checkpoint.reviewed 记判断，不能替代验收。optional 动作无需逐条填写。'
   }
 }

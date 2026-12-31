@@ -6,7 +6,7 @@ import { connectionIndex, frame, type ActiveRow } from './frame.js'
 import { network } from './network.js'
 
 export const relatedLimit = 12288
-const ref = z.string().max(210).regex(entityRef)
+const ref = z.string().max(210).regex(entityRef, 'related 只填实体引用，如 character:小周。查事实或事件用 refs。')
 const entityKind = z.enum(kinds as [EntityKind, ...EntityKind[]])
 const input = z
   .object({

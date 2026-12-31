@@ -27,7 +27,7 @@ import {
 import { viewCards, type AuthorSettings } from '../project/preferences.js'
 import { journeyFields, journeyProgress, journeyLabels, updateJourney, type Journey } from './journey.js'
 import { checkCatchUp, followTargets, insertionPages, manuscriptFollow, protectVolumes } from './follow.js'
-import { consequences, consequenceSummary, reviewItems } from './consequences.js'
+import { consequences, consequenceSummary, reviewCheckpoint, reviewItems } from './consequences.js'
 import { stateReader, bindingChanges, similarFields } from '../project/state.js'
 import { sceneReview, ticketFor, reviewNotes, type ReviewNotes, type ReviewInput } from './preflight.js'
 import { sceneCueIssues } from '../project/sceneChecks.js'
@@ -451,18 +451,15 @@ export function editTask(
   const inherited = original && objective !== old?.objective ? undefined : old?.checkpoint
   let checkpointData = args.checkpoint ? { ...inherited, ...args.checkpoint } : inherited
   if (checkpointData?.reviewed?.length) {
-    const ids = new Set(
-      consequences(head, view, JSON.stringify([book, task, base]))
-        .map((r) => r.id)
-        .filter(Boolean)
+    const reviewed = reviewCheckpoint(
+      head,
+      view,
+      JSON.stringify([book, task, base]),
+      inherited?.reviewed,
+      args.checkpoint?.reviewed,
+      old && (() => evaluate(old.project, db.registry))
     )
-    const reviewed = new Map(inherited?.reviewed?.filter((n) => ids.has(n.id)).map((n) => [n.id, n]))
-    for (const n of args.checkpoint?.reviewed ?? []) {
-      if (!ids.has(n.id))
-        throw Error('剧情核对项已变化，请用 world_read({draft,consequences:true}) 重新读取，勿沿用旧判断')
-      reviewed.set(n.id, n)
-    }
-    checkpointData = { ...checkpointData, reviewed: [...reviewed.values()] }
+    checkpointData = { ...checkpointData, reviewed }
   }
   const data: Draft = {
     derivedFrom: original
