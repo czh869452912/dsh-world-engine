@@ -3,7 +3,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { SubagentActivation, SubagentActivationSpec } from '@deepseek-ai/dsh-subagent'
 import type { ToolExecution, ObjectJsonSchema } from '@deepseek-ai/dsh-tools'
 import { restrictChild } from './restricted.js'
-import { authorized, checkViewOutput, prepareView, saveView } from '../application/viewWriter.js'
+import { authorized, prepareView, saveView, viewDelivery } from '../application/viewWriter.js'
 import type { Library } from '../project/store.js'
 
 const outputSchema: ObjectJsonSchema = {
@@ -37,10 +37,12 @@ const directions = [
   '索引中 settingFields 和 worldFacts、known、perceptions、manuscript 分别为上述可查量。某类为零不要查询，没有 moreScene 表示全部本场取材已在 visible，不必再翻页。材料已齐就交稿。最多 6 次普通查证，本场另有 12 次顺序翻页。不要为查证而查询。若依据不足影响人物行动或身份，单独提交 {"needs":"需要核对的问题"}，不要编造。',
   'continuity 是从已授权资料中选出的衔接依据。先核对本人身份与称谓、近期亲历和已收到的说法，缺细节再查。名单不表示在场或相识，不能据此认出匿名人物。“未具名对象”编号仅在本场内关联记忆，不可写入正文或猜测身份。belief、trust、attitude 只反映开场认知。report 按实际送达时刻理解，availableFrom 之前不可使用，矛盾说法并存时保留疑问。不要把设定或传闻写成现场事件。',
   '本场写 visible 中本视角此刻允许感知的内容。仅当 view 为 global 时可用 global.scene 中的完整现场与 world_lookup 返回的同期世界事实。perceptions 按 index 标明感官与时刻，verbatim 为原话。pov 为限知人物，只能通过其感觉和判断呈现。没有依据不得添加事件、消息、动机、他人内心或上帝视角解释。',
+  '对白若标了 spokenBy，pov 是视角人物自己说，other 是别人说，多句未必同一人。让读者从已有动作、称呼或简短的“她问”“她说”听出哪句是本人说的。换人时另起一段，别把上一人的动作和下一人的话连在一起。不为匿名声音猜姓名、性别和方位。若必须区分谁说了哪句，材料却支持两种相反读法，用 needs 询问发话归属。',
   '按取材先后衔接环境、问答与动作，保留有依据的时间、地点和转场线索。T 是世界时刻，不能按数值差换算天数。若只见回答却缺必要的提问或场景过渡，先查本视角材料，仍缺关键依据就返回 needs。不得凭后文倒推。',
   '若 referenceIndex.moreScene 有值，须用 world_lookup({kind:"scene"}) 从 0 按 nextOffset 翻阅本场其余材料，连续翻页另计。也可用 query 检索，不能引用未读材料。含 pick 的是 visible 的后续片段，引用沿用返回的 pick 原编号。仅全局视角有未编号为 pick 的完整动作，不能把 step 当作 pick。材料不足时用 needs 说明。',
-  'earlier 是本卷同视角前文，仅作衔接，不重写。写到本场最后可感知的变化，不跨入下一场。连读前后两段，修掉无意的重演和漏掉的反应。保留逐字原话。先写完整小说段落，再从定稿摘录引文。不写章节名、提纲、解释或总结。',
-  '必须调用 structured_output 交稿，禁止用聊天文本交稿。参数为 {"paragraphs":["正文第一段","正文第二段"],"uses":[{"pick":0,"row":1,"quote":"正文原句"}]}。为实际采用的材料提供引文，至少一处。pick 是 visible 从 0 起的下标，row 是 paragraphs 从 1 起的段号，quote 必须逐字出现在这一段。'
+  'earlier 是本卷同视角前文，仅作衔接。上场在场的人、没说完的话、打算做的事，不能据此认定本场仍在场、又说了一遍或已经做完。跳时写明可见的时间差，别把相隔几年写成持续了几年。',
+  '用声线决定人物看重什么和句子怎么落，别照搬样文或补写履历、数字和新对白。没有本场话语依据就保持沉默。人物没认出的人沿用代称。让问答和动作互相接住，停在最后一个可感知的变化。宁可短一点也不添后续。保留逐字原话。先写完整小说，再按段核对引文。不写章节名、提纲、解释或总结。',
+  '必须调用 structured_output 交稿，禁止用聊天文本交稿。参数示例 {"paragraphs":["窗里响了一声。","她抬起头。"],"uses":[{"pick":0,"row":1,"quote":"窗里响了一声。"}]}。每段单独一个数组元素，不要用换行拼成一段。为实际采用的材料提供引文，至少一处。pick 是 visible 从 0 起的下标，row 是 paragraphs 从 1 起的段号，quote 从该段逐字复制，verbatim 需含整句原话。'
 ].join('\n')
 
 // Only an active, preallocated child id gets a capability. It expires on
@@ -182,6 +184,7 @@ export function viewpointWriter(ctx: Context, db: Library) {
         cancel.abort(error)
         throw error
       }
+      const delivery = viewDelivery(job)
       queue.set(childId, {
         attempts: 0,
         claim(sender) {
@@ -191,7 +194,7 @@ export function viewpointWriter(ctx: Context, db: Library) {
         },
         check,
         cancel: stop,
-        validate: (value) => checkViewOutput(job, value),
+        validate: delivery.validate,
         lookup(input) {
           const args = input as { kind?: string; query?: string; offset?: number } | null
           const paging =
@@ -275,7 +278,7 @@ export function viewpointWriter(ctx: Context, db: Library) {
       check()
       if (result.stopReason !== 'completed' || !result.structured || child.childId !== childId)
         throw Error('DSH 视角子智能体未完成结构化交稿（' + result.stopReason + '）。原稿未变，请暂停核对。')
-      return saveView(db, session, book, task, step, job, result.structured, childId)
+      return saveView(db, session, book, task, step, job, delivery.resolve(result.structured), childId)
     } catch (error) {
       if (!label || exec.signal.aborted || db.taskState(book, task)?.step !== step) throw error
       const reason = error instanceof Error ? error.message : '子会话未完成'

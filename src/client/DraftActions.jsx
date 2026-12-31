@@ -296,11 +296,15 @@ const choices = {
 }
 const outcome = { success: '成功', failed: '受阻', expired: '过期' }
 function Offstage({ scan }) {
-  if (!scan?.details || (!scan.actions && !scan.affected && !scan.decisions && !scan.deliveries)) return null
+  if (
+    !scan?.details ||
+    (!scan.actions && !scan.affected && !scan.decisions && !scan.deliveries && !scan.nameReview && !scan.messageReview)
+  ) return null
   return (
     <details className="dwJourneyReview dwOffstageReview">
       <summary>
-        场外行动 {scan.actions} 项 · 影响主戏 {scan.affected} 项{scan.attention ? ' · 待核对' : ''}
+        场外行动 {scan.actions} 项 · 影响主戏 {scan.affected} 项
+        {scan.attention || scan.nameReview || scan.messageReview ? ' · 待核对' : ''}
       </summary>
       <small>
         T{scan.from} → T{scan.to}　自主尝试 {scan.autonomous} · 日程 {scan.routines} · 尚无明确回应 {scan.open}
@@ -312,6 +316,26 @@ function Offstage({ scan }) {
         </div>
       ))}
       {scan.decisions?.more && <p>有候选超出本次委派限额，请核对尚未回应的消息。</p>}
+      {scan.nameReview && (
+        <p>
+          核对称呼 {scan.nameReview.count} 处。引文和消息里有姓名依据吗？从代称改用姓名时，视角人物是怎么认出对方的？
+        </p>
+      )}
+      {scan.details.names?.map((n, i) => (
+        <div key={i}>
+          {n.person} · {n.unit} 第 {n.row} 段
+        </div>
+      ))}
+      {scan.nameReview?.count > 3 && <small>仅列最近三处，可请主会话查阅完整的场外记录。</small>}
+      {scan.messageReview && (
+        <p>核对口信 {scan.messageReview.count} 处。对白或手稿出现了场外原话，发话人或视角人物从何得知？</p>
+      )}
+      {scan.details.messages?.map((m, i) => (
+        <div key={i}>
+          {m.unit ? m.unit + ' 第 ' + m.row + ' 段' : '剧本 ' + m.beat + ' · ' + m.step}
+        </div>
+      ))}
+      {scan.messageReview?.count > 3 && <small>仅列最近三处，可请主会话查阅完整的场外记录。</small>}
       {scan.details.recent.map((e, i) => (
         <div key={i}>
           <b>主戏 · T{e.at} · {e.title}</b>
@@ -457,6 +481,7 @@ export function DraftActions({ report, ask, action, inspect, fail }) {
           ))}
           {follow.volumes?.map((v) => {
             const card = report.followLabels?.find((c) => c.work === v.work)
+            const speech = follow.speechReview?.find((s) => s.work === v.work)
             return (
               <div key={v.work}>
                 <b>
@@ -467,6 +492,9 @@ export function DraftActions({ report, ask, action, inspect, fail }) {
                   {v.total - v.remaining} / {v.total} 场{v.backlog > 0 && ' · 待补 ' + v.backlog + ' 场'}
                   {v.isolated && ' · 独立写作'}
                 </p>
+                {speech && (
+                  <small>本场有 {speech.count} 句原话未标明哪方说。请核对写手能否分清问答，有意留白可略过。</small>
+                )}
               </div>
             )
           })}

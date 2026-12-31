@@ -349,6 +349,8 @@ const perception = z
     via: z.enum(['sight', 'hearing', 'touch', 'smell', 'taste']).optional(),
     scope: z.enum(['narrator', 'external', 'global']).optional(),
     verbatim: z.literal(true).optional(),
+    // Grant only which side of the exchange this line came from.
+    spokenBy: z.enum(['pov', 'other']).optional(),
     // Editorial choices apply only to this perception, never to the actor's knowledge.
     pace: z.enum(['linger', 'brief']).optional(),
     transition: z.enum(['continue', 'cut', 'return']).optional()

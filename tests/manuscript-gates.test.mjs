@@ -17,6 +17,39 @@ const changes = [
 ]
 const leak = { op: 'passage.write', id: 'public-2', text: '明天见，林冬。' }
 
+test('a reader-wide exclusion follows later chapters and their titles, including on recovery', async (t) => {
+  const a = authorTools(t, blank('小楼'))
+  const guard = { kind: 'passage', work: 'main', after: 1, excludes: '林冬' }
+  const start = await a.edit(changes, { checks: [guard] })
+  assert.equal(start.status, 'validated')
+  const later = await a.edit(scene('station', 3, ['林冬下了楼。']), { draft: start.draft })
+  assert.equal(later.status, 'blocked')
+  assert.equal(later.validation.results[0].evidence, 'passage:station-1')
+  const repair = await a.edit(
+    [{ op: 'work.write', unit: 'station', chapter: '林冬来了', paragraphs: ['她下了楼。'] }],
+    { draft: later.draft }
+  )
+  assert.match((await a.read({ resume: true })).validation.results[0].reason, /章名/)
+  assert.equal((await a.submit(repair.draft)).status, 'blocked')
+  const fixed = await a.edit([{ op: 'work.write', unit: 'station', chapter: '下楼' }], {
+    draft: repair.draft
+  })
+  assert.equal(fixed.status, 'validated')
+  const view = a.db.decide((await a.submit(fixed.draft)).request, true)
+  const results = checkResults(view, [guard, { ...guard, after: 0 }, { ...guard, after: 3 }], a.db.registry)
+  assert.deepEqual(
+    results.map((r) => r.state),
+    [undefined, 'excluded-text', 'missing-target']
+  )
+  const schema = a.db.registry.check('passage').schema
+  for (const bad of [
+    { ...guard, unit: 'aside' },
+    { ...guard, work: 'other' },
+    { ...rule, after: 1 }
+  ])
+    assert.equal(schema.safeParse(bad).success, false)
+})
+
 test('a unit may require and exclude exact prose without fixing a paragraph number', async (t) => {
   const a = authorTools(t, blank('小楼'))
   const first = await a.edit(changes, { checks: [rule] })

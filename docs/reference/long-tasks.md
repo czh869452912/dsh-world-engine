@@ -101,6 +101,8 @@ world_edit({
 | --- | --- |
 | `coverage` 加 `refs` | 指定清单已登记。`event:` 必须成功，`passage:` 必须有非空正文。不能证明章节划分或内容质量 |
 | `passage` 加 `id` 或 `unit` | 指定主手稿的一段或一个作品单元，给出 `contains`、`excludes` 中的一项或两项。至少一段须保留指定原文，所有段都不得出现要排除的字句。逐段区分大小写，不跨段拼接。目标缺失不能通过 |
+| `passage` 加 `work:"main"` | 主手稿读者版，略过阶段稿。可给 `after` 限定只查晚于该世界时刻的段落。禁止项还查这些段落的章名，保留项只认正文。空范围不能通过 |
+| `chapters` 加 `count` | 读者版主手稿的确切章数。可给 `after`，只数首段在该时刻之后的章。沿用旧章名续在旧章后不算新章。相邻同名段算一章，隔章再用同名另算 |
 | `history.assert` 加 `expected` | 固定事件、事实或人物信念条件。仅 `met` 通过。事件的 `before` 不含边界，`before:20` 的最后可用时刻是 T19 |
 | `claim.evidence` 加 `ids`、`require` | `quote` 要求每条陈述有至少一个逐字吻合当前书内正文版本的支持引文。`test` 检查该陈述当前的断言，`both` 两者都要。固定不可改变的条件请另设 `history.assert` |
 | `source.quotes` 加 `source`、`version`、`ids` | 作者可选启用。逐字核对指定外部原著的支持和反证，见下节 |
@@ -113,7 +115,20 @@ world_edit({
 { kind: "passage", unit: "broadcast", contains: "南街", excludes: "林冬" }
 ```
 
-单元按主手稿当前绑定的段落复核，包含后续追加和修订。未交付标记为 `missing-target`，未保留指定字句为 `missing-text`。命中排除项为 `excluded-text`，`evidence` 给出第一处对应的 `passage:` 引用。只检查最终段落正文，不包括章题、剧本或其他手稿。它不能识别同义改写、化名、隐喻或推断泄密。未公开内容应避免写进共享条件，规则和可达版本均对仓库读者可见。
+单元按主手稿当前绑定的段落复核，包含后续追加和修订。未交付标记为 `missing-target`，未保留指定字句为 `missing-text`。命中排除项为 `excluded-text`，`evidence` 给出第一处对应的 `passage:` 引用。`id` 和 `unit` 只查正文。这些检查都不读剧本或其他手稿，不能识别同义改写、化名、隐喻或推断泄密。未公开内容应避免写进共享条件，规则和可达版本均对仓库读者可见。
+
+手动「故事推进」时，若本轮已经推动世界，`world_edit` 回执会给出 `turn.from`、`turn.to` 和 `turn.advanced`。例如同一轮把 T4 推到 T5，再写手稿、补引文，仍是从 4 到 5，推进了一个时刻。下一轮从当前稿尾重新算。这个提示仅在当前会话轮次有效，允许一轮多场。长期进度看 `changes` 和 `writing.newChapters`，都从任务的正史基线起算。
+
+例如从 T8 接写六章，要求后文和新章题都不出现某个真名。先在首步的 `checks` 登记两项。未满六章可以继续写同一草稿，达到六章才满足下列交稿条件。
+
+```json
+[
+  { "kind": "chapters", "after": 8, "count": 6 },
+  { "kind": "passage", "work": "main", "after": 8, "excludes": "林冬" }
+]
+```
+
+六场可以共用一章。需要另起一章时，在该章首个 `work.write` 指定不同的 `chapter`。已经写好、只需给这一场换章名时，用 `{op:"work.write",unit:"station",chapter:"第二章 候船"}`。它调整该单元的全部段落，后续单元各自保留原章名。原文、段落编号、引文和阶段状态不变。若要按全书口径检查，包括未绑定时间的旧段落，省略 `after`。
 
 作者明确要求跨任务保持的约束可以存为长期规则。
 

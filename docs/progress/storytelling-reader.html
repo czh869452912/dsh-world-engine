@@ -34,6 +34,7 @@
       }
       button,
       textarea,
+      select,
       input {
         font: inherit;
         color: inherit;
@@ -56,6 +57,7 @@
       }
       button:focus-visible,
       textarea:focus-visible,
+      #ratings :focus-visible,
       input:focus-visible + span {
         outline: 3px solid #bd722f;
         outline-offset: 3px;
@@ -287,6 +289,50 @@
         box-shadow: inset 0 0 0 1px var(--green);
         font-weight: bold;
       }
+      #ratings {
+        margin-top: 12px;
+      }
+      #ratings summary {
+        color: var(--green);
+        cursor: pointer;
+        width: fit-content;
+      }
+      #fields {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px 22px;
+      }
+      #fields fieldset {
+        margin: 8px 0;
+        padding: 8px 12px 12px;
+        border: 1px solid var(--line);
+        border-radius: 7px;
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px;
+        min-width: 0;
+      }
+      #fields legend {
+        color: var(--green);
+        padding: 0 5px;
+        font-weight: bold;
+      }
+      #fields input, #fields select {
+        display: block;
+        background: var(--page);
+        border: 1px solid var(--line);
+        border-radius: 5px;
+        margin-top: 4px;
+        padding: 6px;
+        width: 100%;
+        min-height: 40px;
+      }
+      @media (max-width: 760px) {
+        #fields {
+          grid-template-columns: 1fr;
+          gap: 0;
+        }
+      }
       textarea {
         width: 100%;
         padding: 11px 14px;
@@ -469,6 +515,11 @@
             <label><input type="radio" name="pick" value="2" /><span>一样想读</span></label>
             <label><input type="radio" name="pick" value="3" /><span>都不想读</span></label>
           </div>
+          <details id="ratings">
+            <summary>分稿记录口吻、接续、信息与改稿用时（选填）</summary>
+            <p class="muted">请按实际阅读感受填写。只读未改时，用时留空。可在下方写明稿别、段号和原因。</p>
+            <div id="fields"></div>
+          </details>
           <textarea
             id="note"
             rows="2"
@@ -492,7 +543,7 @@
           <button class="primary" id="export">保存结果</button>
         </div>
         <p class="muted">
-          每篇单独打乱了甲乙顺序。偏好仅代表此次试读。导出的 JSON 含版本顺序、选择、段号和笔记，省略正文。
+          每篇单独打乱了甲乙顺序。偏好仅代表此次试读。导出的 JSON 含版本顺序、选择、分稿记录、段号和笔记，省略正文。
         </p>
         <div id="list"></div>
         <button id="again">重新打乱试读</button>
@@ -671,6 +722,11 @@
       const $ = (id) => document.getElementById(id)
       const font = ['甲', '乙']
       const preference = ['更想读甲', '更想读乙', '一样想读', '都不想读']
+      const scales = {
+        voice: ['口吻', '自然', '出戏', '难判断'],
+        flow: ['接续', '顺畅', '有断点', '难判断'],
+        disclosure: ['信息披露', '未察觉异常', '疑似提前', '难判断']
+      }
       const example = JSON.parse($('original').textContent)
       let book, notes, index, revealed
 
@@ -702,6 +758,42 @@
         }
       }
 
+      const recorded = (rating) => Object.values(rating).some((v) => v !== null)
+      function renderRatings(row) {
+        $('fields').replaceChildren()
+        row.ratings.forEach((rating, column) => {
+          const group = node('fieldset', '')
+          group.append(node('legend', font[column] + '稿'))
+          for (const [key, [title, ...values]] of Object.entries(scales)) {
+            const label = node('label', title)
+            const select = node('select', '')
+            select.append(new Option('未评', ''), ...values.map((v) => new Option(v, v)))
+            select.value = rating[key] ?? ''
+            select.onchange = () => { rating[key] = select.value || null }
+            label.append(select)
+            group.append(label)
+          }
+          const label = node('label', '实际改稿（秒）')
+          const input = node('input', '')
+          input.type = 'number'
+          input.min = '0'
+          input.max = '9007199254740991'
+          input.step = '1'
+          input.placeholder = '未计时'
+          input.value = rating.editSeconds ?? ''
+          input.oninput = () => { rating.editSeconds = input.value === '' ? null : input.valueAsNumber }
+          label.append(input)
+          group.append(label)
+          $('fields').append(group)
+        })
+      }
+      function valid() {
+        const bad = $('fields').querySelector('input:invalid')
+        if (!bad) return true
+        $('ratings').open = true
+        return bad.reportValidity()
+      }
+
       function start(data) {
         check(data)
         book = data
@@ -710,6 +802,9 @@
           order: crypto.getRandomValues(new Uint8Array(1))[0] & 1 ? [1, 0] : [0, 1],
           pick: null,
           note: '',
+          ratings: Array.from({ length: 2 }, () => ({
+            voice: null, flow: null, disclosure: null, editSeconds: null
+          })),
           marks: [[], []]
         }))
         $('source').textContent =
@@ -717,10 +812,12 @@
         $('results').hidden = true
         $('step').hidden = false
         $('error').hidden = true
+        $('ratings').open = false
         show(0)
       }
 
       function show(i, focus = false) {
+        if (focus && !valid()) return
         $('error').hidden = true
         index = i
         const c = book.cases[i],
@@ -731,6 +828,7 @@
         $('lead').textContent = c.lead
         $('question').textContent = c.question
         $('note').value = row.note
+        renderRatings(row)
         $('previous').disabled = i === 0
         $('pair').replaceChildren()
         row.order.forEach((key, column) => {
@@ -804,7 +902,7 @@
         return {
           id: book.id,
           sample: book === example,
-          responses: notes.map(({ order, pick, note, marks }, i) => {
+          responses: notes.map(({ order, pick, note, marks, ratings }, i) => {
             const c = book.cases[i]
             return {
               title: c.title,
@@ -812,6 +910,7 @@
               preference: preference[pick],
               preferred: pick < 2 ? c.versions[order[pick]].label : null,
               markedParagraphs: marks.map((a) => [...a].sort((a, b) => a - b)),
+              ratings,
               note
             }
           })
@@ -824,7 +923,7 @@
         if (target >= 0) show(target, true)
       }
       $('reveal').onclick = () => {
-        if (notes.some((row) => row.pick === null)) return
+        if (!valid() || notes.some((row) => row.pick === null)) return
         revealed = true
         $('list').replaceChildren()
         report().responses.forEach((r, i) => {
@@ -832,10 +931,16 @@
           article.append(node('h3', i + 1 + '　' + r.title), node('strong', r.preference))
           r.versions.forEach((name, j) => {
             const marks = r.markedParagraphs[j]
+            const rating = r.ratings[j]
+            const items = Object.entries(scales)
+              .filter(([key]) => rating[key])
+              .map(([key, [title]]) => title + ' ' + rating[key])
+            if (rating.editSeconds !== null) items.push('改稿 ' + rating.editSeconds + ' 秒')
             article.append(
               node(
                 'p',
-                font[j] + '　' + name + (marks.length ? '　·　标记第 ' + marks.join('、') + ' 段' : '')
+                [font[j] + '　' + name, marks.length ? '标记第 ' + marks.join('、') + ' 段' : '', ...items]
+                  .filter(Boolean).join('　·　')
               )
             )
           })
@@ -871,7 +976,7 @@
       $('example').onclick = () => save('story-sample.json', example)
       $('import').onclick = () => $('file').click()
       const replace = () =>
-        !notes.some((r) => r.pick !== null || r.note || r.marks.flat().length) ||
+        !notes.some((r) => r.pick !== null || r.note || r.marks.flat().length || r.ratings.some(recorded)) ||
         window.confirm('新一轮会清空当前笔记。确定继续吗？')
       $('again').onclick = () => {
         if (replace()) start(book)

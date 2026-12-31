@@ -17,6 +17,7 @@ export interface VisibleScene {
     at: number
     via?: string
     verbatim?: true
+    spokenBy?: 'pov' | 'other'
     pace?: 'linger' | 'brief'
     transition?: 'continue' | 'cut' | 'return'
   }[]

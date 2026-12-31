@@ -8,6 +8,9 @@ const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1360, h
 page.setDefaultTimeout(5000)
 const errors = []
 const requests = []
+page.on('console', (message) => {
+  if (['error', 'warning'].includes(message.type())) errors.push(message.text())
+})
 page.on('pageerror', (e) => errors.push(e.message))
 page.on('request', (r) => {
   if (!r.url().startsWith('file:')) requests.push(r.url().split(':')[0])
@@ -31,19 +34,38 @@ const upload = (content) =>
     buffer: Buffer.from(JSON.stringify(content))
   })
 try {
-  await page.goto(new URL('../docs/progress/storytelling-reader.html', import.meta.url).href)
+  const url = new URL('../docs/progress/storytelling-reader.html', import.meta.url).href
+  await page.goto(url)
+  assert.equal(page.url(), url)
+  assert.equal(await page.title(), '渡口 · 匿名试读')
   const book = await save('example')
   assert.equal(book.cases.length, 6)
   assert.equal(await page.locator('.page').count(), 2)
   assert.equal(await byId('reveal').isVisible(), false)
+  assert.equal(await page.locator('vite-error-overlay, nextjs-portal').count(), 0)
   await shot('wide')
   const line = page.locator('.paragraph').first()
   await line.click()
   assert.equal(await line.getAttribute('aria-pressed'), 'true')
   await byId('note').fill('记住这里的语气')
+  const left = page.getByRole('group', { name: '甲稿', exact: true })
+  const right = page.getByRole('group', { name: '乙稿', exact: true })
+  await page.locator('#ratings summary').click()
+  await left.getByLabel('口吻').selectOption('自然')
+  await left.getByLabel('实际改稿').fill('0')
+  await right.getByLabel('接续').selectOption('有断点')
+  await right.getByLabel('信息披露').selectOption('难判断')
+  await right.getByLabel('实际改稿').fill('-1')
   await radio(0).click()
   await byId('next').click()
+  assert.equal(await byId('title').innerText(), book.cases[0].title)
+  await right.getByLabel('实际改稿').fill('15')
+  await shot('review')
+  await byId('next').click()
+  assert.equal(await left.getByLabel('口吻').inputValue(), '')
   await byId('previous').click()
+  assert.equal(await left.getByLabel('口吻').inputValue(), '自然')
+  assert.equal(await right.getByLabel('实际改稿').inputValue(), '15')
   assert.equal(await byId('note').inputValue(), '记住这里的语气')
   assert.equal(await line.getAttribute('aria-pressed'), 'true')
   await upload({ cases: [] })
@@ -64,6 +86,7 @@ try {
     if (i < book.cases.length - 1) await byId('next').click()
   }
   await byId('reveal').click()
+  assert.match(await byId('list').innerText(), /改稿 0 秒/)
   const result = await save('export')
   assert.ok(result.sample)
   assert.deepEqual(
@@ -71,6 +94,11 @@ try {
     actual
   )
   assert.deepEqual(result.responses[0].markedParagraphs, [[1], []])
+  assert.deepEqual(result.responses[0].ratings, [
+    { voice: '自然', flow: null, disclosure: null, editSeconds: 0 },
+    { voice: null, flow: '有断点', disclosure: '难判断', editSeconds: 15 }
+  ])
+  assert.ok(result.responses[1].ratings.every((r) => Object.values(r).every((x) => x === null)))
   assert.equal(result.responses[0].note, '记住这里的语气')
   assert.equal(result.responses[2].preferred, null)
   assert.equal(JSON.stringify(result).includes(book.cases[0].versions[0].text[0]), false)

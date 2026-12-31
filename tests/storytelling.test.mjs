@@ -50,6 +50,128 @@ test('a pacing choice travels with just the granted perception, never with an au
   await assert.rejects(writing(t).edit([bad, advanceTo(1)]), /pace|linger/)
 })
 
+function exchange(actor, marked) {
+  const b = sceneAt(1)
+  b.history.present = ['lan', 'zhou', 'pei']
+  b.history.silent = false
+  b.history.steps = ['你先走吗？', '我留下。'].map((text, i) => {
+    const who = i ? (actor === 'lan' ? 'zhou' : 'lan') : actor
+    const spokenBy = who === 'lan' ? 'pov' : 'other'
+    return {
+      kind: 'dialogue',
+      id: i ? 'reply' : 'observe',
+      actor: who,
+      text,
+      facets: [
+        { id: 'own', viewer: 'lan', via: 'hearing', text, verbatim: true, ...(marked && { spokenBy }) },
+        { id: 'private', viewer: 'zhou', via: 'hearing', text: '私下听到的另一种说法' }
+      ]
+    }
+  })
+  b.history.steps.push({ kind: 'sound', id: 'rain', text: '雨声忽然密了。' })
+  return b
+}
+
+test('only an explicit speech cue distinguishes the two sides, never the other speaker’s identity', async (t) => {
+  async function packet(actor, marked) {
+    const a = writing(t)
+    const r = await a.edit([exchange(actor, marked), advanceTo(1)])
+    const follow = r.validation.follow
+    assert.equal(follow.dispatch, 'writeView')
+    if (marked) assert.equal(follow.speechReview, undefined)
+    else {
+      assert.deepEqual(follow.speechReview, [{ work: 'main', count: 2, steps: ['observe', 'reply'] }])
+      assert.match(follow.next, /spokenBy/)
+    }
+    const job = a.job(r)
+    const lookup = job.lookup({ kind: 'scene', query: '你先走吗' })
+    assert.doesNotMatch(
+      job.input + JSON.stringify(lookup),
+      /周叔|裴宁|zhou|pei|私下听到|speechReview|observe|reply/
+    )
+    const data = JSON.parse(job.input)
+    assert.equal(lookup.results[0].spokenBy, data.perceptions[0].spokenBy)
+    return data
+  }
+  const bare = await packet('lan', false)
+  assert.deepEqual(bare, await packet('zhou', false))
+  const asked = await packet('lan', true)
+  const answered = await packet('zhou', true)
+  assert.deepEqual(answered, await packet('pei', true))
+  assert.deepEqual(
+    asked.perceptions.map((f) => f.spokenBy),
+    ['pov', 'other']
+  )
+  assert.deepEqual(
+    answered.perceptions.map((f) => f.spokenBy),
+    ['other', 'pov']
+  )
+  for (const p of [asked, answered]) {
+    for (const f of p.perceptions) delete f.spokenBy
+    assert.deepEqual(p, bare)
+  }
+})
+
+test('reject a false attribution or a speaker attached to ungranted or paraphrased material', async (t) => {
+  const a = writing(t)
+  for (const patch of [
+    { spokenBy: 'other' },
+    { spokenBy: 'lan' },
+    { verbatim: undefined },
+    { via: 'sight' },
+    { via: undefined, viewer: undefined, scope: 'external' }
+  ]) {
+    const scene = exchange('lan', true)
+    const f = scene.history.steps[0].facets[0]
+    for (const [k, v] of Object.entries(patch)) {
+      if (v === undefined) delete f[k]
+      else f[k] = v
+    }
+    await assert.rejects(a.edit([scene, advanceTo(1)]), /spokenBy/)
+  }
+  assert.equal(a.db.head(a.book).through, 0)
+  const r = await a.edit([exchange('lan', true), advanceTo(1)])
+  const job = a.job(r)
+  const result = a.save(r, job, {
+    paragraphs: ['“你先走吗？”', '“我留下。”'],
+    uses: [
+      { pick: 0, row: 1, quote: '你先走吗？' },
+      { pick: 1, row: 2, quote: '我留下。' }
+    ]
+  })
+  const draft = r.draft.split('@')[0] + '@' + result.step
+  const next = await a.edit([sceneAt(2), advanceTo(2)], { draft })
+  const knowledge = a.job(next).lookup({ kind: 'perception', query: '我留下' })
+  assert.deepEqual(knowledge.results, [
+    { kind: 'perception', at: 1, via: 'hearing', text: '我留下。', spokenBy: 'other' }
+  ])
+})
+
+test('speaker information follows the selected facet and invalidates a stale plan when edited', async (t) => {
+  const a = writing(t, [], null)
+  const scene = exchange('lan', true)
+  const [plan] = adapt(1)
+  const alt = { ...scene.history.steps[0].facets[0], id: 'alt' }
+  delete alt.spokenBy
+  scene.history.steps[0].facets.push(alt)
+  const r = await a.edit([scene, advanceTo(1), plan])
+  const read = { scene: { work: 'main', unit: plan.unit } }
+  const brief = await a.read({ draft: r.draft, ...read })
+  assert.equal(brief.scene.perceptions[0].spokenBy, 'pov')
+  assert.match(brief.instructions, /spokenBy/)
+  const line = await a.read({ draft: r.draft, script: true, beat: scene.id, step: 'observe' })
+  const updated = { ...line.step, facets: [{ ...alt, id: 'own' }, alt] }
+  const stale = await a.edit(
+    [{ op: 'beat.step', id: scene.id, version: line.version, step: 'observe', replace: updated }],
+    { draft: r.draft }
+  )
+  await assert.rejects(a.read({ draft: stale.draft, ...read }), /重新选取|变化/)
+  const next = await a.edit([plan], { draft: stale.draft })
+  const cleared = await a.read({ draft: next.draft, ...read })
+  assert.deepEqual(cleared.scene.visible, brief.scene.visible)
+  assert.equal(cleared.scene.perceptions[0].spokenBy, undefined)
+})
+
 test('ordinary novel brief gets the same editorial choices while still accepting local direction', async (t) => {
   const a = writing(t, [], null)
   const b = sceneAt(1)
@@ -167,6 +289,52 @@ test('an author can read both neighbors across A-B-A, an isolated A sees neither
   await assert.rejects(a.read({ ...read, actor: 'lan' }))
   await assert.rejects(a.read({ ...read, shot: '1' }))
   assert.doesNotMatch(JSON.stringify(await a.read({ draft: read.draft })), /她还等着回答|包裹的号码|后来才得知/)
+})
+
+test('author reads script and thread openings together with independent, versioned cursors', async (t) => {
+  const a = writing(t, [], null)
+  const n = 15
+  const more = Array.from({ length: n }, (_, i) => ({
+    op: 'entity.put',
+    id: 'track-' + i,
+    kind: 'thread',
+    name: '航线' + i
+  }))
+  const scenes = Array.from({ length: n }, (_, i) => {
+    const scene = sceneAt(1)
+    scene.id = 'scene-' + i
+    scene.history.order = i + 1
+    scene.attempt = { id: 'visit-' + i, actor: 'lan', at: i + 1 }
+    return scene
+  })
+  const { draft } = await a.edit([...more, ...scenes, advanceTo(n)])
+  const args = { script: true, threads: true, draft, line: a.book, base: 1 }
+  const page = await a.read(args)
+  assert.deepEqual(page.beats, (await a.read({ draft, script: true })).beats)
+  assert.deepEqual(page.threads, (await a.read({ draft, threads: true })).threads)
+  assert.equal(page.total, n)
+  assert.equal((await a.read({ script: true, threads: true })).total, 0)
+  for (const [next, mode] of [
+    [page.nextRead, 'script'],
+    [page.nextThreads, 'threads']
+  ]) {
+    assert.ok(next.offset > 0)
+    assert.deepEqual(next, { draft, base: 1, line: a.book, [mode]: true, offset: next.offset })
+    const more = await a.read(next)
+    assert.equal(more.total, mode === 'script' ? page.total : page.totalThreads)
+    await assert.rejects(a.read({ ...next, line: 'other' }), /世界线/)
+  }
+  for (const extra of [
+    { actor: 'lan' },
+    { at: 1 },
+    { query: '隐情' },
+    { beat: 'scene-0' },
+    { offset: 1 },
+    { limit: 2 },
+    { scene: { unit: 'main' } }
+  ])
+    await assert.rejects(a.read({ ...args, ...extra }), /作者/)
+  await assert.rejects(a.read({ ...args, base: 2 }), /正史已更新/)
 })
 
 test('author handoff uses the last main scene, never a later side scene or a future plan', async (t) => {

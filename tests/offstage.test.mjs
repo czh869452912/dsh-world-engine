@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { blank } from '../dist/project/model.js'
 import { authorTools } from './world-tools-fixture.mjs'
-import { advanceTo, cast, sceneAt } from '../scripts/fixture-progression.mjs'
+import { adapt, advanceTo, cast, sceneAt } from '../scripts/fixture-progression.mjs'
 
 function station(extra = {}) {
   return {
@@ -37,6 +37,170 @@ function plot(delay = 1) {
   last.attempt.sets = { 信件: '已交' }
   return [first, last, advanceTo(3)]
 }
+
+test('offstage help points to a read without inspecting the book, advancing or dispatching', async (t) => {
+  const a = authorTools(t, station({ goals: [goal], rules: [rule] }))
+  const [help] = await a.read({ capabilities: ['offstage', 'history'] })
+  assert.deepEqual(help.read, { offstage: true })
+  assert.doesNotMatch(JSON.stringify(help), /柜台私事|担心他人|裴宁|pei|hold-letter/)
+  const page = await a.read(help.read)
+  assert.equal(page.to, 0)
+  assert.equal(a.db.head(a.book).through, 0)
+  assert.deepEqual((await a.read()).drafts, [])
+  await assert.rejects(a.read({ refs: ['character:lan'], at: 1 }), /推演范围/)
+  await assert.rejects(a.read({ related: ['character:lan'], include: ['event'] }), /需要指定 refs/)
+})
+
+test('a new limited chapter naming a visitor points back to the line, without granting an identity', async (t) => {
+  const a = authorTools(t, station())
+  a.db.setWritingMode('author', 'story')
+  const [first, last, advance] = plot()
+  const [plan, write] = adapt(3)
+  write.paragraphs[1] = '林岚想，打电话的是裴宁。'
+  const absent = await a.edit([first, last, advance, plan, write])
+  assert.equal(absent.offstage.nameReview.row, 2)
+  last.history.present = [...last.history.present, 'pei']
+  write.paragraphs[1] = '裴宁提起箱子。'
+  const r = await a.edit([first, last, advance, plan, write])
+  assert.equal(r.status, 'validated')
+  assert.equal(r.offstage.nameReview.unit, plan.unit)
+  assert.equal(r.offstage.nameReview.row, 2)
+  assert.doesNotMatch(JSON.stringify(r.offstage), /裴宁|pei|柜台传话|箱子/)
+  const note = (await a.read(r.offstage.read)).rows.find((e) => e.kind === 'name')
+  assert.deepEqual(note, { kind: 'name', state: 'review', actor: 'pei', unit: plan.unit, row: 2, at: 3 })
+  const packet = await a.read({ draft: r.draft, scene: { unit: plan.unit } })
+  assert.doesNotMatch(JSON.stringify(packet), /裴宁|pei|柜台传话|箱子|nameReview/)
+  write.paragraphs[1] = '那女人提起箱子。'
+  const fixed = await a.edit([write], { draft: r.draft })
+  assert.equal(fixed.offstage.nameReview, undefined)
+  assert.equal(
+    (await a.read(fixed.offstage.read)).rows.some((e) => e.kind === 'name'),
+    false
+  )
+  const sight = last.history.steps[0].facets[0]
+  sight.text = '她看见裴宁提起箱子。'
+  write.paragraphs[0] = write.uses[0].quote = sight.text
+  const named = await a.edit([first, last, advance, plan, write])
+  assert.equal(named.offstage.nameReview, undefined)
+  write.paragraphs.unshift('裴宁站在门口。')
+  write.uses[0].row = 2
+  const late = await a.edit([first, last, advance, plan, write])
+  assert.equal(late.offstage.nameReview.row, 1)
+  assert.equal(a.db.head(a.book).through, 0)
+})
+
+test('a new name appearing only in a previously anonymous visitor’s action is worth a second look', async (t) => {
+  const a = authorTools(t, station())
+  a.db.setWritingMode('author', 'story')
+  const [first, last, advance] = plot()
+  const middle = sceneAt(2)
+  const visit = (scene, text) => {
+    scene.history.present = [...new Set([...scene.history.present, 'pei'])]
+    const step = scene.history.steps[0]
+    step.actor = 'pei'
+    step.text = step.facets[0].text = text
+    const [plan, write] = adapt(scene.history.order)
+    write.paragraphs[0] = write.uses[0].quote = text
+    return [plan, write]
+  }
+  const previous = visit(middle, '那人支起胳膊肘，探身朝里喊。')
+  const current = visit(last, '裴宁把藤箱提起来。')
+  const open = await a.edit([first, middle, advanceTo(2), ...previous])
+  const r = await a.edit([last, advance, ...current], { draft: open.draft })
+  assert.equal(r.status, 'validated')
+  assert.equal(r.offstage.nameReview.count, 1)
+  assert.doesNotMatch(JSON.stringify(r.offstage), /裴宁|pei|柜台传话|藤箱/)
+  const row = (await a.read(r.offstage.read)).rows.find((e) => e.kind === 'name')
+  assert.equal(row.unit, current[0].unit)
+  assert.match(row.reason, /先前.*视觉/)
+  const recognized = visit(middle, '她认出裴宁的侧脸。')
+  const named = await a.edit([first, middle, last, advance, ...recognized, ...current])
+  assert.equal(named.offstage.nameReview, undefined)
+  const old = visit(middle, '那人支起胳膊肘。')
+  last.history.steps[0].facets[0].via = 'hearing'
+  const given = visit(last, '她听见那人自报姓名叫裴宁。')
+  const heard = await a.edit([first, middle, last, advance, ...old, ...given])
+  assert.equal(heard.offstage.nameReview, undefined)
+  assert.equal(a.db.head(a.book).through, 0)
+})
+
+const note = '请拦一下取信的人。'
+function echoFixture(t, delay) {
+  const p = station()
+  const send = (to, delay) => ({ to, via: '传话', delay, memory: { note }, believes: { 票: '有' } })
+  p.actions.push({
+    id: 'back',
+    at: 1,
+    fragment: { title: '转接', detail: '密封的口信', track: 'hidden' },
+    messages: Array.from({ length: 13 }, (_, i) => send('客' + i, 1))
+  })
+  if (delay !== undefined)
+    p.actions.push({
+      id: 'forward',
+      at: 1,
+      fragment: { title: '补发', detail: '转达', track: '正文' },
+      messages: [send('zhou', delay), send('lan', delay)]
+    })
+  const a = authorTools(t, p)
+  a.db.setWritingMode('author', 'story')
+  const scene = sceneAt(2)
+  scene.history.silent = false
+  scene.history.steps.push({
+    id: 'echo',
+    kind: 'dialogue',
+    actor: 'zhou',
+    text: note,
+    facets: [{ id: 'voice', viewer: 'lan', via: 'hearing', text: note, verbatim: true }]
+  })
+  const [plan, write] = adapt(2)
+  write.paragraphs[1] = '有人朝里面喊：「' + note.slice(0, -1) + '，他还没走远！」'
+  return { a, scene, plan, write }
+}
+
+test('a third party echoing a private note is located in both dialogue and prose without copying the note', async (t) => {
+  const { a, scene, plan, write } = echoFixture(t)
+  const script = await a.edit([scene, advanceTo(2)])
+  assert.equal(script.offstage.messageReview.count, 1)
+  assert.equal(script.offstage.messageReview.step, 'echo')
+  const r = await a.edit([plan, write], { draft: script.draft })
+  assert.equal(r.status, 'validated')
+  assert.match(r.next, /messageReview/)
+  assert.equal(r.offstage.messageReview.count, 2)
+  assert.equal(r.offstage.messageReview.row, 2)
+  const { readLine, readManuscript } = r.offstage.messageReview
+  const line = await a.read(readLine)
+  assert.equal(line.step.text, note)
+  assert.ok(line.version)
+  const page = await a.read(readManuscript)
+  assert.equal(page.blocks[0].text, write.paragraphs[1])
+  assert.equal(page.blocks.length, 1)
+  assert.doesNotMatch(JSON.stringify(r.offstage), /请拦一下|密封的口信|客12/)
+  const rows = (await a.read({ ...r.offstage.read, limit: 50 })).rows.filter((e) => e.kind === 'message')
+  assert.deepEqual(rows, [
+    { kind: 'message', state: 'review', at: 2, beat: 'main-2', step: 'echo' },
+    { kind: 'message', state: 'review', at: 2, unit: 'old-2', row: 2 }
+  ])
+  const packet = await a.read({ draft: r.draft, scene: { unit: plan.unit } })
+  assert.doesNotMatch(JSON.stringify(packet), /请拦一下|messageReview|密封的口信/)
+  write.paragraphs[1] = '周叔把信压进了柜底。'
+  const revision = await a.edit([write], { draft: r.draft })
+  assert.equal(revision.offstage.messageReview.count, 1)
+  assert.equal(revision.offstage.messageReview.readManuscript, undefined)
+  assert.equal(revision.offstage.messageReview.readLine.draft, revision.draft)
+  assert.equal(revision.offstage.messageReview.step, 'echo')
+  const repaired = await a.edit([sceneAt(2), advanceTo(2), plan, write])
+  assert.equal(repaired.offstage.messageReview, undefined)
+  assert.equal(a.db.head(a.book).through, 0)
+})
+
+test('an independent delivery to the viewpoint and speaker counts only once it arrives', async (t) => {
+  for (const delay of [1, 2]) {
+    const { a, scene, plan, write } = echoFixture(t, delay)
+    const r = await a.edit([scene, advanceTo(2), plan, write])
+    assert.equal(r.offstage.messageReview?.count ?? 0, delay === 1 ? 0 : 2)
+    assert.equal(a.db.head(a.book).through, 0)
+  }
+})
 
 test('the author sees the actual collision in a regular continuation without asking for a side scene', async (t) => {
   const a = authorTools(t, station({ goals: [goal], rules: [rule] }))

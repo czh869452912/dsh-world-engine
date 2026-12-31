@@ -69,7 +69,7 @@ const queryOptions = z.object({
 }).passthrough()
 const relatedRefs = {
   ...strings,
-  description: '一次 1–8 个完整引用，查当前关系与位置。'
+  description: '一次 1–8 个实体引用，如 character:林岚。查当前关系和位置。事件、事实用 refs。'
 }
 const objects = { type: 'array', items: { type: 'object', additionalProperties: true } } as const
 const output = {
@@ -143,6 +143,15 @@ function editError(
           }
           const path = fields.join('.')
           paths.push(path)
+          if (issue.code === 'unrecognized_keys' && fields[0] === 'changes' && typeof index === 'number') {
+            const op = changes[index]?.op
+            if (op === 'beat.patch' && fields[2] === 'changes' && fields.length === 3 &&
+                issue.keys.some((k) => /^(history\.)?(start|end|act|heading|order|present|silent)$/.test(k)))
+              return path + ' 场头字段放在嵌套的 history 对象里，如 changes:{history:{start:"开场处境",end:"收场处境"}}。仅填要改的字段。'
+            if (op === 'beat.step' && ['changes', 'replace'].includes(String(fields[2])) &&
+                fields.length === 3 && issue.keys.includes('at'))
+              return path + ' 步骤不接收 at。时刻由事件决定。替换时只复制读取结果的 step 对象，保留步骤 id。'
+          }
           return path + ' ' + issue.message
         })
         .join(' / ') +
@@ -151,13 +160,20 @@ function editError(
         : '。操作格式见 world_read({capabilities:[]}) 及对应领域。')
   }
   const hints: string[] = []
+  const stale = reason.includes('找不到对应现场或版本已变')
+  const beats = stale
+    ? new Set(operations.flatMap((o) =>
+        (o.op === 'beat.step' || o.op === 'beat.patch') && typeof o.id === 'string' ? [o.id] : []
+      ))
+    : undefined
+  if (stale) hints.push('。同批改同一节点用同一个 version。分次保存时，沿用最新 draft 重读该节点的 version。')
   if (/\.history\b|\.facets\b|\.picks\b|\.place\b|\.cast\b|\.pov\b|找不到已登记的引用/.test(reason))
     hints.push(
       '用 world_read({capabilities:["script"]}) 的 historyExample 核对字段。place:"location:gate"，cast:[{ref:"character:lan",role:"取件人"}]，pov:"lan"。先核对登记 ID。'
     )
   if (!(error instanceof WorkReferenceError) && /步骤|片段|前置披露|\.uses\b/.test(reason))
     hints.push(
-      '用 world_read({script:true,beat,step,draft}) 核对原步骤和版本。编排重选用 work.plan，成稿检查 uses 的 pick、row 和 quote。'
+      '。已有稿用 world_read({script:true,beat,step,draft}) 核对原步骤和版本。编排重选用 work.plan，成稿检查 uses 的 pick、row 和 quote。'
     )
   if (/已绑定|绑定对象|state\.bind|动态字段|值域/.test(reason)) {
     help = 'state.bind'
@@ -214,7 +230,9 @@ function editError(
         ...(error instanceof WorkReferenceError && { target: error.target, candidates: error.candidates }),
         saved: false,
         retry: 'after-correction',
-        read: help ? { capabilities: [help] } : draft ? { draft } : { capabilities: [] }
+        read: beats?.size === 1
+          ? { draft, script: true, beat: [...beats][0] }
+          : help ? { capabilities: [help] } : draft ? { draft } : { capabilities: [] }
       })
   )
 }
@@ -229,7 +247,10 @@ function independentIssue(reason: string) {
   )
 }
 function receipt(
-  r: ReturnType<typeof review> & { relationReview?: string },
+  r: ReturnType<typeof review> & {
+    relationReview?: string
+    turn?: { from: number; to: number; advanced: number }
+  },
   phase: 'read' | 'edit' | 'submit' = 'read',
   stopped?: string,
   policy?: GoalPolicy
@@ -241,6 +262,17 @@ function receipt(
   const { task, step, next: legacyNext, latestStep, preflight, preflightTicket, ...rest } = r
   const { details: _details, ...summary } = preflight ?? {}
   const clock = r.changes
+  const disclosure = r.offstage?.messageReview
+    ? '先核对 offstage.messageReview。若要求保密，修正擅自转述口信的剧本和手稿。'
+    : ''
+  const limit =
+    r.turn && !r.validation.journey
+      ? '本轮已从 T' +
+        r.turn.from +
+        ' 推进到 T' +
+        r.turn.to +
+        '。若已达到本轮约定，只补齐或核对本轮交付后停笔，不提前写下一轮。'
+      : ''
   const scheduled =
     clock.totalPlanned &&
     '本稿只推演到 T' +
@@ -269,6 +301,8 @@ function receipt(
     : ((
         {
           validated:
+            disclosure +
+            limit +
             coverage +
             (scheduled
               ? scheduled +
@@ -643,7 +677,7 @@ export function registerCompact(
     defineTool({
       name: 'world_read',
       description:
-        '空参查当前版本、委托和草稿。压缩后用 resume:true，selection=required 时等待作者选稿。回执的 nextRead 可原样调用。tasks:true 分页查任务，task 取最新步。' +
+        '空参查当前版本、委托和草稿。任务、剧本、写稿材料、对象分开查。压缩后用 resume:true，selection=required 时等待作者选稿。回执的 nextRead 可原样调用。tasks:true 分页查任务，task 取最新步。' +
         'draft 查稿件和作者反馈，配 preflight:true 复核，consequences:true 查各对象的剧情后果。引用带 line、base 核对版本。script:true 查剧本，配 beat、event、thread、query 或 coverage。scene:{unit,work?} 预览写稿，配 manuscript:true 查原稿。' +
         'actor 查人物所知，按 at 和版本限制。refs 读对象，related 查生效关系，unlinked:true 查孤立档案，removal 或 removals 查删除影响。threads:true 查故事线。passage、selected:true、focus、sketch 分别读原段、选段、星图或草图。' +
         'lines:true 查世界线，since 查版本变化，request 配 compareTo 比版本，配 at、cut、mode 回看。按 nextOffset 续读，limit 1–20。capabilities:[] 列操作和检查，未激活也可用。传领域或操作名查格式和示例。',
@@ -652,7 +686,7 @@ export function registerCompact(
         removals: strings,
         line: str,
         lines: { type: 'boolean' },
-        threads: { type: 'boolean' },
+        threads: { type: 'boolean', description: '可配 script:true 同读两个首页，筛选和翻页须分开。' },
         offstage: {
           type: 'boolean',
           description: '作者核对场外配置。加 draft 查整个推进区间的送达、决策、日程与实际影响，按 offset、limit 翻页。'
@@ -749,7 +783,7 @@ export function registerCompact(
         const include = z.array(z.string().trim().min(1).max(64)).min(1).max(8).optional().parse(args.include)
         if (include) args.include = include
         if (include?.includes('related') && args.related !== undefined)
-          throw Error('已给 related，请从 include 中去掉 related')
+          throw Error('已给 related，请从 include 中去掉 related。若只查这些实体的关系，仅传 related 和原版本、筛选条件即可。')
         const intent = checkReadRequest(args, line)
         if (include?.includes('related') && refs) args.related = refs
         if (fresh && draft) throw Error('此会话尚未绑定世界。')
@@ -877,7 +911,13 @@ export function registerCompact(
             )
           if (fresh) {
             if (args.beat || args.event || args.coverage || args.step) throw Error('此会话尚未绑定世界。')
-            return JSON.stringify({ base: 0, beats: [], total: 0, next: scriptGuide })
+            return JSON.stringify({
+              base: 0,
+              beats: [],
+              total: 0,
+              next: scriptGuide,
+              ...(args.threads && { threads: [], totalThreads: 0 })
+            })
           }
           const s = source(resolve(exec), draft, base)
           if (
@@ -888,7 +928,22 @@ export function registerCompact(
           ) {
             return JSON.stringify({ base: s.base, draft, ...scriptReading(s.view, args) })
           }
-          return JSON.stringify({ base: s.base, draft, ...scriptPage(s.view, args) })
+          const page = scriptPage(s.view, args)
+          if (!args.threads) return JSON.stringify({ base: s.base, draft, ...page })
+          const tracks = threadPage(s.view)
+          const scope = { base: s.base, draft, line }
+          return JSON.stringify({
+            ...scope,
+            ...page,
+            threads: tracks.threads,
+            totalThreads: tracks.total,
+            ...(page.nextOffset !== undefined && {
+              nextRead: { ...scope, script: true, offset: page.nextOffset }
+            }),
+            ...(tracks.nextOffset !== undefined && {
+              nextThreads: { ...scope, threads: true, offset: tracks.nextOffset }
+            })
+          })
         }
         if (args.focus !== undefined) {
           if (Object.keys(args).length !== 1) throw Error('请单独读取星图引用')
@@ -1098,6 +1153,10 @@ export function registerCompact(
           const s = pinned
             ? { view: pinned, base: current(book, base).base + 1 }
             : source(book, draft, base, args.revision)
+          if (at !== undefined && (!Number.isSafeInteger(at) || at < 0 || at > s.view.through))
+            throw Error(
+              'at 超出此版本的推演范围。请核对时刻、草稿和版本。回看须保留原视角与时刻，不能改查当前状态。'
+            )
           const related = () => {
             if (!db.registry.forView(s.view, at).some((d) => d.id === 'characters'))
               throw Error('尚未启用档案与关系领域。')
@@ -1663,7 +1722,8 @@ export function registerCompact(
           if (exec.agent)
             db.record(book, exec.agent.session.id, exec.name, exec.callId, undefined, report.base)
           track?.(exec.agent, book, report)
-          return receipt(report, 'edit')
+          const turn = !report.latestStep && rounds?.progress(exec.agent, book, report)
+          return receipt(turn ? { ...report, turn } : report, 'edit')
         }
         const save = (book: string) => {
           const head = current(book, base)
@@ -1682,11 +1742,9 @@ export function registerCompact(
                 task: key ? digest([book, exec.agent!.session.id, key]) : randomUUID(),
                 step: 0
               }
-          if (key) {
-            const existing = db.taskState(book, task)
-            if (existing && (existing.base !== head.base + 1 || existing.step > 1))
-              throw Error('任务已继续或基线已更新。用 world_read({task:"' + task + '"}) 找回最新进度。')
-          }
+          const existing = key && db.taskState(book, task)
+          if (existing && (existing.base !== head.base + 1 || existing.step > 1))
+            throw Error('任务已继续或基线已更新。用 world_read({task:"' + task + '"}) 找回最新进度。')
           const prior = seed ? source(book, seed, base) : undefined
           const project = prior?.view.project ?? head.project
           const operations = normalizeRecords(
@@ -1740,7 +1798,13 @@ export function registerCompact(
                   index +
                   '] 需要 kind。正文示例 {"kind":"passage","contains":"铁索"}，其他条件见 world_read({capabilities:[]})'
               )
-            if (check.kind !== 'passage' || check.id !== undefined || check.unit !== undefined) return check
+            if (
+              check.kind !== 'passage' ||
+              check.id !== undefined ||
+              check.unit !== undefined ||
+              check.work !== undefined
+            )
+              return check
             if (writes.length !== 1)
               throw Error(
                 'checks[' + index + '] 请用 id 指定段落，如 work.write 的 c2-1 或 passage.write.id，或用 unit 指定主手稿单元'
@@ -1792,9 +1856,14 @@ export function registerCompact(
             if (exec.agent)
               db.record(book, exec.agent.session.id, exec.name, exec.callId, undefined, report.base)
             track?.(exec.agent, book, report)
+            const turn =
+              !report.latestStep &&
+              !catchUp &&
+              rounds?.progress(exec.agent, book, report, existing ? undefined : (prior?.view.through ?? head.through))
             return receipt(
               {
                 ...report,
+                ...(turn && { turn }),
                 relationReview: relationReview(operations, hasStock && !head.through ? project : undefined)
               },
               'edit'

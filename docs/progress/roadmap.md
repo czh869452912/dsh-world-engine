@@ -2,7 +2,9 @@
 
 ## 源码验收 · 续写与场外行动
 
-[交接文档](storytelling-handoff.md)列出实现入口、验证范围、已知上限和下一步。[议题 #8](https://github.com/czh869452912/dsh-world-engine/issues/8) 跟踪[调研与基线](storytelling-research.md)、[试写与盲评方法](storytelling-trials.md)、[前文与节奏](../overview/native.md#给本场留出节奏)和[场外选择的授权](../reference/offstage.md#需要人物自己拿主意时)。本轮按同一虚构场景对照，尚缺真实模型的多章匿名连读。
+[交接文档](storytelling-handoff.md)列出实现入口、验证范围、已知上限和下一步。[议题 #8](https://github.com/czh869452912/dsh-world-engine/issues/8) 跟踪[调研与基线](storytelling-research.md)、[试写与盲评方法](storytelling-trials.md)、[前文与节奏](../overview/native.md#给本场留出节奏)和[场外选择的授权](../reference/offstage.md#需要人物自己拿主意时)。[Flash 实测](storytelling-flash.md)已覆盖多章写作与四组限知短稿。独立读者反馈仍待收集。
+
+四轮真实模型对照中，有过六场挤在一章、单轮推进过头和给匿名访客直接点名。补上分章检查、手动轮次回执、对白发话方及称呼核对。又复现了让路人转述场外私信的问题，现可定位到台词和手稿。两次定向修订保留首段、原时刻和行动结果。检查仅覆盖有记录的原话，[试验记录](storytelling-flash.md#复查停笔与口信披露)保留未通过的样本与调用成本。
 
 `node scripts/measure-storytelling.mjs` 可在构建后离线复现。改动单个可见片段的节奏或转场时，只有独立写手的 `perceptions` 改变。只改作者的总目标、场记起止、幕后利害或未采纳文风，不会改变限知输入。前文保留了最近两场的两处真实结尾。
 

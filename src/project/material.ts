@@ -58,6 +58,7 @@ export function visibleScene(
         at,
         ...(facet.via && { via: facet.via }),
         ...(facet.verbatim && { verbatim: true as const }),
+        ...(u.pov && facet.viewer === u.pov && facet.spokenBy && { spokenBy: facet.spokenBy }),
         ...(facet.pace && { pace: facet.pace }),
         ...(facet.transition && { transition: facet.transition })
       }))

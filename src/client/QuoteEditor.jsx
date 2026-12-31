@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
 import { quoteText } from '../project/historyReview.ts'
+import { speechLabels } from '../project/history.ts'
 import { readableBlocks } from '../project/script.ts'
 
 const same = (a, b) => a.pick === b.pick && a.row === b.row && a.quote === b.quote && a.shot === b.shot
@@ -81,7 +82,7 @@ export function QuoteEditor({ w, u, p, facets, uses, save }) {
           >
             {facets.map(({ facet }, i) => (
               <option key={i} value={i}>
-                {i + 1} · {facet.text.slice(0, 50)}
+                {i + 1} · {u.pov && facet.spokenBy && speechLabels[facet.spokenBy] + ' · '}{facet.text.slice(0, 50)}
               </option>
             ))}
           </select>

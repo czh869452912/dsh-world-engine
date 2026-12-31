@@ -1,7 +1,7 @@
 import { perspectiveNames } from '../project/preferences.ts'
 import React, { useEffect, useMemo, useState } from 'react'
 import { ReadingDetails, ReadingStream } from './ReadingStream.jsx'
-import { historyState, stepsOf, stepSource } from '../project/history.ts'
+import { historyState, quoteLabel, speechLabels, stepsOf, stepSource } from '../project/history.ts'
 import { usageEvidence } from '../project/historyReview.ts'
 import { publicationCounts, publishedUnits } from '../project/publication.ts'
 import { sourceId, beatsBySource } from '../project/evidence.ts'
@@ -177,7 +177,7 @@ export function HistoryScene({
                   <p key={f.id}>
                     <b>{f.viewer ? name(f.viewer) + ' · ' + channel[f.via] : perspectiveNames[f.scope]}</b>
                     {f.text}
-                    {f.verbatim && '（逐字）'}
+                    {f.verbatim && '（' + quoteLabel(f) + '）'}
                   </p>
                 ))}
                 {step.changes?.map((c, j) => (
@@ -435,6 +435,7 @@ function LensRows({ data }) {
       {r.via && (
         <b>
           T{r.at} · {channel[r.via] ?? r.via}
+          {r.spokenBy && ' · ' + speechLabels[r.spokenBy]}
         </b>
       )}
       {r.text}

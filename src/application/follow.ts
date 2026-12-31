@@ -48,6 +48,7 @@ type Follow = Volume & {
   scene?: { title: string; at: number }
   timeReview?: { work: string; context: boolean; steps: string[] }[]
   dialogueReview?: { work: string; pov: string; other: number; selected: number; needsReview: boolean }[]
+  speechReview?: { work: string; count: number; steps: string[] }[]
   unit?: string
   plan?: Plan
   next?: string
@@ -98,20 +99,23 @@ function materials(beat: Beat, target: Target) {
       .map((f) => ({ beat: beat.id, step: step.id, facet: f.id }))
   )
 }
+function selectedSteps(beat: Beat, picks: Plan['picks']) {
+  const selected = new Set(
+    picks.filter((p) => p.beat === beat.id).map((p) => JSON.stringify([p.step, p.facet]))
+  )
+  return (step: string, facet: string) => selected.has(JSON.stringify([step, facet]))
+}
+
 // Author-side hints only. A paraphrase can be faithful and a date in
 // someone else's speech can be private. Send locations, never the original
 // lines, and do not grant a character any information through this check.
 function missingTime(beat: Beat, picks: NonNullable<Unit['picks']>) {
   const h = beat.history
   if (h?.kind !== 'scene') return
-  const selected = new Set(
-    picks.filter((p) => p.beat === beat.id).map((p) => JSON.stringify([p.step, p.facet]))
-  )
+  const selected = selectedSteps(beat, picks)
   const steps = stepsOf(beat)
   const text = steps
-    .flatMap(
-      (s) => s.facets?.filter((f) => selected.has(JSON.stringify([s.id, f.id]))).map((f) => f.text) ?? []
-    )
+    .flatMap((s) => s.facets?.filter((f) => selected(s.id, f.id)).map((f) => f.text) ?? [])
     .join('\n')
   const absent = (source?: string) => {
     const cues = source?.match(
@@ -126,6 +130,28 @@ function missingTime(beat: Beat, picks: NonNullable<Unit['picks']>) {
     .map((s) => s.id)
   if (context || missing.length) return { context, steps: missing }
 }
+
+// A literal exchange can be fully heard but still ambiguous to a writer
+// who cannot see the cast. Only locate lines on the author side. Presence
+// alone does not grant a speaker label, and deliberate ambiguity is valid.
+function speechReview(beat: Beat, pov: string | undefined, picks: Plan['picks']) {
+  if (!pov) return
+  const selected = selectedSteps(beat, picks)
+  const lines = stepsOf(beat).flatMap((s) => {
+    if (s.kind !== 'dialogue') return []
+    const heard = s.facets?.filter(
+      (f) => f.viewer === pov && f.via === 'hearing' && f.verbatim && selected(s.id, f.id)
+    )
+    if (!heard?.length) return []
+    return [{ step: s.id, self: s.actor === pov, marked: heard.some((f) => f.spokenBy) }]
+  })
+  if (!lines.some((l) => l.self) || !lines.some((l) => !l.self)) return
+  const missing = lines.filter((l) => !l.marked)
+  if (missing.length) return { count: missing.length, steps: missing.slice(0, 6).map((l) => l.step) }
+}
+
+const speakerHint =
+  'speechReview 列出双方逐字问答中未标发话方的步骤。若取材不足以区分且允许写明，核对 beat.step 的听觉片段，补 spokenBy:pov（本人）或 other（别人），有意留白可略过。'
 
 // Evenly sample a long scene, preserving the opening and closing. Keep at
 // least one available reply, so sampling alone cannot trigger a false gate.
@@ -372,14 +398,17 @@ export function manuscriptFollow(
       plan.picks = old.picks
     }
     const dialogue = t.pov && dialogueCoverage(scene.beat, t.pov, plan.picks)
+    const speech = speechReview(scene.beat, t.pov, plan.picks)
     return {
       ...item,
       plan,
       repair: { work: t.work, unit: u.id, beat },
       ...(dialogue && { dialogueReview: [{ work: t.work, pov: t.pov!, ...dialogue }] }),
+      ...(speech && { speechReview: [{ work: t.work, ...speech }] }),
       next:
         label +
         ' · 已写，来源待复核。' +
+        (speech ? speakerHint : '') +
         (dialogue && dialogue.needsReview ? '核对缺失的对方对白，确实听不见才给 unheard。' : '') +
         '用 world_edit({draft,writeView:true,changes:[]}) 核对原单元。材料或后果变化时由同一视角原位修订。'
     }
@@ -400,19 +429,24 @@ export function manuscriptFollow(
   // A character's own lines are not the conversation. Inspect the actual
   // selection, including a pinned plan. Never infer hearing from presence.
   const cues: NonNullable<Follow['timeReview']> = []
+  const exchanges: NonNullable<Follow['speechReview']> = []
   const reviews = queue.flatMap(({ target, planned, missing }) => {
     const { pov } = target
     if (!pov || missing[0]?.beat !== first.beat) return []
     const picks = planned.get(beat)?.picks ?? selection(first.beat, target)
     const times = missingTime(first.beat, picks)
     if (times) cues.push({ work: target.work, ...times })
+    const speech = speechReview(first.beat, pov, picks)
+    if (speech) exchanges.push({ work: target.work, ...speech })
     const result = dialogueCoverage(first.beat, pov, picks)
     return result ? [{ work: target.work, pov, ...result }] : []
   })
   if (reviews.length) status.dialogueReview = reviews
   if (cues.length) status.timeReview = cues
+  if (exchanges.length) status.speechReview = exchanges
   const reminder =
     (check.length ? '先核对 checkPerceptions。本人仍有未标感知的动作或对白。' : '') +
+    (exchanges.length ? speakerHint : '') +
     (cues.length
       ? 'timeReview 提示本卷取材中未见相同的时间词。核对 context 对应的场头和首尾、steps 指定的步骤，只补人物确知的转场依据，已换说法可略过。'
       : '') +

@@ -78,6 +78,13 @@ export async function checkProgression(page, file) {
     const step = drafts.first().locator('.dwHistoryRow').first()
     await step.locator('summary').click()
     await step.getByText(/个可选片段/).waitFor()
+    const reply = drafts.first().locator('[data-step-id="line-zhou"]')
+    await reply.locator('summary').click()
+    await reply.getByText(/逐字 · 别人说/).waitFor()
+    const answer = drafts.first().locator('[data-step-id="line-lan"]')
+    await answer.locator('summary').click()
+    await answer.getByText(/逐字 · 本人说/).waitFor()
+    await shot(drafts.first(), 'script-speakers')
     assert.equal(await drafts.getByRole('button', { name: /引用/ }).count(), 0)
     await accepted(2)
     await drafts.first().waitFor({ state: 'detached' })
@@ -181,7 +188,8 @@ export async function checkProgression(page, file) {
     await button('任务').click()
     const list = side.locator('.dwTaskRow')
     await list.first().click()
-    const details = side.locator('.dwJourneyReview')
+    // The adjacent offstage disclosure uses the same card styling.
+    const details = side.locator('.dwJourneyReview:not(.dwOffstageReview)')
     await details.locator('summary').filter({ hasText: '13 / 13' }).click()
     // A later reading preference must not rewrite the accepted task.
     await details.getByText('渡口全景 · 主稿', { exact: true }).waitFor()

@@ -87,12 +87,19 @@ export function checkReadRequest(args: Record<string, unknown>, line?: string) {
   }
   const version = ['base', 'draft']
   const page = [...version, 'offset']
-  if (any('include') && !any('refs')) throw Error('include 需要指定 refs')
+  if (any('include') && !any('refs'))
+    throw Error(
+      'include 需要指定 refs，不能用来挑选首页栏目。查实体及关系用 refs:["character:人物ID"],include:["related"]。只查关系用 related:["character:人物ID"]。保留原视角和版本。'
+    )
   if (any('revision') && !any('refs', 'actor', 'related'))
     throw Error('revision 仅支持 refs、related 或 actor，也可用 world_query')
   if (any('revision') && (any('draft') || !Number.isSafeInteger(args.revision) || Number(args.revision) < 1))
     throw Error('revision 必须是已采纳的版本号，不能同时读取草稿')
   if (any('edgeOffset') && !any('refs')) throw Error('edgeOffset 仅用于 refs 关联分页')
+  // One snapshot for both opening pages. The two cursors and filters
+  // have different meanings, so all drill-downs still use separate reads.
+  if (args.script && args.threads)
+    return only('script', [...version, 'script', 'threads'], '剧本与故事线合读仅供作者查看首页')
   if (any('script', 'thread', 'beat', 'event', 'coverage', 'step')) {
     if (any('beat', 'event', 'coverage', 'step') && any('thread', 'query'))
       throw Error('精读请单独指定 beat、event 或 coverage')

@@ -8,8 +8,8 @@ const common = {
       'line base draft revision refs include related fields actor at query script beat event scene passage selected limit offset resume tasks task check preflight consequences capabilities',
     description:
       '空参查版本、委托、草稿。压缩后 resume:true，多稿待作者选。照抄 nextRead。draft 加 preflight:true 复核，或 consequences:true 查后果，可按 refs、event、beat 筛选。' +
-      'refs 加 at 查当时状态和来源，include:["related","event"] 查关系与事件，"edit" 查可改字段。actor 查人物所知。script:true 查剧本，scene:{unit} 查取材。' +
-      'capabilities:[] 列操作和检查，["entity.put","world_read"] 查示例与参数。'
+      'refs 1–8项，at 查当时状态和来源。实体加 include:["related","event"] 查关系与事件，"edit" 查可改字段。actor 查所知。script:true 剧本，threads:true 故事线，可合读首页。scene:{unit} 查取材。' +
+      'capabilities:[] 列操作和检查，["entity.put"] 查参数示例。'
   },
   world_query: {
     fields:
@@ -30,7 +30,7 @@ const common = {
     description:
       '原子保存。首稿可给 title、objective、checks，省略 draft。修订传最新 draft 和 changes。只记进度用 changes:[]。' +
       '新档 {op:"entity.put",kind:"character",name:"林岚"}，可补 profile（性别等）。静态纠错用 entity.patch 加 ref。domain.set 定义事实，state.bind 绑动态字段，变化只写事件 sets。一般关系 relation.put，明确隶属才用 membership:true。目录写 profile，通则写 lore。推测用 claim.put。' +
-      '剧情默认写世界剧本，beat.put 和 advance 两项，新场可用 steps 简写。只改局部用 beat.patch 或 beat.step。按需编排和 work.write，独立卷仅按回执 writeView。仅按作者要求用 gate.put 留长期规则。' +
+      '剧本用 beat.put 和 advance 两项。新场给 attempt 或 sources，可简写 steps。局部用 beat.patch 或 beat.step。按需编排和 work.write，独立卷按回执 writeView。仅应作者要求用 gate.put 留长期规则。' +
       '示例见 world_read({capabilities:["beat.put"]})，自动推进、分稿和迁移查 ["world_edit"]。'
   }
 }

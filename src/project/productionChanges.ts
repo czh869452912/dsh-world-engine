@@ -2,7 +2,7 @@ import { perspectiveNames } from './preferences.js'
 import { unitTitle } from './chronology.js'
 import type { Project, Unit, Work, Beat } from './model.js'
 import type { Blocks } from '../services/outputs.js'
-import { stepsOf, storyText, pickKey, senses } from './history.js'
+import { stepsOf, storyText, pickKey, quoteLabel, senses } from './history.js'
 import { usageEvidence } from './historyReview.js'
 import { quotationLocations } from './retainedQuotes.js'
 import { matchesPages } from './script.js'
@@ -141,7 +141,7 @@ function beatText(b: Beat | undefined, other?: Beat) {
         '片段 ' + facet.id,
         facet.viewer,
         scope,
-        facet.verbatim && '逐字',
+        quoteLabel(facet),
         facet.pace && { linger: '展开', brief: '略写' }[facet.pace],
         facet.transition && { continue: '接上', cut: '跳切', return: '回到此线' }[facet.transition],
         facet.text

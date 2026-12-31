@@ -24,7 +24,7 @@ export function earlierScene(index: ScriptIndex, beat: Beat, current: Beat, star
 }
 
 export function priorPerceptions(index: ScriptIndex, current: Beat, start: number, settings: FollowView) {
-  const rows: { kind: 'perception'; at: number; via?: string; text: string }[] = []
+  const rows: { kind: 'perception'; at: number; via?: string; text: string; spokenBy?: 'pov' | 'other' }[] = []
   for (const { beat: b } of scriptTimeline(index)) {
     if (b === current || b.history?.kind !== 'scene' || b.history.stage || historyGaps(b, index).length)
       continue
@@ -40,7 +40,13 @@ export function priorPerceptions(index: ScriptIndex, current: Beat, start: numbe
               ? f.viewer === settings.actor
               : f.scope === settings.perspective
           )
-            rows.push({ kind: 'perception', at, via: f.via, text: f.text })
+            rows.push({
+              kind: 'perception',
+              at,
+              via: f.via,
+              text: f.text,
+              ...(settings.perspective === 'character' && f.spokenBy && { spokenBy: f.spokenBy })
+            })
         }
     }
   }

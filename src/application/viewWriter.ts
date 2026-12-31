@@ -333,6 +333,8 @@ const output = z
   .strict()
 
 const question = z.object({ needs: z.string().trim().min(1).max(240) }).strict()
+class CitationError extends Error {}
+
 export function checkViewOutput(job: ReturnType<typeof prepareView>, value: unknown) {
   const help = question.safeParse(value)
   if (help.success) return help.data
@@ -350,16 +352,48 @@ export function checkViewOutput(job: ReturnType<typeof prepareView>, value: unkn
     if (!job.reuse && !job.seen.has(link.pick))
       throw Error(field + '.pick 尚未调阅。请用 world_lookup 的 scene 分页查证或去掉这条引用。')
     const line = paragraphs[link.row - 1]
-    if (!line) throw Error(field + '.row 应为 1 到 ' + paragraphs.length + ' 的段号。')
+    if (!line) throw new CitationError(field + '.row 应为 1 到 ' + paragraphs.length + ' 的段号。')
     if (!line.includes(link.quote))
-      throw Error(field + '.quote 必须逐字摘自第 ' + link.row + ' 段，含原标点。')
+      throw new CitationError(field + '.quote 必须逐字摘自第 ' + link.row + ' 段，含原标点。')
     const exact = job.verbatim[link.pick]
-    if (exact && !link.quote.includes(exact)) throw Error(field + '.quote 应包含该片段完整原话。')
+    if (exact && !link.quote.includes(exact)) throw new CitationError(field + '.quote 应包含该片段完整原话。')
     const key = JSON.stringify(link)
-    if (seen.has(key)) throw Error(field + ' 重复，请移除。')
+    if (seen.has(key)) throw new CitationError(field + ' 重复，请移除。')
     seen.add(key)
   }
   return parsed.data
+}
+
+// One child, one scene. A rejected citation is not permission to retrieve
+// prose from another call, a previous activation, or the database.
+const linksOnly = output.pick({ uses: true }).strict()
+export function viewDelivery(job: ReturnType<typeof prepareView>) {
+  let pending: string[] | undefined
+  let corrected: z.infer<typeof output> | undefined
+  return {
+    validate(value: unknown) {
+      corrected = undefined
+      const patch = pending && linksOnly.safeParse(value)
+      const draft = patch?.success ? { paragraphs: pending, uses: patch.data.uses } : value
+      pending = undefined
+      try {
+        const valid = checkViewOutput(job, draft)
+        if (patch?.success && 'paragraphs' in valid) corrected = valid
+      } catch (error) {
+        if (!(error instanceof CitationError)) throw error
+        pending = output.parse(draft).paragraphs
+        throw Error(
+          error.message +
+            ' 本次暂留正文，尚未保存。保留原文时只重交 {"uses":[...]}，列齐全部有效引文。改正文则重交 paragraphs 和 uses。'
+        )
+      }
+    },
+    resolve(value: unknown) {
+      const patch = corrected && linksOnly.safeParse(value)
+      if (patch?.success && JSON.stringify(patch.data.uses) === JSON.stringify(corrected?.uses)) return corrected
+      return value
+    }
+  }
 }
 
 // Only the application commits the validated result, after child teardown.

@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict'
 import { Library } from '../dist/project/store.js'
-import { checks, rolePrompt } from './fixture-progression.mjs'
+import { cast, checks, rolePrompt } from './fixture-progression.mjs'
 import { fixture } from '../tests/role-fixture.mjs'
 
 export function seedOffstage(file) {
   const db = new Library(file)
   try {
-    db.createBound('seed', fixture('pei'))
+    const project = fixture('pei')
+    project.entities.push(...cast.filter((e) => ['lan', 'zhou', 'gate'].includes(e.id)))
+    db.createBound('seed', project)
   } finally {
     db.close()
   }
@@ -57,7 +59,10 @@ export async function checkOffstage(page, file) {
     await details.getByText('请柜台留件 · 成功', { exact: true }).waitFor()
     await details.getByText('主戏 · T3 · 取件', { exact: true }).waitFor()
     await details.getByText('受阻', { exact: true }).waitFor()
-    assert.doesNotMatch(await details.innerText(), /不公开的动机|私密事件原文|private-origin/)
+    await details.getByText('收信人0 · old-3 第 2 段', { exact: true }).waitFor()
+    assert.match(await details.innerText(), /核对称呼 1 处/)
+    assert.match(await details.innerText(), /核对口信 1 处/)
+    assert.doesNotMatch(await details.innerText(), /不公开的动机|私密事件原文|private-origin|请拦一下取信的人/)
     assert.ok(await details.evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
     const card = page.locator('.dwSubmission').last()
     await button('采纳本稿', card).click()

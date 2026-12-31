@@ -9,7 +9,7 @@ import { scriptCoverage } from '../project/coverage.ts'
 import { ReadingDetails, ReadingStream } from './ReadingStream.jsx'
 import { ScriptAnchor, useScriptDraft, scriptReading } from './scriptReading.js'
 import { SceneClaims } from './Claims.jsx'
-import { matchesScene, sceneParticipants } from '../project/history.ts'
+import { matchesScene, sceneParticipants, speechLabels } from '../project/history.ts'
 import { usageEvidence } from '../project/historyReview.ts'
 import {
   HistoryScene,
@@ -382,7 +382,7 @@ function Plan({ u, w, p, index, save, expanded }) {
           const linked = uses.filter((e) => e.link.pick === i)
           return (
             <div key={'facet:' + i}>
-              T{at}　{facet.text}
+              T{at}{u.pov && facet.spokenBy && ' · ' + speechLabels[facet.spokenBy]}　{facet.text}
               {!linked.length && <small>尚无成稿引文</small>}
               {linked.map((e, j) => (
                 <small key={j}>

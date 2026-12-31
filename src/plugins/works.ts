@@ -37,6 +37,9 @@ export const novel: WorkModule = {
     (scene.style ? '按文风、视角声线和本场调节写正文。' : '贴近当下感官，保持叙述距离。') +
     '让人物先注意对自己有分量的事。听清对方答了什么、避开了什么，给反应留出长短不同的时间。' +
     '写到停笔处，留给读者体会。先成段，再从原句标引文。' +
+    (scene.perceptions?.some((f) => f.spokenBy)
+      ? '对白 spokenBy 为 pov 时是视角人物自己说，other 只说明别人说，不指明是谁。换人说话时让读者听得出来。'
+      : '') +
     (scene.perceptions?.some((f) => f.pace || f.transition)
       ? '按对应片段的 pace 展开 linger 或略写 brief，transition 可接续 continue、跳切 cut 或回到此线 return。'
       : ''),
@@ -290,15 +293,30 @@ export const workCommands = {
           (c.paragraphs === undefined &&
             c.output === undefined &&
             (c.disclosed !== undefined || c.uses !== undefined) &&
-            !c.chapter),
-        '仅填写 paragraphs 或 output。已有成稿可单独更新 disclosed 或 uses'
+            !c.chapter) ||
+          (!!c.chapter &&
+            c.paragraphs === undefined &&
+            c.output === undefined &&
+            c.disclosed === undefined &&
+            c.uses === undefined &&
+            !c.append &&
+            !c.replaceShot),
+        '仅填写 paragraphs 或 output。已有成稿可单独更新 disclosed 或 uses，主手稿可单独改 chapter'
       ),
-    'work.write(unit,work?,paragraphs?,chapter?,append?,output?,disclosed?,uses?,replaceShot?,draft?) 小说给完整段落数组。阶段稿可设 draft:true，追加、换镜和单独确认披露均保留原阶段。仅给主手稿本场追加用 append:true。其他媒介按 world_read({scene:{work,unit},draft}) 给 output。单镜传 replaceShot:镜号 和 output:[完整同号镜头]。disclosed 按简报 reports 下标从 0 计。uses:[{pick:0,row:1,quote:"成稿原句",shot?:镜号}] 按 picks 从 0 计，段、行或格从 1 计，分镜另给镜号。唯一取材可省 pick，原句仅在一行出现可省 row。二者均唯一时用 uses:["成稿原句"]。只记实际使用，缺省不披露。可单独更新 disclosed 或 uses。',
+    'work.write(unit,work?,paragraphs?,chapter?,append?,output?,disclosed?,uses?,replaceShot?,draft?) 小说给完整段落数组。主手稿开新章给不同的 chapter，省略接上章。已有场次只改整场章名可单传 unit 和 chapter，保留正文和引文。阶段稿可设 draft:true，追加、换镜和单独确认披露均保留原阶段。仅给主手稿本场追加用 append:true。其他媒介按 world_read({scene:{work,unit},draft}) 给 output。单镜传 replaceShot:镜号 和 output:[完整同号镜头]。disclosed 按简报 reports 下标从 0 计。uses:[{pick:0,row:1,quote:"成稿原句",shot?:镜号}] 按 picks 从 0 计，段、行或格从 1 计，分镜另给镜号。唯一取材可省 pick，原句仅在一行出现可省 row。二者均唯一时用 uses:["成稿原句"]。只记实际使用，缺省不披露。可单独更新 disclosed 或 uses。',
     (p, c, version, ctx) => {
       const { work, unit } = unitById(p, c.work ?? 'main', c.unit)
       const adapter = ctx!.registry.workModule(work.module, work.moduleVersion)
       if (!adapter.prose && (c.chapter || c.paragraphs)) throw Error('此媒介请按作品格式提供 output')
       if (work.id !== 'main' && c.chapter) throw Error('chapter 仅用于主手稿')
+      // Relabel a whole written unit without reauthoring any of its text,
+      // sources or permissions. In particular this cannot renew stale links.
+      if (c.chapter && !c.paragraphs && c.output === undefined) {
+        if (!unit.result?.pages?.length) throw Error('本场尚无正文，写稿时请同时给 paragraphs 和 chapter')
+        const pages = new Set(unit.result.pages)
+        for (const page of p.passages) if (pages.has(page.id)) page.chapter = c.chapter
+        return
+      }
       if (unit.version === version) pinSelection(unit, ctx!.script())
       const source = material(work, unit, ctx!.script(), p.horizon)
       if (c.disclosed?.some((i) => !unit.reports?.[i])) throw Error('披露序号须对应简报 reports 中的消息')

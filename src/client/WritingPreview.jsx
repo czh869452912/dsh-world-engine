@@ -16,6 +16,9 @@ const labels = {
   prompts: '作者提示序号（不能用作引文依据）',
   index: '材料序号（从 0 起）',
   verbatim: '逐字引用',
+  spokenBy: '发话者',
+  pace: '节奏',
+  transition: '转场',
   reports: '收到的消息',
   via: '途径',
   believes: '相信的内容',
@@ -30,6 +33,21 @@ const labels = {
   examples: '样段',
   avoid: '慎用词',
   voice: '口吻'
+}
+
+const choices = {
+  spokenBy: { pov: '本人说', other: '别人说，身份未指定' },
+  pace: { linger: '展开', brief: '略写' },
+  transition: { continue: '接上', cut: '跳切', return: '回到此线' },
+  via: perception,
+  view: perspectiveNames
+}
+
+function fieldValue(key, item) {
+  if (key === 'prompts' && Array.isArray(item)) return item.join('、')
+  if (key === 'verbatim' && item) return '须保留完整原话'
+  if (Object.hasOwn(choices, key) && Object.hasOwn(choices[key], item)) return choices[key][item]
+  return item
 }
 
 function Fields({ value, indexed }) {
@@ -55,17 +73,7 @@ function Fields({ value, indexed }) {
             {key === 'at' || key === 'tellingAt' ? 'T' : ''}
             <Fields
               indexed={key === 'visible' || key === 'reports'}
-              value={
-                key === 'prompts' && Array.isArray(item)
-                  ? item.join('、')
-                  : key === 'via' && Object.hasOwn(perception, item)
-                    ? perception[item]
-                    : key === 'view'
-                      ? perspectiveNames[item]
-                      : key === 'verbatim' && item
-                        ? '须保留完整原话'
-                        : item
-              }
+              value={fieldValue(key, item)}
             />
           </dd>
         </React.Fragment>

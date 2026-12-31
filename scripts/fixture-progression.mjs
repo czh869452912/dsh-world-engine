@@ -138,6 +138,18 @@ export const repairPrompt = '演练补写两份视角'
 export const backfillPrompt = '演练从旧对话补齐开篇'
 export const backfillSizes = [7, 15, 8, 16, 17, 16]
 export const backfillAt = (n) => n * 6 - 3
+function firstExchange() {
+  const scene = sceneAt(1)
+  scene.history.silent = false
+  for (const [actor, spokenBy, text] of [['zhou', 'other', '谁？'], ['lan', 'pov', '我。']]) {
+    scene.history.steps.push({
+      id: 'line-' + actor,
+      kind: 'dialogue', actor, text,
+      facets: [{ id: 'heard', viewer: 'lan', via: 'hearing', verbatim: true, spokenBy, text }]
+    })
+  }
+  return scene
+}
 export function backfillText(n, quote) {
   const paragraphs = Array.from(
     { length: backfillSizes[n - 1] },
@@ -194,8 +206,13 @@ function offstage(messages, names) {
   const tools = messages.slice(start + 1).filter((m) => m.role === 'tool')
   if (!tools.length) return ['world_read', {}]
   const r = asJson(content(tools.at(-1)))
-  if (tools.length === 1 && r.script?.offstageChoices)
-    return ['world_edit', { key: 'counter', changes: [advanceTo(3)] }]
+  if (tools.length === 1 && r.script?.offstageChoices) {
+    const scene = sceneAt(3)
+    scene.history.present = [...scene.history.present, 'pei']
+    const [plan, write] = adapt(3)
+    write.paragraphs[1] = '收信人0把箱子推了过来。有人喊了一句：「请拦一下取信的人。」'
+    return ['world_edit', { key: 'counter', changes: [scene, advanceTo(3), plan, write] }]
+  }
   if (r.status === 'pending') return '取信受阻，已送审。'
   if (r.preflightReport) {
     const notes = {
@@ -250,15 +267,23 @@ function action(req) {
       else checks.local++
       if (!global && /膝盖|旁白专属|约定暗号|柜内|信封的破口/.test(JSON.stringify(data)))
         checks.errors.push('Leaked material')
+      if (data.at === 1 && process.argv.includes('--progression')) {
+        const sides = data.perceptions?.flatMap((f) => f.spokenBy ?? []) ?? []
+        if (sides.join(',') !== (global ? '' : 'other,pov') || (!global && /zhou|周叔/.test(prompt)))
+          checks.errors.push('Incorrect disclosure of speakers')
+      }
       return ['world_lookup', { kind: 'setting', query: '柜台' }]
     }
     // Force one malformed citation through the real host guard. The same
     // child should see a precise diagnostic and repair before delivery.
     if (data.at === 7 && !global && process.argv.includes('--progression')) {
       const results = messages.filter((m) => m.role === 'tool')
-      if (results.length === 1)
-        return ['structured_output', { paragraphs: ['误引。'], uses: [{ pick: 0, row: 2, quote: '误引。' }] }]
-      if (results.length > 2 || !content(results.at(-1)).includes('uses[0].row'))
+      if (results.length === 1) {
+        const draft = JSON.parse(visibleOnly(data))
+        draft.uses[0].row = 3
+        return ['structured_output', draft]
+      }
+      if (results.length > 2 || !/uses\[0\]\.row.*只重交/.test(content(results.at(-1))))
         checks.errors.push('Missing in-child citation correction')
       checks.corrected = true
     }
@@ -271,7 +296,10 @@ function action(req) {
       if (!n || /取件条翻|沿着折痕|粉笔写下/.test(JSON.stringify(data))) checks.errors.push('Wrong time')
       return ['structured_output', backfillText(n, data.visible[0])]
     }
-    return ['structured_output', JSON.parse(visibleOnly(data))]
+    const draft = JSON.parse(visibleOnly(data))
+    if (data.at === 7 && !global && process.argv.includes('--progression'))
+      return ['structured_output', { uses: draft.uses }]
+    return ['structured_output', draft]
   }
   if (!names.includes('world_edit')) return
   const i = messages.findLastIndex(
@@ -313,7 +341,7 @@ function action(req) {
             base: r.base,
             objective: '从取件窗口的异常写到留下暗号',
             milestones: targets,
-            changes: [sceneAt(1), sceneAt(2), sceneAt(3), advanceTo(3)],
+            changes: [firstExchange(), sceneAt(2), sceneAt(3), advanceTo(3)],
             reached: [checkpoint(1, 2), checkpoint(2, 3)]
           }
         ]

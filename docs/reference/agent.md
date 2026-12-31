@@ -6,6 +6,8 @@
 
 新故事和续写优先参照[剧本、编排与作品](script.md)。设计剧情、编排故事和写剧本默认用 `beat.put` 记录作者视角的世界历史，`advance` 推演到指定时刻，按草稿回执复核后送审。作者要求作品或开启手稿自动跟随时，再做场次编排和 `work.write`。要求影视剧本或分镜时按[影视交付](film.md)给出正式稿，首步声明 `work.delivery`。
 
+作者可用 `world_read({script:true,threads:true})` 同读剧本和故事线首页。可带 `line`、`base`、`draft` 核对同一版本。两个目录分别按 `nextRead` 和 `nextThreads` 翻页。精读、搜索或按线筛选时请单独查询。
+
 新场可从 `world_read({capabilities:["beat.put"]})` 的 `inputs[0].short` 开始。完整示例见 `world_read({capabilities:["script"]})` 的 `historyExample`。精读用 `world_read({script:true,beat,step})`，局部修订用 `beat.patch` 或 `beat.step`。盘点旧稿用 `script:true` 配 `coverage` 或 `event`。选材和原句证据分别用 `work.plan.picks` 与 `work.write.uses`。[新场简写和取信示例](history.md)给出从空书开始的参数、错位修复与复核方式。
 
 | 入口 | 常见参数 | 返回 |

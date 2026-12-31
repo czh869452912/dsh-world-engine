@@ -7,7 +7,7 @@ import { applyBatch } from '../dist/application/operations.js'
 import { candidate, review } from '../dist/application/tasks.js'
 import { registerCompact } from '../dist/dsh/compact.js'
 import { registerViewpoint } from '../dist/dsh/viewpoint.js'
-import { checkViewOutput, prepareView } from '../dist/application/viewWriter.js'
+import { checkViewOutput, prepareView, viewDelivery } from '../dist/application/viewWriter.js'
 import { dispatch } from '../dist/dsh/remote.js'
 import { checked } from './preflight-fixture.mjs'
 import {
@@ -119,6 +119,11 @@ function fixture(t, { ops = [], settings, entities = cast, auto = false, model }
             )
             const exec = { agent: child, signal: spec.signal, name, arguments: args }
             const error = guard(exec)
+            if (tool && response.denied) {
+              assert.match(error, response.denied)
+              messages.push({ role: 'assistant' }, { role: 'tool', content: [{ type: 'text', text: error }] })
+              continue
+            }
             if (error) throw Error(error)
             if (!tool) return { stopReason: 'completed', structured: args }
             const text = await children.get(name).execute(args, exec)
@@ -176,6 +181,108 @@ function fixture(t, { ops = [], settings, entities = cast, auto = false, model }
 }
 const scenes = (start, end) => Array.from({ length: end - start + 1 }, (_, i) => sceneAt(i + start))
 const opening = [...scenes(1, 6), advanceTo(6), ...adapt(4), ...adapt(5), ...adapt(6)]
+
+test('manual story receipts count one host turn across several saves independently of the draft', async (t) => {
+  const { db, session, claim, edit, call, notices } = fixture(t)
+  db.setWritingMode(session, 'story')
+  const r = await edit([sceneAt(1), advanceTo(1)])
+  assert.deepEqual(r.turn, { from: 0, to: 1, advanced: 1 })
+  const written = await edit(adapt(1), r.draft)
+  assert.deepEqual(written.turn, r.turn)
+  assert.match(written.next, /本轮.*T0.*T1.*停笔/)
+  assert.equal((await call('world_read', { draft: written.draft })).turn, undefined)
+  const more = await edit([sceneAt(2), advanceTo(2), ...adapt(2)], written.draft)
+  assert.deepEqual(more.turn, { from: 0, to: 2, advanced: 2 })
+  claim(2)
+  const revision = await edit([adapt(2)[1]], more.draft)
+  assert.equal(revision.turn, undefined)
+  const next = await edit([sceneAt(3), advanceTo(3), ...adapt(3)], revision.draft)
+  assert.deepEqual(next.turn, { from: 2, to: 3, advanced: 1 })
+  assert.equal(next.changes.from, 0)
+  const parallel = await edit([sceneAt(1), advanceTo(1)])
+  assert.deepEqual(parallel.turn, r.turn)
+  claim(3, 'world-progress')
+  const follow = await edit([sceneAt(4), advanceTo(4)], next.draft)
+  assert.equal(follow.turn, undefined)
+  assert.equal(notices.length, 0)
+})
+
+test('a keyed first edit belongs to the original turn, even when it is replayed later', async (t) => {
+  const { db, session, claim, edit } = fixture(t)
+  db.setWritingMode(session, 'story')
+  const create = () => edit([sceneAt(1), advanceTo(1)], undefined, { key: 'first-step' })
+  const first = await create()
+  assert.deepEqual(first.turn, { from: 0, to: 1, advanced: 1 })
+  assert.deepEqual((await create()).turn, first.turn)
+  claim(2)
+  const repeated = await create()
+  assert.equal(repeated.draft, first.draft)
+  assert.equal(repeated.turn, undefined)
+  const next = await edit([sceneAt(2), advanceTo(2)], repeated.draft)
+  assert.deepEqual(next.turn, { from: 1, to: 2, advanced: 1 })
+})
+
+test('a viewpoint can retry just the citations without rewriting or echoing its entire first prose', async (t) => {
+  const paragraphs = ['指节落下两次。', '窗里只肯应她一声。', '她的手还停在那里。']
+  const uses = [{ pick: 0, row: 2, quote: paragraphs[1] }]
+  const { edit, write, view, db, book, requests } = fixture(t, {
+    settings: { ...single, primary: 'main', views: [lan] },
+    model: (_, n) => {
+      if (n === 1)
+        return {
+          name: 'structured_output',
+          denied: /第 1 段.*只重交/,
+          arguments: JSON.stringify({ paragraphs, uses: [{ ...uses[0], row: 1 }] })
+        }
+      if (n === 2)
+        return {
+          name: 'structured_output',
+          denied: /段号.*只重交/,
+          arguments: JSON.stringify({ uses: [{ ...uses[0], row: 4 }] })
+        }
+      return JSON.stringify({ uses })
+    }
+  })
+  const first = await edit([sceneAt(1), advanceTo(1)])
+  const saved = await write(first.draft)
+  assert.equal(requests.length, 3)
+  assert.equal(saved.step, first.step + 1)
+  assert.equal(saved.status, 'validated')
+  assert.deepEqual(
+    view(saved).project.passages.map((p) => p.text),
+    paragraphs
+  )
+  assert.deepEqual(view(saved).project.works[0].units[0].result.uses, uses)
+  // The author sees the first line and cited excerpt in the change summary.
+  assert.doesNotMatch(JSON.stringify(saved), /她的手还停在那里|暂留正文/)
+  assert.equal(db.head(book).project.passages.length, 0)
+})
+
+test('citation repair is scoped to one activation, checked again and discarded on a replacement', () => {
+  const job = { picks: 2, seen: new Set([0]), verbatim: ['明天。'] }
+  const make = () => viewDelivery(job)
+  const delivery = make()
+  const patch = { uses: [{ pick: 0, row: 1, quote: '明天。' }] }
+  const partial = { uses: [{ pick: 0, row: 1, quote: '明天' }] }
+  const first = { paragraphs: ['“明天。”'], ...partial }
+  assert.throws(() => delivery.validate(first), /完整原话.*只重交/)
+  assert.throws(() => make().validate(patch), /paragraphs/)
+  assert.throws(() => checkViewOutput(job, delivery.resolve(patch)), /paragraphs/)
+  delivery.validate(patch)
+  assert.deepEqual(delivery.resolve(patch), { paragraphs: first.paragraphs, ...patch })
+  assert.throws(() => checkViewOutput(job, delivery.resolve(partial)), /paragraphs/)
+  assert.throws(() => delivery.validate(first), /只重交/)
+  assert.throws(() => delivery.validate({ uses: [{ ...patch.uses[0], pick: 1 }] }), /尚未调阅/)
+  assert.throws(() => delivery.validate(patch), /paragraphs/)
+  assert.throws(() => delivery.validate(first), /只重交/)
+  const full = { paragraphs: ['明天。她听清了。'], ...patch }
+  delivery.validate(full)
+  assert.deepEqual(delivery.resolve(full), full)
+  assert.throws(() => delivery.validate(patch), /paragraphs/)
+  assert.throws(() => delivery.validate(first), /只重交/)
+  delivery.validate({ needs: '缺身份依据。' })
+  assert.throws(() => delivery.validate(patch), /paragraphs/)
+})
 
 test('a route is a durable sequence of changes, not a scene quota, and survives early turn endings', async (t) => {
   const { edit, call, claim, stop, notices, db, book } = fixture(t, { auto: true })
@@ -919,6 +1026,9 @@ test('catch-up checks the other half of a dialogue before dispatch without grant
     first.draft
   )
   assert.equal(filled.validation.follow.dialogueReview, undefined)
+  assert.deepEqual(filled.validation.follow.speechReview, [
+    { work: 'main', count: 2, steps: ['reply-time', 'question'] }
+  ])
   assert.deepEqual(filled.validation.follow.timeReview, [{ work: 'main', context: true, steps: [] }])
   await assert.rejects(
     edit([], filled.draft, { writeView: true, unheard: '不该由父对话补写' }),
