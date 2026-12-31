@@ -18,13 +18,27 @@ export const checkpoint = z
           })
           .strict()
       )
-      .max(100)
       .optional(),
     stage: id.optional()
   })
   .strict()
   .refine((v) => Object.keys(v).length > 0, '检查点至少需要一个字段')
 export type Checkpoint = z.infer<typeof checkpoint>
+
+// Bound one tool submission, not the cumulative snapshot read from an
+// archive or a work branch. Stored decisions are keyed by active evidence.
+export const checkpointInput = checkpoint.refine(
+  (v) => (v.reviewed?.length ?? 0) <= 100,
+  '每次最多核对 100 项。请分批提交，沿用最新 draft。'
+)
+
+// Return the current decisions with their evidence through reviewedRead.
+// Never echo the entire ledger on every resume or author preview.
+export function checkpointSummary(notes?: Checkpoint) {
+  if (!notes?.reviewed?.length) return notes
+  const { reviewed, ...other } = notes
+  return Object.keys(other).length ? other : undefined
+}
 
 // A source describes one immutable step. It has no author grants and does
 // not retire the original task, even when the two objectives now differ.

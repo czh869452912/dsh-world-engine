@@ -3,7 +3,7 @@ import { checkResults, compactChecks, gateReceipt } from '../project/gates.js'
 import { manifestKey, manifestPageSize } from '../project/manifest.js'
 import { evaluate } from '../project/schema.js'
 import type { Library } from '../project/store.js'
-import type { Checkpoint } from '../project/checkpoints.js'
+import { checkpointSummary, type Checkpoint } from '../project/checkpoints.js'
 import type { TaskContext } from '../project/taskRows.js'
 import { digest } from '../project/digest.js'
 import { id } from '../project/model.js'
@@ -311,7 +311,7 @@ export function recoverTask(
     ...(acceptance.readOnly && { readOnly: true }),
     nextRead: { draft: row.task + '@' + row.step },
     ...(r.derivedFrom && { derivedFrom: r.derivedFrom }),
-    checkpoint: data.checkpoint,
+    checkpoint: checkpointSummary(data.checkpoint),
     consequences: r.consequences,
     feedback: r.feedback,
     paused,

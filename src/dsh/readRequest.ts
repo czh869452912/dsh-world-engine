@@ -43,6 +43,7 @@ export function checkReadRequest(args: Record<string, unknown>, line?: string) {
     'script',
     'preflight',
     'consequences',
+    'reviewed',
     'resume',
     'tasks'
   ]) {
@@ -63,11 +64,12 @@ export function checkReadRequest(args: Record<string, unknown>, line?: string) {
       return only('check', ['request', 'base', 'check', 'limit', 'offset'], '提案验收清单请单独读取')
     return only('check', ['draft', 'base', 'check', 'limit', 'offset'], '验收清单请单独读取')
   }
+  if (any('reviewed') && !any('consequences')) throw Error('查看已核对项请传 draft 和 consequences:true')
   if (any('consequences')) {
     if (!args.draft) throw Error('核对剧情后果需要 draft。查看某时刻档案用 refs 和 at。')
     return only(
       'consequences',
-      ['draft', 'base', 'consequences', 'beat', 'event', 'refs', 'offset', 'limit'],
+      ['draft', 'base', 'consequences', 'reviewed', 'beat', 'event', 'refs', 'offset', 'limit'],
       '剧情后果仅供作者核对，可按场次、事件或实体筛选'
     )
   }

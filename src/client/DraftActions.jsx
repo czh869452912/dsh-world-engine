@@ -209,6 +209,87 @@ function Preflight({ check, ticket, notes, setNotes, busy }) {
   )
 }
 
+function ConsequenceList({ report, action }) {
+  const [list, show] = useState(null)
+  const [loading, wait] = useState(false)
+  const { task, step, consequences: summary } = report
+  if (!summary?.samples?.length && !summary?.reviewed) return null
+  const load = async (reviewed, offset = 0) => {
+    wait(true)
+    try {
+      const result = await action({ op: 'taskConsequences', task, step, reviewed, offset })
+      if (result) show({ ...result, reviewed })
+    } finally {
+      wait(false)
+    }
+  }
+  const page = list?.page
+  const status = list
+    ? list.reviewed
+      ? '已判断'
+      : '待判断及前置状态变化，逐场列出'
+    : summary.samples?.length
+      ? '优先核对'
+      : '当前没有待核对项'
+  return (
+    <details>
+      <summary>
+        剧情后果 · {summary.pending} 项待判断 · {summary.dependencies} 组前置变化 · {summary.reviewed ?? 0}{' '}
+        项已判断
+      </summary>
+      <div className="dwManifest">
+        {summary.samples?.length > 0 && (
+          <button disabled={loading} aria-pressed={list?.reviewed === false} onClick={() => load(false)}>
+            查看全部待核对项
+          </button>
+        )}
+        {!!summary.reviewed && (
+          <button disabled={loading} aria-pressed={!!list?.reviewed} onClick={() => load(true)}>
+            查看已判断理由
+          </button>
+        )}
+        <small role="status">{loading ? '读取中…' : status}</small>
+        <ol key={String(list?.reviewed) + page?.offset} start={(page?.offset ?? 0) + 1}>
+          {(list?.items ?? summary.samples ?? []).map((r, i) => (
+            <li key={r.id ?? i}>
+              <b>{r.name ?? r.ref}</b>　
+              {[r.role, r.key, r.reason !== r.role && r.reason].filter(Boolean).join(' · ')}
+              <small>{['T' + r.at, r.beat, r.step, r.event].filter(Boolean).join(' · ')}</small>
+              {r.text && <div>“{r.text}”</div>}
+              {r.recorded?.length > 0 && <small>本事件已改变（最多三项）　{r.recorded.join('、')}</small>}
+              {r.prior && (
+                <small>
+                  事前状态　
+                  {r.prior.key}　{r.previousValue !== undefined && String(r.previousValue ?? '未知') + ' → '}
+                  {String(r.prior.value ?? '未知')}
+                </small>
+              )}
+              {r.reviewed && <div>判断理由　{r.reviewed}</div>}
+            </li>
+          ))}
+        </ol>
+        {page && (
+          <div className="dwFlex">
+            <button
+              disabled={loading || page.previous == null}
+              onClick={() => load(list.reviewed, page.previous)}
+            >
+              上一页
+            </button>
+            <small>
+              {page.offset + 1}–{page.offset + page.size} / {page.total}
+            </small>
+            <button disabled={loading || page.next == null} onClick={() => load(list.reviewed, page.next)}>
+              下一页
+            </button>
+          </div>
+        )}
+        <small>核对提示不影响验收。需要修订时，可在对话中指定场次和对象。</small>
+      </div>
+    </details>
+  )
+}
+
 export function DraftActions({ report, ask, action, inspect, fail }) {
   const [busy, setBusy] = useState(false)
   const [selected, choose] = useState([])
@@ -362,22 +443,7 @@ export function DraftActions({ report, ask, action, inspect, fail }) {
           ) && <p>写稿前请核对本场能感知的问答、动作回应和转场线索。</p>}
         </details>
       )}
-      {!!report.consequences?.samples?.length && (
-        <details>
-          <summary>
-            剧情后果 · {report.consequences.pending} 项待判断 · {report.consequences.dependencies}{' '}
-            项前置状态变化
-          </summary>
-          {report.consequences.samples.map((row, i) => (
-            <p key={row.id ?? i}>
-              <b>{row.name ?? row.ref}</b>　
-              {[row.beat, row.step, row.key, row.reason].filter(Boolean).join(' · ')}
-              {row.text && '　“' + row.text + '”'}
-            </p>
-          ))}
-          <small>仅列优先项。可在对话中按场次或对象继续核对。提示不影响验收。</small>
-        </details>
-      )}
+      <ConsequenceList report={report} action={action} />
       {writable && report.preflight && status === 'validated' && (
         <Preflight check={check ?? report.preflight} {...{ ticket, notes, setNotes, busy }} />
       )}

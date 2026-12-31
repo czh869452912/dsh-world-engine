@@ -56,7 +56,7 @@ import { promiseChanges } from '../application/manuscript.js'
 import type { Context } from '@deepseek-ai/cordis'
 import { TypertRemoteService, Remote, principalOf } from '@deepseek-ai/dsh-typert-protocol'
 import { z } from 'zod'
-import { preflightTask, review, submit } from '../application/tasks.js'
+import { preflightTask, review, submit, taskReviewItems } from '../application/tasks.js'
 import { binding } from './binding.js'
 import { Library } from '../project/store.js'
 import { blank, id } from '../project/schema.js'
@@ -276,6 +276,16 @@ const request = z.object({
         task: id.optional(),
         step: z.number().int().positive().optional(),
         request: id.optional(),
+        offset: z.number().int().nonnegative()
+      })
+      .strict(),
+    z
+      .object({
+        op: z.literal('taskConsequences'),
+        book: id,
+        task: id,
+        step: z.number().int().positive(),
+        reviewed: z.boolean(),
         offset: z.number().int().nonnegative()
       })
       .strict(),
@@ -511,6 +521,8 @@ export function dispatch(db: Library, input: unknown, returnWorkspace = true, co
     if (a.book !== book) throw Error('会话绑定已更新，请刷新')
     if (a.op === 'trialDraft') return saveTrialDraft(db, book, session, a.recipe)
     if (a.op === 'taskControl') return taskControl(db, session, book, a.task, a.step, a.command)
+    if (a.op === 'taskConsequences')
+      return screenPage(taskReviewItems(db, book, session, a.task, a.step, a.reviewed), a.offset)
     if (a.op === 'mandate') {
       if (db.currentRevision(book) !== a.base) throw Error('正史已变化，请重新确认委托。')
       db.access.setTerms(book, session, '', a.value ?? undefined)

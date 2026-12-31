@@ -27,12 +27,18 @@ import {
 import { viewCards, type AuthorSettings } from '../project/preferences.js'
 import { journeyFields, journeyProgress, journeyLabels, updateJourney, type Journey } from './journey.js'
 import { checkCatchUp, followTargets, insertionPages, manuscriptFollow, protectVolumes } from './follow.js'
-import { consequences, consequenceSummary } from './consequences.js'
+import { consequences, consequenceSummary, reviewItems } from './consequences.js'
 import { stateReader, bindingChanges, similarFields } from '../project/state.js'
 import { sceneReview, ticketFor, reviewNotes, type ReviewNotes, type ReviewInput } from './preflight.js'
 import { sceneCueIssues } from '../project/sceneChecks.js'
 import { digest } from '../project/digest.js'
-import { checkpoint, draftStep, type Checkpoint, type DraftOrigin } from '../project/checkpoints.js'
+import {
+  checkpointInput,
+  checkpointSummary,
+  draftStep,
+  type Checkpoint,
+  type DraftOrigin
+} from '../project/checkpoints.js'
 import type { TaskContext } from '../project/taskRows.js'
 import { changedGates } from '../project/anchors.js'
 import { entityBlockers } from '../project/removal.js'
@@ -46,7 +52,7 @@ const edit = (db: Library) =>
       base: z.number().int().nonnegative(),
       objective: id.optional(),
       fromDraft: draftStep.optional(),
-      checkpoint: checkpoint.optional(),
+      checkpoint: checkpointInput.optional(),
       checks: z.array(db.registry.parser('kind')).min(1).max(20).optional(),
       ...journeyFields,
       catchUp: z.literal(true).optional(),
@@ -456,7 +462,7 @@ export function editTask(
         throw Error('剧情核对项已变化，请用 world_read({draft,consequences:true}) 重新读取，勿沿用旧判断')
       reviewed.set(n.id, n)
     }
-    checkpointData = { ...checkpointData, reviewed: [...reviewed.values()].slice(-100) }
+    checkpointData = { ...checkpointData, reviewed: [...reviewed.values()] }
   }
   const data: Draft = {
     derivedFrom: original
@@ -559,6 +565,40 @@ export function savedStep(db: Library, book: string, task: string, step: number)
 }
 export function candidate(db: Library, book: string, task: string, step?: number) {
   return evaluate(load(db, book, task, step).data.project, db.registry)
+}
+export function taskConsequences(
+  db: Library,
+  book: string,
+  task: string,
+  step: number,
+  session?: string,
+  base?: number
+) {
+  if (session) db.access.requireOwner(book, task, session)
+  const head = db.workingHead(book)
+  const { row, data } = load(db, book, task, step)
+  if (!head || row.base !== head.base + 1 || (base !== undefined && base !== row.base))
+    throw Error('正史已更新，请重新读取草稿基线')
+  const latest = db.taskState(book, task)
+  const readOnly =
+    !!(session && !db.access.canRevise(book, session, task)) ||
+    latest?.step !== step ||
+    !!(latest.proposal && db.read(latest.proposal).status !== 'rejected')
+  const view = evaluate(data.project, db.registry)
+  const rows = consequences(head, view, JSON.stringify([book, task, row.base]), data.checkpoint?.reviewed)
+  return { rows, base: row.base, readOnly, latest: latest?.step === step }
+}
+export function taskReviewItems(
+  db: Library,
+  book: string,
+  session: string,
+  task: string,
+  step: number,
+  reviewed: boolean
+) {
+  const result = taskConsequences(db, book, task, step, session)
+  if (!result.latest) throw Error('草稿已更新，请打开最新一步')
+  return reviewItems(result.rows, reviewed)
 }
 export function confirmSuggestions(
   db: Library,
@@ -989,7 +1029,7 @@ function reviewStep(
     writing: writingSummary(original, current, diff.passages),
     // Keep the author's full passages and graph out of model tool receipts.
     ...(authorDetails && {
-      ...(data.checkpoint && { checkpoint: data.checkpoint }),
+      ...(data.checkpoint && { checkpoint: checkpointSummary(data.checkpoint) }),
       ...((current.project.claims?.length || original.project.claims?.length) && { hasClaims: true }),
       ...(status === 'blocked' &&
         row.step === latestStep &&

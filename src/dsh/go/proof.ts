@@ -1,4 +1,4 @@
-import { review, type preflightTask } from '../../application/tasks.js'
+import { review, taskReviewItems, type preflightTask } from '../../application/tasks.js'
 import { sessionStep, type Target } from './journal.js'
 import {
   button,
@@ -25,6 +25,7 @@ type Check = ReturnType<typeof preflightTask>
 const topics = { offstage: '场外与未动线', relations: '关系与态度', effects: '事实与消息' }
 export type ProofPage = { kind: 'proof'; target: Target } & (
   | { step: 'summary' | 'retain' }
+  | { step: 'consequences'; reviewed: boolean; index?: number }
   | { step: 'quotes'; selected: number[]; index?: number }
   | { step: 'evidence' | 'submit'; ticket?: string }
 )
@@ -42,11 +43,23 @@ function check(s: Desk, t: Target) {
 function summary(r: Report) {
   const v = r.validation
   const missing = r.changes.incomplete ?? []
+  const cues = r.consequences
   const lines = [
     r.followPause && '跟随已暂停　' + r.followPause,
     r.historyChange && '影响已有时段的 ' + r.historyChange.count + ' 个事件。请核对是否需要补叙。',
-    ...(r.consequences?.samples ?? []).map(
-      (c) => '建议核对　' + [c.name ?? c.ref, c.reason, c.key, c.text].filter(Boolean).join(' · ')
+    cues &&
+      (cues.samples?.length || cues.reviewed) &&
+      '剧情后果　' +
+        cues.pending +
+        ' 项待判断 · ' +
+        cues.dependencies +
+        ' 组前置变化 · ' +
+        (cues.reviewed ?? 0) +
+        ' 项已判断',
+    ...(cues?.samples ?? []).map(
+      (c) =>
+        '建议核对　' +
+        [c.name ?? c.ref, c.role, c.reason !== c.role && c.reason, c.key, c.text].filter(Boolean).join(' · ')
     ),
     ...missing.map((e) => '待补资料　' + e.ref + ' · ' + e.fields.join('、')),
     ...(v.production ?? []).map((i) => '作品　' + i.reason),
@@ -92,6 +105,49 @@ export function proofView(s: Screen, p: Extract<Page, { kind: 'proof' }>) {
   if (r.acceptance.paused) return frame(s, '校验草稿', note('作者已暂停写入，请在创作任务中恢复。', 'warn'))
   const resume = () => button('引用草稿修订', s.action({ op: 'resume', ...target }))
   const request = (ticket?: string) => s.goto({ kind: 'proof', step: 'submit', target, ticket })
+  if (p.step === 'consequences') {
+    const rows = taskReviewItems(s.db, s.book, s.session, target.task, target.step, p.reviewed)
+    const title = p.reviewed ? '已判断理由' : '待核对项'
+    const item = p.index === undefined ? undefined : rows[p.index]
+    if (item) {
+      const detail = [
+        [item.name ?? item.ref, item.role, item.key].filter(Boolean).join(' · '),
+        ['T' + item.at, item.beat, item.step, item.event].filter(Boolean).join(' · '),
+        item.reason !== item.role && item.reason,
+        item.text,
+        item.recorded?.length && '本事件已改变（最多三项）　' + item.recorded.join('、'),
+        item.prior &&
+          '事前状态　' +
+            item.prior.key +
+            '　' +
+            (item.previousValue !== undefined ? String(item.previousValue ?? '未知') + ' → ' : '') +
+            String(item.prior.value ?? '未知'),
+        item.reviewed && '判断理由　' + item.reviewed
+      ]
+        .filter(Boolean)
+        .join('\n\n')
+      return frame(s, title, ...prose(s, p, detail))
+    }
+    return frame(
+      s,
+      title,
+      caption(p.reviewed ? '仅显示当前证据仍有效的判断。' : '逐场列出待判断项和前置状态变化。'),
+      ...pages(
+        s,
+        p,
+        rows,
+        (r, index) =>
+          row(
+            [r.name ?? r.ref, r.role].join(' · '),
+            r.reviewed ?? r.text ?? r.reason,
+            s.goto({ ...p, index }),
+            'document',
+            'T' + r.at
+          ),
+        '暂无记录。'
+      )
+    )
+  }
   if (p.step === 'summary') {
     const ready = r.status === 'validated'
     const detail = summary(r)
@@ -105,6 +161,13 @@ export function proofView(s: Screen, p: Extract<Page, { kind: 'proof' }>) {
         ready ? 'info' : 'warn'
       ),
       ...(detail ? prose(s, p, detail) : []),
+      (!!r.consequences?.samples?.length || !!r.consequences?.reviewed) &&
+        buttons(
+          !!r.consequences.samples?.length &&
+            button('查看待核对项', s.goto({ kind: 'proof', step: 'consequences', target, reviewed: false })),
+          !!r.consequences.reviewed &&
+            button('查看已判断理由', s.goto({ kind: 'proof', step: 'consequences', target, reviewed: true }))
+        ),
       !!r.writingTargets?.length &&
         buttons(button('草稿作品与授权', s.goto({ kind: 'studio', step: 'library', draft: target }))),
       !!r.suggestions &&

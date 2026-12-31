@@ -2,6 +2,9 @@ import { z } from 'zod'
 import type { Domain, Registry } from '../services/registry.js'
 import { titleAliases } from './displayTitles.js'
 
+const consequenceRoles =
+  '先登记对象和事实键。省略 links.keys 时按字段或别名核对，伤者对应伤势。交接物、原持有人、新持有人、持有人核对持有，移动者、出发地、目的地核对位置。同场涉及多项请明确给 keys。'
+
 // Keep the runnable example in the opt-in capability response. It demonstrates
 // several actions and turns of speech attached to one resolved event.
 export const historyExample = {
@@ -404,7 +407,12 @@ export function capabilityDetails(
             read: { refs: ['character:林岚'], at: 1 },
             change: { op: 'event.patch', event: '授勋', sets: { '骑士/林岚': '一阶' } },
             check:
-              '用最新 draft 加 consequences:true。links 可选 keys 指明要核对的属性，changes 要求本事件造成变化，facts 只要求该时刻成立。',
+              '用最新 draft 加 consequences:true，按 reviewedRead 查已判断理由。links 可用 keys 逐项核对，交接和伤势分开。changes 要求本事件造成变化，facts 只要求该时刻成立。',
+            links: [
+              { ref: 'character:小周', role: '伤者', keys: ['伤势/小周'] },
+              { ref: 'character:林岚', role: '新持有人', keys: ['持有/佩剑'] }
+            ],
+            roles: consequenceRoles,
             guidance:
               '先核对档案和 domain，再绑定。示例从 T0 续写，T1 记有依据的初值，T2 授勋。不要回填受保护的历史。新变化写 beat.put 的 attempt.sets，只有漏记才用 change 示例补当时行动。持有和位置沿用原事实，传闻用消息。'
           }
@@ -420,6 +428,7 @@ export function capabilityDetails(
         .map(([op, c]) => (op === 'passage.write' && scriptEnabled ? c.help + ' 仅改已有段。' : c.help)),
       ...(id === 'script' && {
         ...(overview && { workflow: scriptGuide, historyExample }),
+        ...((wanted('beat.put') || wanted('beat.step')) && { consequenceRoles }),
         modules:
           wanted('work.profile') || wanted('work.write')
             ? registry.currentWorkModules.map(({ id, version, help, prose }) => ({

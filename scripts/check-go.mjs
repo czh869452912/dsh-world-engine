@@ -10,7 +10,8 @@ import { pathToFileURL } from 'node:url'
 import { bundle as pkg, cli, node, path } from './dsh.mjs'
 import { project } from './fixture-scale.mjs'
 import { Library } from '../dist/project/store.js'
-import { bindInputs, findAction, manuscript, pixel } from '../tests/go-fixture.mjs'
+import { bindInputs, compactCalls, findAction, manuscript, pixel } from '../tests/go-fixture.mjs'
+import { rehearsal } from '../tests/continuity-fixture.mjs'
 
 const file = (p) => pathToFileURL(p).href
 const go = process.env.DSH_GO_ROOT
@@ -77,7 +78,7 @@ try {
       '  setTimeout(async () => {',
       '    const sessions = []',
       '    try {',
-      "      for (const agentPreset of ['world', 'world', undefined, 'world', 'world', 'world'])",
+      "      for (const agentPreset of ['world', 'world', undefined, 'world', 'world', 'world', 'world'])",
       '        sessions.push(await ctx.sessionController.create({ cwd: ' +
         JSON.stringify(home) +
         ', agentPreset, sessionId: randomUUID() }))',
@@ -157,8 +158,8 @@ try {
   await waitFor(() => existsSync(ids))
   const sessions = JSON.parse(readFileSync(ids, 'utf8'))
   assert.equal(sessions.find((x) => x.error)?.error, undefined)
-  const [a, b, ordinary, unbound, subscriber, reader] = sessions.map((x) => x.sessionId)
-  assert.equal(new Set([a, b, ordinary, unbound, subscriber, reader]).size, 6)
+  const [a, b, ordinary, unbound, subscriber, reader, rehearsalSession] = sessions.map((x) => x.sessionId)
+  assert.equal(new Set(sessions.map((x) => x.sessionId)).size, 7)
   const check = (view, data, budget = 'panel') => {
     const parsed = checkView(view, { budget, data })
     // The SDK reports the host's automatic dark-mode contrast adjustment
@@ -602,6 +603,37 @@ try {
   assert.match(continuation[0].text, /writeView:true/)
   assert.match(continuation[0].text, /写到港口/)
   console.log('PASS viewpoint grant preview, isolated writing and continuation')
+  {
+    const { call } = compactCalls(db, rehearsalSession)
+    const draft = await call('world_edit', {
+      title: '排演',
+      objective: '复核交剑',
+      changes: [{ op: 'entity.put', kind: 'character', name: '林岚' }, ...rehearsal()]
+    })
+    assert.equal(draft.consequences.pending, 22)
+    const saved = await call('world_edit', {
+      draft: draft.draft,
+      changes: [],
+      checkpoint: { reviewed: [{ id: draft.consequences.samples[0].id, reason: '首招使用道具剑。' }] }
+    })
+    assert.equal(saved.consequences.pending, 21)
+    const openReview = (label) => tap(rehearsalSession, label)
+    await openReview('创作记录')
+    await openReview('复核交剑')
+    await openReview('校验与送审')
+    await openReview('查看待核对项')
+    await openReview('下一页')
+    assert.match(JSON.stringify(await view(rehearsalSession)), /第10招/)
+    await openReview('返回')
+    if (!JSON.stringify(await view(rehearsalSession)).includes('查看已判断理由')) await openReview('返回')
+    await openReview('查看已判断理由')
+    await openReview('小周 · 伤者')
+    const detail = JSON.stringify(await view(rehearsalSession))
+    assert.match(detail, /首招使用道具剑/)
+    assert.match(detail, /本事件已改变.*持有\/佩剑/)
+    assert.equal(db.head(db.bound(rehearsalSession)), null)
+    console.log('PASS pending consequences, second page and review reasons without accepting the draft')
+  }
   const long = opened.params.sessionId
   db.createBound(long, project(1000).project)
   const snapshot = db.head(db.bound(long))

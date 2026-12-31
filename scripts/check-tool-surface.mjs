@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { webFixture, fixtureReply } from './dsh-web-fixture.mjs'
+import { rehearsal } from '../tests/continuity-fixture.mjs'
 
 const fixture = webFixture()
 const done = '工具验证结束。'
@@ -200,9 +201,30 @@ function decide(tools, messages) {
       return ['world_read', { ...continuity.read, draft, at: 2 }]
     }
     case 16: {
-      const { results } = previous()
+      const { results, draft } = previous()
       assert.equal(results[0].data.profile.骑士位阶, '一阶')
       assert.equal(results[0].data.state[0].source, '授勋')
+      return ['world_edit', { draft, changes: rehearsal() }]
+    }
+    case 17: {
+      const { consequences, draft } = previous()
+      assert.equal(consequences.pending, 22)
+      const id = consequences.samples[0].id
+      return [
+        'world_edit',
+        { draft, changes: [], checkpoint: { reviewed: [{ id, reason: '首招使用道具剑。' }] } }
+      ]
+    }
+    case 18: {
+      const { consequences } = previous()
+      assert.equal(consequences.pending, 21)
+      assert.equal(consequences.reviewed, 1)
+      return ['world_read', consequences.reviewedRead]
+    }
+    case 19: {
+      const { total, items } = previous()
+      assert.equal(total, 1)
+      assert.equal(items[0].reviewed, '首招使用道具剑。')
       return null
     }
     default:
@@ -238,7 +260,26 @@ try {
   await input.press('Enter')
   await page.getByText(done, { exact: true }).first().waitFor({ timeout: 30000 })
   if (problem) throw problem
-  assert.equal(step, 16)
+  assert.equal(step, 19)
+  await page.locator('.dwEntry [title="打开世界动态"]:visible').first().click()
+  const panel = page.locator('.dwTerminal').last()
+  await panel.getByText('审阅 0', { exact: true }).first().click()
+  await panel.getByRole('button', { name: '任务', exact: true }).first().click()
+  await panel.locator('.dwTaskRow').first().click()
+  const summary = panel.locator('summary').filter({ hasText: '剧情后果 · 21 项待判断' })
+  await summary.click()
+  const list = summary.locator('..')
+  const click = (name) => list.getByRole('button', { name, exact: true }).click()
+  await click('查看全部待核对项')
+  await list.getByText('1–20 / 21', { exact: true }).waitFor()
+  await click('下一页')
+  await list.getByText(/第22招/).waitFor()
+  await click('上一页')
+  await list.getByText(/第2招/).waitFor()
+  await click('查看已判断理由')
+  await list.getByText(/首招使用道具剑/).waitFor()
+  await list.getByText(/本事件已改变.*持有\/佩剑/).waitFor()
+  assert.ok(await list.evaluate((e) => e.scrollWidth <= e.clientWidth + 1))
   assert.deepEqual(errors, [])
   console.log(
     JSON.stringify({
@@ -246,7 +287,8 @@ try {
       calls: step - 1,
       forkAndRead: true,
       relationTitle: true,
-      stateContinuity: true
+      stateContinuity: true,
+      consequencePages: true
     })
   )
 } finally {

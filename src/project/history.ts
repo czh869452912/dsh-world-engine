@@ -1,6 +1,7 @@
 import type { Beat, HistoryStep, Project, Unit } from './model.js'
 import type { ScriptIndex } from './script.js'
 import { sourceId } from './evidence.js'
+import { assignmentEndpoint } from './state.js'
 import { placeholder, summaryOnly } from './delivery.js'
 
 export const senses = { sight: '所见', hearing: '所闻', touch: '触感', smell: '气味', taste: '味道' }
@@ -111,7 +112,13 @@ export function checkHistory(p: Project, requireRef: (ref: string) => void) {
           for (const key of link.keys ?? []) {
             if (!Object.hasOwn(p.domains, key)) throw Error(label + ' · 请先定义事实 ' + key)
             const owner = bindingOwners.get(key)
-            if (owner && owner !== link.ref)
+            // A scene can ask about either party to a transfer. The
+            // outcome, not mere domain membership, must show their part.
+            if (
+              owner &&
+              owner !== link.ref &&
+              !p.domains[key].some((v) => assignmentEndpoint(key, v) === link.ref)
+            )
               throw Error(label + ' · ' + key + ' 绑定的是 ' + owner + '，请核对 links.ref')
           }
         }

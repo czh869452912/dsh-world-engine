@@ -28,11 +28,12 @@ import { z } from 'zod'
 import { applyBatch } from '../application/operations.js'
 import { claimDiagnostics, reviewDelta } from '../project/claims.js'
 import { compactChecks, projectResults, trialChecks } from '../project/gates.js'
-import { consequences, consequencePage } from '../application/consequences.js'
+import { consequencePage } from '../application/consequences.js'
 import { reviewGuide } from '../application/preflight.js'
 import {
   type Draft,
   historyRepair,
+  taskConsequences,
   preflightTask,
   review,
   editTask,
@@ -653,6 +654,7 @@ export function registerCompact(
           description:
             '配 draft 核对各场实际后果、受影响对象、原句和未决项。可按 beat、event、refs 筛选，用 offset、limit 翻页。仅作者。'
         },
+        reviewed: { type: 'boolean', description: '配 draft 和 consequences:true，只查证据仍有效的已核对项及理由。' },
         preflight: {
           type: 'boolean',
           description:
@@ -796,32 +798,18 @@ export function registerCompact(
         if (intent === 'consequences' && draft) {
           const { task, step } = decode(draft)
           const book = resolve(exec)
-          const head = current(book, base)
-          const { view } = source(book, draft, base)
-          const data = JSON.parse(db.task(book, task, step)!.payload) as Draft
-          const session = exec.agent?.session.id
-          if (session) db.access.requireOwner(book, task, session)
-          const latest = db.taskState(book, task)
-          const readOnly =
-            !!(session && !db.access.canRevise(book, session, task)) ||
-            latest?.step !== step ||
-            !!(latest.proposal && db.read(latest.proposal).status !== 'rejected')
+          const result = taskConsequences(db, book, task, step, exec.agent?.session.id, base)
           const filter = {
             refs: z.array(z.string().min(1).max(210)).min(1).max(8).optional().parse(refs),
             beat: args.beat,
-            event: args.event
+            event: args.event,
+            reviewed: args.reviewed
           }
           const window = readWindow(offset, limit ?? 8)
-          const page = consequencePage(
-            consequences(head, view, JSON.stringify([book, task, head.base + 1]), data.checkpoint?.reviewed),
-            filter,
-            window.offset,
-            window.limit,
-            readOnly
-          )
+          const page = consequencePage(result.rows, filter, window.offset, window.limit, result.readOnly)
           return JSON.stringify({
             draft,
-            base: head.base + 1,
+            base: result.base,
             ...page,
             ...(page.nextOffset !== null && { nextRead: { ...args, offset: page.nextOffset } })
           })
@@ -1466,7 +1454,7 @@ export function registerCompact(
           },
           additionalProperties: false,
           description:
-            '长期任务按需记录阶段、下一步、完成项、待决项、引用。reviewed:[{id,reason}] 按剧情核对项编号追加判断，[] 清空。其余只替换给定字段。笔记不计入验收。'
+            '长期任务按需记录阶段、下一步、完成项、待决项、引用。reviewed:[{id,reason}] 按编号追加或更新，每次最多 100 条，[] 清空。按 consequences.reviewedRead 分页查理由。其余只替换给定字段。笔记不计入验收。'
         },
         milestones: {
           ...strings,

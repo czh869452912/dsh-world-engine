@@ -8,6 +8,19 @@ const names = (b: StateBinding) => [b.field, ...(b.aliases ?? [])]
 const entity = (p: Project, ref: string) => p.entities?.find((e) => e.kind + ':' + e.id === ref)
 const core = (e: Entity, field: string) => (templates[e.kind].core as readonly string[]).includes(field)
 
+// One assignment belongs to the item or traveller. The value identifies
+// the other side only when that party exists in the book.
+export function assignmentSubject(key: string) {
+  if (key.startsWith('持有/')) return 'object:' + key.slice(3)
+  if (key.startsWith('位置/')) return 'character:' + key.slice(3)
+}
+
+export function assignmentEndpoint(key: string, value: unknown) {
+  if (typeof value !== 'string' || !value) return
+  if (key.startsWith('持有/')) return value.startsWith('faction:') ? value : 'character:' + value
+  if (key.startsWith('位置/') && value !== '在途') return 'location:' + value
+}
+
 // A binding describes a single source. The domain is the sole list of values,
 // including its order when the author declares the scale ordered.
 export function checkBindings(p: Project) {
@@ -24,10 +37,8 @@ export function checkBindings(p: Project) {
       throw Error('缺少值域 ' + b.key + '，用 state.bind 的 values 或 domain.set 定义')
     if (keys.has(b.key)) throw Error('事实已绑定 ' + b.key + '，请共用原属性，勿重复登记')
     keys.add(b.key)
-    if (
-      (b.key.startsWith('位置/') && b.ref !== 'character:' + b.key.slice(3)) ||
-      (b.key.startsWith('持有/') && b.ref !== 'object:' + b.key.slice(3))
-    )
+    const subject = assignmentSubject(b.key)
+    if (subject && b.ref !== subject)
       throw Error('位置或持有必须绑定对应人物或物品 · ' + b.key)
     const values = p.domains[b.key]
     if (new Set(values).size !== values.length || values.includes(unknownField))
@@ -229,8 +240,12 @@ export function stateSeries(view: Input) {
   }
   for (const e of view.events) {
     if (e.at > view.through) break
-    for (const [key, value] of Object.entries(e.sets))
-      keys.get(key)?.points.push({ at: e.at, source: e.id, value })
+    for (const [key, value] of Object.entries(e.sets)) {
+      const points = keys.get(key)?.points
+      // Keep the beginning of each effective interval, in agreement with
+      // eventChanges and the relationship timeline. Reassertions are not changes.
+      if (points && points.at(-1)?.value !== value) points.push({ at: e.at, source: e.id, value })
+    }
   }
   return groups
 }
