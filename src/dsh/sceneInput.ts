@@ -7,7 +7,7 @@ const key = (value: unknown) => (typeof value === 'string' ? value.trim() : unde
 
 // Expansion runs before registry validation, including in read-only trials.
 // Point back to the caller's actual spelling and scope.
-function invalid(at: string, reason: string) {
+function invalid(at: string, reason: string, operation = 'beat.put') {
   return Error(
     at +
       ' ' +
@@ -18,7 +18,7 @@ function invalid(at: string, reason: string) {
         path: at.replace(/\[(\d+)\]/g, '.$1'),
         saved: false,
         retry: 'after-correction',
-        read: { capabilities: ['beat.put'] }
+        read: { capabilities: [operation] }
       })
   )
 }
@@ -59,15 +59,60 @@ function sceneSteps(raw: unknown, path: string) {
       for (const f of facets) if (typeof f.viewer === 'string') cast.add(f.viewer.trim())
       step.facets = facets
     }
-    return step
+    return dialogue(step, location)
   })
   return { steps, cast: [...cast] }
+}
+
+// A quotation may be typeset in the novel but unquoted in the script.
+// Keep the step authoritative. Never infer a grant, take a substring of a
+// longer line, or rewrite a quotation in the manuscript.
+const pairs = ['“”', '「」', '『』', '‘’', '""']
+function dialogue(step: Row, path: string, operation = 'beat.put') {
+  if (step.kind !== 'dialogue' || typeof step.text !== 'string' || !Array.isArray(step.facets)) return step
+  const line = step.text
+  const facets = step.facets.map((f, i) => {
+    if (!record(f) || f.verbatim !== true || typeof f.text !== 'string' || f.text === line) return f
+    const heard = f.text
+    if (
+      line.trim() &&
+      heard.trim() &&
+      pairs.some(([open, close]) => heard === open + line + close || line === open + heard + close)
+    )
+      return { ...f, text: line }
+    throw invalid(
+      path + '.facets[' + i + '].text',
+      '逐字片段须使用整句台词原话。请逐字复制本步对白，含标点。只听见一部分或转述时省略 verbatim。',
+      operation
+    )
+  })
+  return { ...step, facets }
+}
+
+function dialogueInput(change: Row, path: string): Row {
+  if (
+    (change.op === 'beat.put' || !('op' in change)) &&
+    record(change.history) &&
+    Array.isArray(change.history.steps)
+  ) {
+    const history = change.history
+    const steps = change.history.steps.map((s, i) =>
+      record(s) ? dialogue(s, path + '.history.steps[' + i + ']') : s
+    )
+    return { ...change, history: { ...history, steps } }
+  }
+  if (change.op === 'beat.step' && record(change.replace))
+    return { ...change, replace: dialogue(change.replace, path + '.replace', change.op) }
+  if (change.op === 'beat.step' && record(change.step))
+    return { ...change, step: dialogue(change.step, path + '.step', change.op) }
+  return change
 }
 
 // Expand shorthand before normal operation validation and before recording
 // the draft. No facts, motives, perceptions or approvals are inferred.
 export function expandScenes(changes: Row[], project: Project, scope = 'changes') {
-  if (!changes.some((c) => c.op === 'beat.put' && 'steps' in c)) return changes
+  const full = (c: Row, i: number) => dialogueInput(c, scope + '[' + i + ']')
+  if (!changes.some((c) => c.op === 'beat.put' && 'steps' in c)) return changes.map(full)
   const beats = new Set(project.beats?.map((b) => b.id))
   const actions = new Set(project.actions.map((a) => a.id))
   for (const c of changes) {
@@ -82,7 +127,7 @@ export function expandScenes(changes: Row[], project: Project, scope = 'changes'
     }
   }
   return changes.map((change, index) => {
-    if (change.op !== 'beat.put' || !('steps' in change)) return change
+    if (change.op !== 'beat.put' || !('steps' in change)) return full(change, index)
     const path = scope + '[' + index + ']'
     if ('history' in change) throw invalid(path, '请只给 steps 或完整的 history')
     const { steps: raw, at, actor, act, order, heading, present, start, end, silent, stage, ...rest } = change

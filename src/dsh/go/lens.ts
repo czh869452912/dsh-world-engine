@@ -1,4 +1,4 @@
-import { historyLens } from '../../project/history.js'
+import { historyLens, speechLabels } from '../../project/history.js'
 import { scriptIndex } from '../../project/script.js'
 import { visibleEntries, describeSelection, type NodeFocus } from '../../knowledge/selection.js'
 import { current } from './proposals.js'
@@ -94,7 +94,7 @@ export function lensView(s: Screen, p: Extract<Page, { kind: 'lens' }>) {
   }))
   const sensed = historyLens(scriptIndex(head), actor, time).map((e) => ({
     time: e.at,
-    via: channels[e.via] || e.via,
+    via: (channels[e.via] || e.via) + (e.spokenBy ? ' · ' + speechLabels[e.spokenBy] : ''),
     text: e.text,
     key: undefined
   }))

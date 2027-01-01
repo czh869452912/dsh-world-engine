@@ -242,7 +242,10 @@ const examples: Record<string, Change> = {
   'thread.detach': { op: 'thread.detach', event: 'ring', origin: 'close' },
   'claim.patch': { op: 'claim.patch', id: 'heard', changes: { status: 'hypothesis' } },
   'beat.put': historyExample.beat,
-  'beat.patch': { op: 'beat.patch', id: 'window', version: '先读取节点版本', changes: { title: '窗后' } },
+  'beat.patch': {
+    op: 'beat.patch', id: 'window', version: '先读取节点版本',
+    changes: { title: '窗后', history: { start: '窗外站着林岚。', end: '她还攥着那张取件条。' } }
+  },
   'beat.step': {
     op: 'beat.step',
     id: 'window',
@@ -279,6 +282,7 @@ function inputGuide(
     deal: { kind: 'deal', id: '交换', state: 'allied' },
     arrived: { kind: 'arrived', id: '去灯塔' },
     scenes: { kind: 'scenes', after: 0, count: 3 },
+    chapters: { kind: 'chapters', after: 0, count: 3 },
     promise: { kind: 'promise', id: 'p', state: 'open' },
     passage: { kind: 'passage', unit: 'hear', contains: '咚的一声' },
     attitude: { kind: 'attitude', actor: '林岚', person: '周叔', aspect: '态度', equals: '信任' },
@@ -370,6 +374,20 @@ export function capabilityDetails(
 ) {
   const domains = registry.domains
   const scriptEnabled = domains.some((d) => d.id === 'script')
+  if (scriptEnabled) {
+    // Look up the registered operations only. Never translate a write.
+    capabilities = capabilities.flatMap((key) => {
+      if (
+        domains.some(
+          (d) => d.id === key || Object.hasOwn(d.commands ?? {}, key) || Object.hasOwn(d.checks ?? {}, key)
+        )
+      )
+        return [key]
+      if (key === 'work') return ['work.plan', 'work.write', 'work.profile', 'work.delivery']
+      if (key === 'history') return ['beat.put', 'beat.step', 'history.delivery']
+      return [key]
+    })
+  }
   // People also look up the read option rather than the binding command.
   // Only offer its guide when this registry has that command.
   if (domains.some((d) => Object.hasOwn(d.commands ?? {}, 'state.bind')))
@@ -384,12 +402,21 @@ export function capabilityDetails(
       const domain =
         domains.find((d) => d.id === key) ??
         domains.find((d) => Object.hasOwn(d.commands ?? {}, key) || Object.hasOwn(d.checks ?? {}, key))
+      if (!domain && key === 'offstage') return key
       if (!domain)
         throw Error('未知领域或操作 ' + key + '。可用领域为 ' + domains.map((d) => d.id).join('、'))
       return !visibleCommand(key) ? 'script' : domain.id
     })
   )
   return [...ids].map((id) => {
+    if (id === 'offstage' && !domains.some((d) => d.id === id)) {
+      return {
+        id,
+        read: { offstage: true },
+        guide:
+          'world_read 单独传 offstage:true 看配置，携带最新 draft 查推进区间的消息、行动和主戏结果，按 nextRead 翻页。待回应不表示已经行动，已有事件在剧本中用 sources 引用。仅查询不会推进或委派。'
+      }
+    }
     if (id === 'remove') {
       const command = registry.command(id)
       const input = operationInput(id, command.schema)
@@ -439,7 +466,11 @@ export function capabilityDetails(
         .map(([op, c]) => (op === 'passage.write' && scriptEnabled ? c.help + ' 仅改已有段。' : c.help)),
       ...(id === 'script' && {
         ...(overview && { workflow: scriptGuide, historyExample }),
-        ...((wanted('beat.put') || wanted('beat.step')) && { consequenceRoles }),
+        ...((wanted('beat.put') || wanted('beat.step')) && {
+          consequenceRoles,
+          dialogue:
+            '逐字对白用 facets:[{id:"heard",viewer:"lan",via:"hearing",verbatim:true,text:"明早再来。"}]。text 与本步对白完全一致，小说排版的外引号留在正文。转述省略 verbatim。人物视角只选自己的片段。允许分辨时，在逐字听觉片段注明 spokenBy:"pov"（本人说）或 "other"（别人说，不带姓名）。'
+        }),
         modules:
           wanted('work.profile') || wanted('work.write')
             ? registry.currentWorkModules.map(({ id, version, help, prose }) => ({

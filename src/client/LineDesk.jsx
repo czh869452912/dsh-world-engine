@@ -1,6 +1,7 @@
 import { AttachStory, Backfill } from './StoryForms.jsx'
 import { ProductionDiff, PassageMoves } from './ProductionDiff.jsx'
 import { cast, perception } from './characters.js'
+import { speechLabels } from '../project/history.ts'
 import { NodePreview } from './NodePreview.jsx'
 import { useSketch } from './Sketch.jsx'
 import { LineMap } from './LineMap.jsx'
@@ -168,7 +169,7 @@ function Observation({ book, version, send, at, clock, map }) {
           <h3>感知引文</h3>
           {v.facets?.map((f, i) => (
             <p key={i}>
-              {perception[f.via] ?? f.via} · 「{f.text}」
+              {perception[f.via] ?? f.via}{f.spokenBy && ' · ' + speechLabels[f.spokenBy]} · 「{f.text}」
             </p>
           ))}
           {!v.facets?.length && <p>没有匹配的感知引文。</p>}

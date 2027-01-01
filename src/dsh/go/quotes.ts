@@ -1,6 +1,7 @@
 import { currentBasis } from '../../project/works.js'
 import { matchesPages, readableBlocks, scriptIndex, unitById, unitSources } from '../../project/script.js'
 import { quoteText, usageEvidence } from '../../project/historyReview.js'
+import { quoteLabel } from '../../project/history.js'
 import type { Unit } from '../../project/model.js'
 import { productionSource, productionStep, proposeProduction } from './proposals.js'
 import type { Target } from './journal.js'
@@ -138,7 +139,7 @@ export function quotesView(s: Screen, p: Extract<Page, { kind: 'quotes' }>) {
             v.facet.text,
             s.goto(locate(i)),
             'document',
-            v.facet.verbatim ? '逐字' : undefined
+            quoteLabel(v.facet, !!unit.pov)
           ),
         '本场还没有选取片段。'
       )

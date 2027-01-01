@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { historyGaps, senses, storyText } from '../../project/history.js'
+import { historyGaps, quoteLabel, senses, speechLabels, storyText } from '../../project/history.js'
 import { beat as beatSchema, type Beat, type History, type HistoryStep } from '../../project/model.js'
 import { perspectiveNames } from '../../project/preferences.js'
 import { scriptIndex } from '../../project/script.js'
@@ -62,7 +62,7 @@ export type StageCommand = { op: 'stage' } & (
   | (At & { step: 'delete' | 'up' | 'down' | 'pin' })
   | (At & { step: 'link'; ref: string; remove?: boolean })
   | (At & { step: 'remove'; pos: number })
-  | (Point & { step: 'verbatim' })
+  | (Point & { step: 'verbatim'; markSpeaker?: true })
   | { step: 'save'; draft: boolean }
 )
 const main: StagePage = { kind: 'stage', step: 'main' }
@@ -307,7 +307,7 @@ export function stageView(s: Screen, p: Extract<Page, { kind: 'stage' }>) {
           [
             pt.viewer ? who(pt.viewer) : perspectiveNames[pt.scope!],
             pt.via && senses[pt.via],
-            pt.verbatim && '逐字',
+            quoteLabel(pt),
             pt.text
           ]
             .filter(Boolean)
@@ -475,7 +475,7 @@ export function stageView(s: Screen, p: Extract<Page, { kind: 'stage' }>) {
               scope: pt.scope
             }),
             'read',
-            pt.verbatim ? '逐字' : undefined
+            quoteLabel(pt)
           ),
         '未设置可供取材的片段。'
       ),
@@ -588,6 +588,11 @@ export function stageView(s: Screen, p: Extract<Page, { kind: 'stage' }>) {
       buttons(
         step.kind === 'dialogue' &&
           button('使用整句原话', s.action({ op: 'stage', step: 'verbatim', ...target })),
+        step.kind === 'dialogue' && !!step.actor && !!p.viewer && p.via === 'hearing' &&
+          button(
+            '整句原话 · 标明' + speechLabels[p.viewer === step.actor ? 'pov' : 'other'],
+            s.action({ op: 'stage', step: 'verbatim', ...target, markSpeaker: true })
+          ),
         !!old && button('移除片段', s.action({ op: 'stage', step: 'remove', ...point(p.pos) }))
       )
     )
@@ -742,6 +747,9 @@ export function stageAction(f: Flow, c: StageCommand) {
       viewer: c.viewer,
       via: c.via,
       scope: c.scope,
+      ...(old?.pace && { pace: old.pace }),
+      ...(old?.transition && { transition: old.transition }),
+      ...(c.step === 'verbatim' && c.markSpeaker && { spokenBy: x.actor === c.viewer ? 'pov' : 'other' }),
       ...(c.step === 'verbatim' && { verbatim: true as const })
     }
   }

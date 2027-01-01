@@ -6,6 +6,7 @@ import { assessDelivery } from './delivery.js'
 import { digest } from './digest.js'
 import type { Project } from './model.js'
 import { historyProblems, checkUses } from './historyReview.js'
+import { replyProblems } from './reply.js'
 
 // Also enforce version identity for raw project proposals and external editors.
 // Publication order and the text of main passages have their own revision rules.
@@ -77,7 +78,7 @@ export function verifyProductionVersions(before: Project | undefined, after: Pro
 
 export const changedBasis = '剧本、编排或实际后果已变化。核对原稿后用 work.write 确认或改写。'
 export function productionIssues(v: View) {
-  const issues: { beat?: string; work?: string; unit?: string; reason: string }[] = []
+  const issues: { beat?: string; work?: string; unit?: string; reason: string }[] = replyProblems(v)
   if (!v.project.beats?.length && !v.project.works?.length && !v.project.scriptDecisions?.length)
     return issues
   const index = scriptIndex(v)

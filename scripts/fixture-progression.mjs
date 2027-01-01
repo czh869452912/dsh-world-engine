@@ -132,11 +132,24 @@ export const visibleOnly = (input) => {
 }
 
 export const sourcePrompt = '演练同场补感知后复核来源'
+export const rolePrompt = '接着写到她去取信，留件人另有隐情。'
 export const samplePrompt = '演练连续推进到约定暗号'
 export const repairPrompt = '演练补写两份视角'
 export const backfillPrompt = '演练从旧对话补齐开篇'
 export const backfillSizes = [7, 15, 8, 16, 17, 16]
 export const backfillAt = (n) => n * 6 - 3
+function firstExchange() {
+  const scene = sceneAt(1)
+  scene.history.silent = false
+  for (const [actor, spokenBy, text] of [['zhou', 'other', '谁？'], ['lan', 'pov', '我。']]) {
+    scene.history.steps.push({
+      id: 'line-' + actor,
+      kind: 'dialogue', actor, text,
+      facets: [{ id: 'heard', viewer: 'lan', via: 'hearing', verbatim: true, spokenBy, text }]
+    })
+  }
+  return scene
+}
 export function backfillText(n, quote) {
   const paragraphs = Array.from(
     { length: backfillSizes[n - 1] },
@@ -153,6 +166,7 @@ export const checks = {
   corrected: false,
   restored: false,
   grants: 0,
+  roles: 0,
   global: 0,
   local: 0,
   errors: []
@@ -166,9 +180,60 @@ const asJson = (s) => {
     return {}
   }
 }
+function offstage(messages, names) {
+  // DSH can request a separate tool-free title for the author's chat.
+  if (!names.length && messages.some((m) => m.role === 'system' && /title for an AI coding-assistant session/.test(content(m))))
+    return '渡口取件'
+  if (!names.includes('world_edit')) {
+    const prompt = content(messages.find((m) => m.role === 'user') ?? {})
+    const data = asJson(prompt.slice(prompt.indexOf('{')))
+    if (names.join(',') !== 'structured_output') checks.errors.push('unexpected tools: ' + names.join(','))
+    if (data.menu?.[0]?.label !== '请柜台留件' || data.letter?.note !== '请拦一下取信的人。')
+      checks.errors.push('missing choice or message')
+    if (!prompt.startsWith('Agent lead sent a message:')) checks.errors.push('unexpected sender')
+    if (!messages.some((m) => m.role === 'system' && content(m).includes('刚刚收到口信的人')))
+      checks.errors.push('wrong role')
+    const forbidden = [rolePrompt, 'private-origin', '幕后交易', '不公开的动机', '私密事件原文',
+      'world_read', 'world_edit', 'world_lookup', 'cua_run_code', process.cwd()]
+    for (const m of messages)
+      for (const [i, marker] of forbidden.entries())
+        if (content(m).includes(marker)) checks.errors.push('scope ' + m.role + '#' + i)
+    checks.roles++
+    return ['structured_output', { choice: 1 }]
+  }
+  const start = messages.findLastIndex((m) => m.role === 'user' && content(m).includes(rolePrompt))
+  if (start < 0) return
+  const tools = messages.slice(start + 1).filter((m) => m.role === 'tool')
+  if (!tools.length) return ['world_read', {}]
+  const r = asJson(content(tools.at(-1)))
+  if (tools.length === 1 && r.script?.offstageChoices) {
+    const scene = sceneAt(3)
+    scene.history.present = [...scene.history.present, 'pei']
+    const [plan, write] = adapt(3)
+    write.paragraphs[1] = '收信人0把箱子推了过来。有人喊了一句：「请拦一下取信的人。」'
+    return ['world_edit', { key: 'counter', changes: [scene, advanceTo(3), plan, write] }]
+  }
+  if (r.status === 'pending') return '取信受阻，已送审。'
+  if (r.preflightReport) {
+    const notes = {
+      offstage: '收信人已请柜台留件，原消息无需再回应。',
+      effects: '柜台已留件，取信未能成功，未发生转交。',
+      relations: '取信人尚未识别办事者，关系未变。'
+    }
+    return ['world_submit', {
+      draft: r.draft, preflight: r.preflightReport.preflight,
+      ...Object.fromEntries(r.preflightReport.required.map((key) => [key, notes[key]]))
+    }]
+  }
+  if (r.status === 'validated' && r.offstage?.decisions?.selected === 1 && r.offstage.main?.[0].status === 'failed')
+    return r.preflight ? ['world_read', { draft: r.draft, preflight: true }] : ['world_submit', { draft: r.draft }]
+  checks.errors.push('wrong receipt ' + JSON.stringify([tools.length, r.status, r.offstage?.decisions]))
+  return '场外选择演练失败。'
+}
 function action(req) {
   const messages = req.messages
   const names = req.tools?.map((t) => t.function?.name) ?? []
+  if (process.argv.includes('--offstage')) return offstage(messages, names)
   if (names.includes('world_lookup')) {
     const prompt = content(messages.find((m) => m.role === 'user'))
     const data = asJson(prompt.slice(prompt.indexOf('{')))
@@ -202,15 +267,23 @@ function action(req) {
       else checks.local++
       if (!global && /膝盖|旁白专属|约定暗号|柜内|信封的破口/.test(JSON.stringify(data)))
         checks.errors.push('Leaked material')
+      if (data.at === 1 && process.argv.includes('--progression')) {
+        const sides = data.perceptions?.flatMap((f) => f.spokenBy ?? []) ?? []
+        if (sides.join(',') !== (global ? '' : 'other,pov') || (!global && /zhou|周叔/.test(prompt)))
+          checks.errors.push('Incorrect disclosure of speakers')
+      }
       return ['world_lookup', { kind: 'setting', query: '柜台' }]
     }
     // Force one malformed citation through the real host guard. The same
     // child should see a precise diagnostic and repair before delivery.
     if (data.at === 7 && !global && process.argv.includes('--progression')) {
       const results = messages.filter((m) => m.role === 'tool')
-      if (results.length === 1)
-        return ['structured_output', { paragraphs: ['误引。'], uses: [{ pick: 0, row: 2, quote: '误引。' }] }]
-      if (results.length > 2 || !content(results.at(-1)).includes('uses[0].row'))
+      if (results.length === 1) {
+        const draft = JSON.parse(visibleOnly(data))
+        draft.uses[0].row = 3
+        return ['structured_output', draft]
+      }
+      if (results.length > 2 || !/uses\[0\]\.row.*只重交/.test(content(results.at(-1))))
         checks.errors.push('Missing in-child citation correction')
       checks.corrected = true
     }
@@ -223,7 +296,10 @@ function action(req) {
       if (!n || /取件条翻|沿着折痕|粉笔写下/.test(JSON.stringify(data))) checks.errors.push('Wrong time')
       return ['structured_output', backfillText(n, data.visible[0])]
     }
-    return ['structured_output', JSON.parse(visibleOnly(data))]
+    const draft = JSON.parse(visibleOnly(data))
+    if (data.at === 7 && !global && process.argv.includes('--progression'))
+      return ['structured_output', { uses: draft.uses }]
+    return ['structured_output', draft]
   }
   if (!names.includes('world_edit')) return
   const i = messages.findLastIndex(
@@ -265,7 +341,7 @@ function action(req) {
             base: r.base,
             objective: '从取件窗口的异常写到留下暗号',
             milestones: targets,
-            changes: [sceneAt(1), sceneAt(2), sceneAt(3), advanceTo(3)],
+            changes: [firstExchange(), sceneAt(2), sceneAt(3), advanceTo(3)],
             reached: [checkpoint(1, 2), checkpoint(2, 3)]
           }
         ]

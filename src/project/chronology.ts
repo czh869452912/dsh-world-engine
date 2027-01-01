@@ -3,9 +3,8 @@ import type { Project, Unit, Beat } from './model.js'
 import { dialogueCoverage } from './history.js'
 import { passageTimes } from './chapters.js'
 
-// An author-side hint, not a semantic verdict. Match a substantial literal
-// quotation, only for an actor whose own scene predates its delivery.
-function excerpts(note: string) {
+// Author-side hints match substantial literal quotations only.
+export function messageExcerpts(note: string) {
   const quoted = Array.from(note.matchAll(/[「『“"]([^」』”"\n]{6,180})[」』”"]/gu), (m) => m[1])
   return [...new Set([note, ...quoted])].filter((v) => v.length >= 6 && v.length <= 180)
 }
@@ -145,7 +144,7 @@ export function chronology(view: View, changed: Set<string>, baseline?: Project,
     for (const m of e.messages) {
       if (!m.memory?.note) continue
       const lines = quotes.get(m.to) ?? new Map<string, number>()
-      for (const text of excerpts(m.memory.note))
+      for (const text of messageExcerpts(m.memory.note))
         lines.set(text, Math.min(lines.get(text) ?? Infinity, e.at + (m.delay ?? 0)))
       quotes.set(m.to, lines)
     }

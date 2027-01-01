@@ -273,7 +273,7 @@ export function readNodes(
   actor?: string,
   include?: string[]
 ) {
-  z.array(ref).min(1).max(8).parse(refs)
+  z.array(ref).min(1).max(8, 'refs 一次最多 8 项，请分批查询并保留原版本和筛选条件。').parse(refs)
   z.number().int().nonnegative().parse(offset)
   z.number().int().nonnegative().parse(edgeOffset)
   if (actor !== undefined) {

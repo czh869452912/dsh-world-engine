@@ -1,4 +1,5 @@
 import { authorRows } from './recovery.js'
+import { scriptEnding } from './continuity.js'
 import { manuscriptFollow } from './follow.js'
 import { pointOfView, activeViews } from '../project/preferences.js'
 import { workReview } from '../project/workReview.js'
@@ -6,6 +7,7 @@ import { scriptIndex, scriptTimeline } from '../project/script.js'
 import { coverageCounts } from '../project/coverage.js'
 import { publicationCounts } from '../project/publication.js'
 import { storyText } from '../project/history.js'
+import { tail as paragraphTail } from '../project/excerpts.js'
 import type { Library } from '../project/store.js'
 import type { TaskContext } from '../project/taskRows.js'
 import type { View } from '../knowledge/graph.js'
@@ -108,7 +110,7 @@ function recent(view: View) {
 function chapterTail(view: View) {
   const pages = view.project.passages.slice(-4).reverse()
   return pages.map((p) => {
-    const suffix = p.text.slice(-1400).replace(/^[\uDC00-\uDFFF]/, '')
+    const suffix = paragraphTail(p.text, 1400)
     return {
       id: p.id,
       chapter: p.chapter,
@@ -234,6 +236,7 @@ export function authorBrief(db: Library, head: NonNullable<ReturnType<Library['h
         unboundScenes: coverage.unbound,
         coverage,
         ...(settings.complete && { requireCompleteScene: true }),
+        ...(settings.offstage && { offstageChoices: '本会话已允许新稿在故事或自动推进中按已采纳的 rule.offer 委派回应。' }),
         ...(settings.follow && {
           manuscriptFollow: pointOfView(settings),
           missingScenes: manuscriptFollow(head, head, settings, true)?.remaining ?? 0,
@@ -342,6 +345,11 @@ export function authorBrief(db: Library, head: NonNullable<ReturnType<Library['h
   if (active.has('script')) {
     const index = scriptIndex(head)
     const timeline = scriptTimeline(index)
+    const ending = scriptEnding(index, timeline)
+    if (ending && length(ending) <= Math.min(available, 1800)) {
+      result.scriptEnding = ending
+      available -= length(ending) + 20
+    }
     const recent = timeline
       .filter((r) => r.at <= through)
       .slice(-6)
@@ -406,10 +414,7 @@ export function authorBrief(db: Library, head: NonNullable<ReturnType<Library['h
                 {
                   work: primary,
                   unit: u.id,
-                  text: u.result.blocks
-                    .at(-1)!
-                    .text.slice(-1000)
-                    .replace(/^[\uDC00-\uDFFF]/, '')
+                    text: paragraphTail(u.result.blocks.at(-1)!.text, 1000)
                 }
               ]
             : []

@@ -1,7 +1,8 @@
 import type { compare } from '../project/changes.js'
 import type { View } from '../knowledge/graph.js'
 import { inspectWork } from '../engine/index.js'
-import { countScenes, lastChapter, passageTimes } from '../project/chapters.js'
+import { countChapters, countScenes, lastChapter, passageTimes } from '../project/chapters.js'
+import { tail } from '../project/excerpts.js'
 
 type Pages = ReturnType<typeof compare>['passages']
 const excerpt = (s: string, n: number) => s.slice(0, n).replace(/[\uD800-\uDBFF]$/, '')
@@ -74,6 +75,7 @@ export function writingSummary(before: View, after: View, changes: Pages) {
     ...(added &&
       after.through > before.through && {
         scenes: countScenes(after, before.through),
+        newChapters: countChapters(after, before.through),
         currentChapter: lastChapter(after.project.passages)
       }),
     revised: changes.filter((c) => c.before && c.after && c.before.text !== c.after.text).length,
@@ -83,7 +85,7 @@ export function writingSummary(before: View, after: View, changes: Pages) {
     chapters: chapters.slice(0, 4),
     ...(last &&
       last.id === after.project.passages.at(-1)?.id && {
-        ending: { id: last.id, text: last.text.slice(-220).replace(/^[\uDC00-\uDFFF]/, '') }
+          ending: { id: last.id, text: tail(last.text, 220) }
       }),
     ...(clues.length && { promises: clues.slice(0, 6), morePromises: Math.max(0, clues.length - 6) })
   }

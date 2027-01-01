@@ -32,6 +32,7 @@ const followView = z
   .strict()
 export const authorSettings = z
   .object({
+    offstage: z.boolean().optional(),
     complete: z.boolean().optional(),
     follow: z.boolean(),
     perspective: z.enum(perspectives),

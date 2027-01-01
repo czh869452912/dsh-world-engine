@@ -1,7 +1,15 @@
 import { z } from 'zod'
 import { schema, id, type Project } from '../project/model.js'
 import { operation, condition, type Domain } from '../services/registry.js'
-import { continuationTitle, countScenes, lastChapter } from '../project/chapters.js'
+import {
+  continuationTitle,
+  countChapters,
+  countScenes,
+  lastChapter,
+  passageTimes
+} from '../project/chapters.js'
+import { publishedPages } from '../project/publication.js'
+import type { View } from '../knowledge/graph.js'
 
 import { put, byId, removeById } from './shared.js'
 const fields = schema.shape
@@ -11,38 +19,58 @@ const passageCheck = z
     kind: z.literal('passage'),
     id: id.optional(),
     unit: id.optional(),
+    work: z.literal('main').optional(),
+    after: fields.horizon.optional(),
     contains: z.string().min(1).optional(),
     excludes: z.string().min(1).optional()
   })
   .strict()
-  .refine((c) => !!c.id !== !!c.unit, '请选择一个段落 id 或一个主手稿单元 unit')
+  .refine(
+    (c) => [c.id, c.unit, c.work].filter(Boolean).length === 1,
+    '请选择段落 id、主手稿单元 unit 或 work:"main" 之一'
+  )
+  .refine((c) => c.after === undefined || c.work === 'main', 'after 仅用于 work:"main"')
   .refine((c) => c.contains !== undefined || c.excludes !== undefined, '请给出 contains 或 excludes')
 
-function checkPassage(p: Project, { id, unit, contains, excludes }: z.infer<typeof passageCheck>) {
+function checkPassage(
+  view: View,
+  { id, unit, work, after, contains, excludes }: z.infer<typeof passageCheck>
+) {
+  const p = view.project
   // Resolve the current page references, including later appends and rewrites.
   // A missing unit must never make a negative condition vacuously true.
-  const scope = id ? '段落 ' + id : '主手稿单元 ' + unit
-  const ids = id
-    ? [id]
-    : p.works?.find((w) => w.id === 'main')?.units.find((u) => u.id === unit)?.result?.pages
+  const scope = work ? '主手稿读者版' : id ? '段落 ' + id : '主手稿单元 ' + unit
   const missing = { ok: false, state: 'missing-target', reason: scope + ' 缺少正文，请先核对目标和交付内容' }
-  if (!ids?.length) return missing
-  const targets = new Set(ids)
-  const pages: Project['passages'] = []
-  for (const page of p.passages) {
-    if (!targets.has(page.id)) continue
-    if (!page.text.trim()) return missing
-    pages.push(page)
-    if (pages.length === targets.size) break
+  let pages: Project['passages']
+  if (work) {
+    pages = publishedPages(p)
+    if (after !== undefined) {
+      const times = passageTimes(view)
+      pages = pages.filter((page) => (times.get(page.id) ?? -1) > after)
+    }
+  } else {
+    const ids = id
+      ? [id]
+      : p.works?.find((w) => w.id === 'main')?.units.find((u) => u.id === unit)?.result?.pages
+    if (!ids?.length) return missing
+    const targets = new Set(ids)
+    pages = p.passages.filter((page) => targets.has(page.id))
+    if (pages.length !== targets.size) return missing
   }
-  if (pages.length !== targets.size) return missing
-  const conflict = excludes && pages.find((page) => page.text.includes(excludes))
+  if (!pages.length || pages.some((page) => !page.text.trim())) return missing
+  const conflict =
+    excludes &&
+    pages.find((page) => page.text.includes(excludes) || (work && page.chapter?.includes(excludes)))
   if (conflict)
     return {
       ok: false,
       state: 'excluded-text',
       evidence: 'passage:' + conflict.id,
-      reason: '段落 ' + conflict.id + ' 出现了要求排除的字句'
+      reason:
+        '段落 ' +
+        conflict.id +
+        (work && conflict.chapter?.includes(excludes) ? ' 的章名' : '') +
+        ' 出现了要求排除的字句'
     }
   if (contains && !pages.some((page) => page.text.includes(contains)))
     return { ok: false, state: 'missing-text', reason: scope + ' 未找到要求保留的字句' }
@@ -72,7 +100,7 @@ export const narrative: Domain = {
       text:
         '末章 ' +
         (chapter?.characters ?? 0) +
-        ' 字。续写默认省略 chapter 接写，按情节分章。未指定时可参考每章 2500–4000 字。'
+        ' 字。默认接写。要求分章时在各章首场指定不同的 chapter，按 writing.newChapters 核对。未指定篇幅时可参考每章 2500–4000 字。'
     }
     const next = view.review.promises
       .map((r, i) => ({ r, i, q: view.project.promises[i] }))
@@ -305,6 +333,33 @@ export const narrative: Domain = {
     )
   },
   checks: {
+    chapters: condition(
+      z
+        .object({
+          kind: z.literal('chapters'),
+          after: fields.horizon.optional(),
+          count: z.number().int().min(1)
+        })
+        .strict(),
+      'chapters(count,after?) 主手稿读者版的确切章数。省略 after 验全书，给起稿时正史 horizon 则只数此后开篇的章。相邻同名段算一章，不计阶段稿。',
+      (view, c) => {
+        const actual = countChapters(view, c.after)
+        const ok = actual === c.count
+        return {
+          ok,
+          actual,
+          ...(!ok && {
+            reason:
+              (c.after === undefined ? '主手稿共' : 'T' + c.after + ' 后新开') +
+              actual +
+              ' 章，要求 ' +
+              c.count +
+              ' 章。核对分章与成稿。相邻同名段会连读，阶段稿不计。' +
+              '只改整场章名可用 {op:"work.write",unit,chapter}，无需重写正文。'
+          })
+        }
+      }
+    ),
     scenes: condition(
       z
         .object({
@@ -342,8 +397,8 @@ export const narrative: Domain = {
     ),
     passage: condition(
       passageCheck,
-      'passage(id 或 unit, contains?, excludes?) 指定段落 id 或主手稿单元 unit。contains 要求至少一段包含原文，excludes 要求每段都不含原文。至少一项，逐段逐字匹配。目标缺失不通过。',
-      (view, c) => checkPassage(view.project, c)
+      'passage(id 或 unit 或 work:"main", contains?, excludes?, after?) 指定段落、主稿单元或主稿读者版。后者可加 after 只查此时刻之后的正文。contains 至少一段包含原文，excludes 各段均不含原文，读者版同时排除章名中的原词。逐段逐字匹配，目标缺失不通过。',
+      checkPassage
     )
   }
 }

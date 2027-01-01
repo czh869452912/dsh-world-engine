@@ -14,6 +14,85 @@ const step = (a, draft, step = 'drawer') => a.read({ draft, script: true, beat: 
 const getShort = async (a) => (await a.read({ capabilities: ['beat.put'] }))[0].inputs[0].short.example
 const people = ['林岚', '周远'].map((name) => ({ op: 'entity.put', kind: 'character', name }))
 
+test('misplaced dialogue material and history type are diagnosed together before a save', async (t) => {
+  const a = authorTools(t, blank('渡口'))
+  const { beat, advance } = await example(a)
+  beat.history.type = 'scene'
+  beat.history.facets = []
+  await assert.rejects(a.edit([...cast, beat, advance]), /history 不接受 type.*kind:"scene".*history\.steps/)
+  assert.deepEqual((await a.read()).drafts, [])
+})
+
+test('verbatim punctuation in the author tool keeps the exact script line, grant and manuscript intact', async (t) => {
+  const a = authorTools(t, blank('渡口'))
+  const { beat, advance } = await example(a)
+  const ask = beat.history.steps[1]
+  const raw = ask.text
+  const quoted = '「' + raw + '」'
+  ask.facets = [{ id: 'asker', text: quoted, verbatim: true, viewer: 'lan', via: 'hearing', pace: 'linger' }]
+  const plan = { op: 'work.plan', unit: 'u', pov: 'lan', beats: [beat.id], picks: ['asker'] }
+  const write = { op: 'work.write', unit: 'u', paragraphs: [quoted], uses: [quoted] }
+  const input = [...cast, beat, advance, plan, write]
+  const frozen = structuredClone(input)
+  const result = await a.edit(input)
+  assert.deepEqual(input, frozen)
+  assert.equal(result.status, 'validated')
+  const saved = await step(a, result.draft, ask.id)
+  assert.deepEqual(saved.step.facets, [{ ...ask.facets[0], text: raw }])
+  assert.equal(saved.uses.rows[0].active, true)
+  assert.equal(saved.uses.rows[0].quote, quoted)
+  ask.text = quoted
+  ask.facets[0].text = raw
+  const other = await a.edit(input)
+  assert.equal((await step(a, other.draft, ask.id)).step.facets[0].text, quoted)
+  assert.equal(
+    (await a.edit([...input.slice(0, -1), { ...write, paragraphs: [raw], uses: [raw] }])).status,
+    'blocked'
+  )
+  assert.equal(a.db.head(a.book).through, 0)
+})
+
+test('a different word, missing punctuation or mismatched pair never grants a verbatim line', async (t) => {
+  const a = authorTools(t, blank('渡口'))
+  const beat = await getShort(a)
+  const speech = beat.steps[1]
+  const facet = { viewer: '林岚', via: 'hearing', verbatim: true }
+  const changes = [...people, beat, { op: 'advance', to: 2 }]
+  for (const text of ['“' + speech.say + '」', '你不该打开它', '“你该打开它。”', '““' + speech.say + '””']) {
+    speech.facets = [{ ...facet, text }]
+    await assert.rejects(a.edit(changes), (error) => {
+      assert.match(error.message, /逐字片段/)
+      const info = JSON.parse(error.message.split('\n').at(-1))
+      assert.equal(info.path, 'changes.2.steps.1.facets.0.text')
+      assert.equal(info.saved, false)
+      return true
+    })
+  }
+  assert.deepEqual((await a.read()).drafts, [])
+  speech.facets = [{ ...facet, text: '“' + speech.say + '”' }]
+  const saved = await a.edit(changes)
+  const read = { draft: saved.draft, script: true, beat: beat.title, step: 's1' }
+  const { step: line } = await a.read(read)
+  assert.equal(line.facets[0].text, speech.say)
+  const next = { ...line, text: '你打开了吗？', facets: [{ ...line.facets[0], text: '“你打开了吗？”' }] }
+  for (const fields of [{ step: line.id, replace: next }, { step: next }]) {
+    const { draft } = await a.edit(changes)
+    const { version } = await a.read({ ...read, draft })
+    const patch = { op: 'beat.step', id: beat.title, version, ...fields }
+    const wrong = structuredClone(patch)
+    const replacement = wrong.replace ?? wrong.step
+    replacement.facets[0].text = '你打开了吗！'
+    await assert.rejects(a.edit([wrong], { draft }), (e) => {
+      const info = JSON.parse(e.message.split('\n').at(-1))
+      assert.deepEqual(info.read, { capabilities: ['beat.step'] })
+      assert.equal(info.path, 'changes.0.' + ('replace' in wrong ? 'replace' : 'step') + '.facets.0.text')
+      return true
+    })
+    const fixed = await a.edit([patch], { draft })
+    assert.equal((await a.read({ ...read, draft: fixed.draft })).step.facets[0].text, next.text)
+  }
+})
+
 const issue = (path, candidates) => (error) => {
   const info = JSON.parse(error.message.split('\n').at(-1))
   assert.equal(info.code, 'invalid_input')
@@ -160,6 +239,35 @@ test('short scenes keep explicit checks, preserve user ids and report the origin
   const detail = await a.read({ draft: withheld.draft, script: true, beat: beat.title, step: 'read' })
   assert.equal(detail.step.facets[0].id, 'f0')
   assert.doesNotMatch(JSON.stringify(await a.read({ draft: withheld.draft, actor: '周远' })), /纸上没有字/)
+})
+
+test('a revision points to the nested scene header, step shape and current guarded version', async (t) => {
+  const a = authorTools(t, blank('渡口'))
+  const { beat, advance } = await example(a)
+  const { draft } = await a.edit([...cast, beat, advance])
+  const first = await step(a, draft, 'ask')
+  const header = { op: 'beat.patch', id: 'window', version: first.version }
+  const line = { ...header, op: 'beat.step', step: 'ask', replace: { ...first.step, at: 2 } }
+  for (const changes of [{ start: '门帘没掀。' }, { 'history.end': '门帘垂下。' }]) {
+    await assert.rejects(a.edit([{ ...header, changes }, line], { draft }), (e) => {
+      assert.match(e.message, /changes:\{history:\{start/)
+      assert.match(e.message, /步骤不接收 at/)
+      return true
+    })
+  }
+  const updated = await a.edit([{ ...header, changes: { history: { end: '门帘垂下。' } } }], { draft })
+  const reuse = { ...header, op: 'beat.step', step: 'ask', changes: { text: '还有船吗？' } }
+  let read
+  await assert.rejects(a.edit([reuse], { draft: updated.draft }), (e) => {
+    assert.match(e.message, /分次保存/)
+    read = JSON.parse(e.message.split('\n').at(-1)).read
+    return true
+  })
+  assert.deepEqual(read, { draft: updated.draft, script: true, beat: 'window' })
+  const { version } = await a.read(read)
+  const repaired = await a.edit([{ ...reuse, version }], { draft: updated.draft })
+  assert.equal((await step(a, repaired.draft, 'ask')).step.text, '还有船吗？')
+  assert.equal(a.db.head(a.book).through, 0)
 })
 
 test('header and dialogue patches share the guarded version and leave every other field intact', async (t) => {

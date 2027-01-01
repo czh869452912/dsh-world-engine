@@ -40,7 +40,7 @@ const source = z.object({
   revision: z.number().int().positive(),
   round: z.number().int().positive()
 })
-type Origin = { turn: number; manual: boolean; round?: z.infer<typeof source> }
+type Origin = { turn: number; manual: boolean; round?: z.infer<typeof source>; starts?: Map<string, number> }
 export type GoalPolicy = { hold?: string; blocked?: string }
 
 // DSH supplies the turn origin out-of-band. Never infer it from prompt text,
@@ -101,5 +101,27 @@ export function goalRounds(ctx: Context, db: Library) {
     if (state?.blocked) throw Error(state.blocked)
     return state?.live
   }
-  return { claim, clear: (agent: Agent) => origins.delete(agent), inspect, requireWrite }
+  // A draft may span many user turns. Count world time from the first
+  // successful edit in this turn, including when the prose is saved later.
+  // This is a receipt only. The author can request any number of scenes.
+  function progress(
+    agent: Agent | undefined,
+    book: string,
+    report: { task: string; base: number; changes: { to: number } },
+    from?: number
+  ) {
+    const origin = agent && origins.get(agent)
+    if (!agent || !origin?.manual || db.writingMode(agent.session.id) !== 'story') return
+    const starts = (origin.starts ??= new Map())
+    const key = JSON.stringify([book, report.task, report.base])
+    const start = starts.get(key) ?? from
+    // Idempotent repeats and independent writer deliveries never open a
+    // time interval in a later turn by themselves.
+    if (start === undefined) return
+    starts.set(key, start)
+    const to = report.changes.to
+    if (to <= start) return
+    return { from: start, to, advanced: to - start }
+  }
+  return { claim, clear: (agent: Agent) => origins.delete(agent), inspect, requireWrite, progress }
 }

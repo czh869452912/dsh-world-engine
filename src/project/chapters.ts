@@ -10,6 +10,20 @@ const size = (p: Pages[number]) => Array.from(p.text.trim()).length
 
 export const continuationTitle = (pages: Pages) => (pages.length ? titleOf(pages.at(-1)!) : '第一章')
 
+// Match reader order, including unbound legacy pages. Filter stage drafts
+// before finding boundaries, but keep the old chapter on the left of a cut.
+export function countChapters(view: View, after?: number) {
+  const clock = after === undefined ? undefined : passageTimes(view)
+  let previous: string | undefined
+  let count = 0
+  for (const page of publishedPages(view.project)) {
+    const title = titleOf(page)
+    if (title !== previous && (after === undefined || (clock!.get(page.id) ?? -1) > after)) count++
+    previous = title
+  }
+  return count
+}
+
 // A scene can contain many paragraphs. Only events that actually occurred
 // and carry prose contribute to a writing target.
 export function countScenes(view: View, after: number, workId = 'main') {

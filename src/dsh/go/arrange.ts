@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { arrangement, sceneSpec, type Unit } from '../../project/model.js'
-import { stepsOf, stepSource, pickKey, senses, historyState } from '../../project/history.js'
+import { stepsOf, stepSource, pickKey, quoteLabel, senses, historyState } from '../../project/history.js'
 import { usageEvidence } from '../../project/historyReview.js'
 import { perspectiveNames } from '../../project/preferences.js'
 import { scriptIndex, scriptTimeline, type ScriptIndex } from '../../project/script.js'
@@ -144,7 +144,7 @@ function rows(index: ScriptIndex, plan: Plan) {
                 at: event.at,
                 sense: pt.via ? senses[pt.via] : perspectiveNames[pt.scope!],
                 selected,
-                verbatim: pt.verbatim
+                quote: quoteLabel(pt, !!plan.pov)
               }
             ]
           })
@@ -376,7 +376,7 @@ export function arrangeView(s: Screen, p: Extract<Page, { kind: 'arrange' }>) {
       if (step === 'picks')
         for (const r of picks)
           options.push({
-            title: 'T' + r.at + ' · ' + r.sense + ' · ' + r.title + (r.verbatim ? ' · 逐字' : ''),
+            title: 'T' + r.at + ' · ' + r.sense + ' · ' + r.title + (r.quote ? ' · ' + r.quote : ''),
             text: r.text,
             selected: r.selected,
             toggle: { op: 'arrange', step, pick: r.pick, offset: p.offset }

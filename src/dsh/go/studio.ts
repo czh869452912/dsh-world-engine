@@ -59,6 +59,7 @@ export const materialLabels = {
   prompts: '作者提示序号（不能用作引文依据）',
   index: '材料序号（从 0 起）',
   verbatim: '逐字引用',
+  spokenBy: '发话者（pov 本人，other 别人）',
   reports: '收到的消息',
   via: '途径',
   believes: '相信的内容',

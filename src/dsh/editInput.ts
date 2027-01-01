@@ -71,6 +71,10 @@ export function scriptChanges(raw: Change[], project: Project) {
       const steps = object(c.history) && Array.isArray(c.history.steps) ? c.history.steps : []
       const verbatim = steps.findIndex((s) => object(s) && 'verbatim' in s)
       const hints = []
+      if (object(c.history) && 'type' in c.history)
+        hints.push('history 不接受 type。整场用 history:{format:1,kind:"scene",heading,start,steps,end}。')
+      if ('facets' in c || (object(c.history) && 'facets' in c.history))
+        hints.push('facets 属于各自的 history.steps[i]，请将每个感知片段放回它的动作或对白。')
       if (object(c.history) && 'tid' in c.history) {
         const { tid, ...history } = c.history
         if (typeof tid === 'string' && tid === c.id) c = { ...c, history }
@@ -89,7 +93,7 @@ export function scriptChanges(raw: Change[], project: Project) {
       if ('advance' in c) hints.push('把 advance 移到 changes 的下一项，形如 {op:"advance",to:1}。')
       if ('check' in c || 'checks' in c) hints.push('验收条件放在首次调用顶层 checks，修订省略。')
       if (!('attempt' in c || 'sources' in c))
-        hints.push('新行动用 attempt，已有行动用 sources，二选一。整场替换保留原 sources。')
+        hints.push('新行动用 attempt:{id:"行动ID",at:时刻,actor:"人物ID"}，已有行动用 sources:["event:行动ID"]，二选一。与 history 同级。整场替换保留原 sources。')
       if (hints.length) issue(at + 'beat.put · ' + hints.join(''))
     }
     if (c.op === 'beat.step') {

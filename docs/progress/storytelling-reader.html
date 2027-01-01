@@ -1,0 +1,1002 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+    />
+    <title>渡口 · 匿名试读</title>
+    <style>
+      :root {
+        --paper: #f6f3eb;
+        --ink: #1f3534;
+        --muted: #5d6a65;
+        --green: #155649;
+        --wash: #e2ede3;
+        --red: #a63f29;
+        --line: #d3d5c8;
+        --page: #fffefa;
+        --book: 'Songti SC', 'Noto Serif CJK SC', 'Source Han Serif SC', 'SimSun', serif;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        color: var(--ink);
+        background: var(--paper);
+        font:
+          15px/1.65 system-ui,
+          'Microsoft YaHei',
+          sans-serif;
+      }
+      button,
+      textarea,
+      select,
+      input {
+        font: inherit;
+        color: inherit;
+      }
+      button {
+        border: 1px solid var(--line);
+        border-radius: 7px;
+        padding: 7px 15px;
+        background: var(--page);
+        cursor: pointer;
+      }
+      button:hover:not(:disabled) {
+        border-color: var(--green);
+        background: var(--wash);
+        color: var(--green);
+      }
+      button:disabled {
+        opacity: 0.45;
+        cursor: default;
+      }
+      button:focus-visible,
+      textarea:focus-visible,
+      #ratings :focus-visible,
+      input:focus-visible + span {
+        outline: 3px solid #bd722f;
+        outline-offset: 3px;
+      }
+      main,
+      header,
+      footer {
+        width: min(1080px, 91vw);
+        margin: auto;
+      }
+      header,
+      footer,
+      .row,
+      nav,
+      .marks,
+      .actions,
+      .panelHead {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      header {
+        padding: 19px 0 16px;
+        border-bottom: 1px solid var(--line);
+      }
+      .brand {
+        font: 700 23px/1.4 var(--book);
+        letter-spacing: 0.07em;
+        display: flex;
+        align-items: center;
+        gap: 14px;
+      }
+      .brand small {
+        display: block;
+        font:
+          12px/1.5 system-ui,
+          sans-serif;
+        letter-spacing: 0.08em;
+        color: var(--muted);
+      }
+      .brand svg {
+        width: 65px;
+        height: 38px;
+      }
+      .quiet {
+        font-size: 14px;
+        padding: 5px 9px;
+        background: transparent;
+        border-color: transparent;
+      }
+      .actions {
+        gap: 6px;
+      }
+      .intro {
+        padding: 26px 0 19px;
+      }
+      .eyebrow,
+      small,
+      footer,
+      .muted {
+        color: var(--muted);
+        font-size: 13px;
+      }
+      h1,
+      h2,
+      p {
+        margin: 0;
+      }
+      .eyebrow {
+        letter-spacing: 0.11em;
+        color: var(--red);
+        font-weight: 650;
+      }
+      h1 {
+        font: 700 34px/1.45 var(--book);
+        letter-spacing: 0.03em;
+        overflow-wrap: anywhere;
+      }
+      nav {
+        gap: 7px;
+      }
+      nav button {
+        padding: 4px 0;
+        min-width: 35px;
+        font-size: 14px;
+        position: relative;
+        font-variant-numeric: tabular-nums;
+        background: none;
+        border-color: transparent;
+      }
+      nav button[data-done]::after {
+        content: '';
+        height: 3px;
+        border-radius: 3px;
+        width: 12px;
+        background: var(--red);
+        display: block;
+        position: absolute;
+        left: calc(50% - 6px);
+        bottom: 1px;
+      }
+      nav [aria-current='step'],
+      .primary {
+        background: var(--green);
+        color: #fff;
+        border-color: var(--green);
+      }
+      nav [aria-current='step'][data-done]::after {
+        background: #e3d398;
+      }
+      .lead {
+        display: grid;
+        grid-template-columns: 53px 1fr;
+        gap: 10px;
+        margin-bottom: 22px;
+        padding: 4px 0 4px 15px;
+        border-left: 2px solid #bc7559;
+      }
+      .lead strong {
+        font-size: 13px;
+        color: var(--red);
+        letter-spacing: 0.1em;
+        padding-top: 4px;
+      }
+      .lead p,
+      .paragraph {
+        font: 18px/1.88 var(--book);
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        text-align: left;
+      }
+      .pair {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 18px;
+      }
+      .page {
+        min-width: 0;
+        padding: 17px 25px 25px;
+        background: var(--page);
+        border: 1px solid #dedfd3;
+        border-radius: 9px;
+        box-shadow: 0 4px 11px #756f5a08;
+      }
+      .panelHead {
+        margin: 0 0 12px;
+        padding-bottom: 10px;
+        border-bottom: 1px solid #ebe9e0;
+      }
+      .panelHead h2 {
+        font: 700 20px var(--book);
+        color: var(--green);
+      }
+      .panelHead small {
+        letter-spacing: 0.06em;
+      }
+      .paragraph {
+        display: block;
+        padding: 3px 8px;
+        width: 100%;
+        margin: 0;
+        background: none;
+        position: relative;
+        border: 0;
+        border-radius: 3px;
+      }
+      .paragraph[aria-pressed='true'] {
+        background: #f9ebd0;
+        box-shadow: inset 2px 0 var(--red);
+      }
+      .paragraph::before {
+        content: attr(data-num);
+        position: absolute;
+        top: 0.85em;
+        left: -13px;
+        color: #7a857e;
+        font:
+          11px system-ui,
+          sans-serif;
+      }
+      .hint {
+        padding: 11px 0;
+        text-align: center;
+        color: var(--muted);
+        font-size: 13px;
+      }
+      #review {
+        border-top: 1px solid var(--line);
+        padding-top: 15px;
+      }
+      #question {
+        font: 700 17px/1.6 var(--book);
+        margin-bottom: 9px;
+        overflow-wrap: anywhere;
+      }
+      .marks {
+        justify-content: flex-start;
+        gap: 9px;
+      }
+      .marks label {
+        cursor: pointer;
+        position: relative;
+        flex: 1;
+        text-align: center;
+        min-width: max-content;
+      }
+      .marks input {
+        position: absolute;
+        opacity: 0;
+        left: 50%;
+        top: 45%;
+        width: 1px;
+        height: 1px;
+        margin: 0;
+      }
+      .marks span {
+        border: 1px solid var(--line);
+        display: block;
+        padding: 8px 12px;
+        border-radius: 7px;
+        background: var(--page);
+      }
+      .marks input:checked + span {
+        color: var(--green);
+        background: var(--wash);
+        border-color: var(--green);
+        box-shadow: inset 0 0 0 1px var(--green);
+        font-weight: bold;
+      }
+      #ratings {
+        margin-top: 12px;
+      }
+      #ratings summary {
+        color: var(--green);
+        cursor: pointer;
+        width: fit-content;
+      }
+      #fields {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px 22px;
+      }
+      #fields fieldset {
+        margin: 8px 0;
+        padding: 8px 12px 12px;
+        border: 1px solid var(--line);
+        border-radius: 7px;
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px;
+        min-width: 0;
+      }
+      #fields legend {
+        color: var(--green);
+        padding: 0 5px;
+        font-weight: bold;
+      }
+      #fields input, #fields select {
+        display: block;
+        background: var(--page);
+        border: 1px solid var(--line);
+        border-radius: 5px;
+        margin-top: 4px;
+        padding: 6px;
+        width: 100%;
+        min-height: 40px;
+      }
+      @media (max-width: 760px) {
+        #fields {
+          grid-template-columns: 1fr;
+          gap: 0;
+        }
+      }
+      textarea {
+        width: 100%;
+        padding: 11px 14px;
+        resize: vertical;
+        min-height: 52px;
+        border: 1px solid var(--line);
+        background: #fffefa;
+        border-radius: 7px;
+        display: block;
+        margin: 13px 0;
+      }
+      textarea::placeholder {
+        color: #67726e;
+      }
+      footer {
+        border-top: 1px solid var(--line);
+        margin-top: 25px;
+        padding: 15px 0 24px;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      #error {
+        color: var(--red);
+        padding-top: 15px;
+      }
+      #results {
+        padding: 32px 0;
+      }
+      #results h2 {
+        font: 700 25px var(--book);
+        margin-bottom: 10px;
+      }
+      #list article {
+        background: var(--page);
+        padding: 18px 22px;
+        border-radius: 9px;
+        margin: 14px 0;
+        border: 1px solid var(--line);
+        overflow-wrap: anywhere;
+      }
+      #list h3 {
+        margin: 0 0 5px;
+        font-size: 17px;
+      }
+      #list p {
+        white-space: pre-wrap;
+      }
+      #list strong {
+        color: var(--red);
+      }
+      @media (max-width: 740px) {
+        header,
+        footer,
+        main {
+          width: 90vw;
+        }
+        header {
+          padding: 13px 0 9px;
+          gap: 5px;
+        }
+        .brand {
+          font-size: 19px;
+          gap: 8px;
+        }
+        .brand svg {
+          width: 43px;
+          height: 32px;
+        }
+        .actions {
+          gap: 4px;
+        }
+        button {
+          font-size: 14px;
+          padding: 7px 11px;
+        }
+        .quiet {
+          padding: 4px 1px;
+          margin-right: 10px;
+          font-size: 13px;
+        }
+        h1 {
+          font-size: 28px;
+        }
+        .intro {
+          padding: 17px 0 12px;
+          gap: 6px;
+        }
+        nav {
+          gap: 4px;
+        }
+        nav button {
+          min-width: 32px;
+        }
+        .lead {
+          gap: 2px;
+          grid-template-columns: 1fr;
+          margin-bottom: 13px;
+          padding-left: 11px;
+        }
+        .lead strong {
+          padding: 0;
+        }
+        .lead p,
+        .paragraph {
+          font-size: 17px;
+          line-height: 1.85;
+        }
+        .pair {
+          grid-template-columns: 1fr;
+          gap: 13px;
+        }
+        .page {
+          padding: 14px 15px 18px 20px;
+        }
+        .panelHead {
+          margin-bottom: 8px;
+        }
+        .marks {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+        }
+        #step .row:last-child {
+          gap: 10px;
+        }
+        .hint {
+          text-align: left;
+        }
+        footer {
+          gap: 5px;
+        }
+        #results {
+          padding: 23px 0;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <svg viewBox="0 0 80 46" aria-hidden="true">
+          <circle cx="57" cy="11" r="8" fill="#c15b36" />
+          <path d="M4 25h71l-12 9H17zM19 23v-9h34v9h-5v-6H23v6zM15 14l7-5h25l12 5Z" fill="#155649" />
+          <path
+            d="M30 16v9m9-9v9M2 37q9-4 19 0t19 0 19 0 19 0M12 43q7-4 17 0t19 0 19 0"
+            stroke="#155649"
+            fill="none"
+            stroke-width="2"
+          />
+        </svg>
+        <div>渡口 · 匿名试读<small>DSH 世界创作</small></div>
+      </div>
+      <div class="actions">
+        <button class="quiet" id="example">下载样例</button>
+        <button id="import">换一份试读稿</button>
+        <input type="file" id="file" accept=".json,application/json" hidden />
+      </div>
+    </header>
+    <main>
+      <p role="alert" id="error" hidden></p>
+      <section id="step">
+        <div class="row intro">
+          <div>
+            <p id="index" class="eyebrow"></p>
+            <h1 id="title" tabindex="-1"></h1>
+          </div>
+          <nav id="nav" aria-label="切换试读篇目"></nav>
+        </div>
+        <div class="lead">
+          <strong>前文</strong>
+          <p id="lead"></p>
+        </div>
+        <div class="pair" id="pair"></div>
+        <p class="hint">点选段落，标出打动你或让你读不下去的地方。再次点选可取消。</p>
+        <div id="review">
+          <p id="question"></p>
+          <div class="marks" role="radiogroup" aria-label="阅读偏好">
+            <label><input type="radio" name="pick" value="0" /><span>更想读甲</span></label>
+            <label><input type="radio" name="pick" value="1" /><span>更想读乙</span></label>
+            <label><input type="radio" name="pick" value="2" /><span>一样想读</span></label>
+            <label><input type="radio" name="pick" value="3" /><span>都不想读</span></label>
+          </div>
+          <details id="ratings">
+            <summary>分稿记录口吻、接续、信息与改稿用时（选填）</summary>
+            <p class="muted">请按实际阅读感受填写。只读未改时，用时留空。可在下方写明稿别、段号和原因。</p>
+            <div id="fields"></div>
+          </details>
+          <textarea
+            id="note"
+            rows="2"
+            maxlength="2000"
+            aria-label="读后感"
+            placeholder="留一句读后感。哪一个字像这个人，或是从哪里开始要回头看？"
+          ></textarea>
+          <div class="row">
+            <div class="muted" id="progress" role="status"></div>
+            <div class="actions">
+              <button id="previous">上一篇</button>
+              <button id="next" class="primary">下一篇 →</button>
+              <button id="reveal" class="primary" hidden>查看两版写法</button>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section id="results" hidden>
+        <div class="row">
+          <h2 id="finish" tabindex="-1">两版写法与试读笔记</h2>
+          <button class="primary" id="export">保存结果</button>
+        </div>
+        <p class="muted">
+          每篇单独打乱了甲乙顺序。偏好仅代表此次试读。导出的 JSON 含版本顺序、选择、分稿记录、段号和笔记，省略正文。
+        </p>
+        <div id="list"></div>
+        <button id="again">重新打乱试读</button>
+      </section>
+    </main>
+    <footer>
+      <span id="source">内置原创示范，供练习连读，未对模型评分。</span>
+      <span>稿件仅在本页处理，刷新会清空笔记。</span>
+    </footer>
+    <script type="application/json" id="original">
+      {
+        "id": "ferry-reading-sample-1",
+        "cases": [
+          {
+            "title": "渡口的夜班",
+            "lead": "寄存处的新人第一次值夜班。旧船票、取件条，他已经分得清了。师傅正在教他遇上留件电话怎么办。",
+            "question": "合上这一页，你记得哪些规矩？还记得是谁告诉你的吗？",
+            "versions": [
+              {
+                "label": "交班簿里的条目",
+                "text": [
+                  "值夜人接到有效留件通知，当晚停止交付。来人即使带齐了票和取件条，也请他等头班船靠岸，再到原窗口复核。",
+                  "切记，客人问起是谁留的件，只说柜上还要查验。无论是谁托的，哪怕那人还在门外，都不要给他指。"
+                ]
+              },
+              {
+                "label": "老值守人口头交代",
+                "text": [
+                  "“留件的电话，先核实。核准了，今儿晚上你就别开柜。票跟条子都对？都对你也得请他明早再跑一趟，头班船靠了岸，上咱们这儿验。”",
+                  "“他要问谁打的电话呢？”",
+                  "“就说柜上还得查。那人哪怕站在门口，你也别往那儿瞧。”"
+                ]
+              }
+            ]
+          },
+          {
+            "title": "旧称呼",
+            "lead": "“你们几点开窗？”林岚问。\n“头班船一靠就开。”\n她和周叔隔着一扇玻璃，各捏着取件条的一头。",
+            "question": "你在哪一句听出她改变了问法？对面的人给了她怎样的回应？",
+            "versions": [
+              {
+                "label": "把篇幅留给那声应答",
+                "text": [
+                  "她往回抽了抽。纸没动。",
+                  "“你们……”",
+                  "几时起，跟他也说起“你们”来了。",
+                  "“周叔。”",
+                  "“哎。”",
+                  "应得这么快，她倒得从头想一遍，刚才那句好不容易才想好的话。",
+                  "“头班船，”她说，“我得上那条船。”"
+                ]
+              },
+              {
+                "label": "贴近林岚的间接叙述",
+                "text": [
+                  "她试着收回取件条，周叔没松手。要是照着刚才那个称呼，再问一声你们能不能破个例，这事也就问到头了。",
+                  "“周叔。”",
+                  "他立刻应了一声。她原先预备的那套话忽然显得很见外。",
+                  "“明早的头班船，我得坐那班走。”"
+                ]
+              }
+            ]
+          },
+          {
+            "title": "亲生的先挑",
+            "lead": "年三十，母亲把最后两个饺子拨进弟弟碗里。\n“我就知道，”姐姐说，“亲生的到底不一样。”",
+            "question": "哪一句让这桌人像一家人？有没有哪一处需要回头重读？",
+            "versions": [
+              {
+                "label": "先写清一桌人的来往",
+                "text": [
+                  "弟弟把碗往姐姐跟前一送，叫她自己挑。姐姐把饺子两个都夹走，又把碗推还给他。",
+                  "母亲在旁边看完，说早知道要在桌上推来推去，她明年干脆不盛了。",
+                  "“行呀。”姐姐说，“给我俩发个勺，我们直接上锅边等。”"
+                ]
+              },
+              {
+                "label": "保留短句里的回嘴",
+                "text": [
+                  "弟弟连碗带筷子递过来。",
+                  "“亲生的让你先挑。”",
+                  "“那我挑这俩。”",
+                  "空碗又滑到弟弟面前。",
+                  "母亲说：“我这儿忙着盛，你俩倒拿碗当车推。明年不盛了。”",
+                  "“成。”姐姐说，“给我俩一人发个勺，咱上锅边等着。”"
+                ]
+              }
+            ]
+          },
+          {
+            "title": "抽屉里的响声",
+            "lead": "内景 · 渡口寄存处 · 夜\n玻璃小窗半开。周叔按着取件条，林岚在窗外等他松手。",
+            "question": "从哪一个动作开始，她知道今晚拿不到信了？如果要演出来，你会在哪儿停一下？",
+            "versions": [
+              {
+                "label": "合并动作与问答",
+                "text": [
+                  "周叔拉开抽屉。木头刮过柜沿。他取出一枚作废章。",
+                  "林岚伸手拦他。",
+                  "林岚　我的票还在呢。",
+                  "周叔把章翻过来，用木柄把取件条推回窗外。",
+                  "周叔　留着。明早还得拿它来。",
+                  "林岚把条子叠好，收进船票里。"
+                ]
+              },
+              {
+                "label": "拆出一次误会和反应",
+                "text": [
+                  "抽屉响了一声。周叔取出作废章。",
+                  "林岚隔着窗缝伸进一只手，掌心压住取件条。",
+                  "林岚　我的票还在呢。",
+                  "章停在她手背上方。",
+                  "周叔　留着。",
+                  "他把章倒过来。林岚松开手。木柄把纸推到窗外。",
+                  "周叔　明早还得拿它来。",
+                  "她把纸叠进船票。"
+                ]
+              }
+            ]
+          },
+          {
+            "title": "再回到岸上",
+            "lead": "林岚把取件条夹进船票，沿跳板上了船。\n上一节跟着周叔回了寄存处。下一节轮到林岚，此时船已开到对岸。",
+            "question": "切回林岚时，你能接上她的处境吗？从哪一句接上的？",
+            "versions": [
+              {
+                "label": "从下一场的事由起笔",
+                "text": [
+                  "到了对岸，林岚先去问返程的船。售票员说只剩夜里那一班。她得回去取信，哪怕今天一整天白跑。",
+                  "她想把去程票拿出来压平，才发现取件条还夹在里头。",
+                  "“夜里的，”她把票放在柜台上，“一张。”"
+                ]
+              },
+              {
+                "label": "先接住上一场的物件",
+                "text": [
+                  "船票已经叫汗沤软了，取件条倒还硬挺，硌了她一路。上了对岸的码头，林岚把两张纸剥开，摊在售票窗前。",
+                  "“回去最早一班？”",
+                  "“得等到夜里。”",
+                  "这一天算是白跑了。可那封信还在那头。",
+                  "“那就夜里吧。一张。”"
+                ]
+              }
+            ]
+          },
+          {
+            "title": "收音机厂",
+            "lead": "一九八六年夏天，父亲答应，等收音机厂招工时，一定替我把名字报上去。",
+            "question": "隔了几年，你是怎么知道那个承诺后来怎样了的？哪一段更适合这位讲述者？",
+            "versions": [
+              {
+                "label": "跳到一个留有旧痕的时刻",
+                "text": [
+                  "等我再看见父亲往那张纸上添名字，已经是一九九〇年了。头一个还是我，铅笔写的，橡皮揩过一回，剩个姓。他在底下添了我弟弟。",
+                  "四年里厂门口的招工榜一次也没贴过。我早在长途车上卖票了。",
+                  "“这回准吗？”我问。",
+                  "父亲把铅笔头吮了吮。"
+                ]
+              },
+              {
+                "label": "让叙述者直接概述这几年",
+                "text": [
+                  "收音机厂一连四年没招工。第二年我就上了长途车，坐在靠门的小凳上卖票。到一九九〇年，弟弟也该找事做了。",
+                  "父亲找出当年的纸。我那一行擦得只剩一个姓。他拿铅笔在下面添了弟弟的名字。",
+                  "“这回准吗？”我问。",
+                  "他吮了吮铅笔头。"
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    </script>
+    <script>
+      'use strict'
+      const $ = (id) => document.getElementById(id)
+      const font = ['甲', '乙']
+      const preference = ['更想读甲', '更想读乙', '一样想读', '都不想读']
+      const scales = {
+        voice: ['口吻', '自然', '出戏', '难判断'],
+        flow: ['接续', '顺畅', '有断点', '难判断'],
+        disclosure: ['信息披露', '未察觉异常', '疑似提前', '难判断']
+      }
+      const example = JSON.parse($('original').textContent)
+      let book, notes, index, revealed
+
+      function node(tag, text) {
+        const el = document.createElement(tag)
+        el.textContent = text
+        return el
+      }
+
+      function check(data) {
+        const str = (x, n) => typeof x === 'string' && x.trim().length > 0 && x.length <= n
+        const ok = (test) => {
+          if (!test) throw Error('format')
+        }
+        ok(
+          data &&
+            str(data.id, 80) &&
+            Array.isArray(data.cases) &&
+            data.cases.length > 0 &&
+            data.cases.length <= 32
+        )
+        for (const c of data.cases) {
+          ok(c && str(c.title, 100) && str(c.lead, 8000) && str(c.question, 300))
+          ok(Array.isArray(c.versions) && c.versions.length === 2)
+          for (const v of c.versions) {
+            ok(v && str(v.label, 100) && Array.isArray(v.text) && v.text.length > 0 && v.text.length <= 200)
+            ok(v.text.every((p) => str(p, 6000)))
+          }
+        }
+      }
+
+      const recorded = (rating) => Object.values(rating).some((v) => v !== null)
+      function renderRatings(row) {
+        $('fields').replaceChildren()
+        row.ratings.forEach((rating, column) => {
+          const group = node('fieldset', '')
+          group.append(node('legend', font[column] + '稿'))
+          for (const [key, [title, ...values]] of Object.entries(scales)) {
+            const label = node('label', title)
+            const select = node('select', '')
+            select.append(new Option('未评', ''), ...values.map((v) => new Option(v, v)))
+            select.value = rating[key] ?? ''
+            select.onchange = () => { rating[key] = select.value || null }
+            label.append(select)
+            group.append(label)
+          }
+          const label = node('label', '实际改稿（秒）')
+          const input = node('input', '')
+          input.type = 'number'
+          input.min = '0'
+          input.max = '9007199254740991'
+          input.step = '1'
+          input.placeholder = '未计时'
+          input.value = rating.editSeconds ?? ''
+          input.oninput = () => { rating.editSeconds = input.value === '' ? null : input.valueAsNumber }
+          label.append(input)
+          group.append(label)
+          $('fields').append(group)
+        })
+      }
+      function valid() {
+        const bad = $('fields').querySelector('input:invalid')
+        if (!bad) return true
+        $('ratings').open = true
+        return bad.reportValidity()
+      }
+
+      function start(data) {
+        check(data)
+        book = data
+        revealed = false
+        notes = book.cases.map(() => ({
+          order: crypto.getRandomValues(new Uint8Array(1))[0] & 1 ? [1, 0] : [0, 1],
+          pick: null,
+          note: '',
+          ratings: Array.from({ length: 2 }, () => ({
+            voice: null, flow: null, disclosure: null, editSeconds: null
+          })),
+          marks: [[], []]
+        }))
+        $('source').textContent =
+          data === example ? '内置原创示范，供练习连读，未对模型评分。' : '已载入本地试读稿，甲乙顺序随机。'
+        $('results').hidden = true
+        $('step').hidden = false
+        $('error').hidden = true
+        $('ratings').open = false
+        show(0)
+      }
+
+      function show(i, focus = false) {
+        if (focus && !valid()) return
+        $('error').hidden = true
+        index = i
+        const c = book.cases[i],
+          row = notes[i]
+        $('index').textContent =
+          '试读  ' + String(i + 1).padStart(2, '0') + ' / ' + String(notes.length).padStart(2, '0')
+        $('title').textContent = c.title
+        $('lead').textContent = c.lead
+        $('question').textContent = c.question
+        $('note').value = row.note
+        renderRatings(row)
+        $('previous').disabled = i === 0
+        $('pair').replaceChildren()
+        row.order.forEach((key, column) => {
+          const page = node('article', '')
+          page.className = 'page'
+          const header = node('div', '')
+          header.className = 'panelHead'
+          const heading = node('h2', font[column] + ' 稿')
+          const words = c.versions[key].text
+          header.append(heading, node('small', words.length + ' 段'))
+          page.append(header)
+          words.forEach((p, j) => {
+            const line = node('button', p)
+            const num = j + 1
+            line.className = 'paragraph'
+            line.dataset.num = num
+            line.setAttribute('aria-label', font[column] + '稿第' + num + '段，' + p)
+            const marks = row.marks[column]
+            const pressed = () => line.setAttribute('aria-pressed', String(marks.includes(num)))
+            line.onclick = () => {
+              if (marks.includes(num)) marks.splice(marks.indexOf(num), 1)
+              else marks.push(num)
+              pressed()
+              statusLine()
+            }
+            pressed()
+            page.append(line)
+          })
+          $('pair').append(page)
+        })
+        document.querySelectorAll('[name=pick]').forEach((option) => {
+          option.checked = row.pick === +option.value
+          option.onchange = () => {
+            row.pick = +option.value
+            statusLine()
+          }
+        })
+        $('note').oninput = () => {
+          row.note = $('note').value
+        }
+        statusLine()
+        if (focus) {
+          $('title').focus({ preventScroll: true })
+          window.scrollTo(0, 0)
+        }
+      }
+
+      function statusLine() {
+        const count = notes.filter((row) => row.pick !== null).length
+        const done = count === notes.length
+        const marked = notes[index].marks.flat().length
+        $('progress').textContent =
+          '已选 ' + count + ' / ' + notes.length + ' 篇' + (marked ? ' · 本篇标记 ' + marked + ' 段' : '')
+        $('reveal').hidden = !done
+        $('next').hidden = done
+        $('next').textContent = index === notes.length - 1 ? '继续未选篇目 →' : '下一篇 →'
+        $('next').disabled =
+          !done && index === notes.length - 1 && count === notes.length - 1 && notes[index].pick === null
+        $('nav').replaceChildren()
+        notes.forEach((row, i) => {
+          const b = node('button', String(i + 1).padStart(2, '0'))
+          b.setAttribute('aria-label', '第' + (i + 1) + '篇' + (row.pick === null ? '' : '，已选'))
+          if (i === index) b.setAttribute('aria-current', 'step')
+          if (row.pick !== null) b.dataset.done = 'yes'
+          b.onclick = () => show(i, true)
+          $('nav').append(b)
+        })
+      }
+
+      function report() {
+        return {
+          id: book.id,
+          sample: book === example,
+          responses: notes.map(({ order, pick, note, marks, ratings }, i) => {
+            const c = book.cases[i]
+            return {
+              title: c.title,
+              versions: order.map((key) => c.versions[key].label),
+              preference: preference[pick],
+              preferred: pick < 2 ? c.versions[order[pick]].label : null,
+              markedParagraphs: marks.map((a) => [...a].sort((a, b) => a - b)),
+              ratings,
+              note
+            }
+          })
+        }
+      }
+
+      $('previous').onclick = () => show(index - 1, true)
+      $('next').onclick = () => {
+        const target = index < notes.length - 1 ? index + 1 : notes.findIndex((row) => row.pick === null)
+        if (target >= 0) show(target, true)
+      }
+      $('reveal').onclick = () => {
+        if (!valid() || notes.some((row) => row.pick === null)) return
+        revealed = true
+        $('list').replaceChildren()
+        report().responses.forEach((r, i) => {
+          const article = node('article', '')
+          article.append(node('h3', i + 1 + '　' + r.title), node('strong', r.preference))
+          r.versions.forEach((name, j) => {
+            const marks = r.markedParagraphs[j]
+            const rating = r.ratings[j]
+            const items = Object.entries(scales)
+              .filter(([key]) => rating[key])
+              .map(([key, [title]]) => title + ' ' + rating[key])
+            if (rating.editSeconds !== null) items.push('改稿 ' + rating.editSeconds + ' 秒')
+            article.append(
+              node(
+                'p',
+                [font[j] + '　' + name, marks.length ? '标记第 ' + marks.join('、') + ' 段' : '', ...items]
+                  .filter(Boolean).join('　·　')
+              )
+            )
+          })
+          if (r.note) article.append(node('p', r.note))
+          const review = node('details', '')
+          review.append(node('summary', '回看原文'), node('p', book.cases[i].lead))
+          notes[i].order.forEach((key, j) => {
+            review.append(node('strong', font[j] + '稿'))
+            book.cases[i].versions[key].text.forEach((p, k) => review.append(node('p', k + 1 + '　' + p)))
+          })
+          article.append(review)
+          $('list').append(article)
+        })
+        $('step').hidden = true
+        $('results').hidden = false
+        $('finish').focus({ preventScroll: true })
+        window.scrollTo(0, 0)
+      }
+
+      function save(name, data) {
+        const url = URL.createObjectURL(
+          new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
+        )
+        const a = node('a', '')
+        a.href = url
+        a.download = name
+        a.click()
+        setTimeout(() => URL.revokeObjectURL(url), 1000)
+      }
+      $('export').onclick = () => {
+        if (revealed) save('story-review.json', report())
+      }
+      $('example').onclick = () => save('story-sample.json', example)
+      $('import').onclick = () => $('file').click()
+      const replace = () =>
+        !notes.some((r) => r.pick !== null || r.note || r.marks.flat().length || r.ratings.some(recorded)) ||
+        window.confirm('新一轮会清空当前笔记。确定继续吗？')
+      $('again').onclick = () => {
+        if (replace()) start(book)
+      }
+      $('file').onchange = async () => {
+        const file = $('file').files[0]
+        $('file').value = ''
+        if (!file) return
+        try {
+          if (file.size > 3000000) throw Error('size')
+          const data = JSON.parse(await file.text())
+          check(data)
+          if (replace()) start(data)
+        } catch {
+          $('error').textContent =
+            '无法读取。请参照样例整理 JSON，每篇放两版正文，文件不超过 3 MB。原有笔记已保留。'
+          $('error').hidden = false
+        }
+      }
+      start(example)
+    </script>
+  </body>
+</html>

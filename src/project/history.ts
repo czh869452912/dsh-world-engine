@@ -5,6 +5,10 @@ import { assignmentEndpoint } from './state.js'
 import { placeholder, summaryOnly } from './delivery.js'
 
 export const senses = { sight: '所见', hearing: '所闻', touch: '触感', smell: '气味', taste: '味道' }
+export const speechLabels = { pov: '本人说', other: '别人说' }
+export function quoteLabel(f: NonNullable<HistoryStep['facets']>[number], relative = true) {
+  if (f.verbatim) return relative && f.spokenBy ? '逐字 · ' + speechLabels[f.spokenBy] : '逐字'
+}
 export const stepsOf = (b: Beat) => (b.history?.kind === 'scene' ? (b.history.steps ?? []) : [])
 // Count only steps that were intentionally projected into the character's
 // selection. A missing reply is a cue to check access, not permission to hear.
@@ -132,6 +136,12 @@ export function checkHistory(p: Project, requireRef: (ref: string) => void) {
         if (f.viewer) person(f.viewer, s.id)
         if (f.verbatim && (s.kind !== 'dialogue' || f.text !== s.text))
           throw Error(label + ' · 逐字片段须使用整句台词原话')
+        if (f.spokenBy) {
+          if (!s.actor || !f.viewer || f.via !== 'hearing' || !f.verbatim)
+            throw Error(label + ' · spokenBy 仅用于有 actor 的对白，片段须给 viewer、via:"hearing" 和 verbatim:true')
+          if ((f.spokenBy === 'pov') !== (s.actor === f.viewer))
+            throw Error(label + ' · spokenBy 与发话者不符。本人说用 pov，别人说用 other，未授权区分时省略')
+        }
       }
     }
   }
@@ -286,14 +296,15 @@ export function selectedFacets(u: Unit, beats: Beat[], index: ScriptIndex, at: n
 
 export function historyLens(index: ScriptIndex, viewer: string, at: number) {
   // Filter *before* grouping/ordering. Hidden rows cannot shift public positions.
-  const rows: { at: number; via: string; text: string }[] = []
+  const rows: { at: number; via: string; text: string; spokenBy?: 'pov' | 'other' }[] = []
   for (const b of index.beats.values()) {
     if (!b.history || b.history.stage || historyGaps(b, index).length) continue
     for (const s of stepsOf(b)) {
       const when = index.events.get(sourceId(stepSource(b, s)!))!.at
       if (when > at) continue
       for (const f of s.facets ?? [])
-        if (f.viewer === viewer) rows.push({ at: when, via: f.via!, text: f.text })
+        if (f.viewer === viewer)
+          rows.push({ at: when, via: f.via!, text: f.text, ...(f.spokenBy && { spokenBy: f.spokenBy }) })
     }
   }
   return rows.sort((a, b) => a.at - b.at)

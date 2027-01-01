@@ -68,6 +68,12 @@ function check(world: Scenario) {
     values(g.target)
     if (g.trigger) {
       if (!g.trigger.via.trim()) throw Error('Invalid trigger ' + g.id)
+      const exact = g.trigger.exact
+      if (exact) {
+        tick(exact.index)
+        if (!exact.rule.trim() || !exact.source.trim() || g.at !== g.until || tick(exact.delivered) > g.at)
+          throw Error('Invalid exact trigger ' + g.id)
+      }
       values(g.trigger.believes)
     }
   }

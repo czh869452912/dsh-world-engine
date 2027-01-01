@@ -233,6 +233,8 @@ export function outcome(name, message, result) {
       v.writing?.revised ? '改写 ' + v.writing.revised + ' 段' : '',
       v.writing?.relinked ? '调整场景 ' + v.writing.relinked + ' 段' : '',
       clock?.totalEvents ? clock.totalEvents + ' 个事件' : '',
+      v.offstage?.affected ? '场外影响主戏 ' + v.offstage.affected + ' 项' : '',
+      v.offstage?.attention ? '场外选择待核对' : '',
       clock?.removed?.total ? '移除 ' + clock.removed.total + ' 项' : '',
       clock?.totalIncomplete ? clock.totalIncomplete + ' 份档案有待定项' : '',
       v.production?.totalBeats ? '剧情节点 ' + v.production.totalBeats + ' 个' : '',

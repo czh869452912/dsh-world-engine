@@ -8,6 +8,7 @@ export function AuthorSettings({ data, action, run, ask, running, close }) {
   const [views, setViews] = useState(() => viewCards(authorSettings))
   const [primary, pin] = useState(authorSettings.primary ?? views[0]?.work)
   const [complete, requireComplete] = useState(!!authorSettings.complete)
+  const [offstage, allowOffstage] = useState(!!authorSettings.offstage)
   const [selected, select] = useState(views.length === 1 ? 0 : -1)
   const [busy, lock] = useState(false)
   const [error, fail] = useState('')
@@ -21,6 +22,7 @@ export function AuthorSettings({ data, action, run, ask, running, close }) {
     follow,
     primary,
     complete,
+    offstage,
     perspective: 'external',
     views: views.map((v) => ({
       ...v,
@@ -145,6 +147,21 @@ export function AuthorSettings({ data, action, run, ask, running, close }) {
             新增剧本须交付完整现场
           </label>
           <p>新场须有场头、在场者、初态、动作与对白、收场和事件依据。自动推进始终核对完整现场。</p>
+        </div>
+        <div className="dwOption">
+          <label>
+            <input
+              type="checkbox"
+              role="switch"
+              checked={offstage}
+              onChange={(e) => allowOffstage(e.target.checked)}
+            />
+            允许场外人物独立选择回应
+          </label>
+          <p>
+            故事推进和自动推进时，仅对已采纳的回应选项额外调用模型。每步最多委派 2 次，每稿最多 6 次，可能产生费用。
+            关闭后停止新委派，已配置的目标和日程仍会推演。
+          </p>
         </div>
         <div className="dwMandatory">
           <strong>送审前复核</strong>
