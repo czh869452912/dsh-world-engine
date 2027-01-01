@@ -97,8 +97,41 @@ ${dialStyle}
  .dwTerminal .dwLegend span:nth-child(3){color:var(--gold)}
 .dwTerminal .dwLegend span:last-child{color:var(--org)}
 .dwTerminal .dwField>.bar button[aria-pressed]{color:var(--light);background:var(--card);border-color:var(--edge)}
-.dwTerminal .dwField:has(.dwSky:not([hidden])) .dwViewport{height:clamp(325px,41vh,560px)}
+.dwTerminal .dwField:has(.dwSky:not([hidden])) .dwViewport{height:clamp(370px,49vh,650px)}
+.dwTerminal .dwField>.bar.dwSkyNav{background:var(--card);border-top:1px solid var(--edge);gap:5px 12px}
+.dwTerminal .dwSkyNav.dwLocalResults>.row{display:none}
+.dwTerminal .dwSkyIndex{min-width:0;font:12px/1.5 system-ui;color:var(--mute)}
+.dwTerminal .dwSkyIndex[open]{flex:1 1 100%}
+.dwTerminal .dwSkyNav>.row .muted{margin:0}
+.dwTerminal .dwSkyNav>.row .muted:empty{display:none}
+.dwTerminal .dwField>.bar .dwSkyTools :is(button,select){padding-inline:6px}
+.dwTerminal .dwSkyTools button[aria-label="展开星图画布"]{font:17px/18px system-ui}
+.dwTerminal .dwSkyIndex summary{cursor:pointer;font-weight:600;color:var(--mark)}
+.dwTerminal .dwSkyResults{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(174px,100%),1fr));gap:4px;margin:6px 0;max-height:142px;overflow:auto}
+.dwTerminal .dwSkyResults button{text-align:left;font-size:12px;padding:5px 8px;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+.dwTerminal .dwWorldSky button.dwStar,.dwTerminal .dwWorldSky button.dwStar:hover:not(:disabled){display:flex;align-items:center;justify-content:center;gap:4px;box-sizing:border-box;min-width:0;min-height:0;margin:0;font:12px/1.2 system-ui;padding:0 4px;border-radius:5px;border:1px solid color-mix(in srgb,var(--star) 30%,transparent);color:var(--ink);background:color-mix(in srgb,var(--card) 90%,transparent);cursor:pointer;box-shadow:0 2px 8px #0b21320a}
+.dwTerminal .dwWorldSky .dwStar i{color:var(--star);font-style:normal;font-size:12px;flex:none}
+.dwTerminal .dwWorldSky .dwStar b{font-weight:570;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dwTerminal .dwWorldSky .dwStar[aria-pressed=false]:not(:hover,:focus-visible){opacity:var(--depth,1)}
+.dwTerminal .dwSkyHint{position:absolute;top:45%;text-align:center;width:100%;font:14px/1.8 system-ui;color:var(--mute);pointer-events:none}
+.dwTerminal .dwField>.bar .dwSkyTools{gap:5px;max-width:100%}
+.dwTerminal .dwField>.bar .dwSkyTools [aria-pressed=false]{color:var(--ink)}
+.dwTerminal .dwField>.bar .dwSkyTools [aria-pressed=true]{color:var(--accent);background:var(--tint)}
+.dwTerminal .dwWorldSky .dwStar small{font:650 11px/1.5 var(--mono);color:var(--star);flex:none}
+.dwTerminal .dwWorldSky .dwStar[data-dot=true] :is(b,small){display:none}
+.dwTerminal .dwWorldSky button.dwStar[data-fresh=true]{box-shadow:0 0 0 3px var(--tint),0 0 18px var(--star)}
+.dwTerminal .dwWorldSky button.dwStar[data-promise=true]{border:2px solid var(--gold)}
+.dwTerminal .dwWorldSky button.dwStar[aria-pressed=true],.dwTerminal .dwWorldSky button.dwStar:is(:hover:not(:disabled),:focus-visible){outline:2px solid var(--star);outline-offset:0;background:var(--card);z-index:1}
+.dwTerminal .dwWorldSky button.dwStar[data-hit=true]{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}
+.dwTerminal .dwScope{font-weight:650;color:var(--mark);font-size:13px}
+.dwTerminal .dwOrbitDock details button{display:block;max-width:100%;margin:6px 0;font:13px/1.6 system-ui;overflow-wrap:anywhere;white-space:normal}
+.dwTerminal .dwOrbitDock details summary{cursor:pointer;color:var(--mark)}
+@container(min-width:900px){.dwTerminal .atlas .dwMapGrid.cols{grid-template-columns:minmax(0,1fr) minmax(268px,27%)}.dwTerminal .dwMapGrid .dwInspector{max-height:clamp(490px,67vh,810px)}}
+@container(max-width:560px){.dwTerminal .dwField:has(.dwSky:not([hidden])) .dwViewport{height:clamp(360px,48vh,510px)}.dwTerminal .dwWorldSky .dwLegend{gap:9px}}
 @container(max-width:420px){.dwTerminal .dwBearing{display:none}}
+.dwTerminal .dwField[data-expanded=true]:has(.dwSky:not([hidden])){display:flex;flex-direction:column;min-height:min(1250px,calc(100dvh - 154px))}
+.dwTerminal .dwField[data-expanded=true]:has(.dwSky:not([hidden])) .dwViewport{flex:1 0 auto}
+@container(max-width:660px){.dwTerminal .dwField>.bar .dwSkyTools{flex-basis:100%;gap:3px}.dwTerminal .dwField>.bar .dwSkyTools :is(button,select){font-size:12px;padding-inline:4px}.dwTerminal .dwField[data-expanded=true] .dwMapReading p{-webkit-line-clamp:1}}
 
 .dwTerminal .dwPlayback{display:flex;gap:3px;align-items:center}
 .dwTerminal .atlas .dwPlayback :is(button,select){padding:4px 7px;line-height:19px;min-width:28px;white-space:nowrap;font:13px var(--mono)}

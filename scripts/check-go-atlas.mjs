@@ -434,6 +434,10 @@ try {
   await page.waitForSelector('[data-layer="all"][aria-pressed=true]')
   await page.locator('#next').tap()
   await page.waitForFunction(() => document.getElementById('range').textContent.includes('23–'))
+  await page.getByRole('button', { name: '全景目录' }).tap()
+  await page.locator('#choices button').filter({ hasText: '第1页' }).tap()
+  await page.waitForFunction(() => document.getElementById('range').textContent.includes('1–22'))
+  assert.equal(data.offset, 0)
   await page.locator('#searchToggle').tap()
   await page.locator('#term').fill('沈澄')
   // The software keyboard can submit without a new native touch.
@@ -490,19 +494,27 @@ try {
     { name: '直说', origin: { kind: 'fork', parents: [base.request] }, project: base.project }
   ])
   const parents = [base.request, db.head(direct).request]
-  const future = { ...base.project, horizon: 6 }
+  const future = (id) => ({
+    ...base.project,
+    horizon: 6,
+    actions: [...base.project.actions, { id, at: 6, fragment: {
+      title: id === 'visit' ? '跨线来访' : '收到一封信',
+      detail: '码头上，灯亮了。',
+      track: '港口'
+    } }]
+  })
   db.publishLines('author', book, [
     {
       name: '试探之后',
       origin: { kind: 'parallel', parents: parents.slice(0, 1), event: 'note' },
-      project: future
+      project: future('note')
     },
     {
       name: '直说之后',
       origin: { kind: 'parallel', parents: parents.slice(1), event: 'note' },
-      project: future
+      project: future('note')
     },
-    { name: '两封情书', origin: { kind: 'meeting', parents }, project: future }
+    { name: '两封情书', origin: { kind: 'meeting', parents, event: 'visit' }, project: future('visit') }
   ])
   await page.locator('[data-layer="lines"]').tap()
   await page.waitForSelector('#stage[data-view=lines]')
@@ -585,6 +597,16 @@ try {
   assert.equal(data.pinned, true)
   assert.equal(data.branch, '直说')
   assert.ok(await ruler.isHidden())
+  await page.locator('[data-layer="lines"]').tap()
+  await page.getByRole('button', { name: '剧情谱系' }).tap()
+  const stops = page.locator('#choices')
+  assert.match(await stops.innerText(), /分歧/)
+  assert.match(await stops.innerText(), /交汇/)
+  await shot('atlas-line-turns')
+  await stops.locator('button').filter({ hasText: '两封情书' }).first().tap()
+  await page.waitForSelector('[data-layer=events][aria-pressed=true]')
+  assert.equal(data.branch, '两封情书')
+  assert.equal(data.readOnly, true)
   assert.equal(db.bound('author'), book)
   db.createBound('harbour', harbour())
   session = 'harbour'

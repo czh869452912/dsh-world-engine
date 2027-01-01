@@ -92,9 +92,18 @@ test('author maps use the same scene, credit names and replayed state changes wi
   })
   assert.ok(earlier.related.some((r) => r.ref === 'event:prep' && r.via === '持有变化'))
   assert.ok(!earlier.related.some((r) => r.ref === 'event:handover'))
-  assert.throws(() =>
-    describeSelection(view, { base: 1, time: 6, viewer: '', kind: 'entity', key: 'object:letter' })
-  )
+  // A registered dossier exists before its first appearance. Its future
+  // holders and scenes must still be absent from the earlier snapshot.
+  const setup = describeSelection(view, {
+    base: 1,
+    time: 6,
+    viewer: '',
+    kind: 'entity',
+    key: 'object:letter'
+  })
+  assert.equal(setup.selection.title, '替信')
+  assert.deepEqual(setup.related, [])
+  assert.doesNotMatch(JSON.stringify(setup), /event:prep|event:handover|持有变化|开船了/)
 })
 test('a character atlas never serializes author scene names, changes, credits or unreached messages', () => {
   const view = seed()

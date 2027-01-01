@@ -1,7 +1,9 @@
 import { observe } from '../engine/index.js'
 import { neighborhood, nodeRef, type Target, type Entry } from './neighborhood.js'
 import type { View } from './graph.js'
-import { eventScenes, sceneHeadline, sceneSummary } from './eventScenes.js'
+import { eventLabel, eventScenes, sceneHeadline, sceneSummary } from './eventScenes.js'
+import { atlasIndex } from './atlasIndex.js'
+import type { Library } from '../project/store.js'
 
 export type NodeFocus = { base: number; time: number; viewer: string; kind: Target['kind']; key: string }
 export function visibleEntries(view: View, time: number, viewer: string): Entry[] {
@@ -23,7 +25,7 @@ export function visibleEntries(view: View, time: number, viewer: string): Entry[
           return {
             scene,
             at: e.at,
-            name: sceneHeadline(scene, e.fragment?.title ?? e.decision?.rule ?? e.id),
+            name: sceneHeadline(scene, eventLabel(e)),
             track: scene.moments.length
               ? scene.tracks.join(' / ')
               : (e.fragment?.track ?? e.goal ?? scene.actor ?? '世界'),
@@ -37,12 +39,34 @@ export function visibleEntries(view: View, time: number, viewer: string): Entry[
         })
 }
 
+// A read-only author excursion. Do not send a whole foreign project, or
+// even the original action's undelivered messages, to the panel.
+export function lineSky(db: Library, book: string, request: string, time: number) {
+  const view = db.ancestor(book, request)
+  if (!Number.isSafeInteger(time) || time < 0 || time > view.through) throw Error('无效的星图时刻')
+  const entries = visibleEntries(view, time, '').map(({ event, ...entry }) => ({
+    ...entry,
+    ...(event && {
+      event: {
+        id: event.id,
+        at: event.at,
+        status: event.status,
+        actor: event.actor,
+        sets: event.sets,
+        causes: event.causes,
+        informedBy: event.informedBy
+      }
+    })
+  }))
+  return { request, time, entries, catalog: atlasIndex(view, time, '') }
+}
+
 export function describeSelection(view: View & { base: number }, focus: NodeFocus) {
   const { time, viewer, kind, key, base } = focus
   if (view.base + 1 !== base) throw Error('正史已更新，请重新选择星图对象')
   if (!Number.isSafeInteger(time) || time < 0 || time > view.through) throw Error('无效的星图时刻')
   const entries = visibleEntries(view, time, viewer)
-  const graph = neighborhood(entries)
+  const graph = neighborhood(entries, atlasIndex(view, time, viewer))
   const entry = viewer ? entries[Number(key)] : entries.find((e) => e.event?.id === key)
   if (kind === 'event' ? !entry : !graph.namesByKind[kind].has(key)) throw Error('该时刻和视角下找不到对象')
   const target: Target = kind === 'event' ? { kind, entry: entry! } : { kind, name: key }
@@ -62,6 +86,7 @@ export function describeSelection(view: View & { base: number }, focus: NodeFocu
     return {
       kind: t.kind,
       title: graph.title(t),
+      ...(!viewer && { detail: graph.records.get(nodeRef(t.kind, t.name))?.summary?.slice(0, 320) }),
       location: t.kind === 'person' ? graph.here.get(t.name) : undefined,
       ...(!viewer && { ref: nodeRef(t.kind, t.name) })
     }

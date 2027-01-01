@@ -2,12 +2,48 @@ import { clip, type Desk } from './ui.js'
 import { deliveries } from '../../knowledge/trajectory.js'
 import type { View } from '../../knowledge/graph.js'
 import { assessAnchors } from '../../project/anchors.js'
+import { storyMap } from '../../knowledge/storyMap.js'
 
 const kind = { fork: '分岔', trial: '试演', parallel: '共同章节', meeting: '交汇' }
 
 type Moment = { at: number; events: number; receipts: number; anchors: number }
 export type Ruler = { index: number; ticks: Moment[]; offset: number; total: number }
 export const rulerSize = 24
+
+// Reveal only topology for the versions already visible on this page. The
+// offline document cannot supply its own timestamp or follow hidden parents.
+export type StoryTurn = {
+  kind: '分歧' | '共同结果' | '共用正文' | '正文已改' | '交汇'
+  stops: [number, number][]
+}
+function storyTurns(s: Desk, indices: number[], refs: string[]) {
+  if (!s.book || indices.length < 2) return []
+  const { nodes, joins } = storyMap(
+    s.db,
+    s.book,
+    indices.map((i) => refs[i]),
+    false
+  )
+  const turns: StoryTurn[] = []
+  const branches = new Map<number, number[]>()
+  const stop = (i: number, route = nodes[i].routes[0]): [number, number] => [indices[route], nodes[i].at]
+  for (const n of nodes) {
+    const key = n.previous ?? -1
+    const list = branches.get(key) ?? []
+    list.push(n.index)
+    branches.set(key, list)
+    if (n.meeting) turns.push({ kind: '交汇', stops: [stop(n.index)] })
+  }
+  for (const list of branches.values()) {
+    if (list.length > 1) turns.push({ kind: '分歧', stops: list.map((i) => stop(i)) })
+  }
+  for (const j of joins)
+    turns.push({
+      kind: j.kind === 'result' ? '共同结果' : j.members.some((m) => m.changed) ? '正文已改' : '共用正文',
+      stops: j.members.map((m) => stop(m.node, m.route))
+    })
+  return turns.sort((a, b) => a.stops[0][1] - b.stops[0][1])
+}
 
 // The lanes are a parent graph. This separate axis follows the actual
 // story clock of just one visible edition and carries no manuscript text.
@@ -99,6 +135,10 @@ export function lineageData(
   const traced = filter.trace ? refs.indexOf(filter.trace) : -1
   const cursor = traced >= 0 ? traced : nodes.findIndex((n) => !n.context && n.active)
   const selected = cursor >= 0 ? cursor : nodes.findIndex((n) => !n.context)
+  const latestVisible = new Map<number, number>()
+  nodes.forEach((n, i) => latestVisible.set(n.line, i))
+  if (selected >= 0) latestVisible.set(nodes[selected].line, selected)
+  const turns = storyTurns(s, [...latestVisible.values()], refs)
   const ruler =
     selected >= 0 && s.book
       ? timeRuler(
@@ -119,11 +159,14 @@ export function lineageData(
     total: matches.length,
     limit,
     lineCount: lines.length,
+    turnCount: turns.length,
+    turns: turns.slice(0, 24),
     ruler,
     nodes,
     edges: [],
     empty: nodes.length ? undefined : query ? '没有匹配的世界线或版本。' : '采纳首稿后可查看版本谱系。'
   }
   if (Buffer.byteLength(JSON.stringify(data)) > 29500) for (const n of nodes) n.detail = ''
+  while (data.turns.length && Buffer.byteLength(JSON.stringify(data)) > 29500) data.turns.pop()
   return { data, refs }
 }

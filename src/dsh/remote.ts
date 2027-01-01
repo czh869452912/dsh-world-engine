@@ -34,6 +34,8 @@ import { syncAction, sync } from './sync.js'
 import { deliveryChanges } from '../project/deliveries.js'
 import { createSketch, sketchInput } from '../application/sketch.js'
 import { trajectory } from '../knowledge/trajectory.js'
+import { storyMap } from '../knowledge/storyMap.js'
+import { lineSky } from '../knowledge/selection.js'
 import { network } from '../knowledge/network.js'
 import { reviewMap } from '../knowledge/reviewMap.js'
 import { draftPreview, previewRequest } from '../application/draftPreview.js'
@@ -103,6 +105,8 @@ const request = z.object({
     z.object({ op: z.literal('sketchWatch'), book: id, source: id, task: id, cursor: id.optional() }),
     z.object({ op: z.literal('sketchRead'), book: id, source: id, task: id.optional() }),
     z.object({ op: z.literal('lineMap'), book: id, request: id }),
+    z.object({ op: z.literal('linePlot'), book: id, requests: z.array(id).min(1) }),
+    z.object({ op: z.literal('lineSky'), book: id, request: id, time: z.number().int().nonnegative() }),
     z.object({ op: z.literal('network'), book: id, base: z.number().int().nonnegative() }),
     previewRequest,
     z.object({ op: z.literal('movement'), book: id, base: z.number().int().nonnegative() }),
@@ -636,6 +640,8 @@ export function dispatch(db: Library, input: unknown, returnWorkspace = true, co
     if (a.op === 'sketchWatch') return db.sketchProgress(session, book, a.source, a.task, a.cursor)
     if (a.op === 'sketchRead') return { sketch: db.sketch(session, book, a.source, a.task) }
     if (a.op === 'lineMap') return trajectory(db, book, a.request)
+    if (a.op === 'linePlot') return storyMap(db, book, a.requests)
+    if (a.op === 'lineSky') return lineSky(db, book, a.request, a.time)
     if (a.op === 'attachStory' || a.op === 'attachStories') {
       const head = db.head(book)
       if (!head || head.request !== a.request) throw Error('请回到最新正史核对事件')

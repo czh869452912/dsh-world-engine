@@ -91,6 +91,19 @@ export function contrast(db: Library, book: string, left: string, right: string)
       detailAfter: e.after?.fragment?.detail,
       statusBefore: e.before?.status,
       statusAfter: e.after?.status,
+      ...(e.before &&
+        e.after && {
+          changed: ([
+            ['前因', e.before.causes, e.after.causes],
+            ['消息来源', e.before.informedBy, e.after.informedBy],
+            ['行动者', e.before.actor, e.after.actor],
+            ['事实', e.before.sets, e.after.sets],
+            ['送信', e.before.messages, e.after.messages],
+            ['决策', e.before.decision, e.after.decision]
+          ] as const).flatMap(([label, before, after]) =>
+            digest(before ?? null) !== digest(after ?? null) ? [label] : []
+          )
+        }),
       id: e.id,
       before: e.before?.fragment?.title ?? e.before?.status,
       after: e.after?.fragment?.title ?? e.after?.status,

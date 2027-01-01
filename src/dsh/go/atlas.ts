@@ -33,7 +33,7 @@ import {
   type Effect
 } from './ui.js'
 import { desk } from './desk.js'
-import { lineageData, rulerSize, type Ruler } from './lineage.js'
+import { lineageData, rulerSize, type Ruler, type StoryTurn } from './lineage.js'
 
 const layers = { relations: '关系', groups: '势力', events: '事件', all: '全部' }
 const subsets = ['all', 'linked', 'groups', 'members', 'kind:member', 'kind:contact', 'settings', 'hints']
@@ -635,6 +635,18 @@ export function atlasData(s: Desk, filter: Options = {}) {
     Math.min(filter.offset ?? 0, Math.floor(Math.max(0, candidates.length - 1) / limit) * limit)
   )
   const slice = candidates.slice(offset, offset + limit)
+  // Only aggregate intervals cross a page boundary. No off-page object
+  // keys, names or unfiltered counts are exposed in this directory.
+  const ranges: { page: number; from: number; to: number }[] = []
+  if (layer === 'events' && candidates.length > limit) {
+    const lo = Math.max(0, Math.floor(offset / limit) - 12)
+    for (let page = lo; page < lo + 25 && page * limit < candidates.length; page++) {
+      const times = candidates
+        .slice(page * limit, (page + 1) * limit)
+        .flatMap((n) => (n.type === 'event' && n.at !== undefined ? [n.at] : []))
+      if (times.length) ranges.push({ page, from: Math.min(...times), to: Math.max(...times) })
+    }
+  }
   const shown = new Set(focus ? [focus, ...slice] : slice)
   // Keep neighbours beside the matching names when filtering or paging.
   for (const n of slice) {
@@ -728,6 +740,7 @@ export function atlasData(s: Desk, filter: Options = {}) {
     query: clip(filter.query || '', 60),
     offset,
     total: candidates.length,
+    ...(ranges.length && { ranges }),
     limit,
     focus: !!focus,
     nodes,
@@ -765,6 +778,8 @@ export class AtlasFeed {
   private due = 0
   private comparable = false
   private ruler?: Ruler
+  private turns: StoryTurn[] = []
+  private pages = 0
   constructor(private emit: (data: object | null) => void) {}
   clear() {
     this.id = undefined
@@ -773,6 +788,8 @@ export class AtlasFeed {
     this.refs = []
     this.pairs = []
     this.ruler = undefined
+    this.turns = []
+    this.pages = 0
     this.keys = []
     this.options = {}
     this.playing = false
@@ -790,6 +807,8 @@ export class AtlasFeed {
     }
     if ('layer' in data && data.layer === 'lines') this.options.offset = data.offset
     this.ruler = 'ruler' in data ? data.ruler : undefined
+    this.turns = 'turns' in data ? data.turns : []
+    this.pages = 'total' in data ? Math.ceil(data.total / limit) : 0
     this.comparable = 'comparison' in data && !!data.comparison
     this.pairs =
       'edges' in data && data.edges && (data.layer === 'relations' || data.layer === 'groups')
@@ -885,7 +904,31 @@ export class AtlasFeed {
       return []
     }
     this.playing = false
-    if (op === 'layer' && layer === 'lines') {
+    if (op === 'page') {
+      if (typeof index !== 'number' || !Number.isSafeInteger(index) || index < 0 || index >= this.pages)
+        return
+      delete this.options.trace
+      delete this.options.rulerOffset
+      this.options.offset = index * limit
+    } else if (this.options.lineage && op === 'turn') {
+      const m = value.member
+      if (
+        typeof index !== 'number' ||
+        !Number.isSafeInteger(index) ||
+        typeof m !== 'number' ||
+        !Number.isSafeInteger(m)
+      )
+        return
+      const stop = this.turns[index]?.stops[m]
+      if (!stop || !this.refs[stop[0]]) return
+      this.options = {
+        source: 'picked',
+        origin: { version: this.refs[stop[0]] },
+        layer: 'events',
+        at: stop[1],
+        pin: this.options.pin
+      }
+    } else if (op === 'layer' && layer === 'lines') {
       this.options = {
         source: this.options.source,
         origin: this.options.origin,

@@ -162,6 +162,7 @@ export const workspaceStyle = `
   .dwTerminal .dwHeading>.dwOrbit{display:none}
 }
 @container(max-width:440px){
+  .dwTerminal .dwPages .dwSpatialPrefix{display:none}
   .dwTerminal .dwNavigation nav button{font-size:13px;gap:5px;height:38px}
   .dwTerminal .dwNavigation nav svg{display:none}
   .dwTerminal .dwHeading{padding:10px 6px;gap:5px}

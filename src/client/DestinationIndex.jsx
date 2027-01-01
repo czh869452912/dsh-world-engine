@@ -115,7 +115,8 @@ export function Stations({ go, desk, available }) {
         ['network', '关系图谱', '人物与势力'],
         ['catalog', '实体档案', '设定与素材'],
         ['timeline', '时间线', '主线与场外'],
-        ['desk', '世界线观测', '回看与推演']
+        ['desk', '世界线观测', '剧情谱系与推演'],
+        ['atlas', '三维星图', '世界全景与检索']
       ].map(([id, title, desc], i) => (
         <button
           key={id}
@@ -148,6 +149,13 @@ export function Stations({ go, desk, available }) {
               <>
                 <path d="M3 8H66 M3 25H66 M23 8L47 25" />
                 <path d="M19 8l4 -4 4 4 -4 4z M43 25l4 -4 4 4 -4 4z" fill="currentColor" />
+              </>
+            ) : i === 4 ? (
+              <>
+                <ellipse cx="36" cy="17" rx="29" ry="9" transform="rotate(-16 36 17)" />
+                <circle cx="36" cy="17" r="13" />
+                <circle cx="60" cy="6" r="3" fill="currentColor" />
+                <circle cx="28" cy="13" r="2" fill="currentColor" />
               </>
             ) : (
               <>

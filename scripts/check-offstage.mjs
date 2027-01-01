@@ -71,6 +71,9 @@ export async function checkOffstage(page, file) {
     assert.equal(head.events.find((e) => e.id === 'pick').status, 'failed')
     assert.equal(head.events.filter((e) => e.decision).length, 1)
     assert.equal(head.project.goals[0].trigger.exact.source, 'private-origin')
+    // The approval card and sidebar receive the accepted version separately.
+    // Do not open a settings editor bound to the sidebar's previous version.
+    await side.getByText(/正史 v2 · T/).first().waitFor()
     await toggle(false)
     assert.equal(checks.roles, 1)
   } finally {

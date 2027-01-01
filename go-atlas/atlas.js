@@ -422,6 +422,8 @@ function show(frame) {
   $('overview').hidden = !(data.focus || data.query || data.subset)
   $('prev').hidden = $('next').hidden = !(data.total > data.limit)
   $('browse').hidden = $('prev').hidden && $('overview').hidden
+  $('turns').hidden = !data.turns?.length
+  $('range').disabled = data.total <= data.limit
   $('prev').disabled = !data.offset
   $('next').disabled = data.offset + data.limit >= data.total
   $('range').textContent =
@@ -462,6 +464,53 @@ function menu(title) {
       $('menu').scrollTop = 0
     }
   }
+}
+$('range').onclick = () => {
+  if (!data?.total) return
+  const { option, section, open } = menu('全景目录 · ' + data.total + (model.lines ? ' 版' : ' 项'))
+  const pages = Math.ceil(data.total / data.limit)
+  const current = Math.floor(data.offset / data.limit)
+  const start = Math.max(0, Math.min(current - 10, pages - 21))
+  const list = new Set([0, ...Array.from({ length: Math.min(pages, 21) }, (_, i) => i + start), pages - 1])
+  section('选择范围跳转 · 第 ' + (current + 1) + ' / ' + pages + ' 页')
+  if (pages > 21) {
+    const page = document.createElement('input')
+    page.type = 'number'
+    page.min = '1'
+    page.max = String(pages)
+    page.value = String(current + 1)
+    page.setAttribute('aria-label', '目标页码')
+    $('choices').append(page)
+    option('跳转到指定页', () => {
+      const index = Number(page.value) - 1
+      if (Number.isInteger(index) && index >= 0 && index < pages) send('page', { index })
+    })
+  }
+  for (const index of list) {
+    const stamp = data.ranges?.find((r) => r.page === index)
+    const from = index * data.limit
+    const label = from + 1 + ' – ' + Math.min(data.total, from + data.limit)
+    option(
+      '第' + (index + 1) + '页　' + label + (stamp ? '　T' + stamp.from + ' – T' + stamp.to : ''),
+      () => send('page', { index }),
+      current === index
+    )
+  }
+  open()
+}
+$('turns').onclick = () => {
+  const { section, option, open } = menu('剧情谱系 · 本页路线')
+  section('点路线查看当时事件。共同结果和共用正文分别保留各条历史。')
+  data.turns.forEach(({ kind, stops }, index) => {
+    section(kind + '　T' + stops[0][1])
+    stops.forEach(([i, at], member) => {
+      const n = model.nodes[i]
+      if (n) option(n.name + ' · v' + n.revision + ' · T' + at, () => send('turn', { index, member }))
+    })
+  })
+  if (data.turnCount > data.turns.length)
+    section('仅列最早 ' + data.turns.length + ' 处，共 ' + data.turnCount + ' 处')
+  open()
 }
 $('objects').onclick = () => {
   const { option, section, open } = menu(model.lines ? '定位版本' : '定位对象')

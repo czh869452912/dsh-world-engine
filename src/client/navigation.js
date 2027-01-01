@@ -13,7 +13,7 @@ export const tabs = {
     ['promises', '伏笔']
   ],
   atlas: [
-    ['atlas', '图谱'],
+    ['atlas', '三维星图'],
     ['network', '关系'],
     ['threads', '故事线'],
     ['timeline', '时间线'],
@@ -51,7 +51,7 @@ export const networkViews = [
 const labels = new Map([
   ...sections,
   ...Object.values(tabs).flat(),
-  ['atlas', '事件图谱'],
+  ['atlas', '三维星图'],
   ['network', '关系图谱'],
   ['threads', '故事线进度'],
   ['people', '人物视角']
@@ -75,7 +75,7 @@ export function destinations(data) {
         ['activity', '概览', '当前进度、人物动向与待办'],
         ['network', '关系图谱', '六类实体、势力交叉表与实时草稿'],
         ['threads', '故事线进度', '明线、暗线、多线交汇、剧本与场外行动'],
-        ['atlas', '事件图谱', '三维星图、局部关联与人物所知'],
+        ['atlas', '三维星图', '全景、章节、档案、局部关联与人物所知'],
         ['timeline', '时间线', '故事轨迹、场外行动、消息和来源']
       ]
     ],
@@ -93,7 +93,7 @@ export function destinations(data) {
       '世界线',
       data.lines.length
         ? [
-            ['desk', '世界线观测台', '版本回看、暗线补叙和关系快照'],
+            ['desk', '世界线观测台', '剧情谱系、分支与收束、版本回看和关系快照'],
             ['sketch', '规划推演', '设计未来、比较候选路径'],
             ['fork', '从此分岔', '选取旧版本，创建独立世界线'],
             ...(data.lines.reduce((n, l) => n + l.versions.length, 0) > 1

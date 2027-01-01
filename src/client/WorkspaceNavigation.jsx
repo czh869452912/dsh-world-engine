@@ -162,13 +162,17 @@ export function WorkspaceNavigation({
                 <button
                   key={id}
                   data-return-key={'page:' + id}
-                  aria-label={id === 'tasks' ? title : undefined}
+                  aria-label={id === 'tasks' || id === 'atlas' ? title : undefined}
                   aria-description={id === 'tasks' ? '未送审草稿 ' + data.draftCount + ' 份' : undefined}
                   aria-pressed={parent === id}
                   aria-current={tab === id ? 'page' : undefined}
                   onClick={() => navigate(id)}
                 >
-                  {id === 'tasks' ? (
+                  {id === 'atlas' ? (
+                    <>
+                      <span className="dwSpatialPrefix">三维</span>星图
+                    </>
+                  ) : id === 'tasks' ? (
                     <>
                       <span>{title}</span>
                       {data.draftCount > 0 && <span aria-hidden="true"> · {data.draftCount}</span>}

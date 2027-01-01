@@ -31,7 +31,7 @@ export const navigationStyle = `
 .dwe.dwTerminal .dwHeadTools{align-items:center}
 .dwTerminal .dwHeadTools .dwIndexButton{height:31px;font-size:13px;padding:0 9px;letter-spacing:.08em;color:var(--ink);background:var(--card);border-color:var(--edge)}
 .dwIndexButton:before{content:"";display:inline-block;width:12px;height:12px;vertical-align:-1px;margin-right:6px;background:conic-gradient(var(--accent) 0 0) top left/5px 5px space}
-.dwTerminal .dwStations{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:10px 0}
+.dwTerminal .dwStations{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin:10px 0}
 .dwTerminal .dwStations button{display:grid;position:relative;text-align:left;gap:4px;min-width:0;padding:12px 14px;background:linear-gradient(110deg,var(--card) 50%,var(--wash)),var(--card);border:1px solid var(--edge);border-top:2px solid var(--ink);clip-path:polygon(0 0,calc(100% - 9px) 0,100% 9px,100% 100%,0 100%)}
 .dwTerminal .dwStations svg{position:absolute;right:6%;top:50%;width:min(31%,92px);transform:translateY(-50%);color:var(--accent)}
 .dwTerminal .dwStations b{font-size:15px;font-weight:680;letter-spacing:.03em}
@@ -93,6 +93,7 @@ export const navigationStyle = `
   .dwTerminal .dwStations svg{width:min(30%,68px)}
   .dwTerminal .dwStations b{font-size:14px}
   .dwTerminal .dwStations{gap:5px;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .dwTerminal .dwStations button:last-child{grid-column:1/-1}
 }
 @container(max-width:640px){
   .dwTerminal .dwHeadTools .dwIndexButton{padding:0 6px}

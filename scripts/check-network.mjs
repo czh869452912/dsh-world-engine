@@ -438,6 +438,7 @@ export async function checkNetwork(page, file) {
     assert.doesNotMatch(await chart.innerText(), /决裂/)
     await chart.getByLabel('关系下一刻').click()
     await chart.screenshot({ path: 'dist/dsh-network.png' })
+    await desk.getByRole('button', { name: '版本历史', exact: true }).click()
     await desk.evaluate((el) => {
       el.scrollTop = 0
     })

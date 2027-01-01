@@ -1,13 +1,11 @@
 import type { Change } from '../knowledge/motion.js'
+import type { Entry } from '../knowledge/neighborhood.js'
 type Motion = { time: number; changes: Change[] }
-import { el, btn, bar, hint } from './ui.js'
 import { bands, orbit, projector, constellation, type Star, type SpacePoint } from './orbits.js'
-import type { neighborhood, Target, Entry } from '../knowledge/neighborhood.js'
 
 type Sky = ReturnType<typeof constellation>
-export type Lens = { yaw?: number; pitch?: number; scale?: number }
+export type Lens = { yaw?: number; pitch?: number; scale?: number; x?: number; y?: number }
 const tau = Math.PI * 2
-const caption = (s: Star) => (s.target.kind === 'event' ? 'T' + s.target.entry.at + ' · ' + s.title : s.title)
 const fallback = [
   '#86c7de',
   '#f5a370',
@@ -22,7 +20,14 @@ const fallback = [
 
 // A perspective camera projects model coordinates into CSS pixels. The HTML
 // targets share these coordinates with the canvas, including after a resize.
-export function paintSky(canvas: HTMLCanvasElement, sky: Sky, lens: Lens, hover?: Star, motion?: Motion, t = 1) {
+export function paintSky(
+  canvas: HTMLCanvasElement,
+  sky: Sky,
+  lens: Lens,
+  hover?: Star,
+  motion?: Motion,
+  t = 1
+) {
   const w = canvas.clientWidth,
     h = canvas.clientHeight
   const d = Math.min(2, window.devicePixelRatio || 1)
@@ -36,8 +41,8 @@ export function paintSky(canvas: HTMLCanvasElement, sky: Sky, lens: Lens, hover?
   const { yaw = 0, pitch = 0.44, scale = 1 } = lens
   const radius = Math.min(w * 0.395, h * 0.72) * scale
   const project = projector(yaw, pitch, radius)
-  const cx = w * 0.5,
-    cy = h * 0.48
+  const cx = w * 0.5 + (lens.x ?? 0),
+    cy = h * 0.48 + (lens.y ?? 0)
   const style = getComputedStyle(canvas)
   const tone = (name: string, original: string) => style.getPropertyValue('--' + name).trim() || original
   const colors = ['blue', 'accent', 'mark', 'org', 'gold', 'rose', 'mark', 'gold', 'org'].map((key, i) =>
@@ -49,6 +54,25 @@ export function paintSky(canvas: HTMLCanvasElement, sky: Sky, lens: Lens, hover?
   const field = tone('plot', '#143648')
   const active = hover ?? sky.active
   const positions = new Map(sky.stars.map((n) => [n, project(n.point)]))
+  // This renderer serves the bounded Go page. Separate touch targets
+  // before drawing both the arcs and the SVG hit regions.
+  const occupied: { x: number; y: number }[] = []
+  const distance = Math.min(39, Math.max(21, Math.sqrt((w * h) / Math.max(sky.stars.length, 1)) * 0.61))
+  for (const p of positions.values()) {
+    if (scale > 1.05 && (Math.abs(p.x + cx - w / 2) > w / 2 + 20 || Math.abs(p.y + cy - h / 2) > h / 2 + 20))
+      continue
+    for (let i = 0; i < 220; i++) {
+      const a = i * 2.39996,
+        r = i ? distance * 0.47 * Math.sqrt(i) : 0
+      const x = Math.min(w - cx - 19, Math.max(19 - cx, p.x + r * Math.cos(a)))
+      const y = Math.min(h - cy - 19, Math.max(22 - cy, p.y + r * Math.sin(a)))
+      if (occupied.some((o) => Math.hypot(o.x - x, o.y - y) < distance)) continue
+      p.x = x
+      p.y = y
+      occupied.push({ x, y })
+      break
+    }
+  }
   ctx.translate(cx, cy)
   function line(points: SpacePoint[], ink: string, weight = 1) {
     ctx.strokeStyle = ink
@@ -234,180 +258,4 @@ export function paintSky(canvas: HTMLCanvasElement, sky: Sky, lens: Lens, hover?
     ctx.restore()
   }
   return { positions, cx, cy, w, h, hot, active, colors }
-}
-
-export function starfield(
-  entries: Entry[],
-  graph: ReturnType<typeof neighborhood>,
-  lens: Lens,
-  visit: (t: Target) => void,
-  motion?: Motion
-) {
-  const root = el('div', 'dwSky')
-  const canvas = document.createElement('canvas')
-  canvas.setAttribute('aria-hidden', 'true')
-  const points = el('div', 'dwSkyPoints')
-  const legend = el(
-    'div',
-    'dwLegend',
-    el('span', '', '◆ 事件'),
-    el('span', '', '● 人物'),
-    el('span', '', '■ 地点'),
-    el('span', '', '▲ 档案')
-  )
-  const bearing = el('div', 'dwBearing')
-  const stats = hint('')
-  const footer = bar(stats, hint('实线 因果　虚线 消息　点线 关联'))
-  root.append(canvas, points, legend, bearing)
-  let sky: Sky
-  let hover: Star | undefined
-  const buttons = new Map<Star, HTMLButtonElement>()
-  let frame = 0,
-    start = 0
-  function redraw() {
-    if (!frame) frame = requestAnimationFrame(render)
-  }
-  function render() {
-    frame = 0
-    if (!root.isConnected || root.hidden || !sky || !root.clientWidth) return
-    const t = motion ? Math.min(1, (performance.now() - start) / 570) : 1
-    if (t < 1) redraw()
-    const { positions, cx, cy, w, h, hot, active, colors } = paintSky(canvas, sky, lens, hover, motion, t)
-    bearing.textContent =
-      'AZ ' +
-      Math.round((360 + ((((lens.yaw ?? 0) * 180) / Math.PI) % 360)) % 360) +
-      '°  /  EL ' +
-      Math.round(((lens.pitch ?? 0.44) * 180) / Math.PI) +
-      '°'
-    const boxes = [
-      { x: 0, y: 0, w: 190, h: 30 },
-      { x: w - 150, y: 0, w: 150, h: 30 }
-    ]
-    const connected = new Set(
-      sky.arcs.flatMap((a) => (a.from === active ? [a.to] : a.to === active ? [a.from] : []))
-    )
-    const labels = [...sky.stars].sort(
-      (a, b) =>
-        Number(b === active) - Number(a === active) ||
-        Number(connected.has(b)) - Number(connected.has(a)) ||
-        b.band - a.band ||
-        positions.get(b)!.depth - positions.get(a)!.depth
-    )
-    for (const n of labels) {
-      const b = buttons.get(n)!,
-        p = positions.get(n)!
-      const x = cx + p.x,
-        y = cy + p.y
-      b.style.left = x + 'px'
-      b.style.top = y + 'px'
-      b.style.zIndex = String(n === active ? 100 : 30 + Math.round(p.depth * 15))
-      b.style.color = n === active ? hot : colors[n.band]
-      const tag = b.firstElementChild as HTMLElement
-      tag.hidden = true
-      const width = Math.min(
-        w * 0.4,
-        138,
-        Array.from(caption(n)).reduce((v, ch) => v + (ch.charCodeAt(0) < 128 ? 7.5 : 13), 14)
-      )
-      if (n !== active && boxes.length >= (w < 460 ? 7 : 14)) continue
-      const dx = x < cx ? -1 : 1
-      for (const [sx, sy] of [
-        [dx, -1],
-        [dx, 1],
-        [-dx, -1],
-        [-dx, 1]
-      ]) {
-        const left = x + (sx < 0 ? -width - 9 : 9),
-          top = y + (sy < 0 ? -26 : 5)
-        if (left < 3 || top < 4 || left + width > w - 3 || top + 23 > h - 2) continue
-        if (
-          boxes.some(
-            (r) => left + width + 2 > r.x && left < r.x + r.w + 2 && top + 25 > r.y && top < r.y + r.h + 3
-          )
-        )
-          continue
-        if (
-          labels.some((m) => {
-            const q = positions.get(m)!
-            return (
-              m !== n &&
-              cx + q.x > left - 6 &&
-              cx + q.x < left + width + 6 &&
-              cy + q.y > top - 5 &&
-              cy + q.y < top + 27
-            )
-          })
-        )
-          continue
-        tag.hidden = false
-        tag.style.width = width + 'px'
-        tag.style.left = 12 + left - x + 'px'
-        tag.style.top = 12 + top - y + 'px'
-        boxes.push({ x: left, y: top, w: width, h: 22 })
-        break
-      }
-    }
-  }
-  function show(selected: Target) {
-    if (!sky) start = matchMedia('(prefers-reduced-motion: reduce)').matches ? -1000 : performance.now()
-    sky = constellation(entries, graph, selected)
-    points.replaceChildren()
-    buttons.clear()
-    hover = undefined
-    stats.textContent =
-      new Set(entries.flatMap((e) => (e.scene?.moments.length ? e.scene.tracks : [e.track]))).size +
-      ' 条故事线 · ' +
-      sky.stars.length +
-      (sky.total > sky.stars.length ? ' / ' + sky.total : '') +
-      ' 个节点'
-    for (const n of sky.stars) {
-      const b = btn('', () => visit(n.target), 'dwStar')
-      b.setAttribute(
-        'aria-label',
-        '追溯' +
-          (n.target.kind === 'person'
-            ? '人物'
-            : n.target.kind === 'place'
-              ? '地点'
-              : n.target.kind === 'entity'
-                ? '档案'
-                : '事件') +
-          ' · ' +
-          caption(n)
-      )
-      b.setAttribute('aria-pressed', String(n === sky.active))
-      b.title = caption(n)
-      b.append(el('span', '', caption(n)))
-      b.onfocus = b.onpointerenter = () => {
-        hover = n
-        redraw()
-      }
-      b.onblur = b.onpointerleave = () => {
-        hover = undefined
-        redraw()
-      }
-      buttons.set(n, b)
-      points.append(b)
-    }
-    redraw()
-  }
-  const observer = new ResizeObserver(redraw)
-  observer.observe(root)
-  const theme = new MutationObserver(redraw)
-  function attach() {
-    const surface = root.closest('.dwTerminal')
-    if (surface) theme.observe(surface, { attributes: true, attributeFilter: ['data-mode'] })
-  }
-  requestAnimationFrame(attach)
-  return {
-    root,
-    footer,
-    show,
-    redraw,
-    dispose: () => {
-      observer.disconnect()
-      theme.disconnect()
-      cancelAnimationFrame(frame)
-    }
-  }
 }

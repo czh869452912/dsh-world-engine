@@ -4,7 +4,20 @@ import { Worldlines } from './Worldlines.jsx'
 const options = { guided: '引导', preferred: '偏好', exploratory: '探索', locked: '锁定' }
 const fresh = (at) => ({ key: crypto.randomUUID(), title: '', strength: 'guided', at })
 
-export function useSketch({ active, book, line, version, projection, send, ask, back, save, stale }) {
+export function useSketch({
+  active,
+  book,
+  line,
+  version,
+  projection,
+  send,
+  ask,
+  back,
+  save,
+  stale,
+  trigger,
+  clearTrigger
+}) {
   const source = version?.request
   const [nodes, write] = useState([]),
     [selected, select] = useState(''),
@@ -66,9 +79,12 @@ export function useSketch({ active, book, line, version, projection, send, ask, 
     let live = true,
       timer,
       cursor = report?.attempt,
+      polls = 0,
       failed = false
     async function poll() {
-      let delay = report ? 1200 : 700
+      // A short run can finish in about a second. Check more often just
+      // after opening a saved plan, then back off if no turn has started.
+      let delay = report ? 1200 : polls++ < 6 ? 160 : 700
       try {
         const result = await send({ op: 'sketchWatch', book, source, task: saved.task, cursor })
         if (!live) return
@@ -110,6 +126,17 @@ export function useSketch({ active, book, line, version, projection, send, ask, 
     }
   }, [active, saved, source, loaded])
   const [box, boxSelect] = useState([])
+  // Continue from the current approved clock. Picking an older event only
+  // adds an explicit prerequisite to an editable, undoable future point.
+  useEffect(() => {
+    if (!active || busy || !trigger || loaded !== source) return
+    clearTrigger()
+    if (!events.some((e) => e.id === trigger)) return fail('请选择此版本中已成功的事件')
+    if (nodes.length === 1 && !nodes[0].title && !saved) {
+      change({ after: trigger, parent: undefined }, nodes[0].key)
+    } else if (nodes.length >= 16) fail('本次推演已有 16 个锚点，请先整理草图。')
+    else add(undefined, trigger)
+  }, [active, busy, trigger, loaded, source])
   const subset = new Set(box.filter((k) => nodes.some((n) => n.key === k)))
   // Selecting a dependent event must not silently drop its trigger.
   for (const key of subset) {
@@ -160,9 +187,10 @@ export function useSketch({ active, book, line, version, projection, send, ask, 
     }
     select(key)
   }
-  function add(at) {
+  function add(at, after) {
     if (busy || nodes.length >= 16) return
     const next = fresh(Number.isInteger(at) ? at : Math.max(version.time, ...nodes.map((n) => n.at)) + 1)
+    if (after) next.after = after
     dirty()
     write([...nodes, next])
     select(next.key)

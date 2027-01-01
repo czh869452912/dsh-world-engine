@@ -1,5 +1,6 @@
 import type { EventScene } from './eventScenes.js'
 import type { Outcome } from '../engine/index.js'
+import type { AtlasIndex } from './atlasIndex.js'
 
 // Entries have already been projected to the selected time and point of view.
 // In character mode there is no Outcome, only the disclosed information.
@@ -24,12 +25,31 @@ export function nodeFor(ref: string): { kind: NodeKind; name: string } {
 }
 export type Target = { kind: NodeKind; name: string } | { kind: 'event'; entry: Entry }
 export type Link = { target: Target; caption: string; side: 0 | 1 }
-export function neighborhood(entries: Entry[]) {
+export function neighborhood(entries: Entry[], catalog?: AtlasIndex) {
   const people = new Map<string, Set<Entry>>()
   const sites = new Map<string, Set<Entry>>()
   const entities = new Map<string, Set<Entry>>()
   const labels = new Map<string, string>()
   const namesByKind = { person: people, place: sites, entity: entities }
+  const records = new Map(catalog?.dossiers.map((d) => [d.ref, d]))
+  const adjacent = new Map<string, Link[]>()
+  for (const d of records.values()) {
+    const { kind, name } = nodeFor(d.ref)
+    labels.set(d.ref, d.name)
+    namesByKind[kind].set(name, new Set())
+  }
+  for (const tie of catalog?.ties ?? []) {
+    for (const ref of [tie.from, tie.to]) {
+      const list = adjacent.get(ref) ?? []
+      const out = ref === tie.from
+      list.push({
+        target: nodeFor(out ? tie.to : tie.from),
+        caption: (out ? '→ ' : '← ') + tie.label,
+        side: 1
+      })
+      adjacent.set(ref, list)
+    }
+  }
   const title = (target: Target) =>
     target.kind === 'event'
       ? target.entry.name
@@ -162,7 +182,18 @@ export function neighborhood(entries: Entry[]) {
         event(v, v.scene?.credits.find((c) => c.ref === 'location:' + target.name)?.role ?? '位置记录', 0)
       for (const actor of occupants.get(target.name) ?? []) person(actor, '当前在场', 1)
     }
+    if (target.kind !== 'event') {
+      const extra = adjacent.get(nodeRef(target.kind, target.name)) ?? []
+      for (const l of extra) {
+        const t = l.target
+        if (t.kind === 'event') continue
+        if (
+          !links.some((v) => v.target.kind === t.kind && v.target.name === t.name && v.caption === l.caption)
+        )
+          links.push(l)
+      }
+    }
     return links
   }
-  return { people, sites, entities, here, explore, title, namesByKind }
+  return { people, sites, entities, here, explore, title, namesByKind, records, byId, catalog }
 }

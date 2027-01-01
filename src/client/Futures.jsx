@@ -87,6 +87,15 @@ export function Futures({ layout, sketch: s, focus, zoom, inspect }) {
     return before.at(-1) ?? focus
   }
   const color = (m) => (m.lane < 0 ? 'var(--mark)' : colors[m.lane])
+  const shared = marks.filter(
+    (m) =>
+      m.lane === 0 &&
+      !m.n.automatic &&
+      tails.length > 1 &&
+      tails.every(
+        ({ path }) => path.valid && path.anchors.some((a) => a.id === 'goal-' + m.n.key && a.state === 'met')
+      )
+  )
   return (
     <g className="dwForward">
       <path
@@ -117,6 +126,19 @@ export function Futures({ layout, sketch: s, focus, zoom, inspect }) {
           </g>
         )
       })}
+      {shared.map((m) => (
+        <g key={'shared-' + m.n.key} pointerEvents="none" fill="var(--gold)">
+          <path
+            d={'M' + (m.x + 73) + ' ' + m.y + 'v' + 118 * (tails.length - 1)}
+            fill="none"
+            stroke="currentColor"
+            strokeDasharray="4 5"
+          />
+          <text x={m.x} y={m.y + 65} fontSize="12" textAnchor="middle">
+            ◆ 共同结果
+          </text>
+        </g>
+      ))}
       {!s.report &&
         marks.map((m, i) => {
           const from = marks.find((p) => p.n.key === m.n.parent)

@@ -144,6 +144,10 @@ export function eventScenes(view: View, time = view.through, tracks = storyTrack
   }
   return result
 }
+export function eventLabel(e: View['events'][number]) {
+  const fallback = e.at === 0 && !e.actor && Object.keys(e.sets).length ? '开篇设定' : e.id
+  return e.fragment?.title ?? e.decision?.rule ?? fallback
+}
 export function sceneHeadline(scene: EventScene, fallback: string) {
   return scene.moments[0]?.title ?? fallback
 }

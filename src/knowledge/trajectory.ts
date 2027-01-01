@@ -1,4 +1,4 @@
-import { eventScenes, sceneHeadline, sceneSummary } from './eventScenes.js'
+import { eventLabel, eventScenes, sceneHeadline, sceneSummary } from './eventScenes.js'
 import { graph, type View } from './graph.js'
 import { network } from './network.js'
 import { storyTracks } from '../project/threads.js'
@@ -76,7 +76,7 @@ export function trajectory(db: Library, book: string, request: string) {
       causes: e.causes,
       informedBy: e.informedBy,
       at: e.at,
-      title: sceneHeadline(scene, e.fragment?.title ?? e.decision?.rule ?? e.id),
+      title: sceneHeadline(scene, eventLabel(e)),
       detail: sceneSummary(scene, e.fragment?.detail),
       actor: e.actor,
       status: e.status,

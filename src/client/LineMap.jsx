@@ -2,6 +2,7 @@ import { geometry, streamPath, traceTo } from './lineGeometry.js'
 import { sceneConsequences } from '../knowledge/eventScenes.ts'
 import { SpatialField } from './SpatialField.jsx'
 import { Tracks } from './Tracks.jsx'
+import { PlotMap } from './PlotMap.jsx'
 import { Network } from './Network.jsx'
 import { Futures, futureLayout } from './Futures.jsx'
 import { tip } from './NodePreview.jsx'
@@ -520,6 +521,10 @@ function Ruler({ ticks, anchors, focus, onFocus, time: cursor }) {
 }
 export function LineMap({
   initial = {},
+  plot,
+  go,
+  star,
+  rehearse,
   sketch,
   compact,
   fold,
@@ -542,6 +547,10 @@ export function LineMap({
   navigate
 }) {
   const [entity, track] = useState('')
+  const [history, setHistory] = useState(false)
+  const readable = !sketch && !locked && !compare
+  const hasPlot = !!plot?.data?.nodes.length
+  const story = readable && (hasPlot || plot?.loading) && !history
   const spans = useRef()
   const events = projection?.events ?? [],
     receipts = projection?.receipts ?? [],
@@ -596,9 +605,54 @@ export function LineMap({
   }
   return (
     <div className="dwNavMap" data-network={!!(social && !sketch)}>
-      <Braid {...{ sketch, compact, fold, lines, active, book, choose, locked, compare, design }}>
-        {!sketch && <Ruler {...{ ticks, anchors, focus, onFocus, time }} />}
-      </Braid>
+      {readable && (hasPlot || plot?.loading) && (
+        <div className="dwPlotTabs">
+          <button aria-pressed={story} onClick={() => setHistory(false)}>
+            剧情谱系
+          </button>
+          <button aria-pressed={!story} onClick={() => setHistory(true)}>
+            版本历史
+          </button>
+          {story && design && (
+            <button className="dwSketchBtn" onClick={design}>
+              ＋ 规划推演
+            </button>
+          )}
+          <small>
+            {caption}　·　T{time}
+          </small>
+        </div>
+      )}
+      {readable && plot?.error && <p role="alert">无法读取剧情谱系 · {plot.error}</p>}
+      {story && plot.loading ? (
+        <p role="status">正在读取剧情谱系…</p>
+      ) : story ? (
+        <PlotMap model={plot.data} {...{ lines, active, focus, time, go, compact, fold }} />
+      ) : (
+        <Braid {...{ sketch, compact, fold, lines, active, book, choose, locked, compare, design }}>
+          {!sketch && <Ruler {...{ ticks, anchors, focus, onFocus, time }} />}
+        </Braid>
+      )}
+      {!sketch && projection && focus && (
+        <EventDetail
+          {...{
+            focus,
+            events,
+            entities,
+            onFocus,
+            point,
+            selectEntity,
+            through,
+            time,
+            seek,
+            show,
+            navigate,
+            star,
+            rehearse,
+            backfill
+          }}
+        />
+      )}
       {!sketch && projection && (
         <>
           <div className="dwTrackBar" style={{ marginTop: 10 }}>
@@ -644,24 +698,6 @@ export function LineMap({
             />
           )}
         </>
-      )}
-      {!sketch && projection && focus && (
-        <EventDetail
-          {...{
-            focus,
-            events,
-            entities,
-            onFocus,
-            point,
-            selectEntity,
-            through,
-            time,
-            seek,
-            show,
-            navigate,
-            backfill
-          }}
-        />
       )}
       <div className="dwTrackBox" hidden={!!sketch}>
         <div className="dwTrackBar">
@@ -737,6 +773,8 @@ function EventDetail({
   seek,
   show,
   navigate,
+  star,
+  rehearse,
   backfill
 }) {
   const scene = focus.scene
@@ -788,6 +826,18 @@ function EventDetail({
           )}
           {navigate && focus.kind === '事件' && (
             <button onClick={() => navigate('atlas', focus.id, focus.at)}>在星图定位 ↗</button>
+          )}
+          {star && focus.at <= through && (
+            <button
+              onClick={() =>
+                star(focus.kind === '事件' ? focus.id : (focus.source ?? focus.evidence), focus.at)
+              }
+            >
+              {navigate ? '查看此刻星图' : '在星图定位 ↗'}
+            </button>
+          )}
+          {rehearse && focus.kind === '事件' && focus.status === 'success' && (
+            <button onClick={() => rehearse(focus.id)}>以此事为前提推演</button>
           )}
           {seek && focus.at <= through && (
             <button

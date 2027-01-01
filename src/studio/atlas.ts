@@ -7,6 +7,8 @@ import type { evaluate } from '../project/schema.js'
 import type { Entry } from '../knowledge/neighborhood.js'
 import { sceneConsequences } from '../knowledge/eventScenes.js'
 import { visibleEntries } from '../knowledge/selection.js'
+import { atlasIndex } from '../knowledge/atlasIndex.js'
+import { network as authorNetwork } from '../knowledge/network.js'
 
 // Browsers may leave a partially visible button behind the pinned story lane.
 // Move only this table, by the minimum distance needed to reveal its focus ring.
@@ -270,6 +272,10 @@ export function atlas(sim: ReturnType<typeof evaluate>, jump: (passage: string) 
       )
     : undefined
   let release: (() => void) | undefined
+  let author: ReturnType<typeof authorNetwork> | undefined
+  let projection:
+    | { time: number; viewer: string; data: Entry[]; catalog: ReturnType<typeof atlasIndex> }
+    | undefined
   if (view.camera)
     view.dispose = () => {
       replay?.pause()
@@ -280,6 +286,10 @@ export function atlas(sim: ReturnType<typeof evaluate>, jump: (passage: string) 
     view.key = undefined
     view.back = undefined
     view.offset = 0
+    if (view.camera) {
+      delete view.camera.history
+      delete view.camera.lens
+    }
     if (!keepFocus) {
       focus = ''
       if (view.camera) delete view.camera.subject
@@ -294,7 +304,9 @@ export function atlas(sim: ReturnType<typeof evaluate>, jump: (passage: string) 
   search.oninput = () => {
     replay?.pause()
     filter = search.value
-    reset()
+    view.offset = 0
+    view.back = undefined
+    render()
   }
   root.append(
     bar(
@@ -308,6 +320,8 @@ export function atlas(sim: ReturnType<typeof evaluate>, jump: (passage: string) 
           (v) => {
             replay?.pause()
             viewer = v
+            filter = search.value = ''
+            view.order = false
             reset()
           }
         )
@@ -324,7 +338,15 @@ export function atlas(sim: ReturnType<typeof evaluate>, jump: (passage: string) 
     Object.assign(view, { time, viewer, focus, filter })
     const keyOf = (v: Entry) => v.event?.id ?? JSON.stringify([v.name, v.at, v.track, v.text])
     stamp.textContent = 'T' + time
-    const data = visibleEntries(sim, time, viewer)
+    if (!projection || projection.time !== time || projection.viewer !== viewer) {
+      const data = visibleEntries(sim, time, viewer)
+      const catalog =
+        view.camera && !viewer
+          ? atlasIndex(sim, time, viewer, (author ??= authorNetwork(sim, false)))
+          : undefined
+      projection = { time, viewer, data, catalog }
+    }
+    const { data, catalog } = projection
     const shown = data.filter(
       (e) =>
         !filter ||
@@ -422,9 +444,9 @@ export function atlas(sim: ReturnType<typeof evaluate>, jump: (passage: string) 
     const side = panel()
     release?.()
     const scene =
-      view.camera && recent.length
+      view.camera && (data.length || catalog?.dossiers.length)
         ? field(
-            shown,
+            data,
             view.camera,
             (e) => locate(e, true),
             viewer ? undefined : view.inspectPerson,
@@ -441,12 +463,15 @@ export function atlas(sim: ReturnType<typeof evaluate>, jump: (passage: string) 
               time,
               changes: changesAt(sim, data, time, viewer).filter((c) => !filter || shown.includes(c.entry))
             },
-            viewer ? undefined : view.inspectRef
+            viewer ? undefined : view.inspectRef,
+            catalog,
+            filter,
+            viewer ? undefined : jump
           )
         : undefined
     release = scene?.dispose
-    function inspect(v: Entry, restore = false) {
-      scene?.show(v, restore)
+    function inspect(v: Entry, restore = false, reveal = false) {
+      scene?.show(v, restore, reveal)
       if (side.parentElement?.classList.contains('dwInspector')) side.parentElement.scrollTop = 0
       active = v
       view.key = keyOf(v)
@@ -579,7 +604,7 @@ export function atlas(sim: ReturnType<typeof evaluate>, jump: (passage: string) 
           const b = btn(
             item.name,
             () => {
-              inspect(item)
+              inspect(item, false, true)
               scene?.root.scrollIntoView({ block: 'nearest' })
             },
             item.event?.status ?? ''
@@ -591,14 +616,19 @@ export function atlas(sim: ReturnType<typeof evaluate>, jump: (passage: string) 
       }
       body.append(tr)
     }
-    if (recent.length) inspect(recent.find((v) => keyOf(v) === view.key) ?? recent.at(-1)!, true)
-    else side.append(hint('当前范围暂无记录。试试推进时间或添加事件。'))
+    const selected = (filter ? data : recent).find((v) => keyOf(v) === view.key) ?? recent.at(-1)
+    if (selected) inspect(selected, true)
+    else {
+      scene?.show(undefined, true)
+      side.append(
+        hint(filter ? '没有匹配事件，可在星图中查找档案。' : '当前范围暂无记录。试试推进时间或添加事件。')
+      )
+    }
     const facts = viewer ? beliefs(log.events, viewer, time) : snapshot(log, time)
     if (!people.includes(focus)) focus = ''
     view.focus = focus
     function selectPerson(n: string) {
       focus = n
-      if (view.camera && n) view.camera.sky = false
       if (view.camera) view.camera.subject = n ? { kind: 'person', name: n } : undefined
       render()
     }
@@ -716,13 +746,16 @@ export function atlas(sim: ReturnType<typeof evaluate>, jump: (passage: string) 
           order.append(
             bar(
               btn((t.chapter ?? '正文') + ' · 第 ' + (i + 1) + ' 段', () => jump(t.id)),
-              btn('T' + v.at + ' · ' + v.name, () => inspect(v))
+              btn('T' + v.at + ' · ' + v.name, () => inspect(v, false, true))
             )
           )
       })
       const off = recent.filter((v) => !inText.has(v.event!.id))
       if (off.length)
-        order.append(hint('尚未入稿'), ...off.map((v) => btn('T' + v.at + ' · ' + v.name, () => inspect(v))))
+        order.append(
+          hint('尚未入稿'),
+          ...off.map((v) => btn('T' + v.at + ' · ' + v.name, () => inspect(v, false, true)))
+        )
     }
     const sheet = panel(
       bar(title('多线进程'), hint(lanes.length + ' 条线 · ' + recent.length + ' 项')),

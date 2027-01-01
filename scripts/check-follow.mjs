@@ -96,7 +96,7 @@ export async function checkFollow(page, file) {
     const evidence = map.getByLabel('所选事件')
     await evidence.getByText(/替信的持有人.*周叔.*林岚/).waitFor()
     await map.getByLabel('筛选事件').fill('替信')
-    await map.getByLabel('切换星图与局部关联').click()
+    assert.equal(await map.getByLabel('切换星图与局部关联').getAttribute('aria-pressed'), 'true')
     await map.locator('.dwSky:visible').waitFor()
     await map.getByRole('button', { name: '追溯档案 · 替信' }).press('Enter')
     await map.locator('.dwOrbitDock:visible').getByText('替信', { exact: true }).waitFor()

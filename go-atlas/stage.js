@@ -128,7 +128,7 @@ export function makeStage($, visit) {
     if (!model?.nodes.length || !height || !width || quiet || tabular) return
     const before = focusTarget(document.activeElement)
     if (depth) {
-      const lens = { yaw, pitch, scale }
+      const lens = { yaw, pitch, scale, x, y }
       paintConstellation(canvas, scene, model, lens, selected, picked)
       sync(pitch < 1.52, pitch > -1.52, '', true)
       $('bearing').textContent =
@@ -195,14 +195,15 @@ export function makeStage($, visit) {
     $('minus').disabled = scale <= minScale()
     $('plus').disabled = scale >= maxScale()
   }
-  const minScale = () => (depth ? 0.65 : Math.min(fit, 0.7))
-  const maxScale = () => (depth ? 2.4 : 3.4)
+  const minScale = () => (depth ? 0.4 : Math.min(fit, 0.7))
+  const maxScale = () => (depth ? 8 : 3.4)
   function zoom(factor, from, to = from) {
     const next = clamp(scale * factor, minScale(), maxScale())
-    if (!depth) {
+    {
       const box = chart.getBoundingClientRect()
       const mx = (from?.x ?? box.left + width / 2) - box.left - width / 2
-      const my = (from?.y ?? box.top + height / 2) - box.top - height / 2
+      const cy = height * (depth ? 0.48 : 0.5)
+      const my = (from?.y ?? box.top + cy) - box.top - cy
       x = mx + ((x - mx) * next) / scale + (to ? to.x - from.x : 0)
       y = my + ((y - my) * next) / scale + (to ? to.y - from.y : 0)
     }
@@ -244,7 +245,12 @@ export function makeStage($, visit) {
     } else if (pointers.size === 1) {
       if (distance(origin, p) > 6) dragged = true
       if (!dragged) return
-      move(p.x - last.x, p.y - last.y)
+      if (depth && e.shiftKey) {
+        x += p.x - last.x
+        y += p.y - last.y
+        auto = false
+        schedule()
+      } else move(p.x - last.x, p.y - last.y)
     }
     last = p
   })

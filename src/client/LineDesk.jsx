@@ -5,6 +5,7 @@ import { speechLabels } from '../project/history.ts'
 import { NodePreview } from './NodePreview.jsx'
 import { useSketch } from './Sketch.jsx'
 import { LineMap } from './LineMap.jsx'
+import { LineSky } from './LineSky.jsx'
 import { ModeSwitch, useAppearance } from './Observatory.jsx'
 import React, { useState, useEffect, useRef } from 'react'
 
@@ -29,7 +30,7 @@ function useRead(send, request) {
       active = false
     }
   }, [key])
-  return record.key === key ? record : {}
+  return record.key === key ? record : { loading: !!key }
 }
 function Facts({ facts }) {
   return (
@@ -217,6 +218,7 @@ function Difference({ book, left, right, send, from, to }) {
         <div className="dwPair" key={e.id}>
           <span>
             {e.before ? 'T' + e.from + ' ' + e.before : '—'}
+            {!!e.changed?.length && <small>　{e.changed.join('、')}不同</small>}
             <small>{e.statusBefore && e.statusBefore !== 'success' ? ' · 未成功' : ''}</small>
             {e.detailBefore && <p>{e.detailBefore}</p>}
           </span>
@@ -564,6 +566,23 @@ export function LineDesk({
   const looking = reading || (kind === 'compare' ? other : version)
   const at = cursor?.request === looking?.request ? (cursor?.at ?? looking?.time) : looking?.time
   const mapped = useRead(send, looking ? { op: 'lineMap', book, request: looking.request } : null)
+  const tips = lines.map((l) => latest(l).request)
+  const requests =
+    looking &&
+    !tips.includes(looking.request) &&
+    !lines.some((l) => l.origin?.parents.includes(looking.request))
+      ? [...tips, looking.request]
+      : tips
+  const plot = useRead(
+    send,
+    kind === 'read' && (lines.some((l) => latest(l).events || l.origin) || looking?.events)
+      ? { op: 'linePlot', book, requests }
+      : null
+  )
+  const [sky, setSky] = useState(null)
+  const [trigger, setTrigger] = useState(null)
+  const cameras = useRef(new Map())
+  const caption = (looking?.line?.name ?? current.name) + ' · v' + looking?.revision
   // A specific event wins over another event at the same time. Scrubbing
   // away from it clears the evidence so it cannot describe a future state.
   const clock = (at) => {
@@ -577,16 +596,21 @@ export function LineDesk({
           : null
     )
   }
-  const entry = useRef(initial.event)
+  const entry = useRef(initial.event ? { request: source, kind: '事件', id: initial.event } : null)
+  const resolvePoint = (data, p) => {
+    const list = p.kind === '收信' ? data.receipts : p.kind === '锚点' ? data.anchors : data.events
+    const v = list.find((e) => e.id === p.id)
+    return v && { ...v, kind: p.kind, at: v.at ?? v.when ?? v.end }
+  }
   useEffect(() => {
     if (!mapped.data || !looking || mapped.data.request !== looking.request) return
-    const event =
-      entry.current && source === looking.request
-        ? mapped.data.events.find((e) => e.id === entry.current)
-        : mapped.data.events.findLast((e) => e.at === at && e.scene?.moments.length)
+    const jump = entry.current?.request === looking.request ? entry.current : null
+    const event = jump
+      ? resolvePoint(mapped.data, jump)
+      : mapped.data.events.findLast((e) => e.at === at && e.scene?.moments.length)
     entry.current = null
     if (event) {
-      focus({ request: looking.request, value: { ...event, kind: '事件' } })
+      focus({ request: looking.request, value: { kind: '事件', ...event } })
       if (event.at !== at) seek({ request: looking.request, at: event.at })
     }
   }, [mapped.data])
@@ -603,6 +627,14 @@ export function LineDesk({
       view(n.request)
       select(n.request)
     }
+  }
+  const go = (v, p) => {
+    if (!v) return
+    choose(v)
+    seek({ request: v.request, at: p?.at ?? v.time })
+    const ready = mapped.data?.request === v.request
+    entry.current = p && !ready ? { ...p, request: v.request } : null
+    focus(p && ready ? { request: v.request, value: resolvePoint(mapped.data, p) } : null)
   }
   const done = (name) => {
     tell(
@@ -628,6 +660,8 @@ export function LineDesk({
     })
   const sketch = useSketch({
     active: kind === 'sketch',
+    trigger,
+    clearTrigger: () => setTrigger(null),
     book,
     version,
     send,
@@ -635,7 +669,10 @@ export function LineDesk({
     line: current.name,
     stale: latest(current).request !== source,
     projection: mapped.data,
-    back: () => action('read'),
+    back: () => {
+      setTrigger(null)
+      action('read')
+    },
     save: (link) => {
       setTrial(link.trial)
       action('trial')
@@ -653,6 +690,19 @@ export function LineDesk({
       onCancel={close}
     >
       <NodePreview dialog={ref} />
+      {sky && (
+        <LineSky
+          snapshot={sky}
+          {...{ book, send }}
+          cameras={cameras.current}
+          close={() => setSky(null)}
+          returnTo={(id, at) => {
+            const v = all.find((n) => n.request === sky.request)
+            setSky(null)
+            if (v) go(v, { id, at, kind: '事件' })
+          }}
+        />
+      )}
       <div className="dwLineTop">
         <strong>
           世界线观测台　<small>WORLDLINES / {String(lines.length).padStart(2, '0')}</small>
@@ -667,12 +717,19 @@ export function LineDesk({
         <div className="dwMapPanel">
           <LineMap
             initial={initial}
+            plot={plot}
+            go={go}
             sketch={sketch}
             compact={compact}
             fold={fold}
             lines={lines}
             active={looking?.request}
-            caption={(looking?.line?.name ?? current.name) + ' · v' + looking?.revision}
+            caption={caption}
+            star={
+              kind === 'read' && looking
+                ? (event, time) => setSky({ event, time, caption, request: looking.request })
+                : null
+            }
             book={book}
             choose={choose}
             through={looking?.time}
@@ -712,6 +769,16 @@ export function LineDesk({
                 ? () => {
                     tell('')
                     fold(false)
+                    action('sketch')
+                  }
+                : null
+            }
+            rehearse={
+              kind === 'read' && looking?.request === head.request
+                ? (id) => {
+                    tell('')
+                    fold(false)
+                    setTrigger(id)
                     action('sketch')
                   }
                 : null

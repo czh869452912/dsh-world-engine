@@ -267,7 +267,7 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
         memory.atlas = {
           key: selected,
           offset: Math.floor((times.length - 1 - times.indexOf(at)) / 12) * 12,
-          camera: { sky: viewState.current.camera?.sky ?? !side }
+          camera: { sky: viewState.current.camera?.sky ?? true }
         }
       } else {
         memory.atlas = { ...viewState.current, camera: structuredClone(viewState.current.camera) }
@@ -311,10 +311,10 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
   }
   const focus = (name) => go('network', 'character:' + name, { canon: true })
   useEffect(() => {
-    if (tab !== 'atlas' || !head.events.length) return
+    if (tab !== 'atlas') return
     const target = chart.current
     const state = (viewState.current = screen.memory.atlas ??= {})
-    state.camera ??= { sky: !side }
+    state.camera ??= { sky: true }
     state.pinNode = async (focus) => {
       try {
         await ask(
@@ -889,6 +889,7 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
       )}
       {tab === 'atlas' && (
         <>
+          <div className="atlas" ref={chart} />
           {!head.events.length && (
             <div className="dwScene">
               <h3>设定阶段 · 还没有剧情事件</h3>
@@ -896,7 +897,6 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
               <button onClick={() => go('catalog')}>浏览设定 ↗</button>
             </div>
           )}
-          {!!head.events.length && <div className="atlas" ref={chart} />}
         </>
       )}
       {message && (

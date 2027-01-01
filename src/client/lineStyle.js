@@ -23,6 +23,45 @@ export const rulerStyle = `
 `
 
 export const lineStyle = `
+.dwe .dwLineSky{box-sizing:border-box;container-type:inline-size;background:var(--ground);border:1px solid var(--edge);color:var(--ink);width:min(1320px,95vw);max-height:91vh;overflow:auto;margin:auto;padding:0 17px 20px}
+.dwe .dwLineSky::backdrop{background:#08142082}
+.dwe .dwLineSky>.atlas>input{margin:0 0 10px;width:min(360px,100%)}
+.dwe .dwLineDesk .dwLineSky .dwField .bar>.row{width:auto;max-width:100%;flex-wrap:wrap;gap:5px}
+.dwe .dwLineDesk .dwLineSky .dwField .bar .row :is(button,select){width:auto;max-width:156px;flex:none}
+.dwe .dwLineDesk .dwLineSky .dwField>.bar{gap:6px}
+.dwe .dwLineDesk .dwLineSky .dwField>.bar:first-child>.row{flex-wrap:nowrap}
+.dwe .dwLineDesk .dwLineSky .dwField>.bar:first-child>.row select{flex:1;min-width:0}
+.dwe .dwPlotTabs,.dwe .dwPlotTools,.dwe .dwPlotStrip{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:7px 10px}
+.dwe .dwPlotTabs{padding:0 0 9px;font:13px system-ui}
+.dwe .dwPlotTabs small{margin-left:auto;color:var(--mute);overflow-wrap:anywhere}
+.dwe.dwTerminal .dwPlotTabs button{border:0;border-bottom:2px solid transparent;color:var(--mute);border-radius:0;font-weight:650;background:transparent}
+.dwe.dwTerminal .dwPlotTabs button[aria-pressed=true]{border-color:var(--mark);color:var(--mark);background:var(--focus-fill)}
+.dwe.dwTerminal .dwPlotTabs button.dwSketchBtn{color:var(--accent);border:1px solid var(--edge);font-size:12px}
+.dwe .dwPlotWindow{background:${lineBackdrop};overflow:auto;max-height:min(52vh,510px);cursor:grab;scrollbar-width:thin;user-select:none;overscroll-behavior:contain;touch-action:pan-x pan-y}
+.dwe .dwPlotWindow:active{cursor:grabbing}
+.dwe .dwPlotWindow svg{display:block;margin:auto;max-width:none}
+.dwe.dwTerminal .dwPlot .dwPlotNode{display:flex;flex-direction:column;align-items:stretch;justify-content:center;width:122px;height:72px;min-width:0;border:1px solid var(--edge);border-left:3px solid var(--route);border-radius:5px;margin:3px;padding:4px 8px;text-align:left;gap:2px;background:var(--card);color:var(--ink);white-space:normal;cursor:pointer;line-height:1.4}
+.dwe .dwPlot .dwPlotNode>span{display:flex;gap:5px;align-items:center;justify-content:space-between;color:var(--route);font:600 11px/1.5 var(--mono),system-ui}
+.dwe .dwPlotNode b{white-space:nowrap}
+.dwe .dwPlotNode strong,.dwe .dwPlotNode small,.dwe .dwPlotNode>span span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dwe .dwPlotNode small{color:var(--mute);font:11px/1.4 system-ui}
+.dwe .dwPlotNode strong{font:650 14px/1.45 system-ui}
+.dwe.dwTerminal .dwPlot .dwPlotNode[data-route=true]{border-color:var(--route)}
+.dwe.dwTerminal .dwPlot .dwPlotNode:is(:hover,:focus-visible,[aria-pressed=true]){box-shadow:0 0 0 2px var(--route);background:var(--focus-fill);border-color:var(--card)}
+.dwe.dwTerminal .dwPlot .dwJoinTag{display:block;height:26px;min-height:0;padding:0 8px;font:650 12px/1.3 system-ui;background:var(--plot);border:1px solid currentColor;border-radius:20px;margin:2px auto;cursor:pointer}
+.dwe.dwTerminal .dwPlot :is(select,input){width:auto;max-width:min(100%,158px);min-width:0;height:30px;padding:3px 6px;font:12px/1.45 system-ui}
+.dwe .dwPlot .dwPlotTools,.dwe .dwPlot .dwPlotStrip{font:13px/1.5 system-ui;border-top:1px solid var(--edge)}
+.dwe .dwPlotTools small{margin-left:auto;color:var(--mute)}
+.dwe .dwPlot .dwPlotStrip{flex-wrap:nowrap;overflow:auto;scrollbar-width:thin;max-height:150px}
+.dwe .dwPlotStrip>*{flex:none;max-width:280px}
+.dwe.dwTerminal .dwPlot :is(.dwPlotTools,.dwPlotStrip,.dwPlotExplain) button{font:600 12px system-ui;min-height:28px;padding:4px 8px}
+.dwe .dwPlotExplain{padding:0 12px 10px;font:14px/1.55 system-ui;color:var(--ink);overflow-wrap:anywhere}
+.dwe .dwPlotExplain>.dwPlotTools{padding-inline:0;color:var(--gold)}
+.dwe .dwPlotCompare{display:grid;gap:6px;grid-template-columns:repeat(auto-fit,minmax(min(100%,226px),1fr))}
+.dwe .dwPlotCompare>div{background:var(--card);padding:8px 10px;border-left:3px solid var(--edge)}
+.dwe .dwPlotCompare>div[data-selected=true]{border-color:var(--gold)}
+.dwe .dwPlotCompare p{margin:5px 0 0}
+@container (max-width:580px){.dwe.dwTerminal .dwPlot .dwMapHud :is(select,input){flex:1 1 110px;max-width:100%}.dwe .dwPlotTools small{margin-left:0}.dwe .dwPlot .dwMapHud>div{margin-left:0!important}}
 .dwe.dwTerminal .dwLineLink{font:inherit;font-weight:700;color:var(--accent);padding:1px 4px;background:var(--tint);border:0}
 .dwe .dwPaths .dwSaveLine{display:block;text-align:center;margin:12px 0 0}
 .dwe .dwLineDesk{margin:auto;width:min(1400px,96vw);max-height:94vh;box-sizing:border-box;padding:0 18px 18px;overflow:auto;container-type:inline-size;line-height:1.65;background:var(--ground);color:var(--ink);border:1px solid var(--edge);border-top:4px solid var(--flare);box-shadow:0 18px 80px #0e171d45}
