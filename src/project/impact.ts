@@ -3,6 +3,7 @@ import { assetTarget } from './media.js'
 import { orderedProfile } from './dossier.js'
 import type { evaluate } from './schema.js'
 import { sourceId } from './evidence.js'
+import { authorEvent } from './receipts.js'
 import { usageEvidence } from './historyReview.js'
 import { stepsOf, stepSource, pickKey } from './history.js'
 
@@ -52,7 +53,12 @@ export function revisionImpact(before: Snapshot, after: Snapshot, events: Change
   function scan(view: Snapshot) {
     const byId = new Map(view.project.beats?.map((b) => [b.id, b]))
     const pages = new Map(view.project.passages.map((p) => [p.id, p]))
-    const log = { ...view, world: view.project.world, branch: view.project.branch }
+    const log = {
+      ...view,
+      world: view.project.world,
+      branch: view.project.branch,
+      events: view.events.map(authorEvent(view.events, view.project))
+    }
     const graph = impact(
       log,
       view.events.filter((e) => roots.has(e.id)).map((e) => e.id)

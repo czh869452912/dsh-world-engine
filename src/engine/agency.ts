@@ -1,16 +1,31 @@
-import { beliefs, received, trustHistory } from './history.js'
-import type { Option, Outcome, Scenario, TrustCheck } from './model.js'
+import { attitudes, received, reportBeliefs, trustHistory, type Inbox, type Reports } from './history.js'
+import type { Option, Outcome, TrustCheck } from './model.js'
 import type { Goal } from './planner.js'
 
 export function assess(action: Option, events: Outcome[], at: number) {
+  return assessReports(action, events, at, received(events, action.actor!, at))
+}
+
+export function assessReports(action: Option, events: Outcome[], at: number, reports: Reports) {
   const { target, notice, gains, fears, veto, trust } = action.policy!
   const actor = action.actor!
-  const reports = received(events, actor, at)
-  const known = beliefs(events, actor, at)
+  const known = reportBeliefs(reports)
   const sources = new Set<string>()
   const checks: TrustCheck[] = []
   const sum = (weights: Record<string, number>) => Object.values(weights).reduce((a, b) => a + b, 0)
-  const score = (action.priority ?? 0) + sum(gains) - sum(fears)
+  // Only the actor's current, uncontested view qualifies. Repeated reports
+  // of the same value are one observation, not independent bonuses.
+  const influences = action.policy!.influences
+  const relations = influences ? attitudes(reports) : []
+  const matches = (influences ?? []).flatMap((factor) => {
+    const prior = relations.find(
+      (r) => r.person === factor.person && r.aspect === factor.aspect && r.value === factor.value
+    )
+    if (!prior) return []
+    sources.add(prior.source)
+    return [{ ...factor, source: prior.source }]
+  })
+  const score = (action.priority ?? 0) + sum(gains) - sum(fears) + matches.reduce((n, f) => n + f.weight, 0)
   // Only an actual attempt starts a commitment. Rebuild it from the log on every replay.
   const commitment = action.policy!.commitment
   const prior = commitment
@@ -53,7 +68,13 @@ export function assess(action: Option, events: Outcome[], at: number) {
               : undefined
         }
       }),
-      assessment: { gains, fears, score, sources: [...sources] }
+      assessment: {
+        gains,
+        fears,
+        score,
+        sources: [...sources],
+        ...(matches.length && { influences: matches })
+      }
     }
   }
   if (at < action.at) return result('early')
@@ -82,12 +103,12 @@ export function assess(action: Option, events: Outcome[], at: number) {
   }
   return result(score > 0 ? 'active' : 'averse')
 }
-export function drives(world: Scenario, events: Outcome[], at: number) {
+export function drives(actions: Option[], events: Outcome[], at: number, inbox: Inbox) {
   const goals: Goal[] = []
   const reasons = new Map<string, ReturnType<typeof assess>>()
-  for (const a of world.actions) {
+  for (const a of actions) {
     if (!a.policy?.target || a.at > at || a.until! < at) continue
-    const result = assess(a, events, at)
+    const result = assessReports(a, events, at, inbox(a.actor!, at))
     if (result.state !== 'active') continue
     goals.push({
       id: a.id,

@@ -3,9 +3,10 @@ import { id, schema } from '../project/model.js'
 import { operation } from '../services/registry.js'
 import { put, byId } from './shared.js'
 import { storyTracks, threads } from '../project/threads.js'
+import { authorSources } from '../project/receipts.js'
 import type { View } from '../knowledge/graph.js'
 import { condition, type Domain } from '../services/registry.js'
-import { plan, type Plan } from '../engine/index.js'
+import { goalProgress, type Plan } from '../engine/index.js'
 
 const labels: Record<Plan['state'], string> = {
   locked: '等待前一阶段',
@@ -22,13 +23,11 @@ const labels: Record<Plan['state'], string> = {
 }
 function stages(view: View, at = view.through) {
   const p = view.project
-  const visible = view.events
-    .filter((e) => e.at <= at)
-    .map((e) => ({ ...e, messages: e.messages.filter((m) => e.at + (m.delay ?? 0) <= at) }))
+  const visible = view.events.filter((e) => e.at <= at)
   return p.goals
     .flatMap((g) => {
       if (!g.motive || (g.at > at && at < view.through)) return []
-      const intent = plan(p, visible, g, at + 1)
+      const intent = goalProgress(p, visible, g, at)
       return [
         {
           ...g.motive,
@@ -50,11 +49,12 @@ function lines(view: View) {
   const latest = new Map(events.flatMap((e) => lanes(e).map((track) => [track, e] as const)))
   const tracks = new Set([...rows.map((r) => r.thread), ...latest.keys()])
   const byId = new Map(view.events.map((e) => [e.id, e]))
+  const sources = authorSources(view.events, view.project)
   return [...tracks].map((thread) => {
     const steps = rows.filter((r) => r.thread === thread)
     const recent = latest.get(thread)
     const from = new Set(
-      [...(recent?.informedBy ?? []), ...(recent?.causes ?? [])]
+      [...(recent ? sources(recent) : []), ...(recent?.causes ?? [])]
         .flatMap((id) => {
           const e = byId.get(id)
           return e && (e.fragment || beats.has(id)) ? lanes(e) : []

@@ -315,7 +315,9 @@ function Offstage({ scan }) {
           <p>{c.label || choices[c.state]}{c.result && ' · ' + outcome[c.result]}</p>
         </div>
       ))}
-      {scan.decisions?.more && <p>有候选超出本次委派限额，请核对尚未回应的消息。</p>}
+      {scan.decisions?.more && (
+        <p>{scan.decisions.limits?.join('、') || '有候选超出本次委派限额'}，请核对尚未回应的消息。</p>
+      )}
       {scan.nameReview && (
         <p>
           核对称呼 {scan.nameReview.count} 处。引文和消息里有姓名依据吗？从代称改用姓名时，视角人物是怎么认出对方的？

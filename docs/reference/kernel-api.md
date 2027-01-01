@@ -1,5 +1,11 @@
 # M1 内核用法与约束
 
+## 决策、事后查看与到期通知
+
+- `plan(world, events, goal, t)` 用于 T 刻行动前决策，排除 T 刻新产生的结果。`goalProgress(world, events, goal, t)` 和 `driveProgress(world, events, action, t)` 用于提交后查看。查看包括 T 刻已经产生的见闻，评估下一步时也不能读到 T+1 才送达的信。过期后以截止时刻的证据核对。不筛掉原信数组的其他位置再给消息编号。
+- 由插件编译的 `checkpoint:{unless:[行动ID]}` 只检查指定时刻之前已经成功的行动。必须有至少一个 `after` 前提，所有前提成功且 `unless` 中没有一项成功时才产生通知。它只执行一次，不能带行动者，不能写事实、占用或消费资源。失败、过期或没发生都不会冒充成功。见[担保](../../src/plugins/surety.ts)。
+- 新增的 `policy.influences` 读取定向态度。已送达、没有同时冲突的匹配项才会加分。转述的 `cite` 和核对的 `distinctCitations` 只使用消息上实际公开的 `citation`。所有字段均可省略，旧输入沿用原有结果。
+
 内核入口是 `@czh869452912/dsh-world-engine/engine`。构建后可在工程目录执行下面的 ESM 代码。官方 DSH 只读工具和离线图谱现在使用同一港口样例。M0 的 world.ts 与 baseline.ts 仅供对照脚本和早期测试使用。
 
 ```js

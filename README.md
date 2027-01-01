@@ -164,7 +164,7 @@ npm run dsh
 | [![版本谱系、故事时刻和多条世界线](docs/overview/images/worldlines.png)](docs/overview/images/worldlines.png) | [![同一场邀约走向试探和直说两条路径](docs/overview/images/forecast.png)](docs/overview/images/forecast.png) |
 | 选中一个旧版本，回看那一刻的关系。要补写一段同期暗线，可以关联到已有场景，再审阅后续影响。 | 给同一场邀约设计「试探」和「直说」两条路径。先看各自能抵达哪些故事锚点，再决定要保留哪条世界线。 |
 
-[世界线、分岔与交汇](docs/reference/worldlines.md) · [角色行动与消息传播](docs/reference/society.md) · [伏笔和审阅](docs/overview/native.md)
+[世界线、分岔与交汇](docs/reference/worldlines.md) · [角色行动与消息传播](docs/reference/society.md) · [担保、追偿和地方惯例](docs/reference/social-evolution.md) · [伏笔和审阅](docs/overview/native.md)
 
 ## 数据、边界与开发
 

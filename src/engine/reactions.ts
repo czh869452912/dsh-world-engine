@@ -1,5 +1,5 @@
-import { beliefs, received, trustHistory } from './history.js'
-import { tick, type Issue, type Option, type Outcome, type Message } from './model.js'
+import { reportBeliefs, trustHistory, type Reports } from './history.js'
+import { tick, type Issue, type Option, type Outcome, type Message, type Reaction } from './model.js'
 
 export function checkReaction(a: Option, byId: Map<string, Option>) {
   const r = a.reaction
@@ -29,30 +29,44 @@ export function checkReaction(a: Option, byId: Map<string, Option>) {
   }
 }
 
+// Both execution and the author's receipt index need the same tie break for
+// reports delivered together. The caller supplies only pre-decision mail.
+export function reactionReports<T extends Reports[number]>(r: Reaction, reports: T[]) {
+  const current = reportBeliefs(reports).get(r.key)
+  if (!current) return
+  const keyed = reports.filter((t) => Object.hasOwn(t.message.believes ?? {}, r.key))
+  const prior = r.kind === 'verify' ? keyed.find((t) => t.source === r.source) : undefined
+  // A recipient can compare only public labels. A hidden forwarding tree is
+  // useful to the author, never an input to this decision.
+  const distinct = r.kind === 'verify' && r.distinctCitations
+  const evidence = keyed.find(
+    (t) =>
+      t.delivered === keyed.at(-1)?.delivered &&
+      t.message.via === r.via &&
+      t.message.believes![r.key] === current.value &&
+      (!distinct ||
+        (prior?.message.citation && t.message.citation && prior.message.citation !== t.message.citation))
+  )
+  return { current, evidence, prior, distinct }
+}
+
 // A reaction can read delivered reports only. No objective world snapshot enters this function.
 export function react(
   a: Option,
   events: Outcome[],
-  at: number
+  reports: Reports
 ): { messages: Message[]; sources: string[]; issue?: Issue } {
   const r = a.reaction!,
     actor = a.actor!
-  const reports = received(events, actor, at)
   const wait = (key: string): ReturnType<typeof react> => ({
     messages: [],
     sources: [],
     issue: { kind: 'belief', key }
   })
-  const current = beliefs(events, actor, at).get(r.key)
-  if (!current) return wait(r.key)
-  const keyed = reports.filter((t) => Object.hasOwn(t.message.believes ?? {}, r.key))
-  const evidence = keyed.find(
-    (t) =>
-      t.delivered === keyed.at(-1)?.delivered &&
-      t.message.via === r.via &&
-      t.message.believes![r.key] === current.value
-  )
-  if (!evidence) return wait(r.via)
+  const selection = reactionReports(r, reports)
+  if (!selection) return wait(r.key)
+  const { current, evidence, prior, distinct } = selection
+  if (!evidence) return wait(distinct ? '不同署名/' + r.via : r.via)
   if (r.kind === 'forward') {
     const sources = [evidence.source]
     if (r.trust) {
@@ -66,11 +80,11 @@ export function react(
         to,
         via: r.channel,
         delay: r.delay,
+        ...(r.cite && evidence.message.citation && { citation: evidence.message.citation }),
         believes: { [r.key]: current.value }
       }))
     }
   }
-  const prior = reports.find((t) => t.source === r.source && Object.hasOwn(t.message.believes ?? {}, r.key))
   const person = events.find((e) => e.id === r.source)?.actor
   if (!prior || !person || prior.delivered >= evidence.delivered) return wait(r.source)
   const agrees = prior.message.believes![r.key] === current.value

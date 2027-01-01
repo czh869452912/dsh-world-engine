@@ -12,6 +12,9 @@ const replacements = new Map([
   ['profile', 'profile.put'],
   ['drive', 'drive.put'],
   ['deal', 'deal.put'],
+  ['surety', 'surety.put'],
+  ['practice', 'practice.put'],
+  ['verification', 'verify.put'],
   ['journey', 'journey.put']
 ])
 const derived = new Map([

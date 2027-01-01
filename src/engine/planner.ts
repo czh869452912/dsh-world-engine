@@ -1,5 +1,5 @@
-import { drives } from './agency.js'
-import { beliefs, received, trustHistory } from './history.js'
+import { assess, drives } from './agency.js'
+import { received, reportBeliefs, trustHistory, type Reports } from './history.js'
 import type { Facts, Option, Outcome, Scenario, TrustCheck, TrustGate, Workload } from './model.js'
 
 export interface Rule extends Workload {
@@ -60,6 +60,24 @@ const signature = (state: Facts) =>
 
 /** Bounded uniform-cost search over this actor's reports only. Replan after each action. */
 export function plan(world: Scenario, events: Outcome[], goal: Goal, at: number): Plan {
+  return search(world, events, goal, at, at)
+}
+
+// A review at T includes results committed at T. It can ask what the actor
+// could do next, but it cannot read a delivery scheduled for T+1. Filtering
+// message arrays would change the identity of an addressed receipt.
+export function goalProgress(world: Scenario, events: Outcome[], goal: Goal, through: number): Plan {
+  return search(world, events, goal, through + 1, through)
+}
+
+function search(
+  world: Scenario,
+  events: Outcome[],
+  goal: Goal,
+  at: number,
+  knownThrough: number,
+  prefix?: { reports: Reports; failures: Outcome[] }
+): Plan {
   const checks = new Map<string, TrustCheck>()
   let previousStage: string | undefined
   let completed: string | undefined
@@ -97,20 +115,30 @@ export function plan(world: Scenario, events: Outcome[], goal: Goal, at: number)
   if (goal.paused) return result('paused')
   if (at < goal.at) return result('waiting')
   // Never learn from a simultaneous action or a report arriving after the deadline.
-  const previous = events.filter((e) => e.at < at && e.at <= goal.until)
-  const cutoff = Math.min(at, goal.until)
-  const reports = received(previous, goal.actor, cutoff)
+  const cutoff = Math.min(knownThrough, goal.until)
+  const reports =
+    prefix?.reports ??
+    received(
+      events.filter((e) => e.at < at && e.at <= goal.until),
+      goal.actor,
+      cutoff
+    )
   const trigger = goal.trigger
   if (trigger) {
     const exact = trigger.exact
-    const addressed = exact && previous.find((e) => e.id === exact.source)?.messages[exact.index]
+    const addressed = exact && events.find((e) => e.id === exact.source)?.messages[exact.index]
     const receipt = reports.find(
       ({ message, source, delivered }) =>
         (!exact || (source === exact.source && delivered === exact.delivered && message === addressed)) &&
-        message.via === trigger.via && matches(message.believes ?? {}, trigger.believes ?? {})
+        message.via === trigger.via &&
+        matches(message.believes ?? {}, trigger.believes ?? {})
     )
     if (!receipt) return result(at > goal.until ? 'expired' : 'dormant')
-    activation = { source: receipt.source, delivered: receipt.delivered, ...(exact && { index: exact.index }) }
+    activation = {
+      source: receipt.source,
+      delivered: receipt.delivered,
+      ...(exact && { index: exact.index })
+    }
   }
   const cancel = goal.withdraw
   if (cancel) {
@@ -126,7 +154,7 @@ export function plan(world: Scenario, events: Outcome[], goal: Goal, at: number)
       return result('withdrawn')
     }
   }
-  const memory = beliefs(previous, goal.actor, cutoff)
+  const memory = reportBeliefs(reports)
   const initial = Object.fromEntries([...memory].map(([k, v]) => [k, v.value]))
   if (!goal.motive && matches(initial, goal.target)) return result('satisfied')
   if (at > goal.until) return result('expired')
@@ -143,7 +171,7 @@ export function plan(world: Scenario, events: Outcome[], goal: Goal, at: number)
     .filter((r) => r.actor === goal.actor && (!trigger?.exact || trigger.exact.rule === r.id))
     .sort((a, b) => (a.id < b.id ? -1 : 1))
   const failed = new Set(
-    events
+    (prefix?.failures ?? events)
       .filter(
         (e) =>
           e.actor === goal.actor &&
@@ -190,16 +218,130 @@ export function plan(world: Scenario, events: Outcome[], goal: Goal, at: number)
   return result('waiting')
 }
 
-export function intents(world: Scenario, events: Outcome[], at: number): Option[] {
+export function driveProgress(world: Scenario, events: Outcome[], action: Option, at: number) {
+  // Closing an active drive is a projection on its deadline. A later delivery
+  // cannot complete an expired drive or undo a success seen before it closed.
+  const cutoff = Math.min(at, action.until!)
+  const review = assess(action, events, cutoff)
+  const score =
+    at > cutoff && !['satisfied', 'withdrawn'].includes(review.state)
+      ? { ...review, state: 'expired' }
+      : review
+  const next =
+    score.state === 'active'
+      ? goalProgress(
+          world,
+          events,
+          {
+            id: action.id,
+            actor: action.actor!,
+            at: action.at,
+            until: action.until!,
+            target: score.pursuit?.target ?? action.policy!.target!
+          },
+          at
+        )
+      : undefined
+  const state =
+    next?.state === 'expired' ? 'expired' : next && next.state !== 'planned' ? 'blocked' : score.state
+  return { score, next, state }
+}
+
+// This index belongs to one advance cursor, never to a project, a library or
+// a process. Rebuild from committed effects after resume. No future outcome,
+// pending result or actor-private message is copied into the cursor.
+export function planningWindow(world: Scenario) {
+  const boxes = new Map<string, Reports>()
+  const failures = new Map<string, Outcome[]>()
+  const waiting = new Map<string, Map<string, Goal[]>>()
+  const earliest = new Map<Goal, number>()
+  const goals = (world.goals ?? []).filter((g) => !g.paused)
+  const drives = world.actions.filter((a) => a.policy?.target)
+  const actors = new Set(goals.map((g) => g.actor))
+  for (const a of world.actions) if (a.actor && (a.expects || a.policy || a.reaction)) actors.add(a.actor)
+  // Insert after all reports delivered at the same time, preserving log and
+  // envelope order for equal timestamps even when delivery delays differ.
+  function upperBound(box: Reports, at: number) {
+    if (!box.length || box[box.length - 1].delivered <= at) return box.length
+    let low = 0,
+      high = box.length
+    while (low < high) {
+      const mid = (low + high) >>> 1
+      if (box[mid].delivered <= at) low = mid + 1
+      else high = mid
+    }
+    return low
+  }
+  function inbox(actor: string, at: number) {
+    const box = boxes.get(actor) ?? []
+    const stop = upperBound(box, at)
+    return stop === box.length ? box : box.slice(0, stop)
+  }
+  for (const g of goals) {
+    if (!g.trigger) continue
+    const channels = waiting.get(g.actor) ?? new Map<string, Goal[]>()
+    const list = channels.get(g.trigger.via) ?? []
+    list.push(g)
+    channels.set(g.trigger.via, list)
+    waiting.set(g.actor, channels)
+  }
+  return {
+    drives,
+    inbox,
+    failures,
+    commit(event: Outcome) {
+      if (event.status !== 'failed' || !event.actor || !actors.has(event.actor)) return
+      const failed = failures.get(event.actor) ?? []
+      failed.push(event)
+      failures.set(event.actor, failed)
+    },
+    record(event: Outcome, index: number, delivered: number) {
+      const m = event.messages[index]
+      if (!actors.has(m.to)) return
+      const box = boxes.get(m.to) ?? []
+      box.splice(upperBound(box, delivered), 0, { delivered, source: event.id, message: m })
+      boxes.set(m.to, box)
+      const candidates = waiting.get(m.to)?.get(m.via)
+      if (!candidates) return
+      for (const g of candidates) {
+        const eligible = Math.max(event.at + 1, delivered, g.at)
+        if (eligible > g.until || eligible >= (earliest.get(g) ?? Infinity)) continue
+        const { exact, believes } = g.trigger!
+        if (exact && (exact.source !== event.id || exact.index !== index || exact.delivered !== delivered))
+          continue
+        if (!matches(m.believes ?? {}, believes ?? {})) continue
+        earliest.set(g, eligible)
+      }
+    },
+    candidates(at: number) {
+      // A hit only makes the goal eligible for the full planner. Withdrawal,
+      // a later correction, distrust and deadlines are still checked there.
+      return goals.filter(
+        (g) => g.at <= at && at <= g.until && (!g.trigger || (earliest.get(g) ?? Infinity) <= at)
+      )
+    }
+  }
+}
+
+export function intents(
+  world: Scenario,
+  events: Outcome[],
+  at: number,
+  window: ReturnType<typeof planningWindow>
+): Option[] {
   const chosen = new Map<string, Option>()
-  const dynamic = drives(world, events, at)
-  const goals = [...(world.goals ?? []), ...dynamic.goals].sort(
+  const dynamic = drives(window.drives, events, at, window.inbox)
+  const goals = [...window.candidates(at), ...dynamic.goals].sort(
     (a, b) => (b.priority ?? 0) - (a.priority ?? 0) || a.until - b.until || (a.id < b.id ? -1 : 1)
   )
   for (const goal of goals) {
     const actor = goal.actor
     if (chosen.has(actor)) continue
-    const proposal = plan(world, events, goal, at)
+    const reports = window.inbox(actor, at)
+    const proposal = search(world, events, goal, at, at, {
+      reports,
+      failures: window.failures.get(actor) ?? []
+    })
     if (proposal.state === 'ready') {
       chosen.set(actor, {
         id: '@plan/' + JSON.stringify([at, actor, goal.id, null]),
@@ -225,7 +367,7 @@ export function intents(world: Scenario, events: Outcome[], at: number): Option[
     const motivation = dynamic.reasons.get(goal.id)
     const pursuit = motivation?.pursuit
     const r = world.rules!.find((rule) => rule.id === proposal.steps[0])!
-    const state = Object.fromEntries([...beliefs(events, actor, at)].map(([k, v]) => [k, v.value]))
+    const state = Object.fromEntries([...reportBeliefs(reports)].map(([k, v]) => [k, v.value]))
     chosen.set(actor, {
       id: '@plan/' + JSON.stringify([at, actor, goal.id, r.id]),
       at,

@@ -2,7 +2,7 @@ import { manuscriptMarkdown } from '../project/markdown.js'
 import { library } from './assets.js'
 import type { Project, evaluate } from '../project/schema.js'
 import { btn, bar, details, el, form, hint, panel, pill, row, stack, title, type Field } from './ui.js'
-import { plan, snapshot } from '../engine/index.js'
+import { goalProgress, snapshot } from '../engine/index.js'
 const split = (s: string) =>
   s
     .split(/[,，]/)
@@ -335,7 +335,7 @@ export function editors(
               btn(g.paused ? '恢复' : '暂停', () => change((c) => (c.goals[i].paused = !g.paused))),
               remove('goals', i)
             ),
-            details('下一步', plan(p, s.events, g, p.horizon + 1))
+            details('下一步', goalProgress(p, s.events, g, p.horizon))
           )
         ),
         ...s.waiting.map((w) => details('等待　' + w.id, w.issues))

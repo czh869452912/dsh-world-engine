@@ -18,6 +18,7 @@
 - [人物时间占用、行程、资源消耗与并发冲突](../reference/occupation.md)
 - [雾港同盟、人物选择、资源交割与暗线](../reference/agency.md)
 - [渡船会样例、势力、消息传播和多线推进](../reference/society.md)
+- [借衣、代偿、拒借与两岸灯号，含可直接试演的完整输入](../reference/social-evolution.md)
 - [Cordis 领域插件开发、能力注册和行程示例](../reference/plugins.md)
 - [Agent 探索、局部编辑、任务验收与恢复](../reference/agent.md)
 - [工作台用法、存储与 DSH 绑定](studio.md)

@@ -80,6 +80,7 @@ const messages = z
       .object({
         to: id,
         via: id,
+        citation: id.max(80).optional(),
         memory: z
           .object({
             note: z.string().trim().min(1),
@@ -149,9 +150,17 @@ export const commitment = z
   })
   .strict()
   .optional()
+export const influences = z
+  .array(
+    z.object({ person: id, aspect: id, value, weight: z.number().int().min(1).max(100) }).strict()
+  )
+  .min(1)
+  .max(16)
+  .optional()
 export const compiledActions = z
   .array(
     action.extend({
+      checkpoint: z.object({ unless: z.array(id).max(32) }).strict().optional(),
       repeat: z.object({ every: time.positive(), end: time.optional() }).strict().optional(),
       hold: z.object({ until: time, release: id }).strict().optional(),
       policy: z
@@ -162,7 +171,8 @@ export const compiledActions = z
           fears: z.record(id, time),
           veto: id.optional(),
           trust,
-          notice: id.optional()
+          notice: id.optional(),
+          influences
         })
         .strict()
         .optional(),
@@ -171,6 +181,7 @@ export const compiledActions = z
           z
             .object({
               kind: z.literal('forward'),
+              cite: z.boolean().optional(),
               key: id,
               via: id,
               channel: id,
@@ -182,6 +193,7 @@ export const compiledActions = z
           z
             .object({
               kind: z.literal('verify'),
+              distinctCitations: z.boolean().optional(),
               key: id,
               via: id,
               source: id,
@@ -195,11 +207,18 @@ export const compiledActions = z
   )
   .max(5000)
 const signal = z.object({ via: id, believes: facts.optional() }).strict()
+export const offeredRules = z
+  .array(id)
+  .min(1)
+  .max(6)
+  .refine((items) => new Set(items).size === items.length, '选项编号重复')
 const exact = z.object({
   source: z.string().min(1).max(1200),
   delivered: time,
   index: time,
   rule: id,
+  choices: offeredRules.optional(),
+  contextVersion: z.literal(2).optional(),
   proof: z.string().regex(/^[a-f0-9]{64}$/)
 }).strict()
 const offer = z.object({
@@ -218,7 +237,7 @@ const rule = z
       !['行动结果', '领用', '入库'].includes(r.offer.via)),
     'offer 仅用于有 sets 的即时场外行动，不能用系统回报渠道'
   )
-const goal = z
+export const goalSpec = z
   .object({
     ...timing,
     id,
@@ -634,6 +653,19 @@ export const scriptDecision = z
 // An adopted gate contains only a registered check's input. A project never
 // supplies executable code. A missing provider leaves its gate unverified.
 export const gate = z.object({ id, title: id, check: z.object({ kind: id }).passthrough() }).strict()
+// Exact one-tick attempts are retained for proof and replay. They have their
+// own quota so a long history never silently consumes ordinary planning slots.
+export const replyLimit = 500
+const goalLimit = 100
+const goals = z
+  .array(goalSpec)
+  .max(goalLimit + replyLimit)
+  .superRefine((rows, ctx) => {
+    const replies = rows.filter((g) => g.trigger?.exact).length
+    if (replies > replyLimit) ctx.addIssue({ code: 'custom', message: '场外回应超过 ' + replyLimit + ' 条' })
+    if (rows.length - replies > goalLimit)
+      ctx.addIssue({ code: 'custom', message: '普通目标超过 ' + goalLimit + ' 个' })
+  })
 export const schema = z
   .object({
     world: id,
@@ -659,7 +691,7 @@ export const schema = z
     stateBindings: z.array(stateBinding).max(5000).optional(),
     domains: z.record(id, z.array(value).min(1)),
     actions: z.array(action).max(5000),
-    goals: z.array(goal).max(100),
+    goals,
     rules: z.array(rule).max(200),
     passages: z.array(passage),
     promises: z.array(promise),

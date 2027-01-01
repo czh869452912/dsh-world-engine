@@ -1,9 +1,9 @@
 import { z } from 'zod'
 import { bindState, unbindState, stateReader } from '../project/state.js'
-import { schema, id, relation, entity, profilePatch, stateBinding } from '../project/model.js'
+import { schema, goalSpec, id, relation, entity, profilePatch, stateBinding } from '../project/model.js'
 import { profileFor, profileGuide, relationGuide, stockGuide } from '../project/dossier.js'
 import { operation, condition, type Domain } from '../services/registry.js'
-import { plan, received } from '../engine/index.js'
+import { goalProgress, received } from '../engine/index.js'
 import { put, byId, removeById } from './shared.js'
 import { entityBlockers, entityRef, removeEntity } from '../project/removal.js'
 import { relationBatch, applyRelations } from '../project/relationBatch.js'
@@ -104,12 +104,7 @@ export const characters: Domain = {
     }
     for (const g of p.goals) {
       if (g.at > at) continue
-      const intent = plan(
-        p,
-        events.map((e) => ({ ...e, messages: e.messages.filter((m) => e.at + (m.delay ?? 0) <= at) })),
-        g,
-        at + 1
-      )
+      const intent = goalProgress(p, events, g, at)
       const ref = add('goal', g.id, g.id, { ...g, intent }, intent.steps.join(' → '), g.at, intent.state)
       edge(character(g.actor), ref, 'pursues')
     }
@@ -233,7 +228,7 @@ export const characters: Domain = {
           message: fields.actions.element.shape.messages.unwrap().element
         })
         .strict(),
-      'message.add(event,message:{to,via,delay?,believes?,memory?:{note,attitude?:{person,aspects:{维度:文字或数值或布尔}},trust?}})',
+      'message.add(event,message:{to,via,delay?,citation?,believes?,memory?:{note,attitude?:{person,aspects:{维度:文字或数值或布尔}},trust?}}) citation 是可告知收件人的署名',
       (p, op) => {
         const e = p.actions.find((a) => a.id === op.event)
         if (!e) throw Error('找不到预设事件 ' + op.event)
@@ -271,7 +266,7 @@ export const characters: Domain = {
       }
     ),
     'goal.put': operation(
-      z.object({ op: z.literal('goal.put'), item: fields.goals.element }).strict(),
+      z.object({ op: z.literal('goal.put'), item: goalSpec }).strict(),
       'goal.put(item:{id,actor,at,until,target,priority?,trigger?,withdraw?,trust?,paused?,motive?:{id,stage,thread}}) 同一动机从阶段 1 连续编号',
       (p, op) => {
         put(p.goals, op.item, byId)

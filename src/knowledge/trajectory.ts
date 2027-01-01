@@ -2,6 +2,7 @@ import { eventLabel, eventScenes, sceneHeadline, sceneSummary } from './eventSce
 import { graph, type View } from './graph.js'
 import { network } from './network.js'
 import { storyTracks } from '../project/threads.js'
+import { authorSources } from '../project/receipts.js'
 import { assessAnchors, conditionLabel } from '../project/anchors.js'
 import type { Library } from '../project/store.js'
 
@@ -31,6 +32,9 @@ export function trajectory(db: Library, book: string, request: string) {
     'goal',
     'drive',
     'deal',
+    'surety',
+    'practice',
+    'verification',
     'journey',
     'fact',
     'routine',
@@ -42,6 +46,7 @@ export function trajectory(db: Library, book: string, request: string) {
     .map(({ ref, type, title }) => ({ ref, type, title }))
   const known = new Set(entities.map((n) => n.ref))
   const tracks = storyTracks(view)
+  const sources = authorSources(view.events, view.project)
   const { lane, lanes, hidden, beats } = tracks
   const scenes = eventScenes(view, view.through, tracks)
   const happened = new Map(view.events.map((e) => [e.id, e.at]))
@@ -74,7 +79,7 @@ export function trajectory(db: Library, book: string, request: string) {
           ? e.fragment.origin
           : undefined,
       causes: e.causes,
-      informedBy: e.informedBy,
+      informedBy: sources(e),
       at: e.at,
       title: sceneHeadline(scene, eventLabel(e)),
       detail: sceneSummary(scene, e.fragment?.detail),

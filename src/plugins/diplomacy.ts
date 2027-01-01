@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { id, schema, type Project, type compiledActions } from '../project/model.js'
+import { goalSpec, id, type Project, type compiledActions } from '../project/model.js'
 import { snapshot } from '../engine/index.js'
 import type { View } from '../knowledge/graph.js'
 import { operation, condition, type Domain, type SimulationInput } from '../services/registry.js'
@@ -20,7 +20,7 @@ const deal = z
     delay: tick,
     minimum: z.number().int().min(-100).max(100),
     bluff: z.boolean().optional(),
-    breakWhen: schema.shape.goals.element.shape.target.optional()
+    breakWhen: goalSpec.shape.target.optional()
   })
   .strict()
 const stock = z.object({ id: name, owner: name }).strict()

@@ -1,6 +1,7 @@
 import type { View } from '../knowledge/graph.js'
 import type { Outcome } from '../engine/index.js'
 import { beatsBySource, describeChange, eventEvidence } from './evidence.js'
+import { authorSources } from './receipts.js'
 import { sceneOrder } from './sceneOrder.js'
 import { storyText } from './history.js'
 
@@ -360,6 +361,7 @@ export function evolution(
   const tracks = storyTracks(v)
   const proof = eventEvidence(v)
   const open = threads(v, tracks, proof)
+  const sources = authorSources(v.events, v.project)
   const affected = new Set(changed.map((e) => e.id))
   const recent = (at: number, id: string) => (previousTime < 0 ? affected.has(id) : at > previousTime)
   const outcomes = v.events.filter((e) => {
@@ -424,7 +426,7 @@ export function evolution(
     advanced: withScript
       ? effective
       : outcomes.filter((e) => affected.has(e.id) && e.status === 'success').length,
-    unlinked: outcomes.filter((e) => !e.fragment?.origin && !e.causes.length && !e.informedBy.length).length,
+    unlinked: outcomes.filter((e) => !e.fragment?.origin && !e.causes.length && !sources(e).length).length,
     events: receipts.sort((a, b) => Number(a.recordOnly) - Number(b.recordOnly)).slice(0, 8),
     // Explicit legacy offstage events can stand alone. An unrelated automatic
     // receipt, unsuccessful attempt or historical correction cannot cover a chapter.

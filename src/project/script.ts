@@ -2,6 +2,7 @@ import type { Beat, Project, Unit, Work } from './model.js'
 import type { Blocks } from '../services/outputs.js'
 import type { View } from '../knowledge/graph.js'
 import { eventEvidence, sourceId } from './evidence.js'
+import { authorEvent } from './receipts.js'
 import { assessDelivery } from './delivery.js'
 import { checkManuscriptOrder } from './publication.js'
 import { sceneOrder } from './sceneOrder.js'
@@ -88,6 +89,7 @@ export function scriptIndex(v: View, at = v.through) {
   const events = new Map(v.events.filter((e) => e.at <= at).map((e) => [e.id, e]))
   const actions = new Map(v.project.actions.map((a) => [a.id, a]))
   const evidence = eventEvidence(v, at)
+  const projectEvent = authorEvent(v.events, v.project)
   // Build a timeline only for facts a scene explicitly depends on.
   const keys = new Set<string>()
   for (const b of beats.values())
@@ -129,6 +131,7 @@ export function scriptIndex(v: View, at = v.through) {
     const eventsInBeat = b.sources.map((ref) => {
       const id = sourceId(ref)
       const e = events.get(id)
+      const reviewed = e && projectEvent(e)
       const planned = actions.get(id)
       const proof = evidence.get(id)
       const delivered =
@@ -146,7 +149,8 @@ export function scriptIndex(v: View, at = v.through) {
         uses: proof?.uses ?? [],
         delivered,
         causes: e?.causes ?? [],
-        informedBy: e?.informedBy ?? []
+        informedBy: reviewed?.informedBy ?? [],
+        ...(reviewed?.considered && { considered: reviewed.considered })
       }
     })
     const state = eventsInBeat.some((e) => ['planned', 'waiting', 'missing'].includes(e.status))

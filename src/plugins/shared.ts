@@ -1,4 +1,23 @@
 import type { Project } from '../project/model.js'
+import type { Message, Outcome, Reports } from '../engine/index.js'
+
+// Author projections use one pass over a fixed prefix. Preserve log order
+// for simultaneous deliveries just like a single character's received().
+export function reportsByActor(events: Outcome[], at: number, include: (m: Message) => boolean) {
+  const actors = new Map<string, Reports>()
+  for (const e of events) {
+    if (e.at > at) continue
+    for (const message of e.messages) {
+      const delivered = e.at + (message.delay ?? 0)
+      if (delivered > at || !include(message)) continue
+      const reports = actors.get(message.to) ?? []
+      reports.push({ delivered, message, source: e.id })
+      actors.set(message.to, reports)
+    }
+  }
+  for (const reports of actors.values()) reports.sort((a, b) => a.delivered - b.delivered)
+  return actors
+}
 
 export function put<T>(items: T[], item: T, key: (v: T) => string) {
   const i = items.findIndex((v) => key(v) === key(item))

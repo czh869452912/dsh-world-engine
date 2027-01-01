@@ -65,6 +65,8 @@ export function received(events: Outcome[], actor: string, at: number) {
 export function beliefs(events: Outcome[], actor: string, at: number) {
   return reportBeliefs(received(events, actor, at))
 }
+export type Reports = ReturnType<typeof received>
+export type Inbox = (actor: string, at: number) => Reports
 export function reportBeliefs(reports: ReturnType<typeof received>) {
   const current = new Map<string, Evidence>()
   const times = new Map<string, number>()
@@ -148,9 +150,13 @@ export function mind(log: Log, actor: string, at = log.through) {
   if (!actor || tick(at) > log.through) throw Error('Invalid perspective')
   const reports = received(log.events, actor, at)
   const relations = attitudes(reports).map(({ person, aspect, value, at }) => ({ person, aspect, value, at }))
+  const citations = reports.flatMap(({ delivered: at, message: m }) =>
+    m.citation ? [{ at, via: m.via, citation: m.citation, keys: Object.keys(m.believes ?? {}) }] : []
+  )
   return {
     ...(relations.length && { relations }),
-    beliefs: Object.fromEntries([...beliefs(log.events, actor, at)].map(([k, v]) => [k, v.value])),
+    ...(citations.length && { citations }),
+    beliefs: Object.fromEntries([...reportBeliefs(reports)].map(([k, v]) => [k, v.value])),
     trust: [...trustHistory(reports)].map(([person, { score }]) => ({ person, score })),
     memories: reports.flatMap(({ delivered, message }) =>
       message.memory ? [{ at: delivered, via: message.via, ...recall(message.memory) }] : []
@@ -164,6 +170,7 @@ export function observe(log: Log, actor: string, at = log.through) {
   return received(log.events, actor, at).map(({ delivered, message }) => ({
     at: delivered,
     via: message.via,
+    ...(message.citation && { citation: message.citation }),
     beliefs: { ...message.believes },
     ...(message.memory && { memory: recall(message.memory) }),
     ...(message.fragment ? { fragment: disclose(message.fragment) } : {})

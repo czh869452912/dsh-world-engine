@@ -1,6 +1,6 @@
 import { participants } from './characters.js'
 import { manuscriptTotals } from '../project/overview.ts'
-import { beatsBySource } from '../project/evidence.ts'
+import { beatsBySource } from '../project/sourceIndex.ts'
 
 // This is an author's index. An action's private fragment must never enter
 // the corresponding character's beliefs or the reader projection.

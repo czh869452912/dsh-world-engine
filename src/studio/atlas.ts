@@ -2,7 +2,7 @@ import { changesAt } from '../knowledge/motion.js'
 import { playback } from './playback.js'
 import { field, type Camera } from './field.js'
 import { bar, btn, details, el, hint, panel, pill, row, select, stack, title } from './ui.js'
-import { snapshot, beliefs, mind, observe, impact, plan } from '../engine/index.js'
+import { snapshot, beliefs, mind, observe, impact, goalProgress } from '../engine/index.js'
 import type { evaluate } from '../project/schema.js'
 import type { Entry } from '../knowledge/neighborhood.js'
 import { sceneConsequences } from '../knowledge/eventScenes.js'
@@ -570,10 +570,8 @@ export function atlas(sim: ReturnType<typeof evaluate>, jump: (passage: string) 
       }
       refs('前因', e.causes)
       refs('消息来源', e.informedBy)
-      refs(
-        '影响',
-        impact({ ...log, events: log.events.filter((o) => o.at <= time) }, [e.id]).affected.slice(1)
-      )
+      const events = data.flatMap((item) => (item.event ? [item.event] : []))
+      refs('影响', impact({ ...log, events }, [e.id]).affected.slice(1))
       const refsInText = p.passages.filter((t) => t.event === e.id)
       for (const t of refsInText)
         side.append(
@@ -681,7 +679,7 @@ export function atlas(sim: ReturnType<typeof evaluate>, jump: (passage: string) 
     }
     if (!viewer)
       for (const g of p.goals) {
-        const next = plan(p, log.events, g, time + 1)
+        const next = goalProgress(p, log.events, g, time)
         const status = {
           locked: '等待前一阶段',
           ready: '待确认达成',

@@ -17,6 +17,8 @@ export interface Memory {
   trust?: { person: string; delta: number }
 }
 export interface Message {
+  /** Public attribution deliberately disclosed to this recipient. Never an implicit event ID. */
+  citation?: string
   memory?: Memory
   to: string
   via: string
@@ -38,6 +40,7 @@ export interface TrustCheck extends TrustGate {
 export type Reaction =
   | {
       kind: 'forward'
+      cite?: boolean
       key: string
       via: string
       channel: string
@@ -45,11 +48,25 @@ export type Reaction =
       to: string[]
       trust?: TrustGate
     }
-  | { kind: 'verify'; key: string; source: string; via: string; reward: number; penalty: number }
+  | {
+      kind: 'verify'
+      key: string
+      source: string
+      via: string
+      reward: number
+      penalty: number
+      distinctCitations?: boolean
+    }
 export interface Commitment {
   thread: string
   milestones: Facts[]
   withdrawVia?: string
+}
+export interface Influence {
+  person: string
+  aspect: string
+  value: Value
+  weight: number
 }
 export interface Policy {
   commitment?: Commitment
@@ -59,6 +76,7 @@ export interface Policy {
   veto?: string
   trust?: TrustGate
   notice?: string
+  influences?: Influence[]
 }
 export interface Workload {
   produce?: Record<string, number>
@@ -80,6 +98,8 @@ export interface ResponseBasis {
   reason: string
 }
 export interface Option extends Workload {
+  // A scheduled observation of prior outcomes. No actor, writes or retries.
+  checkpoint?: { unless: string[] }
   response?: ResponseBasis
   repeat?: { every: number; end?: number }
   routine?: string
@@ -88,7 +108,13 @@ export interface Option extends Workload {
   policy?: Policy
   reaction?: Reaction
   decision?: {
-    assessment?: { score: number; gains: Policy['gains']; fears: Policy['fears']; sources: string[] }
+    assessment?: {
+      score: number
+      gains: Policy['gains']
+      fears: Policy['fears']
+      sources: string[]
+      influences?: (Influence & { source: string })[]
+    }
     pursuit?: { thread: string; stage: number; total: number; completed: boolean; changedFrom?: string }
     milestone?: boolean
     previous?: string

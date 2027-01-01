@@ -1,8 +1,8 @@
 import { validateWorkload, charge, occupations, startWork, interruption, settle } from './occupation.js'
-import { assess } from './agency.js'
+import { assessReports } from './agency.js'
 import { checkReaction, react } from './reactions.js'
-import { beliefs, snapshot } from './history.js'
-import { intents } from './planner.js'
+import { reportBeliefs, snapshot } from './history.js'
+import { intents, planningWindow } from './planner.js'
 import {
   tick,
   type Evidence,
@@ -109,8 +109,52 @@ function check(world: Scenario) {
     }
     validateWorkload(a, world)
     values(a.interruptWhen)
+    if (a.checkpoint) {
+      const excluded = a.checkpoint.unless
+      const references = [...(a.after ?? []), ...excluded]
+      if (
+        a.actor ||
+        !a.after?.length ||
+        !a.messages?.length ||
+        a.needs ||
+        a.sets ||
+        a.onFailure ||
+        a.choice ||
+        a.uses ||
+        a.produce ||
+        a.decision ||
+        a.goal ||
+        a.until !== undefined ||
+        excluded.length > 32 ||
+        new Set(references).size !== references.length ||
+        references.some((id) => {
+          const origin = byId.get(id)
+          return !origin || origin.repeat || origin.at >= a.at
+        })
+      )
+        throw Error('Invalid checkpoint ' + a.id)
+    }
     if (a.policy) {
-      const { target, gains, fears, trust, notice } = a.policy
+      const { target, gains, fears, trust, notice, influences } = a.policy
+      if (influences) {
+        const fields = new Set(influences.map((f) => JSON.stringify([f.person, f.aspect, f.value])))
+        if (
+          !influences.length ||
+          influences.length > 16 ||
+          fields.size !== influences.length ||
+          influences.some(
+            (f) =>
+              !f.person.trim() ||
+              !f.aspect.trim() ||
+              !['string', 'boolean', 'number'].includes(typeof f.value) ||
+              (typeof f.value === 'number' && !Number.isFinite(f.value)) ||
+              !Number.isInteger(f.weight) ||
+              f.weight < 1 ||
+              f.weight > 100
+          )
+        )
+          throw Error('Invalid influence ' + a.id)
+      }
       if (
         !a.actor ||
         a.until === undefined ||
@@ -161,6 +205,11 @@ function check(world: Scenario) {
       values(result?.sets)
       for (const m of result?.messages ?? []) {
         if (!m.to || !m.via) throw Error('Invalid message')
+        if (
+          m.citation !== undefined &&
+          (!m.citation.trim() || m.citation !== m.citation.trim() || m.citation.length > 80)
+        )
+          throw Error('Invalid citation')
         if (m.memory) {
           const { note, trust, attitude } = m.memory
           if (
@@ -203,6 +252,7 @@ function check(world: Scenario) {
     visited.add(id)
   }
   for (const a of world.actions) visit(a.id)
+  return byId
 }
 
 function compare(a: Option, b: Option) {
@@ -246,7 +296,8 @@ function resolve(
   taken: Set<string>,
   reality: Map<string, Evidence>,
   due: Option[],
-  active: Outcome[]
+  active: Outcome[],
+  planning: ReturnType<typeof planningWindow>
 ) {
   const waiting: Waiting[] = []
   const attempts = settle(run, at, active, reality)
@@ -254,7 +305,7 @@ function resolve(
   const occupied = new Map(active.flatMap((e) => e.occupation!.resources.map((key) => [key, e] as const)))
   const working = new Map<string, string>()
   const reserved = new Map<string, string>()
-  const options = intents(world, run.events, at)
+  const options = intents(world, run.events, at, planning)
   const acted = new Set<string>()
   for (const a of due) {
     // A reply is never due if the offer was never delivered to the respondent.
@@ -267,7 +318,7 @@ function resolve(
       continue
     }
     if (a.choice && taken.has(group(a))) continue
-    const evaluation = assess(a, run.events, at)
+    const evaluation = assessReports(a, run.events, at, planning.inbox(a.actor!, at))
     if (evaluation.state !== 'active') {
       waiting.push({ id: a.id, until: a.until, issues: [{ kind: 'belief', key: evaluation.state }] })
       continue
@@ -288,7 +339,7 @@ function resolve(
     if (a.at > at || previous.has(a.id) || (a.choice && taken.has(group(a)))) continue
     const reasons = inspect(
       a.expects,
-      a.actor && a.expects ? beliefs(run.events, a.actor, at) : new Map(),
+      a.actor && a.expects ? reportBeliefs(planning.inbox(a.actor, at)) : new Map(),
       true
     )
     const pending: Issue[] = (a.after ?? [])
@@ -314,7 +365,10 @@ function resolve(
       else reasons.sources.push(source)
     }
     const expired = a.until !== undefined && at > a.until
-    const reaction = a.reaction && !expired && !pending.length ? react(a, run.events, at) : undefined
+    const reaction =
+      a.reaction && !expired && !pending.length
+        ? react(a, run.events, planning.inbox(a.actor!, at))
+        : undefined
     if (reaction?.issue) pending.push(reaction.issue)
     if (pending.length && !expired && !a.routine) {
       waiting.push({ id: a.id, issues: pending, ...(a.until !== undefined && { until: a.until }) })
@@ -442,7 +496,7 @@ export function* advanceRounds(
   horizon: number,
   options: AdvanceOptions = {}
 ): Generator<{ next: number; run: Run }, Run> {
-  check(world)
+  const definitions = check(world)
   tick(horizon)
   let remaining = tick(options.budget ?? Number.MAX_SAFE_INTEGER)
   const input = JSON.stringify(world)
@@ -480,10 +534,16 @@ export function* advanceRounds(
     schedule(next)
   }
   for (const a of world.actions) if (a.repeat) enqueue(a, run.through)
+  const planning = planningWindow(world)
   function effects(e: Outcome) {
+    planning.commit(e)
     schedule(e.at + 1)
     if (e.occupation) schedule(e.occupation.until)
-    for (const m of e.messages) schedule(e.at + (m.delay ?? 0))
+    for (const [index, m] of e.messages.entries()) {
+      const delivered = e.at + (m.delay ?? 0)
+      schedule(delivered)
+      planning.record(e, index, delivered)
+    }
   }
   for (const e of run.events) effects(e)
   while (wake.size) {
@@ -496,14 +556,35 @@ export function* advanceRounds(
     yield { next, run }
     wake.delete(next)
     const start = run.events.length
-    while (scheduled.length && scheduled.at(-1)!.at <= next) due.push(scheduled.pop()!)
+    while (scheduled.length && scheduled.at(-1)!.at <= next) {
+      const a = scheduled.pop()!
+      if (a.policy?.notice) {
+        // Closed one-round branches cannot open later. Keep a possible
+        // long-running predecessor until its completion is actually known.
+        const id = a.policy.notice
+        const outcome = previous.get(id)
+        const earlier = definitions.get(id)!
+        if (
+          outcome
+            ? outcome.status !== 'success' || !outcome.messages.some((m) => m.to === a.actor)
+            : !earlier.duration && earlier.until !== undefined && earlier.until < next
+        )
+          continue
+      }
+      if (a.checkpoint) {
+        // Evaluate exactly once on the pre-tick prefix, including after resume.
+        const succeeded = (id: string) => previous.get(id)?.status === 'success'
+        if (a.at !== next || !a.after!.every(succeeded) || a.checkpoint.unless.some(succeeded)) continue
+      }
+      due.push(a)
+    }
     for (const template of cycles.get(next) ?? []) {
       due.push({ ...template, at: next, id: '@cycle/' + next + '/' + template.id, routine: template.id })
       enqueue(template, next)
     }
     cycles.delete(next)
     active = active.filter((e) => e.occupation!.until >= next)
-    resolve(world, run, next, previous, taken, reality, due, active)
+    resolve(world, run, next, previous, taken, reality, due, active, planning)
     const finished = new Set<string>()
     for (let i = start; i < run.events.length; i++) {
       const e = run.events[i]

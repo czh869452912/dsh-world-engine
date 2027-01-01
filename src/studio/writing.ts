@@ -2,6 +2,7 @@ import { references } from './assets.js'
 import type { Project, evaluate } from '../project/schema.js'
 import { btn, bar, el, hint, pill, row, select, form, notify, stack, title } from './ui.js'
 import { readWork, observe, explain } from '../engine/index.js'
+import { authorEvent } from '../project/receipts.js'
 
 export const cursor = () => ({ id: '', start: 0, end: 0, focus: false, lens: '读到这里', actor: '' })
 export type Cursor = ReturnType<typeof cursor>
@@ -151,7 +152,8 @@ export function writing(
           )
       } else body.append(hint('没有人物观察记录'))
     } else {
-      for (const e of explain(log, event.id).reverse()) {
+      const projected = s.events.map(authorEvent(s.events, p))
+      for (const e of explain({ ...log, events: projected }, event.id).reverse()) {
         body.append(btn('T' + e.at + ' · ' + name(e.id), () => trace(e.id, e.at)))
         if (e.causes.length) body.append(hint('前因　' + e.causes.map(name).join('、')))
         if (e.informedBy.length) body.append(hint('消息　' + e.informedBy.map(name).join('、')))

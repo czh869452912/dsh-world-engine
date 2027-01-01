@@ -8,6 +8,8 @@ import { perspectivesDomain } from './perspectives.js'
 import { routines } from './routines.js'
 import { opportunities } from './opportunities.js'
 import { diplomacy } from './diplomacy.js'
+import { surety } from './surety.js'
+import { practices } from './practice.js'
 import { agency } from './agency.js'
 import { storylines } from './storylines.js'
 import { society } from './society.js'
@@ -43,6 +45,8 @@ export const builtin: Domain[] = [
   storylines,
   agency,
   diplomacy,
+  surety,
+  practices,
   opportunities,
   routines
 ]

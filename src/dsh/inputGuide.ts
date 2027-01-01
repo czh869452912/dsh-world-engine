@@ -173,6 +173,28 @@ const examples: Record<string, Change> = {
   },
   'asset.unlink': { op: 'asset.unlink', id: 'map@1', ref: 'location:港口' },
   'stock.put': { op: 'stock.put', id: '船', owner: '林岚' },
+  'practice.put': {
+    op: 'practice.put',
+    id: '渡口灯号',
+    at: 0,
+    codes: ['单灯', '双灯'],
+    members: [
+      { actor: '林岚', initial: '单灯' },
+      { actor: '周叔', initial: '双灯' }
+    ],
+    visits: [{ at: 1, visitor: '林岚', host: '周叔' }]
+  },
+  'surety.put': {
+    op: 'surety.put',
+    id: '渡资',
+    asset: '铜钱',
+    amount: 2,
+    at: 1,
+    due: 5,
+    borrower: { actor: '林岚', balance: '林岚钱' },
+    guarantor: { actor: '方舟', balance: '方舟钱' },
+    lender: { actor: '周叔', balance: '周叔钱' }
+  },
   'deal.put': {
     op: 'deal.put',
     id: '交换',
@@ -280,6 +302,8 @@ function inputGuide(
     absent: { kind: 'absent', ref: 'character:lan' },
     undisclosed: { kind: 'undisclosed', actor: '林岚', key: '暗号', through: 2 },
     deal: { kind: 'deal', id: '交换', state: 'allied' },
+    practice: { kind: 'practice', id: '渡口灯号', state: 'unanimous', adopted: 1 },
+    surety: { kind: 'surety', id: '渡资', state: 'covered', owedToLender: 0, owedToGuarantor: 2 },
     arrived: { kind: 'arrived', id: '去灯塔' },
     scenes: { kind: 'scenes', after: 0, count: 3 },
     chapters: { kind: 'chapters', after: 0, count: 3 },
@@ -294,6 +318,7 @@ function inputGuide(
     fact: { kind: 'fact', key: '灯亮', equals: true, at: 2 },
     event: { kind: 'event', id: 'ring' },
     delivered: { kind: 'delivered', report: '潮讯', actor: '林岚' },
+    verification: { kind: 'verification', id: '核实', state: 'distinct' },
     trust: { kind: 'trust', actor: '林岚', person: '周叔', min: 1 },
     milestone: { kind: 'milestone', id: '巡查', stage: 1 },
     coverage: { kind: 'coverage', refs: ['claim:heard'] },

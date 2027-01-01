@@ -1,16 +1,16 @@
 import type { View } from '../knowledge/graph.js'
 import type { Registry } from '../services/registry.js'
-import { plan, type Outcome, type Option } from '../engine/index.js'
+import { driveProgress, goalProgress, type Outcome, type Option } from '../engine/index.js'
 import { eventEvidence } from '../project/evidence.js'
+import { receiptUses } from '../project/receipts.js'
 import { scenario } from '../project/schema.js'
 import { stepSource, stepsOf } from '../project/history.js'
 import { scriptIndex, unitSources } from '../project/script.js'
 import { passageTimes } from '../project/chapters.js'
 import { usageEvidence } from '../project/historyReview.js'
 import { storyTracks } from '../project/threads.js'
-import { replyContext, replyProblems, type Delivery } from '../project/reply.js'
-import { digest } from '../project/digest.js'
-import type { RoleLog } from '../project/roleLog.js'
+import { recordedChoices, replyBasis, replyContext, replyProblems, type Delivery } from '../project/reply.js'
+import { roleLimits, type RoleLog } from '../project/roleLog.js'
 import { messageReview } from './messageReview.js'
 
 // A message sent now may be visible, but cannot trigger another decision in
@@ -57,51 +57,6 @@ export function foreground(v: View, tracks = storyTracks(v)) {
   return { events, slots }
 }
 
-// Keep separately addressed messages from the same event distinct. A generic
-// informedBy edge can identify a receipt only when there is no ambiguity.
-export function replies(v: View) {
-  const addressed = new Map<string, Outcome>()
-  const heard = new Map<string, Outcome[]>()
-  const key = (actor: string, source: string, index?: number) => JSON.stringify([actor, source, index])
-  const origin = new Map(v.events.map((e) => [e.id, e]))
-  for (const e of v.events) {
-    if (!e.actor || e.at > v.through) continue
-    const activation = e.decision?.activation
-    if (activation?.index !== undefined) addressed.set(key(e.actor, activation.source, activation.index), e)
-    if (e.status !== 'success') continue
-    if (e.response) {
-      const { source, index, delivered, via } = e.response
-      const sender = origin.get(source)
-      const position =
-        index ??
-        sender?.messages.findIndex(
-          (m) => m.to === e.actor && m.via === via && sender.at + (m.delay ?? 0) === delivered
-        )
-      if (position !== undefined) addressed.set(key(e.actor, source, position), e)
-    }
-    for (const source of e.informedBy) {
-      if (source === e.response?.source || (activation?.index !== undefined && source === activation.source))
-        continue
-      const k = key(e.actor, source)
-      const list = heard.get(k) ?? []
-      list.push(e)
-      heard.set(k, list)
-    }
-  }
-  return (d: Delivery) => {
-    const exact = addressed.get(key(d.actor, d.source, d.index))
-    if (exact) return exact
-    const sender = origin.get(d.source)
-    const candidates = heard.get(key(d.actor, d.source))
-    if (!sender || !candidates) return
-    return candidates.find(
-      (e) =>
-        e.at >= d.at &&
-        sender.messages.filter((m) => m.to === d.actor && sender.at + (m.delay ?? 0) <= e.at).length === 1
-    )
-  }
-}
-
 type Entry = {
   kind:
     | 'mail'
@@ -120,6 +75,8 @@ type Entry = {
   unit?: string
   row?: number
   state: string
+  lastAttempt?: Outcome['status']
+  goalState?: string
   actor?: string
   thread?: string
   at?: number
@@ -239,7 +196,7 @@ export function offstageScan(before: View, after: View, registry: Registry, log?
   const tracks = storyTracks(after)
   const main = foreground(after, tracks)
   const outcomes = new Map(after.events.map((e) => [e.id, e]))
-  const answered = replies(after)
+  const answered = receiptUses(after.events, after.through, after.project)
   const evidence = eventEvidence(after)
   const entries: Entry[] = []
   const drivers = new Set<string>()
@@ -287,7 +244,7 @@ export function offstageScan(before: View, after: View, registry: Registry, log?
     if (e.at > after.through) continue
     for (const thread of tracks.linked(e)) recorded.add(thread)
     const prior = e.at <= before.through
-    if (!prior && e.goal && e.decision) byGoal.set(e.goal, e)
+    if (e.goal && e.decision) byGoal.set(e.goal, e)
     if (!tracks.hidden(e) || main.events.has(e.id)) continue
     // Anonymous initial facts are not an offstage story line.
     if (!e.actor && !e.fragment && !e.routine && !tracks.beats.has(e.id)) continue
@@ -330,17 +287,18 @@ export function offstageScan(before: View, after: View, registry: Registry, log?
     unavailable: 0,
     conflict: 0,
     invalidated: 0,
-    more: !!log?.more
+    more: !!log?.more,
+    ...(log?.limits?.length && { limits: log.limits.map((k) => roleLimits[k]) })
   }
   const invalid = new Set(log ? replyProblems(after).map((issue) => issue.goal) : [])
   const waiting = new Set<string>()
   const mail = (r: Pick<Delivery, 'source' | 'index'>) => JSON.stringify([r.source, r.index])
   for (const { basis, ...row } of log?.rows ?? []) {
-    const context = replyContext(after, row)
+    const context = replyContext(after, row, row.contextVersion ?? 1)
     const action = row.goal && byGoal.get(row.goal)
     const stale =
       !context ||
-      digest(context) !== basis ||
+      replyBasis(context, recordedChoices(after.project, row, row.choices)) !== basis ||
       (row.state === 'selected' && (!action || invalid.has(row.goal!)))
     const state = stale ? 'invalidated' : row.state
     if (state === 'wait') waiting.add(mail(row))
@@ -355,9 +313,7 @@ export function offstageScan(before: View, after: View, registry: Registry, log?
     const feedback =
       origin?.actor === d.actor && origin.decision && ['行动结果', '领用', '入库'].includes(d.via)
     const state = response
-      ? response.status === 'success'
-        ? 'answered'
-        : 'attempted'
+      ? response.state
       : d.at > after.through
         ? 'nextRound'
         : feedback
@@ -367,22 +323,14 @@ export function offstageScan(before: View, after: View, registry: Registry, log?
             : 'open'
     if (d.at <= after.through) due++
     if (state === 'open') pending++
-    entries.push({ kind: 'mail', ...d, state, event: response?.id, rules: rules.get(d.actor) ?? 0 })
+    entries.push({ kind: 'mail', ...d, state, event: response?.event.id, rules: rules.get(d.actor) ?? 0 })
   }
   for (const g of world.goals) {
     if (g.until <= before.through) continue
     const action = byGoal.get(g.id)
-    const result =
-      action || g.at > after.through
-        ? undefined
-        : plan(world, after.events, g, Math.min(after.through, g.until))
-    const state = action
-      ? action.status
-      : g.paused
-        ? 'paused'
-        : !rules.has(g.actor) && (!result || ['waiting', 'dormant'].includes(result.state))
-          ? 'missingRule'
-          : (result?.state ?? 'scheduled')
+    const result = g.at <= after.through ? goalProgress(world, after.events, g, after.through) : undefined
+    const goalState = result?.state ?? (g.paused ? 'paused' : 'scheduled')
+    const missing = !rules.has(g.actor) && ['waiting', 'dormant', 'expired', 'scheduled'].includes(goalState)
     entries.push({
       kind: 'goal',
       actor: g.actor,
@@ -390,17 +338,19 @@ export function offstageScan(before: View, after: View, registry: Registry, log?
       at: g.at,
       until: g.until,
       event: action?.id,
-      state,
+      state: missing ? 'missingRule' : goalState,
+      goalState,
+      ...(action && { lastAttempt: action.status }),
       rules: rules.get(g.actor) ?? 0,
       thread: g.motive?.thread,
-      ...(g.until <= after.through &&
-        !action &&
-        !g.paused && { reason: '已到行动期限，核对结果与当时所知。' })
+      ...(goalState === 'expired' && { reason: '已到行动期限，核对结果与当时所知。' })
     })
   }
   for (const a of options) {
     if (!a.actor || !a.policy?.target || (a.until ?? a.at) <= before.through) continue
     const action = byGoal.get(a.id)
+    const goalState =
+      a.at > after.through ? 'scheduled' : driveProgress(world, after.events, a, after.through).state
     entries.push({
       kind: 'drive',
       actor: a.actor,
@@ -410,9 +360,9 @@ export function offstageScan(before: View, after: View, registry: Registry, log?
       thread: a.policy.commitment?.thread,
       rules: rules.get(a.actor) ?? 0,
       event: action?.id,
-      state:
-        action?.status ??
-        (!rules.has(a.actor) ? 'missingRule' : a.at > after.through ? 'scheduled' : 'conditional')
+      state: !rules.has(a.actor) && goalState === 'blocked' ? 'missingRule' : goalState,
+      goalState,
+      ...(action && { lastAttempt: action.status })
     })
   }
   reviewNames(before, after, entries, deliveries)

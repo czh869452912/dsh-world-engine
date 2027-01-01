@@ -88,7 +88,7 @@ export function sceneReview(before: View, after: View, responses = true) {
   const goals = after.project.goals.filter(
     (g) => !g.paused && g.until >= before.through && g.at <= after.through
   )
-  const signals = responses ? highlights(after.events, after.through) : []
+  const signals = responses ? highlights(after.events, after.through, -1, after.project) : []
   const candidates = new Set([...goals, ...signals].map((s) => s.actor))
   const actors = (after.project.entities ?? [])
     .filter((e) => e.kind === 'character' && lastSeen.get(e.id) !== after.through)

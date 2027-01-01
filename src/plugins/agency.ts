@@ -1,7 +1,7 @@
 import { z } from 'zod'
-import { assess, plan, type Policy } from '../engine/index.js'
+import { driveProgress, type Policy } from '../engine/index.js'
 import type { View } from '../knowledge/graph.js'
-import { commitment, id, schema, type Project } from '../project/model.js'
+import { commitment, goalSpec, id, influences, type Project } from '../project/model.js'
 import { condition, operation, type Domain, type SimulationInput } from '../services/registry.js'
 import { put, byId, removeById } from './shared.js'
 import { mandate } from './society.js'
@@ -17,10 +17,11 @@ const drive = factors
     faction: id.optional(),
     at: tick,
     until: tick,
-    when: schema.shape.goals.element.shape.target,
-    target: schema.shape.goals.element.shape.target,
+    when: goalSpec.shape.target,
+    target: goalSpec.shape.target,
     commitment,
-    trust: schema.shape.goals.element.shape.trust
+    influences,
+    trust: goalSpec.shape.trust
   })
   .strict()
 const shape = z.object({ profiles: z.array(profile).max(300), drives: z.array(drive).max(100) }).strict()
@@ -72,6 +73,7 @@ function compile(p: SimulationInput) {
         ...weigh(data, d.actor, d.faction, d),
         target: d.target,
         trust: d.trust,
+        ...(d.influences && { influences: d.influences }),
         ...(d.commitment && { commitment: d.commitment })
       }
     }
@@ -91,30 +93,12 @@ const label: Record<string, string> = {
 }
 export function drivesAt(view: View, at = view.through) {
   const p = view.project
-  const events = view.events
-    .filter((e) => e.at <= at)
-    .map((e) => ({ ...e, messages: e.messages.filter((m) => e.at + (m.delay ?? 0) <= at) }))
+  const events = view.events.filter((e) => e.at <= at)
   return compile(p)
     .filter((a) => a.at <= at || at === view.through)
     .map((a) => {
-      const score = assess(a, events, at)
-      const next =
-        score.state === 'active'
-          ? plan(
-              p,
-              events,
-              {
-                id: a.id,
-                actor: a.actor,
-                at: a.at,
-                until: a.until,
-                target: score.pursuit?.target ?? a.policy.target
-              },
-              at + 1
-            )
-          : undefined
+      const { score, next, state } = driveProgress(p, events, a, at)
       const latest = events.filter((e) => e.goal === a.id).at(-1)
-      const state = next && next.state !== 'planned' ? 'blocked' : score.state
       return {
         id: a.id.slice(7),
         actor: a.actor,
@@ -148,6 +132,7 @@ export const agency: Domain = {
       const source = 'drive:' + d.id
       link('character', d.actor, source, 'actor')
       link('character', d.trust?.person, source, 'trust.person')
+      for (const factor of d.influences ?? []) link('character', factor.person, source, 'influences.person')
       link('faction', d.faction, source, 'faction')
       link('thread', d.commitment?.thread, source, 'commitment.thread')
     }
@@ -160,7 +145,7 @@ export const agency: Domain = {
     ),
     'drive.put': operation(
       z.object({ op: z.literal('drive.put'), item: drive }).strict(),
-      'drive.put(item:{id,actor,faction?,at,until,when,target,benefits:[标签],risks:[标签],trust?,commitment?:{thread,milestones:[事实集],withdrawVia?}}) when 触发动机，配套 rule.put。持续动机首次行动后按阶段追求目标',
+      'drive.put(item:{id,actor,faction?,at,until,when,target,benefits:[标签],risks:[标签],trust?,influences?:[{person,aspect,value,weight}],commitment?:{thread,milestones:[事实集],withdrawVia?}}) 配套 rule.put。本人当前对他人的态度吻合时加 1–100 分',
       (p, c) => edit(p, (d) => put(d.drives, c.item, byId))
     )
   },

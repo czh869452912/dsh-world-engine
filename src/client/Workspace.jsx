@@ -17,6 +17,7 @@ import { deliveryChanges } from '../project/deliveries.ts'
 import { DeliveryChanges } from './DeliveryChanges.jsx'
 import { trackNames } from './story.js'
 import { storyTracks } from '../project/threads.ts'
+import { authorEvent } from '../project/receipts.ts'
 import { RunPanel } from './Progress.jsx'
 import { MediaReview } from './Media.jsx'
 import { LiveMovement, ReviewMovement } from './Movement.jsx'
@@ -366,6 +367,10 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
     }
   }, [p, restore, draft, cursor, index, tab])
   const events = useMemo(() => new Map(head?.events.map((e) => [e.id, e])), [head])
+  const selectedEvidence = useMemo(() => {
+    const event = events.get(selected)
+    return event && authorEvent(head.events, head.project)(event)
+  }, [head, events, selected])
   const releaseTime = (e) => events.get(e.occupation.release)?.at ?? e.occupation.until
   const current = events.get(page?.event)
   const log = useMemo(() => head && { ...head, world: p.world, branch: p.branch }, [head])
@@ -1159,7 +1164,8 @@ export function Workspace({ turn, mode, data, ask, send, run, fail, initialTab, 
                       ))}
                     {[
                       ['前因', e.causes],
-                      ['消息', e.informedBy]
+                      ['消息', selectedEvidence?.informedBy ?? []],
+                      ['仅查阅', selectedEvidence?.considered ?? []]
                     ].map(
                       ([type, refs]) =>
                         refs.length > 0 && (

@@ -3,18 +3,12 @@ import { attitudes, reportBeliefs, received, snapshot } from '../engine/index.js
 import type { View } from '../knowledge/graph.js'
 import { condition, type Domain } from '../services/registry.js'
 import { id } from '../project/model.js'
+import { reportsByActor } from './shared.js'
 
 // Only the author can compare private beliefs with objective facts.
 export function perspectives(view: View, at = view.through) {
   const facts = snapshot({ ...view, world: view.project.world, branch: view.project.branch }, at)
-  const actors = new Map<string, ReturnType<typeof received>>()
-  for (const event of view.events)
-    for (const message of event.messages) {
-      const delivered = event.at + (message.delay ?? 0)
-      if (delivered > at || (!message.believes && !message.memory?.attitude)) continue
-      if (!actors.has(message.to)) actors.set(message.to, [])
-      actors.get(message.to)!.push({ delivered, message, source: event.id })
-    }
+  const actors = reportsByActor(view.events, at, (m) => !!m.believes || !!m.memory?.attitude)
   const gaps: {
     actor: string
     key: string
@@ -25,7 +19,6 @@ export function perspectives(view: View, at = view.through) {
   }[] = []
   const relations = []
   for (const [actor, reports] of actors) {
-    reports.sort((a, b) => a.delivered - b.delivered)
     for (const row of attitudes(reports)) relations.push({ actor, ...row })
     for (const [key, info] of reportBeliefs(reports)) {
       const fact = facts.get(key)

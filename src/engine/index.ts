@@ -1,6 +1,6 @@
 export * from './model.js'
 export * from './advance.js'
-export { plan, type Rule, type Goal, type Plan } from './planner.js'
+export { plan, goalProgress, driveProgress, type Rule, type Goal, type Plan } from './planner.js'
 export * from './history.js'
 export * from './work.js'
 export type * from './media.js'

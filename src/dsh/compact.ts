@@ -533,9 +533,9 @@ export function registerCompact(
   const scriptEnabled = () => db.registry.domains.some((d) => d.id === 'script')
   const visibleCommand = (op: string) => !scriptEnabled() || !['chapter.append', 'thread.step'].includes(op)
   const unbound = (session?: string) => (sessions && session && !db.bound(session) ? session : undefined)
-  const leads = (events: Parameters<typeof highlights>[0], at: number, since = -1) => {
+  const leads = (...args: Parameters<typeof highlights>) => {
     if (!db.registry.domains.some((d) => d.id === 'responses')) return {}
-    const signals = highlights(events, at, since)
+    const signals = highlights(...args)
     return signals.length ? { signals } : {}
   }
   const current = (book: string, base?: number) => {
@@ -1402,7 +1402,7 @@ export function registerCompact(
           return JSON.stringify({
             base: s.base,
             ...result,
-            ...(result.at !== null && leads(events, result.at, v.through)),
+            ...(result.at !== null && leads(events, result.at, v.through, v.project)),
             ...(arrivals.length && {
               arrivals,
               guidance:
@@ -1452,7 +1452,7 @@ export function registerCompact(
           })),
           remainingEvents: Math.max(0, future.length - 20),
           ...deliverySummary(alternate.events, from, until),
-          ...leads(alternate.events, until),
+          ...leads(alternate.events, until, -1, alternate.project),
           ...(!ops.length &&
             rewind === undefined && {
               guidance:

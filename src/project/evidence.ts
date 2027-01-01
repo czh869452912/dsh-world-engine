@@ -1,32 +1,9 @@
 import type { Outcome, Value } from '../engine/index.js'
 import type { View } from '../knowledge/graph.js'
-import type { Beat, Project } from './model.js'
-
-export const sourceId = (ref: string) => ref.slice('event:'.length)
-
-export function beatsBySource(p: Project) {
-  const index = new Map<string, Beat[]>()
-  for (const beat of p.beats ?? []) {
-    for (const ref of beat.sources) {
-      const id = sourceId(ref)
-      const group = index.get(id) ?? []
-      group.push(beat)
-      index.set(id, group)
-    }
-  }
-  return index
-}
-
-export type Difference = {
-  at: number
-  kind: 'fact' | 'relation' | 'belief' | 'trust' | 'attitude' | 'occupation'
-  key: string
-  before?: Value
-  after?: Value
-  actor?: string
-  person?: string
-  conflict?: boolean
-}
+import type { Project } from './model.js'
+import type { Difference } from './sourceIndex.js'
+import { decisionReads } from './receipts.js'
+export { sourceId, beatsBySource, describeChange, type Difference } from './sourceIndex.js'
 export type Consequence = Pick<Outcome, 'at' | 'id' | 'actor' | 'status'> & {
   via: 'cause' | 'observation'
   keys: string[]
@@ -129,7 +106,7 @@ export function eventChanges(v: View, at = v.through, endpoints?: Map<Difference
 
 export function eventEvidence(v: View, at = v.through) {
   const index = eventChanges(v, at)
-  const actions = new Map(v.project.actions.map((a) => [a.id, a]))
+  const reads = decisionReads(v.events, v.project)
   // Ordering, explicit scene alignment and mere participation are not evidence of use.
   // Track the exact writer of each pre-tick fact. An explicit after edge may
   // mention an earlier writer even though another action superseded that value.
@@ -142,7 +119,8 @@ export function eventEvidence(v: View, at = v.through) {
       const prior = v.events[cursor++]
       for (const key of Object.keys(prior.sets ?? {})) lastWriter.set(key, prior.id)
     }
-    const a = actions.get(e.id) ?? (e.occupation && actions.get(e.occupation.release))
+    const use = reads(e)
+    const a = use.action
     for (const via of ['cause', 'observation'] as const) {
       for (const source of via === 'cause' ? e.causes : e.informedBy) {
         const prior = index.get(source)
@@ -161,7 +139,7 @@ export function eventEvidence(v: View, at = v.through) {
         function related(d: Difference) {
           if (d.at > e.at) return false
           if (via === 'observation') {
-            if (!d.actor || d.actor !== e.actor || d.conflict) return false
+            if (!d.actor || d.actor !== e.actor || d.conflict || d.at > use.at) return false
             if (report && response?.delivered === d.at) {
               if (d.kind === 'belief' && Object.hasOwn(report.believes ?? {}, d.key)) return true
               if (d.kind === 'trust' && report.memory?.trust?.person === d.person) return true
@@ -173,14 +151,14 @@ export function eventEvidence(v: View, at = v.through) {
               )
                 return true
             }
-            if (d.kind === 'trust')
-              return !!e.decision?.trust?.some((t) => t.person === d.person && t.sources.includes(source))
-            if (d.kind !== 'belief') return false
-            if (!a) return !!e.decision
-            return Object.hasOwn(a.expects ?? {}, d.key)
+            if (d.kind === 'trust') return use.trust(source, d.person)
+            if (d.kind === 'attitude') return use.attitude(source, d.person, d.key, d.after)
+            return d.kind === 'belief' && use.belief(source, d.key, d.at)
           }
           if (d.kind !== 'fact' || lastWriter.get(d.key) !== source) return false
           if (e.issues.some((i) => i.source === source && i.key === d.key)) return true
+          if (!a && (e.spent || e.produced))
+            return [e.spent, e.produced].some((f) => Object.hasOwn(f ?? {}, d.key))
           if (!a) return !!e.decision
           return [a.needs, a.consume, a.produce].some((f) => Object.hasOwn(f ?? {}, d.key))
         }
@@ -195,13 +173,4 @@ export function eventEvidence(v: View, at = v.through) {
     }
   }
   return index
-}
-
-export function describeChange(d: Difference) {
-  const who = [d.actor, d.person].filter(Boolean).join('→')
-  const to = d.conflict ? '说法冲突' : (d.after ?? '解除')
-  return [who, d.kind === 'belief' ? '相信' : '', d.key, String(d.before ?? '未定') + ' → ' + String(to)]
-    .filter(Boolean)
-    .join(' ')
-    .slice(0, 160)
 }

@@ -423,7 +423,7 @@ export function authorBrief(db: Library, head: NonNullable<ReturnType<Library['h
       2600
     )
   add('promises', promises(head), 6, 1550)
-  if (active.has('responses')) add('signals', highlights(head.events, through), 3, 950)
+  if (active.has('responses')) add('signals', highlights(head.events, through, -1, p), 3, 950)
   add('facts', upcoming.facts, 12, 1250)
   add('people', upcoming.people, 5, 1450, false, upcoming.peopleCount)
   add('scheduled', upcoming.scheduled, 4, 600)

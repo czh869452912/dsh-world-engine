@@ -1,5 +1,5 @@
 import { unitTitle } from '../project/chronology.ts'
-import { sourceId } from '../project/evidence.ts'
+import { sourceId } from '../project/sourceIndex.ts'
 import React, { useLayoutEffect, useRef } from 'react'
 import { viewCards, perspectiveNames } from '../project/preferences.ts'
 import { assessDelivery } from '../project/delivery.ts'

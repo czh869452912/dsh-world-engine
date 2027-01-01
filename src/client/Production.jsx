@@ -3,7 +3,7 @@ import { pointOfView, defaultSettings } from '../project/preferences.ts'
 import React, { useMemo, useState } from 'react'
 import { changes } from '../project/changes.ts'
 import { blockChanges } from '../project/productionChanges.ts'
-import { describeChange } from '../project/evidence.ts'
+import { describeChange } from '../project/sourceIndex.ts'
 import { scriptIndex, scriptTimeline, readableBlocks, unitSources, matchesPages } from '../project/script.ts'
 import { scriptCoverage } from '../project/coverage.ts'
 import { ReadingDetails, ReadingStream } from './ReadingStream.jsx'
@@ -256,6 +256,9 @@ function Evidence({
                 ))}
                 {e.informedBy.map((id) => (
                   <div key={id}>知情依据　{source(id)}</div>
+                ))}
+                {e.considered?.map((id) => (
+                  <div key={id}>仅查阅　{source(id)}</div>
                 ))}
                 {e.changes.map((d, i) => {
                   const v = d.kind === 'fact' && fact(d.key, d.before, d.after)

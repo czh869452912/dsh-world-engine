@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { schema, id } from '../project/model.js'
 import { operation, condition, type Domain } from '../services/registry.js'
 import { snapshot, occupations } from '../engine/index.js'
+import { authorEvent } from '../project/receipts.js'
 import { put, byId, removeById, removeDomain } from './shared.js'
 const fields = schema.shape
 const time = z.number().int().nonnegative().max(1000000)
@@ -24,6 +25,7 @@ export const simulation: Domain = {
     const facts = snapshot({ ...view, world: p.world, branch: p.branch }, at)
     for (const [key, v] of facts) add('fact', key, key, v, String(v.value))
     const events = view.events.filter((e) => e.at <= at)
+    const projectEvent = authorEvent(events, p)
     for (const e of occupations(events, at)) {
       const hold = e.occupation!
       const ref = add(
@@ -39,11 +41,17 @@ export const simulation: Domain = {
       edge(ref, 'event:' + e.id, 'start', e.id)
     }
     for (const e of events) {
+      const projected = projectEvent(e)
+      const messageIndices = e.messages.flatMap((m, i) => (e.at + (m.delay ?? 0) <= at ? [i] : []))
       const ref = add(
         'event',
         e.id,
         e.fragment?.title ?? e.decision?.rule ?? e.id,
-        { ...e, messages: e.messages.filter((m) => e.at + (m.delay ?? 0) <= at) },
+        {
+          ...projected,
+          messages: messageIndices.map((i) => e.messages[i]),
+          ...(messageIndices.some((n, i) => n !== i) && { messageIndices })
+        },
         e.fragment?.detail,
         e.at,
         e.status
@@ -53,7 +61,7 @@ export const simulation: Domain = {
         if (issue.kind === 'busy' && issue.source) edge('event:' + issue.source, ref, 'blocks', issue.source)
       for (const from of e.causes) edge('event:' + from, ref, 'cause', ref)
       if (e.fragment?.origin) edge('event:' + e.fragment.origin, ref, 'parallel', ref)
-      for (const from of e.informedBy) edge('event:' + from, ref, 'observation', ref)
+      for (const from of projected.informedBy) edge('event:' + from, ref, 'observation', ref)
       for (const k of Object.keys(e.sets)) edge(ref, 'fact:' + k, 'writes', ref)
     }
     if (at === view.through) {

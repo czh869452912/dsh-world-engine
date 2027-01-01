@@ -1,4 +1,5 @@
 import { observe } from '../engine/index.js'
+import { authorSources } from '../project/receipts.js'
 import { neighborhood, nodeRef, type Target, type Entry } from './neighborhood.js'
 import type { View } from './graph.js'
 import { eventLabel, eventScenes, sceneHeadline, sceneSummary } from './eventScenes.js'
@@ -8,6 +9,7 @@ import type { Library } from '../project/store.js'
 export type NodeFocus = { base: number; time: number; viewer: string; kind: Target['kind']; key: string }
 export function visibleEntries(view: View, time: number, viewer: string): Entry[] {
   const scenes = viewer ? undefined : eventScenes(view, time)
+  const sources = viewer ? undefined : authorSources(view.events, view.project)
   const log = { ...view, world: view.project.world, branch: view.project.branch }
   return viewer
     ? observe(log, viewer, time).map((o) => ({
@@ -34,7 +36,11 @@ export function visibleEntries(view: View, time: number, viewer: string): Entry[
             recipients: [
               ...new Set(e.messages.filter((m) => e.at + (m.delay ?? 0) <= time).map((m) => m.to))
             ],
-            event: e
+            event: {
+              ...e,
+              informedBy: sources!(e),
+              messages: e.messages.filter((m) => e.at + (m.delay ?? 0) <= time)
+            }
           }
         })
 }

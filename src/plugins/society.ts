@@ -3,7 +3,7 @@ import { id, type Project } from '../project/model.js'
 import { received, trustHistory } from '../engine/index.js'
 import type { View } from '../knowledge/graph.js'
 import { operation, condition, type Domain, type SimulationInput } from '../services/registry.js'
-import { put, byId, removeById } from './shared.js'
+import { put, byId, removeById, reportsByActor } from './shared.js'
 
 const name = id.max(60),
   tick = z.number().int().min(0).max(1000000)
@@ -21,6 +21,7 @@ const report = z
     via: id,
     key: id,
     channel: id,
+    cite: z.boolean().optional(),
     delay: tick,
     ...window,
     trust: z
@@ -31,7 +32,16 @@ const report = z
   .strict()
 const score = z.number().int().min(1).max(100)
 const audit = z
-  .object({ id: name, actor: name, report: name, via: id, reward: score, penalty: score, ...window })
+  .object({
+    id: name,
+    actor: name,
+    report: name,
+    via: id,
+    reward: score,
+    penalty: score,
+    distinctCitations: z.boolean().optional(),
+    ...window
+  })
   .strict()
 const definition = z
   .object({
@@ -86,6 +96,7 @@ function compile(raw: unknown) {
           until,
           reaction: {
             kind: 'forward' as const,
+            ...(r.cite && { cite: true }),
             via: r.via,
             key: r.key,
             channel: r.channel,
@@ -114,6 +125,7 @@ function compile(raw: unknown) {
       until: a.until,
       reaction: {
         kind: 'verify' as const,
+        ...(a.distinctCitations && { distinctCitations: true }),
         key: r.key,
         via: a.via,
         source: delivery(a.report, a.actor),
@@ -125,10 +137,14 @@ function compile(raw: unknown) {
   })
   return [...messages, ...verifications]
 }
+export function socialReactions(p: Project) {
+  return new Map(compile(read(p)).map((a) => [a.id, a.reaction]))
+}
 function status(view: View, at = view.through) {
   const data = read(view.project)
   const events = new Map(view.events.filter((e) => e.at <= at).map((e) => [e.id, e]))
-  const rows = compile(data).flatMap((a) => {
+  const definitions = compile(data)
+  const rows = definitions.flatMap((a) => {
     if (a.reaction.kind !== 'forward' || (a.at > at && at < view.through)) return []
     const event = events.get(a.id)
     const arrival = event?.status === 'success' ? event.at + a.reaction.delay : undefined
@@ -155,16 +171,52 @@ function status(view: View, at = view.through) {
       }
     ]
   })
-  return { ...data, rows }
+  // A successful forward stores the report it actually copied first, then
+  // any trust evidence. An unrelated opinion must never become a news source.
+  const forwarding = new Map(rows.map((r) => [r.id, r.key]))
+  function trace(source: string, key: string) {
+    const path = []
+    let e = events.get(source)
+    while (e) {
+      path.push(e.id)
+      if (forwarding.get(e.id) !== key) return { path, root: e.informedBy.length ? undefined : e.id }
+      const parent = events.get(e.informedBy[0])
+      if (!parent || parent.at >= e.at) break
+      e = parent
+    }
+    return { path, root: undefined }
+  }
+  const verifications = data.audits
+    .filter((a) => a.at <= at)
+    .map((a) => {
+      const e = events.get(verify(a.id))
+      const audit = { id: a.id, actor: a.actor, report: a.report, event: e?.id, at: e?.at ?? a.at }
+      if (!e || e.status !== 'success')
+        return { ...audit, state: e ? 'expired' : 'pending', original: undefined, comparison: undefined }
+      const key = data.reports.find((r) => r.id === a.report)!.key
+      const original = trace(e.informedBy[0], key)
+      const comparison = trace(e.informedBy[1], key)
+      const state =
+        !original.root || !comparison.root
+          ? 'unresolved'
+          : original.root === comparison.root
+            ? 'shared'
+            : 'distinct'
+      return { ...audit, state, key, original, comparison, delta: e.messages[0]?.memory?.trust?.delta }
+    })
+  return { ...data, rows, verifications }
+}
+const resultLabels: Record<string, string> = {
+  pending: '等待核对',
+  expired: '核对逾期',
+  shared: '同一来源事件',
+  distinct: '不同来源事件',
+  unresolved: '来源未明'
 }
 function opinions(view: View, at: number) {
-  const actors = new Set(
-    view.events.flatMap((e) =>
-      e.messages.filter((m) => m.memory?.trust && e.at + (m.delay ?? 0) <= at).map((m) => m.to)
-    )
-  )
-  return [...actors].flatMap((actor) =>
-    [...trustHistory(received(view.events, actor, at))].map(([person, value]) => ({
+  const actors = reportsByActor(view.events, at, (m) => !!m.memory?.trust)
+  return [...actors].flatMap(([actor, reports]) =>
+    [...trustHistory(reports)].map(([person, value]) => ({
       actor,
       person,
       ...value
@@ -179,7 +231,7 @@ export const society: Domain = {
     v.events.some(
       (e) => e.at <= at && e.messages.some((m) => m.memory?.trust && e.at + (m.delay ?? 0) <= at)
     ),
-  nodes: ['faction', 'dispatch', 'trust'],
+  nodes: ['faction', 'dispatch', 'trust', 'verification'],
   entityLinks(p, link) {
     if (!p.extensions?.society) return
     const { factions, reports, audits } = read(p)
@@ -216,12 +268,12 @@ export const society: Domain = {
     ),
     'dispatch.put': operation(
       z.object({ op: z.literal('dispatch.put'), item: report }).strict(),
-      'dispatch.put(item:{id,faction,actor,role,via,key,channel,delay,at,until,trust?}) 成员从 via 收到后向指定职责转述单个属性',
+      'dispatch.put(item:{id,faction,actor,role,via,key,channel,delay,at,until,trust?,cite?}) 按职责转述一个属性。cite 为真才转交消息明确公开的 citation 署名',
       (p, c) => edit(p, (d) => put(d.reports, c.item, byId))
     ),
     'verify.put': operation(
       z.object({ op: z.literal('verify.put'), item: audit }).strict(),
-      'verify.put(item:{id,actor,report,via,reward,penalty,at,until}) 收件人按后续渠道核对内报，奖惩为正数',
+      'verify.put(item:{id,actor,report,via,reward,penalty,at,until,distinctCitations?}) 奖惩为正数。distinctCitations 要求前后均有且署名不同。作者用 verification 查实际转述路径',
       (p, c) => edit(p, (d) => put(d.audits, c.item, byId))
     )
   },
@@ -232,6 +284,20 @@ export const society: Domain = {
   },
   simulation: { version, compile },
   checks: {
+    verification: condition(
+      z
+        .object({
+          kind: z.literal('verification'),
+          id,
+          state: z.enum(['pending', 'expired', 'shared', 'distinct', 'unresolved'])
+        })
+        .strict(),
+      'verification(id,state) pending/expired/shared/distinct/unresolved 只核对转述的来源事件，不能证明消息属实',
+      (v, c) => {
+        const row = status(v).verifications.find((r) => r.id === c.id)
+        return { ok: row?.state === c.state, actual: row?.state, source: row?.event }
+      }
+    ),
     delivered: condition(
       z.object({ kind: z.literal('delivered'), report: name, actor: name }).strict(),
       'delivered(report,actor) 内报已送达',
@@ -267,7 +333,7 @@ export const society: Domain = {
     )
   },
   graph(v, at, { add, edge }) {
-    const { factions, rows } = status(v, at)
+    const { factions, rows, verifications } = status(v, at)
     for (const f of factions) {
       const members = f.members.filter((m) => active(m, at))
       const ref = add('faction', f.id, f.id, { ...f, members }, f.purpose)
@@ -279,6 +345,13 @@ export const society: Domain = {
       edge(add('character', row.actor), node, 'sender')
       edge(node, add('character', row.to), 'recipient')
       if (row.event) edge(node, 'event:' + row.event, 'outcome')
+    }
+    for (const row of verifications) {
+      const ref = add('verification', row.id, row.id, row, resultLabels[row.state], row.at, row.state)
+      edge(add('character', row.actor), ref, 'verifies')
+      if (row.event) edge(ref, 'event:' + row.event, 'outcome')
+      for (const side of ['original', 'comparison'] as const)
+        for (const event of row[side]?.path ?? []) edge('event:' + event, ref, side, event)
     }
     for (const t of opinions(v, at)) {
       const ref = add(
@@ -317,7 +390,7 @@ export const society: Domain = {
       title: '势力',
       order: 52,
       rows: (v) => {
-        const { factions, rows } = status(v)
+        const { factions, rows, verifications } = status(v)
         return [
           ...factions.map((f) => ({
             title: f.id + ' · ' + f.purpose,
@@ -336,6 +409,11 @@ export const society: Domain = {
               ' · ' +
               r.key +
               (r.arrival === undefined ? '' : ' · T' + r.arrival + ' 送达'),
+            event: r.event
+          })),
+          ...verifications.map((r) => ({
+            title: r.actor + '核对' + r.report + ' · ' + resultLabels[r.state],
+            detail: r.state === 'shared' ? '两路说法来自同一事件，可能是重复转述' : r.id,
             event: r.event
           })),
           ...opinions(v, v.through).map((t) => ({
