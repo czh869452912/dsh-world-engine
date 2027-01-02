@@ -4,8 +4,8 @@
 
 <p align="center">
   <a href="#快速开始"><strong>快速开始</strong></a>　·　
-  <a href="https://github.com/czh869452912/dsh-world-engine/releases/tag/v0.1.0-alpha.9">下载 Alpha 9</a>　·　
-  <a href="https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.9/dsh-world-engine-atlas-0.1.0-alpha.9.html">试用离线图谱</a>　·　
+  <a href="https://github.com/czh869452912/dsh-world-engine/releases/tag/v0.1.0-alpha.10">下载 Alpha 10</a>　·　
+  <a href="https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.10/dsh-world-engine-atlas-0.1.0-alpha.10.html">试用离线图谱</a>　·　
   <a href="docs/overview/workbench.md">工作台导览</a>　·　
   <a href="docs/overview/dsh-go.md">DSH Go 指南</a>　·　
   <a href="docs/overview/native.md">创作指南</a>　·　
@@ -37,11 +37,18 @@
 
 > 影片用虚构样例演示写作和审阅。让同一个世界延伸到多本小说、游戏与影像，是我们的[产品愿景](docs/overview/experience.md)。已实现的能力见[版本进度](docs/progress/roadmap.md)。
 
-## Alpha 9 新增能力
+## Alpha 10 新增能力
 
-现在可以用一个私有 Git 订阅链接，在 Web 和 DSH Go 之间接续同一份世界工程。想接着审稿就订阅完整工程，想分别改稿再比较差异就订阅工作分支。
+**同一笔借衣的旧账，为什么班主肯再担保，管事却拒绝开箱？** 新伶只还了一件戏服，班主替他补齐另一件。后来新伶偿还了班主，管事却没看见。下一次借衣时，可以逐人核对他们见过什么、为什么改变主意。
+
+- **[担保、追偿与地方惯例](docs/reference/social-evolution.md)**　在「探索 → 资料库」查谁替谁垫付、谁还欠多少。跟着人物去另一处地方，看他向谁学了规矩、什么时候拒绝照做，以及执行规矩花了多少代价。
+- **[场外人物的选择](docs/reference/offstage.md#需要人物自己拿主意时)**　可在「创作设置」允许人物按当时收到的来信选择回应。每次推进后，作者都能回查尝试、实际结果和回复。这项功能默认关闭，开启后可能产生额外模型费用。
+- **[剧情谱系](docs/reference/worldlines.md)**　点世界标题下的「世界线 ↗」，沿时间轴找出几条线第一次分开的地方。放大查看人物与事件，点开节点核对当时的关系或试演另一种走法。
+- **[逐场审稿](docs/overview/dossiers.md#回看某一刻的档案)**　回看授勋前的位阶、交剑后的持有人和未处理的伤势。续写时还可以[对照同一视角的前文](docs/overview/native.md#给本场留出节奏)，核对对白有没有提前透露场外消息。
 
 **升级前先停止写入，备份书库和本地 Git 版本库。** 两端使用同版插件，先用书库副本试写。旧版无法完整读取新格式的大稿和部分新字段。需要回退时，请同时恢复升级前的书库备份。
+
+### 作品解析与跨设备续写
 
 - **[解析已有作品](docs/reference/reconstruction.md)**　选择「作品解析」，用 `@` 引用原文。把原文、转述与幕后推测分别记录，对照不同时刻的人物所知，回到关键事件之前试演多种解释。
 - **[连续创作与验收](docs/reference/long-tasks.md)**　用宿主目标跨轮工作，按检查点恢复稿件。指定终局条件、必交场次或外部引文，程序重查缺项，作者决定采纳。
@@ -60,22 +67,22 @@
 
 **手机连接方式**　已在 Android 模拟器用 DSH Go 2.3.3 经 SSH 连接官方 DSH 0.3.0-rc.2 验证。请先确认[宿主已安装 Go 桥接](docs/overview/dsh-go.md#电脑上的安装顺序)。DSH Remote 中转暂不提供这些原生入口，安卓本机导入、iOS 和鸿蒙仍需设备验证。
 
-想先体验故事分岔，可以[下载离线图谱「潮汐来信」](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.9/dsh-world-engine-atlas-0.1.0-alpha.9.html)，用浏览器打开。使用源码时也可以在完成 `npm ci` 后运行 `npm run studio`，访问[本地工作台](http://127.0.0.1:4317)。
+想先体验故事分岔，可以[下载离线图谱「潮汐来信」](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.10/dsh-world-engine-atlas-0.1.0-alpha.10.html)，用浏览器打开。使用源码时也可以在完成 `npm ci` 后运行 `npm run studio`，访问[本地工作台](http://127.0.0.1:4317)。
 
-**v0.1.0-alpha.9** 为预发行版。已在官方 TypeScript 版 DSH Web **0.3.0-rc.1、rc.2、rc.3** 上验证。首次体验建议从样例开始，升级前请停止写入并备份书库。已有书稿可按需补齐档案。
+**v0.1.0-alpha.10** 为预发行版。已在官方 TypeScript 版 DSH Web **0.3.0-rc.1、rc.2、rc.3** 上验证。首次体验建议从样例开始，升级前请停止写入并备份书库。已有书稿可按需补齐档案。
 
 **在 Web 上创作**　先写[世界剧本](docs/overview/script-reading.md)，按目标推进剧情，给不同人物各写一份[视角手稿](docs/overview/native.md#添加和切换视角)。在对话里审阅草稿，点[关系图谱](docs/overview/relationships.md)的跨框箭头查看联系。换机时可[导出整个世界](docs/overview/native.md#导入和导出工程)，保留分支、历版手稿和待审稿。
 
 <details>
 <summary>从 Alpha 1 升级</summary>
 
-为避免与社区同名包冲突，安装标识已改为 `@czh869452912/dsh-world-engine`。先停止写入并备份书库。仅当确认旧版 `dsh-world-engine` 来自本仓库的 Alpha 1 时，才从该配置卸载旧版，然后刷新索引并安装新版。不要同时启用本项目的新旧版本。Alpha 9 沿用原书库路径，新格式的大稿需要新版插件。使用 `npm run dsh` 的本地开发环境会在下次启动时迁移本目录的链接。
+为避免与社区同名包冲突，安装标识已改为 `@czh869452912/dsh-world-engine`。先停止写入并备份书库。仅当确认旧版 `dsh-world-engine` 来自本仓库的 Alpha 1 时，才从该配置卸载旧版，然后刷新索引并安装新版。不要同时启用本项目的新旧版本。Alpha 10 沿用原书库路径，新格式的大稿需要新版插件。使用 `npm run dsh` 的本地开发环境会在下次启动时迁移本目录的链接。
 
 </details>
 
 ### 已有 DSH
 
-[插件安装包](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.9/dsh-world-engine-0.1.0-alpha.9.tgz) · [离线图谱](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.9/dsh-world-engine-atlas-0.1.0-alpha.9.html) · [Alpha 9 美术包](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.9/dsh-world-engine-artwork-0.1.0-alpha.9.zip) · [校验值](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.9/SHA256SUMS)
+[插件安装包](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.10/dsh-world-engine-0.1.0-alpha.10.tgz) · [离线图谱](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.10/dsh-world-engine-atlas-0.1.0-alpha.10.html) · [Alpha 10 美术包](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.10/dsh-world-engine-artwork-0.1.0-alpha.10.zip) · [校验值](https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.10/SHA256SUMS)
 
 在「插件 → 实验性插件」启用「自定义插件索引」，进入「发现 → 添加索引源」，粘贴下方地址。添加后关闭「索引源」弹窗，找到「世界引擎」，核对版本和仓库后确认安装。安装完成后点「立即启用」。
 
@@ -83,10 +90,10 @@
 https://raw.githubusercontent.com/czh869452912/dsh-world-engine/main/market/index.json
 ```
 
-也可以用命令行安装[预编译包](https://github.com/czh869452912/dsh-world-engine/releases/tag/v0.1.0-alpha.9)。两种方式任选一种。若 Web 已运行，请在安装后重启该配置。
+也可以用命令行安装[预编译包](https://github.com/czh869452912/dsh-world-engine/releases/tag/v0.1.0-alpha.10)。两种方式任选一种。若 Web 已运行，请在安装后重启该配置。
 
 ```sh
-dsh plugin --profile web add https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.9/dsh-world-engine-0.1.0-alpha.9.tgz
+dsh plugin --profile web add https://github.com/czh869452912/dsh-world-engine/releases/download/v0.1.0-alpha.10/dsh-world-engine-0.1.0-alpha.10.tgz
 dsh web
 ```
 

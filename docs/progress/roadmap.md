@@ -1,12 +1,12 @@
-# 计划与验收 · 2027-01-01
+# 计划与验收 · 2027-01-02
 
-## 源码验收 · 世界演进
+## Alpha 10 · 世界演进
 
 [担保和惯例](../reference/social-evolution.md)提供两种可重放的社会互动。场外委派先按当刻所知筛选，单独核对事后使用证据。来信按原始序号定位，区分尝试、使用和明确回复。新增对照覆盖分段推进、旧凭证、资源争用、负担转移、同源转述、地点变化、拒绝跟学和执行成本。运行 `npm run verify`，其中包括两段完整工具示例。
 
 作者可用 `surety.reversals` 找出前后不同的答复，用 `practice.transmissions` 回查示范与跟学。当前范围是有界的关系与局部学习。暂不自动改写长期人格、颁布全局规则或按群体多数给人物派任务。真实读者对铺垫和转折的评价仍需另行验证。
 
-## 源码验收 · 续写与场外行动
+## Alpha 10 · 续写与场外行动
 
 [交接文档](storytelling-handoff.md)列出实现入口、验证范围、已知上限和下一步。[议题 #8](https://github.com/czh869452912/dsh-world-engine/issues/8) 跟踪[调研与基线](storytelling-research.md)、[试写与盲评方法](storytelling-trials.md)、[前文与节奏](../overview/native.md#给本场留出节奏)和[场外选择的授权](../reference/offstage.md#需要人物自己拿主意时)。[Flash 实测](storytelling-flash.md)已覆盖多章写作与四组限知短稿。独立读者反馈仍待收集。
 
@@ -29,7 +29,11 @@
 
 官方 TypeScript DSH Web 0.3.0-rc.1 的临时书库和本机固定模型通过 `npm run test:native`。可用 `npm run test:offstage` 单独复验创作设置、角色工具范围、取件失败、采纳与撤权。另用[本地试读页](storytelling-reader.html)对实际文本做匿名比较。测试页内置的是原创示例，未计入文学评价。
 
-## 源码验收 · 档案状态与剧情后果
+## Alpha 10 · 剧情谱系
+
+[世界线观测台](../reference/worldlines.md)按故事时刻串起共同经历和分歧。放大后可查人物、事件和版本，选中节点可回看当时的关系，或用符合条件的事件作为试演前提。
+
+## Alpha 10 · 档案状态与剧情后果
 
 [议题 #7](https://github.com/czh869452912/dsh-world-engine/issues/7) 的验收场景是学徒授勋和侍从受伤。档案的静态描述随版本修订，动态字段复用本书的事实与生效事件。[作者操作](../overview/dossiers.md#回看某一刻的档案)和[工具例子](../reference/agent.md#按时刻读档与核对后果)说明了旧档如何逐人整理。
 
