@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>世界手记 · DSH World Engine</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.65 "Microsoft YaHei",sans-serif;color:#193841;background:#f6f4ee;--teal:#1a615a;--line:#d8ded5;--paper:#fffefa}
+button,input,textarea,select{font:inherit;color:inherit;padding:8px 12px;border-radius:8px;border:1px solid #ccd4cb;background:var(--paper);max-width:100%;min-width:0}
+button{cursor:pointer;transition:background .15s}
+button:hover,button.active{background:#e1eee7;color:#15574e;border-color:#7fa69b}
+button.primary{background:var(--teal);color:white;border-color:var(--teal)}
+button.primary:hover{background:#10483f}
+button:focus-visible{outline:3px solid #d4a464}
+h1,h2,h3,p{margin:0;overflow-wrap:anywhere}
+h1,h2{font-family:Georgia,"Songti SC",SimSun,serif;letter-spacing:.04em}
+h1{font-size:28px}h2{font-size:21px}h3{font-size:15px}
+small,.muted{color:#607674;font-size:13px}
+header{background:#143942;color:#fff;padding:14px 4vw;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+header strong{font-size:17px;letter-spacing:3px}
+header button,header select{background:#204850;color:white;border-color:#46666b}
+header select{max-width:290px}
+header strong:before{content:"◈";font-size:22px;color:#e0b675;margin-right:9px}
+main{max-width:1520px;margin:auto;padding:22px 4vw 60px}
+.bar,.row,nav{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.bar{justify-content:space-between}
+nav{margin:20px 0;gap:5px;border-bottom:1px solid var(--line);padding-bottom:10px}
+nav button{border:0;background:none;padding:8px 15px}
+nav button.active{background:#1b5354;color:white}
+.panel,.intro{background:var(--paper);border-radius:14px;border:1px solid var(--line);padding:21px;min-width:0}
+.stack{display:grid;gap:14px;grid-template-columns:minmax(0,1fr);align-content:start}
+.cols{display:grid;grid-template-columns:minmax(0,2fr) minmax(290px,1fr);gap:18px;align-items:start}
+.intro{background:linear-gradient(115deg,#123741,#29695e);color:white;padding:38px;max-width:860px;margin:7vh auto 0}
+.intro p{max-width:570px;margin:12px 0 28px;color:#d7e9e1}
+.intro button{color:#1a514e}
+.intro span{letter-spacing:4px;font:12px Georgia;color:#f7cf91}
+.item{padding:12px 0;border-bottom:1px solid #e3e5dc}
+.item:last-child{border-bottom:none}
+.pill{background:#e0eee7;color:#216456;padding:4px 9px;border-radius:18px;font-size:12px;overflow-wrap:anywhere}
+.warn{background:#f7edd8;color:#835514}
+.notice{padding:14px;background:#efe7d5;border-radius:10px;margin:12px 0}
+pre,.prose{white-space:pre-wrap;overflow-wrap:anywhere;max-height:460px;overflow:auto;margin:0}
+.prose{font:17px/1.95 Georgia,"SimSun",serif}
+textarea{width:100%;resize:vertical}
+label{display:grid;gap:5px;color:#49615f}
+label input,label select,label textarea{width:100%;color:#17363d}
+dialog{width:min(660px,95%);max-height:93dvh;border:0;border-radius:16px;color:inherit;background:var(--paper);padding:24px}
+dialog::backdrop{background:#102d36aa}
+dialog .bar{position:sticky;bottom:-24px;background:var(--paper);padding:10px 0}
+.toast{position:fixed;z-index:2;bottom:20px;left:50%;transform:translateX(-50%);background:#193841;color:white;padding:12px 18px;max-width:90%;border-radius:10px;white-space:pre-wrap;overflow:auto;max-height:30vh}
+.scroll{overflow:auto;max-height:62vh}
+table{border-collapse:separate;border-spacing:0;width:100%}
+td,th{border-bottom:1px solid var(--line);padding:10px 6px;text-align:left}
+th{position:sticky;top:0;background:var(--paper);z-index:1}
+td:first-child{position:sticky;left:0;background:var(--paper);min-width:85px;font-weight:bold}
+td button{display:block;margin:3px 0;width:100%;min-width:124px;max-width:190px;font-size:13px;border-left:4px solid var(--teal);overflow-wrap:anywhere}
+td button.failed{border-left-color:#b35633}
+td button.active,td button.active:hover{color:white;background:#205957;border-color:#205957}
+td button{min-width:92px}
+.removed,.inserted{padding:12px;white-space:pre-wrap;border-radius:6px}
+.removed{background:#f9eae4;text-decoration:line-through;color:#8e4228}
+.inserted{background:#e6f1e9;color:#205957}
+.laneDot{display:inline-block;margin-right:6px;width:7px;height:7px;border-radius:50%}
+.currentLane{background:#2785740d}
+.relationshipHistory{max-height:260px;overflow:auto;padding:2px}
+svg{display:block;margin:auto;max-width:100%}
+details{overflow-wrap:anywhere}
+summary{cursor:pointer;color:var(--teal)}
+@media(max-width:850px){.cols{grid-template-columns:minmax(0,1fr)}main{padding:16px}header{gap:6px}.panel,.intro{padding:16px}nav{gap:2px}nav button{padding:7px}dialog{padding:15px}}
+header{padding:10px 3vw;gap:14px}header select{max-width:min(32vw,250px)}header .row{margin-left:auto;gap:3px}header button{border:none;background:transparent;padding:6px 15px}header button.active{background:#366364;color:white}
+.menu{position:relative}.menu summary{color:white;cursor:pointer;padding:6px}.menu .stack{position:absolute;top:100%;right:0;width:180px;background:#143942;padding:12px;z-index:9;border-radius:8px;gap:4px}
+main{padding:10px 3vw 30px}main>.bar:first-child{padding-bottom:10px}.save{color:#246358;font-size:13px}
+.desk{display:grid;grid-template-columns:minmax(165px,17%) minmax(0,1fr) minmax(268px,25%);background:var(--paper);border:1px solid var(--line);min-height:72vh;border-radius:12px}
+.desk>*{min-width:0;padding:22px}.outline,.inspector{background:#f0f2ec;position:sticky;top:0;max-height:96vh;overflow:auto;align-self:start;border-radius:12px}.outline{display:grid;gap:5px}.outline button{background:none;border:0;text-align:left;overflow-wrap:anywhere}.outline button.active,.outline button:hover{background:#d9e9df}.outline .muted{margin-top:12px}
+.desk .paper{padding:15px clamp(20px,4vw,64px) 60px;width:100%;max-width:840px;margin:auto;margin-top:0}.paper h1{margin:2px 0 12px}.paper h2{margin:24px 0 10px}.paper article{margin:4px 0}.paper .prose{display:block;field-sizing:content;min-height:2.8em;max-height:none;padding:6px 12px;border:0;resize:vertical;border-radius:0;font-size:18px;letter-spacing:.04em;line-height:2;text-indent:2em}.paper .prose.selected{box-shadow:inset 2px 0 var(--teal)}.paper .prose:focus{outline:0;background:#faf9f3}.paper>.muted{margin-top:22px;border-top:1px solid var(--line);padding-top:12px}
+.desk.quiet{display:block}.quiet aside{display:none}
+@media(max-width:1100px){.desk{grid-template-columns:minmax(0,1fr) 278px}.outline{display:none}}
+@media(max-width:780px){header{gap:5px;padding:6px 10px}header strong{display:none}header select{max-width:30vw;padding:6px}header .row button{padding:6px}main{padding:6px 10px}.desk{display:block}.desk .paper{padding:8px 10px 24px}.paper h1{font-size:23px}.desk .inspector{position:static;max-height:none}.paper .prose{font-size:17px;padding:4px 8px}main>.bar:first-child{padding-bottom:6px}main>.bar:first-child button{padding:5px 8px}.menu summary{font-size:13px;padding:3px}header .row{gap:1px}.menu .stack{right:0}}
+@media(min-width:781px){.paper> .bar:first-child{float:right}.paper>h1{margin:3px 0 11px}.paper>article{clear:both}.paper .bar button{padding:4px 9px}.desk .paper{padding-top:10px}header{padding-block:7px}}
+.paper .bar{gap:10px}.find summary{cursor:pointer;color:var(--teal)}.find[open]{padding:8px;background:var(--paper);border:1px solid var(--line);width:min(300px,70vw)}.find[open] .stack{max-height:40vh;overflow:auto}
+header{position:sticky;top:0;z-index:10}.inspector,.outline{top:64px;max-height:calc(100dvh - 75px)}.inspector button{font-size:13px;padding:7px 9px;overflow-wrap:anywhere}.inspector .row{gap:6px}.inspector>.stack{gap:9px}.paper .prose{resize:none;scroll-margin-top:100px}.outline button.active{box-shadow:inset 3px 0 var(--teal)}.menu .stack{max-height:78vh;overflow:auto}
+@media(max-width:780px){.desk .inspector{max-height:none}.paper .bar{gap:6px}.paper .bar button{padding:4px 6px}.paper h1{margin:0 0 8px}.find[open]{width:65vw}.desk .paper{padding-top:5px}}
+</style>
+<body><div id="app"></div><dialog></dialog><script src="/studio.js"></script></body></html>

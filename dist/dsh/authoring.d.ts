@@ -1,0 +1,12 @@
+import type { Project } from '../project/model.js';
+import type { Registry } from '../services/registry.js';
+import type { Library } from '../project/store.js';
+export { historyExample } from './inputGuide.js';
+export declare function sessionContext(db: Library, session: string): string;
+export declare const scriptGuide: string;
+type Change = Record<string, unknown>;
+export declare function normalizeRecords(changes: Change[], p: Project, registry: Registry, checks?: Change[], trialScope?: string): Change[];
+export declare function normalizeRecord(change: Change, project: Project): Change;
+export declare function checkScriptInput(changes: Change[], project: Project, analysis?: boolean): void;
+export declare function relationReview(operations: Change[], initial?: Project): string | undefined;
+export declare function draftObjective(operations: Change[], prose: boolean): "移除与修订" | "剧本创作" | "暗线推进" | "世界设定" | "创作草稿";

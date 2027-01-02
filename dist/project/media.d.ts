@@ -1,0 +1,35 @@
+import { type Project } from './model.js';
+export type Asset = Project['assets'][number];
+export declare const mediaTypes: {
+    readonly 'image/jpeg': "image";
+    readonly 'image/png': "image";
+    readonly 'image/webp': "image";
+    readonly 'audio/mpeg': "audio";
+    readonly 'audio/wav': "audio";
+    readonly 'audio/ogg': "audio";
+    readonly 'video/mp4': "video";
+    readonly 'video/webm': "video";
+};
+export declare const mediaLimit: number;
+export declare const acceptMedia: string;
+export declare function mediaMime(file: {
+    type: string;
+    name: string;
+}): "image/jpeg" | "image/png" | "image/webp" | "audio/mpeg" | "audio/wav" | "audio/ogg" | "video/mp4" | "video/webm" | undefined;
+export declare const localUri: RegExp;
+export declare const assetTarget: (l: NonNullable<Asset["links"]>[number]) => string;
+export declare function attachments(assets: Asset[], ref: string): {
+    key: string;
+    target: string;
+    name: string;
+    kind: "other" | "image" | "audio" | "video" | "model3d";
+    uri: string;
+    credit: string;
+    links?: {
+        id: string;
+        kind: "object" | "thread" | "person" | "character" | "faction" | "location" | "lore" | "event" | "chapter" | "passage" | "other";
+        version?: string | undefined;
+    }[] | undefined;
+    mediaId?: string | undefined;
+    revision?: number | undefined;
+}[];
